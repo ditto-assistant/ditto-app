@@ -1,20 +1,7 @@
-import {
-  Brain,
-  Briefcase,
-  Keyboard,
-  LayoutGrid,
-  LogOut,
-  Search,
-  Settings,
-  UserCheck,
-  X,
-} from "lucide-solid"
+import { Keyboard, LogOut, Search, Settings, X } from "lucide-solid"
 import { createMemo, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { setRequestedDashboardView } from "@/hooks/useHomeScreen"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useUser } from "@/hooks/useUser"
@@ -24,8 +11,6 @@ import { ThreadSidebarContent } from "./ThreadSidebarContent"
 
 interface MenuPanelContentProps {
   onClose: () => void
-  /** Optional override for the personality button (desktop opens right sidebar tab) */
-  onPersonality?: () => void
 }
 
 /**
@@ -37,8 +22,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const { user, signOut } = useAuth()
   const userQuery = useUser()
   const { setLeftSidebarOpen } = useSettingsSidebar()
-  const { sidebarOpen } = useMemoryNetwork()
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const [searchTerm, setSearchTerm] = createSignal("")
 
   const focusMenuTrigger = () => {
@@ -59,44 +42,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     }
     return user()?.displayName || "User"
   })
-
-  const handleMemories = () => {
-    // On widescreen, if the right sidebar is already open, do nothing
-    if (isWidescreen() && sidebarOpen()) {
-      props.onClose()
-      return
-    }
-    track("memory_graph", { action: "view", entry: "drawer" })
-    setRequestedDashboardView("home")
-    focusMenuTrigger()
-    modal.createOpenHandler(ModalId.memories)()
-    props.onClose()
-  }
-
-  const handleApps = () => {
-    track("apps", { action: "view", entry: "drawer" })
-    focusMenuTrigger()
-    modal.createOpenHandler(ModalId.settings, "apps")()
-    props.onClose()
-  }
-
-  const handleArtifacts = () => {
-    track("artifacts", { action: "view", entry: "drawer" })
-    focusMenuTrigger()
-    modal.createOpenHandler(ModalId.artifacts, "artifacts")()
-    props.onClose()
-  }
-
-  const handlePersonality = () => {
-    if (props.onPersonality) {
-      props.onPersonality()
-    } else {
-      track("personality_dashboard", { action: "view", entry: "drawer" })
-      focusMenuTrigger()
-      modal.createOpenHandler(ModalId.personalityAssessments)()
-      props.onClose()
-    }
-  }
 
   const handleSettings = () => {
     track("settings", { action: "view", entry: "drawer" })
@@ -172,42 +117,9 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
         />
       </div>
 
-      {/* Quick Access */}
-      <div class="border-t border-border px-3 py-2.5 shrink-0">
-        <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-2 px-1">
-          Quick Access
-        </div>
-        <div class="grid grid-cols-4 gap-1">
-          <QuickAccessButton
-            icon={Brain}
-            label="Memories"
-            onClick={handleMemories}
-            color="text-primary"
-          />
-          <QuickAccessButton
-            icon={Briefcase}
-            label="Artifacts"
-            onClick={handleArtifacts}
-            color="text-primary"
-          />
-          <QuickAccessButton
-            icon={LayoutGrid}
-            label="Apps"
-            onClick={handleApps}
-            color="text-primary"
-          />
-          <QuickAccessButton
-            icon={UserCheck}
-            label="Personality"
-            onClick={handlePersonality}
-            color="text-primary"
-          />
-        </div>
-      </div>
-
       {/* Footer: Profile + Settings + Logout */}
       <div class="border-t border-border px-3 py-2.5 shrink-0">
-        <div class="flex items-center gap-2.5 mb-2.5">
+        <div class="flex items-center gap-2.5">
           <Show
             when={user()?.photoURL}
             fallback={
@@ -230,31 +142,29 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
               {user()?.email}
             </div>
           </div>
-        </div>
-        <div class="grid grid-cols-[1fr_1fr_auto] gap-2">
           <Button
             variant="ghost"
-            size="sm"
+            size="icon"
             onClick={handleSettings}
-            class="flex-1 justify-start h-8"
+            class="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+            aria-label="Settings"
           >
-            <Settings class="h-4 w-4 mr-1.5 text-muted-foreground" />
-            Settings
+            <Settings class="h-4 w-4" />
           </Button>
           <Button
             variant="ghost"
-            size="sm"
+            size="icon"
             onClick={handleKeyboardShortcuts}
-            class="justify-start h-8"
+            class="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+            aria-label="Keyboard shortcuts"
           >
-            <Keyboard class="h-4 w-4 mr-1.5 text-muted-foreground" />
-            Shortcuts
+            <Keyboard class="h-4 w-4" />
           </Button>
           <Button
             variant="ghost"
-            size="sm"
+            size="icon"
             onClick={handleLogout}
-            class="h-8 px-2.5 text-muted-foreground hover:text-destructive"
+            class="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
             aria-label="Log out"
           >
             <LogOut class="h-4 w-4" />
@@ -262,33 +172,5 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
         </div>
       </div>
     </div>
-  )
-}
-
-// --- Subcomponents ---
-
-interface QuickAccessButtonProps {
-  icon: typeof Brain
-  label: string
-  onClick: () => void
-  color: string
-}
-
-function QuickAccessButton(props: QuickAccessButtonProps) {
-  const Icon = props.icon
-  return (
-    <button
-      onClick={props.onClick}
-      class={cn(
-        "flex flex-col items-center gap-1 p-2 rounded-lg",
-        "hover:bg-muted/60 transition-colors cursor-pointer"
-      )}
-      aria-label={props.label}
-    >
-      <Icon class={cn("h-4 w-4", props.color)} />
-      <span class="text-[10px] text-muted-foreground leading-none">
-        {props.label}
-      </span>
-    </button>
   )
 }

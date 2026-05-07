@@ -9,6 +9,7 @@ import {
   Pencil,
   Search,
   Settings as SettingsIcon,
+  UserCheck,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -19,7 +20,11 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { isHomeVisible, requestHome } from "@/hooks/useHomeScreen"
+import {
+  isHomeVisible,
+  requestHome,
+  setRequestedDashboardView,
+} from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -53,6 +58,9 @@ const TopBar: Component = () => {
     return sessions().find((s) => s.id === id) ?? null
   })
   const activeThreadName = () => activeSession()?.title || "Agent"
+  const isMobileHome = createMemo(
+    () => !isWidescreen() && isHomeVisible() && !activeThreadId()
+  )
 
   const handleBackToMain = () => {
     track("threads", { action: "switch", context: "main", entry: "topbar" })
@@ -81,8 +89,14 @@ const TopBar: Component = () => {
       withScrollPreservation(() => setSidebarOpen(!sidebarOpen()))
     } else {
       track("memory_graph", { action: "view", entry: "nav" })
+      setRequestedDashboardView("home")
       modal.createOpenHandler(ModalIdEnum.memories)()
     }
+  }
+
+  const handlePersonalityClick = () => {
+    track("personality_dashboard", { action: "view", entry: "topbar" })
+    modal.createOpenHandler(ModalIdEnum.personalityAssessments)()
   }
 
   // Search button handler: open quick search modal
@@ -261,9 +275,34 @@ const TopBar: Component = () => {
           </Show>
         </div>
 
-        {/* Right - Artifacts appears only when there is no widescreen sidebar. */}
+        {/* Right - mobile home exposes only the two global context surfaces. */}
         <TopBarButtonGroup>
-          <Show when={isWidescreen() === false}>
+          <Show
+            when={isMobileHome()}
+            fallback={
+              <>
+                <Show when={isWidescreen() === false}>
+                  <TopBarIconButton
+                    icon={Briefcase}
+                    tooltip="Artifacts"
+                    onClick={handleArtifactsClick}
+                    ariaLabel="Open artifacts"
+                    iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+                  />
+                </Show>
+                <TopBarIconButton
+                  icon={Search}
+                  tooltip={`Search (${modKey}K)`}
+                  onClick={handleSearchClick}
+                  ariaLabel="Search memories"
+                  buttonRef={(el) => {
+                    searchButtonRef = el
+                  }}
+                  iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+                />
+              </>
+            }
+          >
             <TopBarIconButton
               icon={Briefcase}
               tooltip="Artifacts"
@@ -271,17 +310,21 @@ const TopBar: Component = () => {
               ariaLabel="Open artifacts"
               iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
             />
+            <TopBarIconButton
+              icon={Brain}
+              tooltip="Memories"
+              onClick={handleBrainClick}
+              ariaLabel="Open memories dashboard"
+              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+            />
+            <TopBarIconButton
+              icon={UserCheck}
+              tooltip="Personality"
+              onClick={handlePersonalityClick}
+              ariaLabel="Open personality"
+              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+            />
           </Show>
-          <TopBarIconButton
-            icon={Search}
-            tooltip={`Search (${modKey}K)`}
-            onClick={handleSearchClick}
-            ariaLabel="Search memories"
-            buttonRef={(el) => {
-              searchButtonRef = el
-            }}
-            iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-          />
           {/* Brain button - widescreen only, with chevron indicator to show it controls sidebar */}
           <Show when={isWidescreen()}>
             <TopBarIconButton

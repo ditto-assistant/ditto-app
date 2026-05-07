@@ -36,6 +36,7 @@ const mockAppendToMessage = vi.fn((text: string) =>
   mockMessage[1]((prev) => prev + text)
 )
 const mockRegisterSubmitCallback = vi.fn()
+const mockBeforeSubmit = vi.fn((): string | null | undefined => undefined)
 const mockOpenComposeModal = vi.fn()
 const mockCloseComposeModal = vi.fn()
 const mockRegisterReturnFocusCallback = vi.fn()
@@ -76,6 +77,16 @@ const mockUserData = {
   planTier: 1,
   preferences: { enterKeyBehavior: "send" as EnterKeyBehavior },
 }
+const mockPlatformInfo = {
+  isMobile: false,
+  isTablet: false,
+  isIOS: false,
+  isAndroid: false,
+  isMac: false,
+  isPWA: false,
+  safeAreaBottom: 0,
+  modKey: "Ctrl+",
+}
 
 const mockCameraHasCamera = createSignal(false)
 
@@ -85,6 +96,10 @@ const mockModalCreateOpenHandler = vi.fn(() => vi.fn())
 
 const mockIsReadAloudSupported = createSignal(false)
 const mockCurrentPairId = createSignal<string | null>(null)
+const mockActiveThreadId = createSignal<string | null>(null)
+const mockSetActiveThreadId = vi.fn((id: string | null) =>
+  mockActiveThreadId[1](id)
+)
 
 const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
@@ -146,6 +161,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
     isWaitingForResponse: mockIsWaitingForResponse[0],
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
     registerSubmitCallback: mockRegisterSubmitCallback,
+    beforeSubmit: mockBeforeSubmit,
     isOpen: mockIsOpen[0],
     setIsOpen: mockIsOpen[1],
     openComposeModal: mockOpenComposeModal,
@@ -192,6 +208,12 @@ vi.mock("@/hooks/useUser", () => ({
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
     preferences: { mainModel: "claude-sonnet-4-20250514" },
+  }),
+}))
+
+vi.mock("@/hooks/useModelDetails", () => ({
+  useLLMModelDetails: () => ({
+    data: { displayName: "Claude Sonnet 4" },
   }),
 }))
 
@@ -289,14 +311,7 @@ vi.mock("@/lib/memoryEvents", () => ({
 }))
 
 vi.mock("@/lib/platform", () => ({
-  getPlatformInfo: () => ({
-    isMobile: false,
-    isIOS: false,
-    isAndroid: false,
-    isMac: false,
-    isPWA: false,
-    safeAreaBottom: 0,
-  }),
+  getPlatformInfo: () => mockPlatformInfo,
   isNativePlatform: () => false,
 }))
 
@@ -328,7 +343,10 @@ vi.mock(import("@/types/errors"), async (importOriginal) => {
 })
 
 vi.mock("@/hooks/useThreads", () => ({
-  useThreads: () => ({ activeThreadId: () => null }),
+  useThreads: () => ({
+    activeThreadId: mockActiveThreadId[0],
+    setActiveThreadId: mockSetActiveThreadId,
+  }),
 }))
 
 // Mock child components to avoid deep dependency chains
@@ -580,9 +598,21 @@ beforeEach(() => {
   mockCameraHasCamera[1](false)
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
+  mockActiveThreadId[1](null)
+  Object.assign(mockPlatformInfo, {
+    isMobile: false,
+    isTablet: false,
+    isIOS: false,
+    isAndroid: false,
+    isMac: false,
+    isPWA: false,
+    safeAreaBottom: 0,
+    modKey: "Ctrl+",
+  })
 
   // Reset mock implementations
   mockRollbackOptimisticMessage.mockReturnValue(null)
+  mockBeforeSubmit.mockReturnValue(undefined)
   mockPrompt.mockResolvedValue("response")
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
@@ -625,12 +655,6 @@ describe("SendMessage", () => {
       expect(sendBtn).toBeInTheDocument()
     })
 
-    it("renders the expand button", () => {
-      renderSendMessage()
-      const expandBtn = screen.getByLabelText("Expand message")
-      expect(expandBtn).toBeInTheDocument()
-    })
-
     it("renders the voice input button", () => {
       renderSendMessage()
       const voiceBtn = screen.getByLabelText("Voice input")
@@ -645,8 +669,9 @@ describe("SendMessage", () => {
 
     it("renders the switch model button", () => {
       renderSendMessage()
-      const modelBtn = screen.getByLabelText("Switch model")
+      const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
       expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Claude Sonnet 4")
     })
 
     it("renders hidden file inputs for image, documents, and audio", () => {
@@ -726,27 +751,12 @@ describe("SendMessage", () => {
   })
 
   // --------------------------------------------------------------------------
-  // Expand Button
-  // --------------------------------------------------------------------------
-  describe("expand button", () => {
-    it("opens compose modal and tracks event on click", () => {
-      renderSendMessage()
-      const expandBtn = screen.getByLabelText("Expand message")
-      fireEvent.click(expandBtn)
-
-      expect(mockOpenComposeModal).toHaveBeenCalled()
-      expect(mockTriggerHaptic).toHaveBeenCalledWith(10) // HapticPattern.Light
-      expect(mockTrack).toHaveBeenCalledWith("compose", { action: "view" })
-    })
-  })
-
-  // --------------------------------------------------------------------------
   // Model Switch
   // --------------------------------------------------------------------------
   describe("model switch", () => {
     it("opens model switch modal and tracks event on click", () => {
       renderSendMessage()
-      const modelBtn = screen.getByLabelText("Switch model")
+      const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
       fireEvent.click(modelBtn)
 
       expect(mockTrack).toHaveBeenCalledWith("settings", {
@@ -879,9 +889,10 @@ describe("SendMessage", () => {
       )
 
       // 3. Creates optimistic message
-      expect(mockAddOptimisticMessage).toHaveBeenCalledWith([
-        { type: "text", content: "Hello Ditto!" },
-      ])
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "Hello Ditto!" }],
+        null
+      )
 
       // 4. Calls prompt with correct input
       const promptCall = mockPrompt.mock.calls[0]![0] as unknown as {
@@ -902,6 +913,59 @@ describe("SendMessage", () => {
 
       // 7. Clears rollback data after successful completion
       expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+    })
+
+    it("activates pending home target before prompting", async () => {
+      mockMessage[1]("Hello agent!")
+      mockBeforeSubmit.mockReturnValue("agent-thread-123")
+      mockPrompt.mockImplementation(async () => {
+        expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
+          invalidateConversations: false,
+        })
+        return "response"
+      })
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "Hello agent!" }],
+        "agent-thread-123"
+      )
+      expect(mockPrompt.mock.calls[0]![0]).toEqual(
+        expect.objectContaining({ sessionId: "agent-thread-123" })
+      )
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
+        invalidateConversations: false,
+      })
+    })
+
+    it("keeps pending home target active when prompt fails after send", async () => {
+      mockMessage[1]("Hello agent!")
+      mockBeforeSubmit.mockReturnValue("agent-thread-123")
+      mockPrompt.mockRejectedValue(new Error("HTTP 500: Internal Error"))
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalled()
+      })
+
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "Hello agent!" }],
+        "agent-thread-123"
+      )
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
+        invalidateConversations: false,
+      })
+      expect(mockSetMessage).toHaveBeenCalledWith("Hello agent!")
     })
 
     it("sends default text when only attachments are provided", async () => {
@@ -1276,6 +1340,118 @@ describe("SendMessage", () => {
 
     it("submits on Meta+Enter when newline mode is enabled", async () => {
       mockMessage[1]("Hello!")
+      mockUserData.preferences.enterKeyBehavior = "newline"
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("keyboard shortcuts (phone)", () => {
+    beforeEach(() => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+        isMac: true,
+        modKey: "⌘",
+      })
+    })
+
+    it("adds a newline on Enter key even when enter-to-send is enabled", () => {
+      mockMessage[1]("Hello from phone")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
+    })
+
+    it("submits on Meta+Enter when enter-to-send is enabled", async () => {
+      mockMessage[1]("Hello from phone")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+
+    it("adds a newline on plain Enter when newline mode is enabled", () => {
+      mockMessage[1]("Hello")
+      mockUserData.preferences.enterKeyBehavior = "newline"
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
+    })
+
+    it("submits on Meta+Enter when newline mode is enabled", async () => {
+      mockMessage[1]("Hello from phone")
+      mockUserData.preferences.enterKeyBehavior = "newline"
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("keyboard shortcuts (tablet)", () => {
+    beforeEach(() => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: true,
+        isIOS: true,
+        isMac: true,
+        modKey: "⌘",
+      })
+    })
+
+    it("submits on Enter key when enter-to-send is enabled", async () => {
+      mockMessage[1]("Hello from iPad")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+
+    it("appends newline on Meta+Enter when enter-to-send is enabled", () => {
+      mockMessage[1]("Hello from iPad")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("submits on Meta+Enter when newline mode is enabled", async () => {
+      mockMessage[1]("Hello from iPad")
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 

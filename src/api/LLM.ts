@@ -118,6 +118,7 @@ export async function prompt(opts: {
   onArtifactPresented?: (data: ArtifactPresentedEventData) => void
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
+  onOpen?: () => void
   onSeedMemories?: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -179,6 +180,7 @@ export async function prompt(opts: {
         if (response.status === 402) throw ErrorPaymentRequired
         if (!response.ok)
           throw new Error(`HTTP ${response.status}: ${response.statusText}`)
+        opts.onOpen?.()
       },
       onmessage: (message) => {
         try {

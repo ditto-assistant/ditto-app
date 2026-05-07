@@ -150,6 +150,7 @@ describe("platform detection utilities", () => {
 
         expect(info.isIOS).toBe(true)
         expect(info.isMobile).toBe(true)
+        expect(info.isTablet).toBe(false)
         expect(info.isAndroid).toBe(false)
         expect(info.isMac).toBe(true) // isMac includes iOS for Cmd key support
       })
@@ -167,6 +168,7 @@ describe("platform detection utilities", () => {
 
         expect(info.isIOS).toBe(true)
         expect(info.isMobile).toBe(true)
+        expect(info.isTablet).toBe(true)
         expect(info.isMac).toBe(true)
       })
 
@@ -197,6 +199,7 @@ describe("platform detection utilities", () => {
         const info = getPlatformInfo()
 
         expect(info.isIOS).toBe(true) // MacIntel + maxTouchPoints > 1
+        expect(info.isTablet).toBe(true)
         expect(info.isMac).toBe(true)
       })
 
@@ -212,6 +215,7 @@ describe("platform detection utilities", () => {
         const info = getPlatformInfo()
 
         expect(info.isIOS).toBe(false)
+        expect(info.isTablet).toBe(false)
         expect(info.isMac).toBe(true)
       })
     })
@@ -230,6 +234,7 @@ describe("platform detection utilities", () => {
 
         expect(info.isAndroid).toBe(true)
         expect(info.isMobile).toBe(true)
+        expect(info.isTablet).toBe(false)
         expect(info.isIOS).toBe(false)
         expect(info.isMac).toBe(false)
       })
@@ -247,6 +252,7 @@ describe("platform detection utilities", () => {
 
         expect(info.isAndroid).toBe(true)
         expect(info.isMobile).toBe(true)
+        expect(info.isTablet).toBe(true)
       })
 
       it("should detect Android with case-insensitive matching", async () => {
@@ -277,6 +283,7 @@ describe("platform detection utilities", () => {
         const info = getPlatformInfo()
 
         expect(info.isMobile).toBe(false) // Has touch but not mobile UA
+        expect(info.isTablet).toBe(false)
       })
 
       it("should NOT be mobile with mobile UA but no touch", async () => {

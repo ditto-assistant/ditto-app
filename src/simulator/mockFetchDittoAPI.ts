@@ -245,6 +245,33 @@ const simulatorUser = {
   },
 }
 
+const simulatorMainModel = {
+  name: simulatorUser.preferences.preferredModels.mainModel,
+  displayName: "GPT-5.4 Mini",
+  description: "Fast simulator model for local UI checks.",
+  version: "simulator",
+  provider: "openai",
+  modelFamily: "gpt-5.4",
+  modelFamilyDisplayName: "GPT-5.4",
+  modelFlavor: "Mini",
+  speedLevel: 8,
+  intelligenceLevel: 7,
+  creativityLevel: 6,
+  staminaLevel: 7,
+  characterClass: "Balanced",
+  personality: "Responsive",
+  specialAbility: "Local simulator responses",
+  strengths: "Quick UI feedback",
+  weaknesses: "Fixture data only",
+  avatarStyle: "paper",
+  minimumTier: 0,
+  supportsTools: true,
+  isDateTagged: false,
+  attachableImageCount: 4,
+  costPerMillionInputTokens: 0,
+  costPerMillionOutputTokens: 0,
+}
+
 const requestPathFor = (url: string | ((userId: string) => string)) => {
   const rawURL = typeof url === "function" ? url(SIMULATOR_USER_ID) : url
   if (rawURL.startsWith("http")) {
@@ -446,6 +473,18 @@ const handleSimulatorRequest = (
   options: FetchDittoAPIOptions
 ): SimulatorResponse => {
   const method = options.method ?? "GET"
+
+  const modelDetailsMatch = path.match(/^\/api\/v2\/services\/prompt\/([^?]+)/)
+  if (method === "GET" && modelDetailsMatch) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        ...simulatorMainModel,
+        name: decodeURIComponent(modelDetailsMatch[1]),
+      },
+    }
+  }
 
   if (path === "/api/v4/models") {
     return {

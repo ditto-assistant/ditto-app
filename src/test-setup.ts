@@ -91,6 +91,22 @@ vi.mock("@/firebaseConfig", () => ({
   clearConfiguredDevAPIBaseURL: vi.fn(),
   DEV_API_BASE_LOCAL_STORAGE_KEY: "ditto:dev-api-base-url",
   DEV_API_BASE_QUERY_PARAMS: ["apiBase", "dittoApiBase", "stagingApi"],
+  DEV_API_BASE_OPTIONS: [
+    {
+      id: "staging-1",
+      label: "Staging 1",
+      host: "staging-api.heyditto.ai",
+      url: "https://staging-api.heyditto.ai",
+      queryValue: "staging-api",
+    },
+    {
+      id: "production",
+      label: "Production",
+      host: "api.heyditto.ai",
+      url: "https://api.heyditto.ai",
+      queryValue: "prod",
+    },
+  ],
   STAGING_API_BASE_OPTIONS: [
     {
       id: "staging-1",

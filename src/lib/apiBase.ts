@@ -13,7 +13,7 @@ export type DevAPIBaseOption = {
   queryValue: string
 }
 
-export const STAGING_API_BASE_OPTIONS: readonly DevAPIBaseOption[] = [
+export const DEV_API_BASE_OPTIONS: readonly DevAPIBaseOption[] = [
   {
     id: "staging-1",
     label: "Staging 1",
@@ -42,15 +42,26 @@ export const STAGING_API_BASE_OPTIONS: readonly DevAPIBaseOption[] = [
     url: "https://staging-api-4.heyditto.ai",
     queryValue: "staging-api-4",
   },
+  {
+    id: "production",
+    label: "Production",
+    host: "api.heyditto.ai",
+    url: "https://api.heyditto.ai",
+    queryValue: "prod",
+  },
 ]
+
+export const STAGING_API_BASE_OPTIONS = DEV_API_BASE_OPTIONS.filter((option) =>
+  option.id.startsWith("staging-")
+)
 
 const MODE = import.meta.env.MODE
 const IS_VITE_DEV_SERVER = import.meta.env.DEV
-const DEFAULT_STAGING_API_BASE_URL = STAGING_API_BASE_OPTIONS[0].url
+const DEFAULT_STAGING_API_BASE_URL = DEV_API_BASE_OPTIONS[0].url
 let queryConfiguredDevAPIBaseURL: string | null = null
 
 const API_BASE_ALIASES = new Map<string, string>(
-  STAGING_API_BASE_OPTIONS.flatMap((option) => [
+  DEV_API_BASE_OPTIONS.flatMap((option) => [
     [option.id, option.url],
     [option.host, option.url],
     [option.queryValue, option.url],
@@ -60,6 +71,7 @@ const API_BASE_ALIASES = new Map<string, string>(
 
 API_BASE_ALIASES.set("default", DEFAULT_STAGING_API_BASE_URL)
 API_BASE_ALIASES.set("staging", DEFAULT_STAGING_API_BASE_URL)
+API_BASE_ALIASES.set("production", "https://api.heyditto.ai")
 
 export function isDevAPIBaseSelectionEnabled(mode = MODE) {
   return mode === "development" || mode === "staging"
@@ -167,7 +179,7 @@ export function getAPIBaseURL() {
 export function getDevAPIBaseOptionByURL(url: string) {
   const normalized = normalizeDevAPIBaseURL(url)
   if (!normalized) return undefined
-  return STAGING_API_BASE_OPTIONS.find((option) => option.url === normalized)
+  return DEV_API_BASE_OPTIONS.find((option) => option.url === normalized)
 }
 
 hydrateDevAPIBaseURLFromQuery()

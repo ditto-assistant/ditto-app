@@ -28,6 +28,11 @@
     "generate:icons": "bun scripts/generate-icons.ts",
     "test:login": "bun scripts/tests/playwright-login.ts",
     "browsertools": "bun scripts/browsertools.ts",
+    "firebase:auth-domains": "./scripts/sync-firebase-auth-domains.sh",
+    "firebase:auth-domains:apply": "./scripts/sync-firebase-auth-domains.sh --apply",
+    "firebase:api-referrers:dev": "./scripts/sync-firebase-api-key-referrers.sh dev",
+    "firebase:api-referrers:dev:apply": "./scripts/sync-firebase-api-key-referrers.sh dev --apply",
+    "firebase:api-referrers:prod": "./scripts/sync-firebase-api-key-referrers.sh prod",
     "typecheck": "tsgo -p .",
     "typecheck:watch": "tsgo -p . --watch",
     "typecheck:diagnostics": "tsgo -p . --extendedDiagnostics",
@@ -72,19 +77,19 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@capacitor/cli": "^8.1.0",
+    "@capacitor/cli": "^8.3.1",
     "@solidjs/testing-library": "^0.8.10",
     "@tailwindcss/typography": "^0.5.19",
     "@tailwindcss/vite": "4.2.2",
     "@testing-library/jest-dom": "^6.9.1",
-    "@types/bun": "1.3.11",
+    "@types/bun": "1.3.13",
     "@types/node": "^25.6.0",
     "@typescript/native-preview": "^7.0.0-dev.20260221.1",
     "fake-indexeddb": "^6.2.5",
     "husky": "^9.1.7",
     "jsdom": "^29.1.1",
     "knip": "6.7.0",
-    "oxfmt": "^0.34.0",
+    "oxfmt": "^0.47.0",
     "oxlint": "^1.49.0",
     "playwright": "^1.58.2",
     "tailwindcss": "4.2.4",
@@ -92,8 +97,8 @@
     "typescript": "^5.9.3",
     "vite": "8.0.10",
     "vite-env": "^1.0.0",
-    "vite-plugin-solid": "2.11.11",
-    "vitest": "4.1.2"
+    "vite-plugin-solid": "2.11.12",
+    "vitest": "4.1.5"
   },
   "peerDependencies": {
     "typescript": "^5.9.3"

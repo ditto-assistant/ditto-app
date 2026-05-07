@@ -10,9 +10,14 @@ import { createSignal } from "solid-js"
  */
 const [isHomeVisible, setHomeVisible] = createSignal(false)
 const [homeRequestCount, setHomeRequestCount] = createSignal(0)
+const [threadViewRequestCount, setThreadViewRequestCount] = createSignal(0)
 
 function requestHome() {
   setHomeRequestCount((c) => c + 1)
+}
+
+function requestThreadView() {
+  setThreadViewRequestCount((c) => c + 1)
 }
 
 /**
@@ -40,6 +45,8 @@ export {
   setHomeVisible,
   homeRequestCount,
   requestHome,
+  threadViewRequestCount,
+  requestThreadView,
   requestedDashboardView,
   setRequestedDashboardView,
   requestedSidebarTab,
