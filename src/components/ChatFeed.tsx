@@ -16,7 +16,11 @@ import "./ChatFeed.css"
 import { ChevronUp, Loader2 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
-import { homeRequestCount, setHomeVisible } from "@/hooks/useHomeScreen"
+import {
+  homeRequestCount,
+  setHomeVisible,
+  threadViewRequestCount,
+} from "@/hooks/useHomeScreen"
 import {
   generateStarterPrompts,
   type StarterPrompt,
@@ -65,6 +69,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (count !== lastHomeCount) {
       lastHomeCount = count
       setWantsHome(true)
+    }
+  })
+
+  let lastThreadViewCount = threadViewRequestCount()
+  createEffect(() => {
+    const count = threadViewRequestCount()
+    if (count !== lastThreadViewCount) {
+      lastThreadViewCount = count
+      setWantsHome(false)
     }
   })
 
