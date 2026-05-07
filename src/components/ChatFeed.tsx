@@ -14,6 +14,7 @@ import {
 } from "solid-js"
 import "./ChatFeed.css"
 import {
+  ArrowLeft,
   Brain,
   Briefcase,
   ChevronUp,
@@ -29,7 +30,11 @@ import MemoriesDashboardContent, {
   type DashboardView,
 } from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
-import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  requestMainAgent,
+  setMainSurface,
+} from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
 import {
   generateStarterPrompts,
@@ -49,6 +54,7 @@ import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
@@ -535,6 +541,23 @@ const SettingsSurface: Component = () => (
   >
     <div class="main-surface-header">
       <div class="flex items-center gap-3 min-w-0">
+        <Button
+          variant="ghost"
+          size="icon"
+          class="h-9 w-9 rounded-full md:hidden"
+          onClick={() => {
+            track("settings", {
+              action: "close",
+              context: "surface",
+              entry: "settings_header",
+            })
+            requestMainAgent()
+          }}
+          aria-label="Back to main agent"
+          title="Back to main agent"
+        >
+          <ArrowLeft class="h-4 w-4 text-primary" />
+        </Button>
         <Settings class="h-5 w-5 text-primary" />
         <div class="min-w-0">
           <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
