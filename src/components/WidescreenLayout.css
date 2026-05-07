@@ -493,6 +493,8 @@
 /* Left Sidebar Container - mirrors right sidebar */
 .widescreen-left-sidebar {
   height: 100%;
+  width: 286px;
+  min-width: 286px;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -503,6 +505,13 @@
     width 0.3s ease-in-out,
     min-width 0.3s ease-in-out,
     opacity 0.3s ease-in-out;
+  border-right: 1px solid var(--border);
+  background: var(--background);
+}
+
+.widescreen-left-sidebar-compact {
+  width: 64px;
+  min-width: 64px;
 }
 
 .widescreen-left-sidebar-collapsed {

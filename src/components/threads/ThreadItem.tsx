@@ -9,6 +9,7 @@ interface ThreadItemProps {
   isActive: boolean
   /** Visual variant; "external" swaps the default Bot icon for a Plug2 glyph. Defaults to "chat". */
   variant?: "chat" | "external"
+  compact?: boolean
   onSwitch: () => void
   onEdit: () => void
   onDelete: () => void
@@ -33,8 +34,11 @@ export function ThreadItem(props: ThreadItemProps) {
   return (
     <div
       class={cn(
-        "group relative flex items-center gap-2 px-3 py-2.5 cursor-pointer transition-colors rounded-md",
+        "group relative flex items-center cursor-pointer transition-colors rounded-md",
         "hover:bg-muted/60",
+        props.compact
+          ? "mx-auto h-10 w-10 justify-center px-0 py-0"
+          : "gap-2 px-3 py-2.5",
         props.isActive && "bg-muted ring-1 ring-border"
       )}
       onClick={props.onSwitch}
@@ -42,6 +46,7 @@ export function ThreadItem(props: ThreadItemProps) {
       tabIndex={0}
       onKeyDown={(e) => e.key === "Enter" && props.onSwitch()}
       aria-current={props.isActive ? "true" : undefined}
+      aria-label={props.session.title || "Untitled Agent"}
     >
       <Show
         when={props.variant === "external"}
@@ -61,20 +66,22 @@ export function ThreadItem(props: ThreadItemProps) {
           )}
         />
       </Show>
-      <div class="flex-1 min-w-0">
-        <div
-          class={cn(
-            "text-sm truncate",
-            props.isActive && "font-medium text-foreground"
-          )}
-        >
-          {props.session.title || "Untitled Agent"}
+      <Show when={!props.compact}>
+        <div class="flex-1 min-w-0">
+          <div
+            class={cn(
+              "text-sm truncate",
+              props.isActive && "font-medium text-foreground"
+            )}
+          >
+            {props.session.title || "Untitled Agent"}
+          </div>
+          <div class="text-xs text-muted-foreground">
+            {formatDate(props.session.updatedAt)}
+          </div>
         </div>
-        <div class="text-xs text-muted-foreground">
-          {formatDate(props.session.updatedAt)}
-        </div>
-      </div>
-      <div class="flex gap-0.5 shrink-0">
+      </Show>
+      <div class={cn("flex gap-0.5 shrink-0", props.compact && "hidden")}>
         <Show when={props.variant !== "external"}>
           <Button
             variant="ghost"

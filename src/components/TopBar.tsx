@@ -1,15 +1,10 @@
 import {
   ArrowLeft,
-  Brain,
-  Briefcase,
   ChevronLeft,
   ChevronRight,
   LucideIcon,
   Menu,
   Pencil,
-  Search,
-  Settings as SettingsIcon,
-  UserCheck,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -20,28 +15,18 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import {
-  isHomeVisible,
-  requestHome,
-  setRequestedDashboardView,
-} from "@/hooks/useHomeScreen"
+import { isHomeVisible, requestHome } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
-import { getPlatformInfo } from "@/lib/platform"
-import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
-
-const { modKey } = getPlatformInfo()
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
-  const { sidebarOpen, setSidebarOpen } = useMemoryNetwork()
   const { setMobileDrawerOpen } = useSettingsSidebar()
   const modal = useModal()
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
@@ -50,7 +35,6 @@ const TopBar: Component = () => {
   const [searchAnchorRef, setSearchAnchorRef] = createSignal<
     HTMLElement | undefined
   >(undefined)
-  let searchButtonRef: HTMLButtonElement | undefined
 
   const activeSession = createMemo(() => {
     const id = activeThreadId()
@@ -58,9 +42,6 @@ const TopBar: Component = () => {
     return sessions().find((s) => s.id === id) ?? null
   })
   const activeThreadName = () => activeSession()?.title || "Agent"
-  const isMobileHome = createMemo(
-    () => !isWidescreen() && isHomeVisible() && !activeThreadId()
-  )
 
   const handleBackToMain = () => {
     track("threads", { action: "switch", context: "main", entry: "topbar" })
@@ -73,37 +54,6 @@ const TopBar: Component = () => {
     track("threads", { action: "open_edit", entry: "topbar" })
     setEditingSession(session)
     modal.createOpenHandler(ModalIdEnum.newThread)()
-  }
-
-  const handleArtifactsClick = () => {
-    track("artifacts", { action: "view", entry: "topbar" })
-    modal.createOpenHandler(ModalIdEnum.artifacts, "artifacts")()
-  }
-
-  // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
-  const handleBrainClick = () => {
-    if (isWidescreen()) {
-      if (!sidebarOpen()) {
-        track("memory_graph", { action: "view", entry: "nav" })
-      }
-      withScrollPreservation(() => setSidebarOpen(!sidebarOpen()))
-    } else {
-      track("memory_graph", { action: "view", entry: "nav" })
-      setRequestedDashboardView("home")
-      modal.createOpenHandler(ModalIdEnum.memories)()
-    }
-  }
-
-  const handlePersonalityClick = () => {
-    track("personality_dashboard", { action: "view", entry: "topbar" })
-    modal.createOpenHandler(ModalIdEnum.personalityAssessments)()
-  }
-
-  // Search button handler: open quick search modal
-  const handleSearchClick = () => {
-    track("search", { action: "view", entry: "nav" })
-    setSearchAnchorRef(searchButtonRef)
-    setSearchOpen(true)
   }
 
   // Global keyboard shortcuts via TanStack Hotkeys.
@@ -169,23 +119,13 @@ const TopBar: Component = () => {
       >
         {/* Left side - Menu + New Chat (New Chat hidden on narrow screens) */}
         <TopBarButtonGroup>
-          <TopBarIconButton
-            icon={Menu}
-            tooltip="Open menu"
-            onClick={handleSettingsClick}
-            ariaLabel="Open menu"
-            data-modal-return-focus-default="true"
-            iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-          />
-          <Show when={isWidescreen()}>
+          <Show when={!isWidescreen()}>
             <TopBarIconButton
-              icon={SettingsIcon}
-              tooltip="Settings (Mod+,)"
-              onClick={() => {
-                track("settings", { action: "view", entry: "topbar" })
-                modal.createOpenHandler(ModalIdEnum.settings)()
-              }}
-              ariaLabel="Open settings"
+              icon={Menu}
+              tooltip="Open menu"
+              onClick={handleSettingsClick}
+              ariaLabel="Open menu"
+              data-modal-return-focus-default="true"
               iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
             />
           </Show>
@@ -275,71 +215,9 @@ const TopBar: Component = () => {
           </Show>
         </div>
 
-        {/* Right - mobile home exposes only the two global context surfaces. */}
+        {/* Right - desktop tools live in the persistent sidebar; mobile uses the drawer. */}
         <TopBarButtonGroup>
-          <Show
-            when={isMobileHome()}
-            fallback={
-              <>
-                <Show when={isWidescreen() === false}>
-                  <TopBarIconButton
-                    icon={Briefcase}
-                    tooltip="Artifacts"
-                    onClick={handleArtifactsClick}
-                    ariaLabel="Open artifacts"
-                    iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-                  />
-                </Show>
-                <TopBarIconButton
-                  icon={Search}
-                  tooltip={`Search (${modKey}K)`}
-                  onClick={handleSearchClick}
-                  ariaLabel="Search memories"
-                  buttonRef={(el) => {
-                    searchButtonRef = el
-                  }}
-                  iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-                />
-              </>
-            }
-          >
-            <TopBarIconButton
-              icon={Briefcase}
-              tooltip="Artifacts"
-              onClick={handleArtifactsClick}
-              ariaLabel="Open artifacts"
-              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-            />
-            <TopBarIconButton
-              icon={Brain}
-              tooltip="Memories"
-              onClick={handleBrainClick}
-              ariaLabel="Open memories dashboard"
-              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-            />
-            <TopBarIconButton
-              icon={UserCheck}
-              tooltip="Personality"
-              onClick={handlePersonalityClick}
-              ariaLabel="Open personality"
-              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-            />
-          </Show>
-          {/* Brain button - widescreen only, with chevron indicator to show it controls sidebar */}
-          <Show when={isWidescreen()}>
-            <TopBarIconButton
-              icon={Brain}
-              tooltip={sidebarOpen() ? "Close Memories" : "Open Memories"}
-              onClick={handleBrainClick}
-              ariaLabel={
-                sidebarOpen()
-                  ? "Close memories sidebar"
-                  : "Open memories sidebar"
-              }
-              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-              showChevron={sidebarOpen() ? "left" : "right"}
-            />
-          </Show>
+          <span aria-hidden="true" class="h-10 w-10" />
         </TopBarButtonGroup>
       </nav>
 

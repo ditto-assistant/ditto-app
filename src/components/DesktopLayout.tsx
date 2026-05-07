@@ -24,7 +24,7 @@ import MemoriesDashboardContent, {
 import MemoriesNetworkGraph from "@/components/modals/MemoriesDashboard/MemoriesNetworkGraph"
 import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
-import { ThreadDrawer } from "@/components/threads/ThreadDrawer"
+import { MenuPanelContent } from "@/components/threads/MenuPanelContent"
 import { useTheme } from "@/components/theme-provider"
 import { LoadingSpinner } from "@/components/ui/loading/LoadingSpinner"
 import Spinner from "@/components/ui/Spinner"
@@ -82,8 +82,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let resizeHandleRef!: HTMLDivElement
 
-  // Left menu drawer (same overlay as mobile)
-  const { mobileDrawerOpen, setMobileDrawerOpen } = useSettingsSidebar()
+  const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
 
   // Sidebar view: dashboard (home/search/subject-profile), graph, artifacts, personality
   type SidebarView = "dashboard" | "graph" | "artifacts" | "personality"
@@ -341,11 +340,20 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       {/* Main content area */}
       <div class="widescreen-main flex-1 min-w-0">
         <div class="widescreen-chat-container">
-          {/* Left menu drawer — same overlay as mobile */}
-          <ThreadDrawer
-            open={mobileDrawerOpen()}
-            onClose={() => setMobileDrawerOpen(false)}
-          />
+          <aside
+            class={cn(
+              "widescreen-left-sidebar",
+              leftSidebarCompact() && "widescreen-left-sidebar-compact"
+            )}
+            aria-label="Ditto navigation"
+          >
+            <MenuPanelContent
+              onClose={() => undefined}
+              persistent
+              compact={leftSidebarCompact()}
+              onToggleCompact={() => setLeftSidebarCompact((value) => !value)}
+            />
+          </aside>
 
           <main id="main-content" class="widescreen-chat-content">
             {props.topBar}

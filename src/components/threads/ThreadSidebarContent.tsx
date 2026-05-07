@@ -15,6 +15,8 @@ interface ThreadSidebarContentProps {
   onClose?: () => void
   /** Client-side filter on agent titles */
   searchFilter?: string
+  compact?: boolean
+  persistent?: boolean
 }
 
 export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
@@ -57,7 +59,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     setEditingSession(null)
     focusMenuTrigger()
     modal.createOpenHandler(ModalId.newThread)()
-    props.onClose?.()
+    if (!props.persistent) props.onClose?.()
   }
 
   const handleSwitch = (sessionId: string | null) => {
@@ -67,7 +69,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
       entry: "sidebar",
     })
     setActiveThreadId(sessionId)
-    props.onClose?.()
+    if (!props.persistent) props.onClose?.()
   }
 
   const handleEdit = (session: Session) => {
@@ -98,31 +100,48 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   }
 
   return (
-    <div class="flex flex-col h-full">
+    <div class={cn("flex flex-col h-full", props.compact && "items-center")}>
       {/* Header */}
-      <div class="flex items-center justify-between px-3 py-2 border-b border-border">
-        <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-          Agents
-        </span>
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-6 w-6"
-          onClick={handleNewThread}
-          aria-label="New agent"
-        >
-          <Plus class="h-4 w-4" />
-        </Button>
-      </div>
+      <Show
+        when={!props.compact}
+        fallback={
+          <div class="flex h-9 w-full items-center justify-center border-b border-border">
+            <Bot class="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          </div>
+        }
+      >
+        <div class="flex items-center justify-between px-3 py-2 border-b border-border">
+          <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+            Agents
+          </span>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-6 w-6"
+            onClick={handleNewThread}
+            aria-label="New agent"
+          >
+            <Plus class="h-4 w-4" />
+          </Button>
+        </div>
+      </Show>
 
       {/* Agent list - scrollable */}
-      <div class="flex-1 overflow-y-auto py-1">
+      <div
+        class={cn(
+          "flex-1 overflow-y-auto py-1",
+          props.compact ? "w-full px-2" : "w-full"
+        )}
+      >
         {/* Main Agent — hidden when searching */}
         <Show when={!props.searchFilter?.trim()}>
           <div
             class={cn(
-              "group relative flex items-center gap-2 px-3 py-2.5 cursor-pointer transition-colors rounded-md mx-1",
+              "group relative flex items-center cursor-pointer transition-colors rounded-md",
               "hover:bg-muted/60",
+              props.compact
+                ? "mx-auto h-10 w-10 justify-center px-0 py-0"
+                : "mx-1 gap-2 px-3 py-2.5",
               activeThreadId() === null && "bg-muted ring-1 ring-border"
             )}
             onClick={() => handleSwitch(null)}
@@ -130,6 +149,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             tabIndex={0}
             onKeyDown={(e) => e.key === "Enter" && handleSwitch(null)}
             aria-current={activeThreadId() === null ? "true" : undefined}
+            aria-label="Main Agent"
           >
             <Home
               class={cn(
@@ -137,17 +157,21 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                 activeThreadId() === null && "text-primary"
               )}
             />
-            <div class="flex-1 min-w-0">
-              <div
-                class={cn(
-                  "text-sm",
-                  activeThreadId() === null && "font-medium text-foreground"
-                )}
-              >
-                Main Agent
+            <Show when={!props.compact}>
+              <div class="flex-1 min-w-0">
+                <div
+                  class={cn(
+                    "text-sm",
+                    activeThreadId() === null && "font-medium text-foreground"
+                  )}
+                >
+                  Main Agent
+                </div>
+                <div class="text-xs text-muted-foreground">
+                  All conversations
+                </div>
               </div>
-              <div class="text-xs text-muted-foreground">All conversations</div>
-            </div>
+            </Show>
           </div>
 
           {/* Separator — only when there are chat agents to separate from
@@ -219,6 +243,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               <ThreadItem
                 session={session}
                 isActive={activeThreadId() === session.id}
+                compact={props.compact}
                 onSwitch={() => handleSwitch(session.id)}
                 onEdit={() => handleEdit(session)}
                 onDelete={() => handleDelete(session)}
@@ -245,6 +270,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                   session={session}
                   isActive={activeThreadId() === session.id}
                   variant="external"
+                  compact={props.compact}
                   onSwitch={() => handleSwitch(session.id)}
                   onEdit={() => handleEdit(session)}
                   onDelete={() => handleDelete(session)}
