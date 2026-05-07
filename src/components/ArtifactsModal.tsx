@@ -407,13 +407,19 @@ export const ArtifactsWorkspace: Component<{
   context?: "modal" | "sidebar"
   variant?: "workspace" | "reader"
   onOpenWorkspace?: () => void
+  agentId?: string | null
+  threadTitle?: string
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
   const { user: authUser } = useAuth()
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
-  const agentId = () => activeThreadId() ?? "main"
+  const agentId = () =>
+    props.agentId === undefined
+      ? (activeThreadId() ?? "main")
+      : (props.agentId ?? "main")
   const threadTitle = () => {
+    if (props.threadTitle) return props.threadTitle
     const activeId = activeThreadId()
     if (!activeId) return "Main Agent"
     return (
@@ -545,13 +551,19 @@ export const ArtifactsWorkspace: Component<{
     if (!artifact) return true
     return canReadArtifactContent(artifact) || isAudioArtifact(artifact)
   })
+  const selectedRead = () => {
+    if (readQuery.isPending) return null
+    const read = readQuery.data
+    if (read?.artifact.id !== selectedArtifactId()) return null
+    return read
+  }
   const selectedArtifact = createMemo(() => {
     const listArtifact = selectedArtifactFromList()
     if (listArtifact) return listArtifact
-    const read = readQuery.data
+    const read = selectedRead()
     return read?.artifact.id === selectedArtifactId() ? read.artifact : null
   })
-  const hasSelectedItem = createMemo(() => !!selectedArtifact())
+  const hasSelectedItem = createMemo(() => !!selectedArtifactId())
   const isReaderMode = () => props.variant === "reader"
   const usesSinglePaneFlow = () =>
     props.context === "sidebar" || isReaderMode() || !isWideViewport()
@@ -789,7 +801,7 @@ export const ArtifactsWorkspace: Component<{
     const selectedKey = selectedArtifactId() ?? ""
     const requestedId = selectedArtifactViewerId()
     if (requestedId) {
-      if (readQuery.data?.artifact.id === requestedId) {
+      if (selectedRead()?.artifact.id === requestedId) {
         clearArtifactViewerRequest()
         return
       }
@@ -824,7 +836,7 @@ export const ArtifactsWorkspace: Component<{
       (readQuery.isLoading ||
         readQuery.isFetching ||
         readQuery.error ||
-        readQuery.data?.artifact.id === selectedKey)
+        selectedRead()?.artifact.id === selectedKey)
     ) {
       return
     }
@@ -869,7 +881,7 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
-    const read = readQuery.data
+    const read = selectedRead()
     if (read?.artifact.id === artifact.id) {
       const nextSourceSignature = draftSignatureFor(
         read.artifact.id,
@@ -912,13 +924,6 @@ export const ArtifactsWorkspace: Component<{
       setLastSavedDraftSignature(signature)
     }
   })
-
-  const selectedRead = () => {
-    const artifact = selectedArtifact()
-    const read = readQuery.data
-    if (!artifact || read?.artifact.id !== artifact.id) return null
-    return read
-  }
 
   const currentDraftSignature = () => {
     const artifact = selectedArtifact()
@@ -1173,7 +1178,7 @@ export const ArtifactsWorkspace: Component<{
           <Input
             value={searchQuery()}
             onInput={(event) => setSearchQuery(event.currentTarget.value)}
-            placeholder="Search artifacts..."
+            placeholder="Search files..."
             class={cn(
               "h-10 pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
               "bg-muted border border-border shadow-inner",
@@ -1355,14 +1360,14 @@ export const ArtifactsWorkspace: Component<{
                     }}
                   >
                     <ArrowLeft class="h-4 w-4" />
-                    Artifacts
+                    Files
                   </Button>
                 </Show>
                 <SplitSquareHorizontal class="h-10 w-10 text-muted-foreground/50" />
                 <p class="text-sm font-medium">Select a saved item</p>
                 <p class="max-w-sm text-xs text-muted-foreground">
-                  Artifacts and bookmarks live together here so search can span
-                  generated files, attachments, and saved exchanges.
+                  Files and bookmarks live together here so search can span
+                  generated documents, attachments, and saved exchanges.
                 </p>
               </div>
             }
@@ -1801,7 +1806,7 @@ const ArtifactsModal: Component = () => {
   return (
     <Modal
       id={ModalId.artifacts}
-      title="Artifacts"
+      title="Files"
       icon={<Briefcase class="h-5 w-5 text-primary" />}
       headerRightContent={headerRight}
       initialSize={{ width: 1120, height: 760 }}

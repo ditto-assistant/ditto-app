@@ -284,7 +284,7 @@ const ExternalMemoryCard: Component<ExternalMemoryCardProps> = (props) => {
           fallback={
             <span class="inline-flex items-center gap-1 text-[10px] text-amber-500">
               <Network class="h-3 w-3" />
-              Pending KG
+              Pending index
             </span>
           }
         >

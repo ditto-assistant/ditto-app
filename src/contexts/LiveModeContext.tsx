@@ -29,6 +29,24 @@ interface Transcript {
   timestamp: number
 }
 
+export const MIN_SUMMARIZABLE_LIVE_SESSION_MS = 10_000
+export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
+
+export function shouldPollForLiveSessionSummary(
+  transcripts: Transcript[],
+  sessionDurationMs: number
+) {
+  const transcriptChars = transcripts.reduce(
+    (total, transcript) => total + transcript.text.trim().length,
+    0
+  )
+
+  return (
+    sessionDurationMs >= MIN_SUMMARIZABLE_LIVE_SESSION_MS &&
+    transcriptChars >= MIN_SUMMARIZABLE_TRANSCRIPT_CHARS
+  )
+}
+
 interface ToolCallInfo {
   id: string
   name: string
@@ -96,6 +114,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
+  let sessionStartedAt = 0
 
   // Track last audio received time to detect silence after tool responses
   let lastAudioTime = 0
@@ -243,6 +262,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
     setState("connecting")
     setIsActive(true)
+    sessionStartedAt = Date.now()
     setTranscripts([])
     setActiveToolCall(null)
 
@@ -355,6 +375,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function startSummaryPolling() {
+    clearSummarizing()
     setIsSummarizing(true)
     // Poll every 2.5s — invalidate cache so the query refetches
     summaryPollTimer = setInterval(() => {
@@ -367,13 +388,25 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function cleanupSession() {
+    const sessionDurationMs = sessionStartedAt
+      ? Date.now() - sessionStartedAt
+      : 0
+    const shouldPollForSummary = shouldPollForLiveSessionSummary(
+      transcripts(),
+      sessionDurationMs
+    )
+
     // Refresh chat feed so persisted realtime turns appear after the session
     // ends — covers ws close, error, balance-depleted, and manual stop paths.
     // The session_ended handler also calls this directly; invalidateQueries is
     // idempotent within React Query's bookkeeping so duplicate calls are safe.
     if (isActive()) {
       invalidateConversationHistory()
-      startSummaryPolling()
+      if (shouldPollForSummary) {
+        startSummaryPolling()
+      } else {
+        clearSummarizing()
+      }
     }
     resetSilenceTimer()
     if (speakingEndTimer) clearTimeout(speakingEndTimer)
@@ -405,6 +438,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setState("idle")
     setIsActive(false)
     setActiveToolCall(null)
+    sessionStartedAt = 0
   }
 
   function sendText(text: string) {

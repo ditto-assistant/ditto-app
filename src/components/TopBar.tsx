@@ -1,15 +1,11 @@
 import {
   ArrowLeft,
-  Brain,
   Briefcase,
   ChevronLeft,
   ChevronRight,
   LucideIcon,
   Menu,
   Pencil,
-  Search,
-  Settings as SettingsIcon,
-  UserCheck,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
@@ -22,35 +18,32 @@ import {
 } from "@/components/ui/tooltip"
 import {
   isHomeVisible,
-  requestHome,
-  setRequestedDashboardView,
+  mainSurface,
+  requestMainAgent,
+  requestNewChat,
+  requestSettings,
 } from "@/hooks/useHomeScreen"
+import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
-import { getPlatformInfo } from "@/lib/platform"
-import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
-
-const { modKey } = getPlatformInfo()
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
-  const { sidebarOpen, setSidebarOpen } = useMemoryNetwork()
   const { setMobileDrawerOpen } = useSettingsSidebar()
   const modal = useModal()
+  const { streamingAssistant } = useConversationHistory()
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
     useThreads()
   const [searchOpen, setSearchOpen] = createSignal(false)
   const [searchAnchorRef, setSearchAnchorRef] = createSignal<
     HTMLElement | undefined
   >(undefined)
-  let searchButtonRef: HTMLButtonElement | undefined
 
   const activeSession = createMemo(() => {
     const id = activeThreadId()
@@ -58,12 +51,13 @@ const TopBar: Component = () => {
     return sessions().find((s) => s.id === id) ?? null
   })
   const activeThreadName = () => activeSession()?.title || "Agent"
-  const isMobileHome = createMemo(
-    () => !isWidescreen() && isHomeVisible() && !activeThreadId()
-  )
+  const navigationLocked = createMemo(() => !!streamingAssistant())
+  const streamLockReason = "Wait for the current response to finish"
 
   const handleBackToMain = () => {
+    if (navigationLocked() && activeThreadId() !== null) return
     track("threads", { action: "switch", context: "main", entry: "topbar" })
+    requestMainAgent()
     setActiveThreadId(null)
   }
 
@@ -73,37 +67,6 @@ const TopBar: Component = () => {
     track("threads", { action: "open_edit", entry: "topbar" })
     setEditingSession(session)
     modal.createOpenHandler(ModalIdEnum.newThread)()
-  }
-
-  const handleArtifactsClick = () => {
-    track("artifacts", { action: "view", entry: "topbar" })
-    modal.createOpenHandler(ModalIdEnum.artifacts, "artifacts")()
-  }
-
-  // Brain button handler: toggle sidebar on widescreen, open modal on mobile/tablet
-  const handleBrainClick = () => {
-    if (isWidescreen()) {
-      if (!sidebarOpen()) {
-        track("memory_graph", { action: "view", entry: "nav" })
-      }
-      withScrollPreservation(() => setSidebarOpen(!sidebarOpen()))
-    } else {
-      track("memory_graph", { action: "view", entry: "nav" })
-      setRequestedDashboardView("home")
-      modal.createOpenHandler(ModalIdEnum.memories)()
-    }
-  }
-
-  const handlePersonalityClick = () => {
-    track("personality_dashboard", { action: "view", entry: "topbar" })
-    modal.createOpenHandler(ModalIdEnum.personalityAssessments)()
-  }
-
-  // Search button handler: open quick search modal
-  const handleSearchClick = () => {
-    track("search", { action: "view", entry: "nav" })
-    setSearchAnchorRef(searchButtonRef)
-    setSearchOpen(true)
   }
 
   // Global keyboard shortcuts via TanStack Hotkeys.
@@ -131,7 +94,13 @@ const TopBar: Component = () => {
   createHotkey(
     "Mod+,",
     () => {
+      if (navigationLocked() && mainSurface() !== "settings") return
       track("settings", { action: "view", entry: "keyboard_shortcut" })
+      if (isWidescreen()) {
+        setActiveThreadId(null, { invalidateConversations: false })
+        requestSettings()
+        return
+      }
       modal.createOpenHandler(ModalIdEnum.settings)()
     },
     { ignoreInputs: false }
@@ -139,9 +108,11 @@ const TopBar: Component = () => {
   createHotkey(
     "Alt+N",
     () => {
-      track("threads", { action: "open_create", entry: "keyboard_shortcut" })
+      if (navigationLocked() && mainSurface() !== "new-chat") return
+      track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
       setEditingSession(null)
-      modal.createOpenHandler(ModalIdEnum.newThread)()
+      setActiveThreadId(null)
+      requestNewChat()
     },
     { ignoreInputs: false }
   )
@@ -156,8 +127,8 @@ const TopBar: Component = () => {
     <header
       role="banner"
       class={cn(
-        "top-bar w-full border-b border-border",
-        "px-4 h-[var(--header-height)] flex items-center relative z-10"
+        "top-bar w-full",
+        "px-3 h-[var(--header-height)] flex items-center relative z-10"
       )}
       style={{
         background: "var(--header-background, var(--background))",
@@ -169,23 +140,13 @@ const TopBar: Component = () => {
       >
         {/* Left side - Menu + New Chat (New Chat hidden on narrow screens) */}
         <TopBarButtonGroup>
-          <TopBarIconButton
-            icon={Menu}
-            tooltip="Open menu"
-            onClick={handleSettingsClick}
-            ariaLabel="Open menu"
-            data-modal-return-focus-default="true"
-            iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-          />
-          <Show when={isWidescreen()}>
+          <Show when={!isWidescreen()}>
             <TopBarIconButton
-              icon={SettingsIcon}
-              tooltip="Settings (Mod+,)"
-              onClick={() => {
-                track("settings", { action: "view", entry: "topbar" })
-                modal.createOpenHandler(ModalIdEnum.settings)()
-              }}
-              ariaLabel="Open settings"
+              icon={Menu}
+              tooltip="Open menu"
+              onClick={handleSettingsClick}
+              ariaLabel="Open menu"
+              data-modal-return-focus-default="true"
               iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
             />
           </Show>
@@ -194,32 +155,51 @@ const TopBar: Component = () => {
         {/* Center - Brand / agent indicator */}
         <div class="flex-1 flex items-center justify-center min-w-0 px-4">
           <Show
-            when={activeSession()}
+            when={mainSurface() === "chat" && activeSession()}
             fallback={
               <Show
                 when={isHomeVisible() && !activeThreadId()}
                 fallback={
-                  <div class="relative inline-flex items-center">
-                    {/* Back to home — absolute, anchored to the badge */}
-                    <button
-                      onClick={() => requestHome()}
-                      class="absolute right-[calc(100%+0.5rem)] p-1.5 rounded-full hover:bg-muted transition-colors"
-                      aria-label="Back to home"
-                      title="Home"
-                    >
-                      <ArrowLeft class="h-3.5 w-3.5 text-primary" />
-                    </button>
-                    <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-card border border-border shadow-sm shadow-paper">
-                      <img
-                        src="/assets/originals/paperditto.svg"
-                        alt="Ditto logo"
-                        class="h-5 w-5"
-                      />
+                  <Show
+                    when={mainSurface() === "chat"}
+                    fallback={<span class="hidden" />}
+                  >
+                    <div class="relative inline-flex items-center">
+                      {/* Back to home — absolute, anchored to the badge */}
+                      <Show when={!isWidescreen()}>
+                        <button
+                          onClick={() => {
+                            if (
+                              navigationLocked() &&
+                              mainSurface() !== "new-chat"
+                            )
+                              return
+                            requestNewChat()
+                          }}
+                          disabled={
+                            navigationLocked() && mainSurface() !== "new-chat"
+                          }
+                          class={cn(
+                            "absolute right-[calc(100%+0.5rem)] p-1.5 rounded-full transition-colors",
+                            navigationLocked() && mainSurface() !== "new-chat"
+                              ? "cursor-not-allowed opacity-45 grayscale"
+                              : "hover:bg-muted"
+                          )}
+                          aria-label="New chat"
+                          title={
+                            navigationLocked() && mainSurface() !== "new-chat"
+                              ? streamLockReason
+                              : "New chat"
+                          }
+                        >
+                          <ArrowLeft class="h-3.5 w-3.5 text-primary" />
+                        </button>
+                      </Show>
                       <span class="text-sm font-medium text-foreground">
                         Main Agent
                       </span>
                     </div>
-                  </div>
+                  </Show>
                 }
               >
                 {/* Empty center when home screen is showing (no agent title) */}
@@ -236,7 +216,13 @@ const TopBar: Component = () => {
                     size="icon"
                     class="h-7 w-7 rounded-full"
                     onClick={handleBackToMain}
+                    disabled={navigationLocked() && activeThreadId() !== null}
                     aria-label="Back to main agent"
+                    title={
+                      navigationLocked() && activeThreadId() !== null
+                        ? streamLockReason
+                        : "Back to main agent"
+                    }
                   >
                     <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                   </Button>
@@ -246,13 +232,8 @@ const TopBar: Component = () => {
                 </TooltipContent>
               </Tooltip>
               {/* Agent badge */}
-              <div class="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-construction-blue-light border border-construction-blue/30 shadow-sm shadow-paper">
-                <img
-                  src="/assets/originals/paperditto.svg"
-                  alt=""
-                  class="h-5 w-5"
-                />
-                <span class="text-sm font-bold text-construction-blue truncate max-w-[120px] sm:max-w-[200px]">
+              <div class="min-w-0 px-1">
+                <span class="block text-sm font-semibold text-foreground truncate max-w-[120px] sm:max-w-[200px]">
                   {activeThreadName()}
                 </span>
               </div>
@@ -275,76 +256,27 @@ const TopBar: Component = () => {
           </Show>
         </div>
 
-        {/* Right - mobile home exposes only the two global context surfaces. */}
+        {/* Right - desktop files previewer lives as a secondary opener. */}
         <TopBarButtonGroup>
           <Show
-            when={isMobileHome()}
-            fallback={
-              <>
-                <Show when={isWidescreen() === false}>
-                  <TopBarIconButton
-                    icon={Briefcase}
-                    tooltip="Artifacts"
-                    onClick={handleArtifactsClick}
-                    ariaLabel="Open artifacts"
-                    iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-                  />
-                </Show>
-                <TopBarIconButton
-                  icon={Search}
-                  tooltip={`Search (${modKey}K)`}
-                  onClick={handleSearchClick}
-                  ariaLabel="Search memories"
-                  buttonRef={(el) => {
-                    searchButtonRef = el
-                  }}
-                  iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-                />
-              </>
-            }
+            when={isWidescreen()}
+            fallback={<span aria-hidden="true" class="h-8 w-8" />}
           >
             <TopBarIconButton
               icon={Briefcase}
-              tooltip="Artifacts"
-              onClick={handleArtifactsClick}
-              ariaLabel="Open artifacts"
-              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-            />
-            <TopBarIconButton
-              icon={Brain}
-              tooltip="Memories"
-              onClick={handleBrainClick}
-              ariaLabel="Open memories dashboard"
-              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-            />
-            <TopBarIconButton
-              icon={UserCheck}
-              tooltip="Personality"
-              onClick={handlePersonalityClick}
-              ariaLabel="Open personality"
-              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-            />
-          </Show>
-          {/* Brain button - widescreen only, with chevron indicator to show it controls sidebar */}
-          <Show when={isWidescreen()}>
-            <TopBarIconButton
-              icon={Brain}
-              tooltip={sidebarOpen() ? "Close Memories" : "Open Memories"}
-              onClick={handleBrainClick}
-              ariaLabel={
-                sidebarOpen()
-                  ? "Close memories sidebar"
-                  : "Open memories sidebar"
-              }
-              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-              showChevron={sidebarOpen() ? "left" : "right"}
+              tooltip="Open files preview"
+              ariaLabel="Open files preview"
+              modalId={ModalIdEnum.artifacts}
+              initialTabId="artifacts"
+              iconClass="h-[18px] w-[18px] text-muted-foreground group-hover:text-foreground transition-colors"
+              customClass="rounded-md shadow-none"
             />
           </Show>
         </TopBarButtonGroup>
       </nav>
 
-      {/* Quick Search Modal — Portal to body so it's not clipped by header */}
-      <Portal>
+      {/* Quick Search Modal — Portal to modal root so it is not clipped by header */}
+      <Portal mount={document.getElementById("modal-root") ?? document.body}>
         <QuickSearch
           isOpen={searchOpen()}
           onClose={() => setSearchOpen(false)}
@@ -400,13 +332,12 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
             props["data-modal-return-focus-default"]
           }
           class={cn(
-            "h-10 p-0 border-none ring-1 ring-border shadow-sm shadow-paper",
-            "hover:scale-110 hover:ring-primary hover:shadow-md hover:shadow-md",
-            "bg-card hover:bg-card/95 focus:bg-card/95 transition-all group",
+            "h-8 p-0 border-none shadow-none",
+            "bg-transparent hover:bg-muted/60 focus:bg-muted/60 transition-colors group",
             // Widescreen sidebar toggle: wider button with chevron
             props.showChevron
-              ? "w-14 rounded-l-full rounded-r-lg gap-0.5"
-              : "w-10 rounded-full",
+              ? "h-8 w-12 rounded-l-full rounded-r-lg gap-0.5"
+              : "h-8 w-8 rounded-md",
             props.customClass
           )}
         >
