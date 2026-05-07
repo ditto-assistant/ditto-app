@@ -8,7 +8,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { requestMainAgent, setMainSurface } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  requestMainAgent,
+  setMainSurface,
+} from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -36,6 +40,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const { showConfirmationDialog } = useConfirmationDialog()
   const modal = useModal()
   const navigationLocked = createMemo(() => !!streamingAssistant())
+  const chatSurfaceIsSelected = createMemo(() => mainSurface() === "chat")
   const isSwitchDisabled = (sessionId: string | null) =>
     navigationLocked() && activeThreadId() !== sessionId
 
@@ -156,7 +161,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               props.compact
                 ? "mx-auto h-10 w-10 justify-center px-0 py-0"
                 : "mx-1 gap-2 px-3 py-2.5",
-              activeThreadId() === null && "bg-muted ring-1 ring-border",
+              chatSurfaceIsSelected() &&
+                activeThreadId() === null &&
+                "bg-muted ring-1 ring-border",
               isSwitchDisabled(null) &&
                 "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
             )}
@@ -164,7 +171,11 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             role="button"
             tabIndex={isSwitchDisabled(null) ? -1 : 0}
             onKeyDown={(e) => e.key === "Enter" && handleSwitch(null)}
-            aria-current={activeThreadId() === null ? "true" : undefined}
+            aria-current={
+              chatSurfaceIsSelected() && activeThreadId() === null
+                ? "true"
+                : undefined
+            }
             aria-disabled={isSwitchDisabled(null) ? "true" : undefined}
             aria-label="Main Agent"
           >
@@ -172,7 +183,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               class={cn(
                 props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
                 "flex-shrink-0 text-muted-foreground",
-                activeThreadId() === null && "text-primary"
+                chatSurfaceIsSelected() &&
+                  activeThreadId() === null &&
+                  "text-primary"
               )}
             />
             <Show when={!props.compact}>
@@ -275,7 +288,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             {(session) => (
               <ThreadItem
                 session={session}
-                isActive={activeThreadId() === session.id}
+                isActive={
+                  chatSurfaceIsSelected() && activeThreadId() === session.id
+                }
                 compact={props.compact}
                 disabled={isSwitchDisabled(session.id)}
                 onSwitch={() => handleSwitch(session.id)}
@@ -315,7 +330,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               {(session) => (
                 <ThreadItem
                   session={session}
-                  isActive={activeThreadId() === session.id}
+                  isActive={
+                    chatSurfaceIsSelected() && activeThreadId() === session.id
+                  }
                   variant="external"
                   compact={props.compact}
                   disabled={isSwitchDisabled(session.id)}

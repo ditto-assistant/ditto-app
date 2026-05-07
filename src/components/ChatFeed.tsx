@@ -65,7 +65,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
-  const { activeThreadId, setActiveThreadId, sessions } = useThreads()
+  const { activeThreadId, sessions } = useThreads()
   let pendingMessageScrollRun = 0
 
   // Track thread switches to show loading skeleton instead of stale messages.
@@ -271,9 +271,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
         <Match when={showFiles()}>
           <FilesSurface
-            activeThreadId={activeThreadId()}
+            initialWorkspaceId={activeThreadId()}
             sessions={sessions()}
-            onSelectWorkspace={(threadId) => setActiveThreadId(threadId)}
           />
         </Match>
 
@@ -389,10 +388,13 @@ const DashboardSurface: Component = () => {
 }
 
 const FilesSurface: Component<{
-  activeThreadId: string | null
+  initialWorkspaceId: string | null
   sessions: Session[]
-  onSelectWorkspace: (threadId: string | null) => void
 }> = (props) => {
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = createSignal<
+    string | null
+  >(props.initialWorkspaceId)
+
   const workspaceName = (threadId: string | null) => {
     if (!threadId) return "Main Agent"
     return (
@@ -426,22 +428,27 @@ const FilesSurface: Component<{
         >
           <WorkspaceButton
             label="Main Agent"
-            selected={props.activeThreadId === null}
-            onClick={() => props.onSelectWorkspace(null)}
+            selected={selectedWorkspaceId() === null}
+            onClick={() => setSelectedWorkspaceId(null)}
           />
           <For each={props.sessions}>
             {(session) => (
               <WorkspaceButton
                 label={workspaceName(session.id)}
-                selected={props.activeThreadId === session.id}
-                onClick={() => props.onSelectWorkspace(session.id)}
+                selected={selectedWorkspaceId() === session.id}
+                onClick={() => setSelectedWorkspaceId(session.id)}
               />
             )}
           </For>
         </div>
       </div>
       <div class="main-surface-body">
-        <ArtifactsWorkspace context="modal" variant="workspace" />
+        <ArtifactsWorkspace
+          context="modal"
+          variant="workspace"
+          agentId={selectedWorkspaceId()}
+          threadTitle={workspaceName(selectedWorkspaceId())}
+        />
       </div>
     </section>
   )

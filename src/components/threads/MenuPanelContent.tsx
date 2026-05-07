@@ -38,6 +38,7 @@ import {
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
@@ -57,6 +58,7 @@ interface SidebarAction {
   label: string
   icon: LucideIcon
   onClick: () => void
+  selected?: boolean
   disabled?: boolean
   disabledReason?: string
 }
@@ -72,6 +74,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const { user, signOut } = useAuth()
   const userQuery = useUser()
   const { streamingAssistant } = useConversationHistory()
+  const { setSidebarOpen } = createMemoryNetwork({ optional: true })
   const { setLeftSidebarOpen } = useSettingsSidebar()
   const { setActiveThreadId } = useThreads()
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
@@ -106,6 +109,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const handleSettings = () => {
     if (isSurfaceSwitchDisabled("settings")) return
     track("settings", { action: "view", entry: "drawer" })
+    setActiveThreadId(null, { invalidateConversations: false })
     requestSettings()
     if (!props.persistent) props.onClose()
   }
@@ -145,6 +149,8 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const openArtifacts = () => {
     if (isSurfaceSwitchDisabled("files")) return
     track("artifacts", { action: "view", entry: "sidebar_nav" })
+    setActiveThreadId(null, { invalidateConversations: false })
+    setSidebarOpen(false)
     requestFiles()
     if (!props.persistent) props.onClose()
   }
@@ -152,6 +158,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const openDashboard = () => {
     if (isSurfaceSwitchDisabled("dashboard")) return
     track("dashboard", { action: "view", entry: "sidebar_nav" })
+    setActiveThreadId(null, { invalidateConversations: false })
     requestDashboard()
     if (!props.persistent) props.onClose()
   }
@@ -161,6 +168,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       label: "New chat",
       icon: SquarePen,
       onClick: openNewChat,
+      selected: mainSurface() === "new-chat",
       disabled: isSurfaceSwitchDisabled("new-chat"),
       disabledReason: streamLockReason,
     },
@@ -168,6 +176,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       label: "Dashboard",
       icon: Brain,
       onClick: openDashboard,
+      selected: mainSurface() === "dashboard",
       disabled: isSurfaceSwitchDisabled("dashboard"),
       disabledReason: streamLockReason,
     },
@@ -175,6 +184,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       label: "Files",
       icon: Briefcase,
       onClick: openArtifacts,
+      selected: mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
       disabledReason: streamLockReason,
     },
@@ -200,7 +210,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       <Show when={props.compact || !props.persistent}>
         <div
           class={cn(
-            "w-full border-b border-border/50 shrink-0",
+            "w-full border-b border-border shrink-0",
             props.compact
               ? "grid h-[var(--header-height)] place-items-center"
               : "flex h-11 items-center justify-end px-2"
@@ -355,6 +365,7 @@ interface SidebarIconButtonProps {
   label: string
   onClick: () => void
   buttonRef?: (el: HTMLButtonElement) => void
+  selected?: boolean
   disabled?: boolean
   disabledReason?: string
 }
@@ -455,7 +466,9 @@ function DefaultSidebarNav(props: {
           "shrink-0",
           props.compact
             ? "grid h-11 w-full place-items-center"
-            : "border-b border-border flex items-center gap-2 px-3 py-2"
+            : props.persistent
+              ? "flex h-[var(--header-height)] items-center gap-2 border-b border-border px-3 py-0"
+              : "border-b border-border flex items-center gap-2 px-3 py-2"
         )}
       >
         <Show
@@ -466,7 +479,8 @@ function DefaultSidebarNav(props: {
               type="button"
               onClick={props.onOpenQuickSearch}
               class={cn(
-                "w-full flex items-center gap-2 pl-3 pr-3 py-2 rounded-lg text-sm text-muted-foreground font-medium",
+                "w-full flex items-center gap-2 pl-3 pr-3 rounded-lg text-sm text-muted-foreground font-medium",
+                props.persistent ? "h-12" : "py-2",
                 "bg-muted border border-border shadow-inner hover:text-foreground hover:border-primary/50",
                 "focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary",
                 "transition-colors"
@@ -516,12 +530,20 @@ function DefaultSidebarNav(props: {
                   title={action.disabled ? action.disabledReason : action.label}
                   class={cn(
                     "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+                    action.selected &&
+                      "bg-muted text-foreground ring-1 ring-primary/50",
                     action.disabled
                       ? "cursor-not-allowed opacity-45 grayscale"
                       : "hover:bg-muted hover:text-foreground"
                   )}
+                  aria-current={action.selected ? "page" : undefined}
                 >
-                  <action.icon class="h-4 w-4 shrink-0 text-primary/80" />
+                  <action.icon
+                    class={cn(
+                      "h-4 w-4 shrink-0 text-primary/80",
+                      action.selected && "text-primary"
+                    )}
+                  />
                   <span class="truncate">{action.label}</span>
                 </button>
               }
@@ -530,6 +552,7 @@ function DefaultSidebarNav(props: {
                 icon={action.icon}
                 label={action.label}
                 onClick={action.onClick}
+                selected={action.selected}
                 disabled={action.disabled}
                 disabledReason={action.disabledReason}
               />
@@ -563,13 +586,20 @@ function SidebarIconButton(props: SidebarIconButtonProps) {
           title={props.disabled ? props.disabledReason : props.label}
           class={cn(
             "mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+            props.selected && "bg-muted text-foreground ring-1 ring-primary/50",
             props.disabled
               ? "cursor-not-allowed opacity-45 grayscale"
               : "hover:bg-muted hover:text-foreground"
           )}
           aria-label={props.label}
+          aria-current={props.selected ? "page" : undefined}
         >
-          <props.icon class="h-[18px] w-[18px] text-primary/85" />
+          <props.icon
+            class={cn(
+              "h-[18px] w-[18px] text-primary/85",
+              props.selected && "text-primary"
+            )}
+          />
         </button>
       </TooltipTrigger>
       <TooltipContent side="right">{props.label}</TooltipContent>

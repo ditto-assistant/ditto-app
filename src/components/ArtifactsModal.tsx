@@ -407,13 +407,19 @@ export const ArtifactsWorkspace: Component<{
   context?: "modal" | "sidebar"
   variant?: "workspace" | "reader"
   onOpenWorkspace?: () => void
+  agentId?: string | null
+  threadTitle?: string
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
   const { user: authUser } = useAuth()
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
-  const agentId = () => activeThreadId() ?? "main"
+  const agentId = () =>
+    props.agentId === undefined
+      ? (activeThreadId() ?? "main")
+      : (props.agentId ?? "main")
   const threadTitle = () => {
+    if (props.threadTitle) return props.threadTitle
     const activeId = activeThreadId()
     if (!activeId) return "Main Agent"
     return (
