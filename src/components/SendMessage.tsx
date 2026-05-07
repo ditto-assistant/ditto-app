@@ -862,6 +862,7 @@ export default function SendMessage(props: SendMessageProps) {
       // Immediately reset waiting state when prompt completes
       setIsLocalStreamActive(false)
       setIsWaitingForResponse(false)
+      scheduleTextareaFocus()
       setRollbackData(null)
 
       // Refetch user to update balance display after token spend
@@ -1299,6 +1300,11 @@ export default function SendMessage(props: SendMessageProps) {
     e.preventDefault()
     e.stopPropagation()
     handleClearImage(idx)
+  }
+
+  const handleSendPointerDown = (event: PointerEvent) => {
+    event.preventDefault()
+    vibrateLight()
   }
 
   // Memoize expensive class computation
@@ -1766,7 +1772,7 @@ export default function SendMessage(props: SendMessageProps) {
                                     : "Send message"
                               }
                               class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                              onPointerDown={vibrateLight}
+                              onPointerDown={handleSendPointerDown}
                             >
                               <SendHorizonal class="h-5 w-5" />
                             </Button>
