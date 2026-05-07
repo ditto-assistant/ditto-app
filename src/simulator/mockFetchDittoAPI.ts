@@ -17,6 +17,12 @@ import {
 } from "@/types/errors"
 import { fetchWithDittoHeaders } from "./mockFetch"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import {
+  listSimulatorConversations,
+  listSimulatorSessions,
+  makeSimulatorMemory,
+  simulatorTimestamp,
+} from "./mockChatState"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -56,7 +62,6 @@ type SimulatorResponse =
   | { handled: true; status: number; body?: unknown }
   | { handled: false }
 
-const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
 const simulatorArtifactContent = `# Simulator Artifact QA
 
 This markdown file exists so the local simulator can exercise the artifacts workspace without a backend service.
@@ -306,21 +311,6 @@ const simulatorMemoryForSourcePairID = (sourcePairID: string) => ({
         "Here is a simulator artifact. Use the Source button to open this originating memory.",
     },
   ],
-})
-
-const makeSimulatorMemory = (
-  id: string,
-  prompt: string,
-  response: string,
-  timestamp = simulatorTimestamp
-) => ({
-  id,
-  score: 1,
-  timestamp,
-  vector_distance: 0.82,
-  depth: 0,
-  input: [{ type: "text", content: prompt }],
-  output: [{ type: "text", content: response }],
 })
 
 const simulatorTopSubjectMemories = [
@@ -633,20 +623,7 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: {
-        items: [
-          {
-            id: "main",
-            type: "chat",
-            title: "Main Agent",
-            status: "active",
-            metadata: null,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-          },
-        ],
-        nextCursor: "",
-      },
+      body: listSimulatorSessions(),
     }
   }
 
@@ -659,10 +636,12 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v2\/users\/[^/]+\/conversations(?:\?|$)/.test(path)) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const sessionId = params.get("session_id") || "main"
     return {
       handled: true,
       status: 200,
-      body: { items: [], nextCursor: "" },
+      body: listSimulatorConversations(sessionId, params),
     }
   }
 

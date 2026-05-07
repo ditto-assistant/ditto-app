@@ -7,6 +7,7 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
+import { addSimulatorConversation } from "@/simulator/mockChatState"
 import { PromptContentType } from "@/types/content"
 import { ErrorPaymentRequired, isPaymentRequiredError } from "@/types/errors"
 
@@ -142,6 +143,23 @@ export async function prompt(opts: {
   memoryStats?: string
   sessionId?: string | null
 }): Promise<string> {
+  if (import.meta.env.VITE_SIMULATOR) {
+    opts.onOpen?.()
+    const text = Array.from(
+      { length: 8 },
+      (_, index) =>
+        `Simulator response paragraph ${index + 1}: this streamed response is intentionally long enough to overflow the chat feed after creating a new thread. It gives scroll instrumentation a meaningful top, bottom, and middle state while the app switches from the empty thread screen into an optimistic user message and a finalized assistant response.`
+    ).join("\n\n")
+    const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
+    for (const chunk of chunks) {
+      await new Promise((resolve) => setTimeout(resolve, 45))
+      opts.textCallback?.(chunk)
+    }
+    const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
+    opts.onPairID?.(memory.id)
+    return text
+  }
+
   const timezoneOffset = getUserTimezoneOffset()
 
   // Use array for efficient string building instead of concatenation
