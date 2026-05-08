@@ -3,6 +3,7 @@ import { createMemo, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { type DittoLinkKind, parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import "./MarkdownRenderer.css"
@@ -74,11 +75,14 @@ const dittoLinkIcons: Record<DittoLinkKind, string> = {
     '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="artifact-link-icon"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></svg>',
   memory:
     '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="memory-link-icon"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+  subject:
+    '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="subject-link-icon"><circle cx="12" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><circle cx="5" cy="19" r="3"/><line x1="12" y1="8" x2="19" y2="16"/><line x1="12" y1="8" x2="5" y2="16"/></svg>',
 }
 
 const dittoLinkLabels: Record<DittoLinkKind, string> = {
   artifact: "Open artifact",
   memory: "View memory",
+  subject: "View subject",
 }
 
 const blurButtonBeforePanelOpen = (button: HTMLButtonElement) => {
@@ -107,7 +111,9 @@ const renderDittoLinkButton = ({
   const dataAttribute =
     kind === "memory"
       ? `data-pairid="${escapedId}"`
-      : `data-artifactid="${escapedId}"`
+      : kind === "subject"
+        ? `data-subjectid="${escapedId}"`
+        : `data-artifactid="${escapedId}"`
 
   return `<button type="button" class="${className}" data-ditto-kind="${kind}" data-ditto-id="${escapedId}"${escapedAgent} ${dataAttribute}${escapedTitle} aria-label="${dittoLinkLabels[kind]}: ${accessibleText}">${dittoLinkIcons[kind]}${renderedText}</button>`
 }
@@ -187,9 +193,10 @@ interface MarkdownRendererProps {
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const cssClass = () => props.class || props.className || ""
 
-  // Use the shared viewer hooks for handling memory links
+  // Use the shared viewer hooks for handling memory and subject links
   const { viewArtifact } = useArtifactViewer()
   const { viewMemory } = useMemoryViewer()
+  const { viewSubjectById } = useSubjectViewer()
 
   // Use createMemo for reactive markdown parsing
   const htmlContent = createMemo(() => {
@@ -217,6 +224,26 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
         viewArtifact(artifactID)
       } finally {
         artifactButton.classList.remove("loading")
+      }
+      return
+    }
+
+    // Check for subject link button
+    const subjectButton = target.closest(
+      ".subject-link-button"
+    ) as HTMLButtonElement
+    if (subjectButton && subjectButton.dataset.subjectid) {
+      e.preventDefault()
+      e.stopPropagation()
+      blurButtonBeforePanelOpen(subjectButton)
+
+      const subjectID = subjectButton.dataset.subjectid
+      subjectButton.classList.add("loading")
+
+      try {
+        await viewSubjectById(subjectID)
+      } finally {
+        subjectButton.classList.remove("loading")
       }
       return
     }

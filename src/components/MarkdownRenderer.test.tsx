@@ -14,6 +14,12 @@ vi.mock("@/hooks/useMemoryViewer", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useSubjectViewer", () => ({
+  useSubjectViewer: () => ({
+    viewSubjectById: vi.fn(),
+  }),
+}))
+
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
   triggerHaptic: vi.fn(),
@@ -53,6 +59,38 @@ describe("MarkdownRenderer link text formatting", () => {
     })
 
     expect(button.querySelector("u")?.textContent).toBe("Underlined memory")
+  })
+
+  it("renders bold and italic markup inside custom subject links", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"[**Core** *subject*](ditto://subject/subj-123)"}
+      </MarkdownRenderer>
+    ))
+
+    const button = screen.getByRole("button", {
+      name: "View subject: Core subject",
+    })
+
+    expect(button.querySelector("strong")?.textContent).toBe("Core")
+    expect(button.querySelector("em")?.textContent).toBe("subject")
+  })
+
+  it("renders nested underline markup inside custom subject links", () => {
+    const underlinedSubjectLink =
+      "[" +
+      "<u>**Bolded and Underlined Subject Link**</u>" +
+      "](ditto://subject/subj-underline)"
+
+    render(() => <MarkdownRenderer>{underlinedSubjectLink}</MarkdownRenderer>)
+
+    const button = screen.getByRole("button", {
+      name: "View subject: Bolded and Underlined Subject Link",
+    })
+
+    expect(button.querySelector("u strong")?.textContent).toBe(
+      "Bolded and Underlined Subject Link"
+    )
   })
 
   it("renders artifact links from Ditto protocol URLs", () => {

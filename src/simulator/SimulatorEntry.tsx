@@ -15,6 +15,7 @@ import { Portal } from "solid-js/web"
 import ComposeModal from "@/components/modals/ComposeModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
+import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import TokenModal from "@/components/modals/TokenModal"
@@ -82,6 +83,9 @@ const modalRegistry: ModalRegistry = {
   },
   [ModalId.memoryNodeViewer]: {
     component: () => <MemoryNodeModal />,
+  },
+  [ModalId.subjectViewer]: {
+    component: () => <SubjectModal />,
   },
   [ModalId.personalityAssessments]: {
     component: () => (

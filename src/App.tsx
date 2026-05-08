@@ -23,6 +23,7 @@ import ComposeModal from "@/components/modals/ComposeModal"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
+import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import TokenModal from "@/components/modals/TokenModal"
@@ -175,6 +176,9 @@ const modalRegistry: ModalRegistry = {
   },
   [ModalId.memoryNodeViewer]: {
     component: () => <MemoryNodeModal />,
+  },
+  [ModalId.subjectViewer]: {
+    component: () => <SubjectModal />,
   },
   [ModalId.personalityAssessments]: {
     // Personality - use LazyShow so only chunk load shows skeleton, not internal data fetches

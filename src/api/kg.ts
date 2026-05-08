@@ -3,6 +3,7 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { formatTimestamp } from "@/lib/time"
 import {
   Result,
+  Subject,
   SubjectSchema,
   SubjectSearchResult,
   SubjectSearchResultSchema,
@@ -52,6 +53,21 @@ export function getTopSubjects({
     })
     return `/api/v4/users/${userId}/kg/subjects/top?${params}`
   }, GetTopSubjectsResponseSchema)
+}
+
+/**
+ * Fetch a single subject by ID.
+ * Used by `ditto://subject/{id}` markdown links to resolve subject metadata.
+ */
+export function getSubjectById({
+  subjectId,
+}: {
+  subjectId: string
+}): Promise<Result<Subject>> {
+  return fetchDittoAPI(
+    (userId) => `/api/v4/users/${userId}/kg/subjects/${subjectId}`,
+    SubjectSchema
+  )
 }
 
 const PairSubjectSchema = z.object({
