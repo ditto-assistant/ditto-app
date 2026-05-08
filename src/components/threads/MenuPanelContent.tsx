@@ -1,6 +1,5 @@
 import {
   ArrowLeft,
-  Brain,
   Briefcase,
   LucideIcon,
   PanelLeftClose,
@@ -26,7 +25,6 @@ import {
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
-  requestDashboard,
   requestFiles,
   requestMainAgent,
   requestNewChat,
@@ -34,7 +32,7 @@ import {
   setSettingsSurfaceTab,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
-import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
+import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
@@ -65,7 +63,6 @@ const { modKey } = getPlatformInfo()
  */
 export function MenuPanelContent(props: MenuPanelContentProps) {
   const { streamingAssistant } = useConversationHistory()
-  const { setSidebarOpen } = createMemoryNetwork({ optional: true })
   const { setActiveThreadId } = useThreads()
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchAnchorRef, setQuickSearchAnchorRef] = createSignal<
@@ -114,16 +111,8 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (isSurfaceSwitchDisabled("files")) return
     track("artifacts", { action: "view", entry: "sidebar_nav" })
     setActiveThreadId(null, { invalidateConversations: false })
-    setSidebarOpen(false)
+    setRightSidebarOpen(false)
     requestFiles()
-    if (!props.persistent) props.onClose()
-  }
-
-  const openDashboard = () => {
-    if (isSurfaceSwitchDisabled("dashboard")) return
-    track("dashboard", { action: "view", entry: "sidebar_nav" })
-    setActiveThreadId(null, { invalidateConversations: false })
-    requestDashboard()
     if (!props.persistent) props.onClose()
   }
 
@@ -134,14 +123,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       onClick: openNewChat,
       selected: mainSurface() === "new-chat",
       disabled: isSurfaceSwitchDisabled("new-chat"),
-      disabledReason: streamLockReason,
-    },
-    {
-      label: "Dashboard",
-      icon: Brain,
-      onClick: openDashboard,
-      selected: mainSurface() === "dashboard",
-      disabled: isSurfaceSwitchDisabled("dashboard"),
       disabledReason: streamLockReason,
     },
     {

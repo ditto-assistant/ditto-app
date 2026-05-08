@@ -131,18 +131,15 @@ describe("MarkdownRenderer link text formatting", () => {
   it("renders triple-slash Ditto links for compatibility", () => {
     render(() => (
       <MarkdownRenderer>
-        {"[Music](ditto:///subject/subj-music-recommendation)"}
+        {"[Memory](ditto:///memory/pair-music-recommendation)"}
       </MarkdownRenderer>
     ))
 
     const button = screen.getByRole("button", {
-      name: "View subject: Music",
+      name: "View memory: Memory",
     })
 
-    expect(button).toHaveAttribute(
-      "data-subjectid",
-      "subj-music-recommendation"
-    )
+    expect(button).toHaveAttribute("data-pairid", "pair-music-recommendation")
   })
 
   it("only preserves safe inline emphasis tags in link text", () => {

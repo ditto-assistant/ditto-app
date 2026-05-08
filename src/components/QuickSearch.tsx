@@ -1,4 +1,4 @@
-import { Bot, Hash, Loader2, MessageSquare, Search, X } from "lucide-solid"
+import { Bot, Loader2, MessageSquare, Search, X } from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -13,7 +13,6 @@ import { createHotkeys } from "@tanstack/solid-hotkeys"
 import { Badge } from "@/components/ui/badge"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
-import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
@@ -22,7 +21,6 @@ import { cn } from "@/lib/utils"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
 import { getMemoryText } from "@/lib/memory-utils"
-import type { Subject } from "@/types/common"
 
 interface QuickSearchProps {
   isOpen: boolean
@@ -44,11 +42,6 @@ type QuickSearchNavigationResult =
     }
   | {
       key: string
-      type: "subject"
-      subject: Subject
-    }
-  | {
-      key: string
       type: "memory"
       memory: Memory
     }
@@ -56,7 +49,6 @@ type QuickSearchNavigationResult =
 const QuickSearch: Component<QuickSearchProps> = (props) => {
   const unifiedSearch = useUnifiedMemorySearch()
   const { focusMainInput } = useComposeContext()
-  const { viewSubject } = useSubjectViewer()
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
 
   const [inputValue, setInputValue] = createSignal("")
@@ -97,10 +89,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   const visibleThreadResults = createMemo(() => threadResults().slice(0, 6))
 
-  const visibleSubjectResults = createMemo(() =>
-    unifiedSearch.subjects.slice(0, 6)
-  )
-
   const visibleMemoryResults = createMemo(() =>
     [...unifiedSearch.memories]
       .sort(
@@ -115,11 +103,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       key: getThreadResultKey(thread),
       type: "thread" as const,
       thread,
-    })),
-    ...visibleSubjectResults().map((subject) => ({
-      key: getSubjectResultKey(subject),
-      type: "subject" as const,
-      subject,
     })),
     ...visibleMemoryResults().map((memory) => ({
       key: getMemoryResultKey(memory),
@@ -211,16 +194,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     }, 300)
   }
 
-  const handleSubjectClick = (subject: Subject) => {
-    track("quick_search", { action: "subject_click" })
-    props.onClose()
-    viewSubject({
-      id: subject.id,
-      name: subject.subjectText,
-      description: subject.description,
-    })
-  }
-
   const handleMemoryClick = (memory: Memory) => {
     track("quick_search", { action: "memory_click" })
     props.onClose()
@@ -265,11 +238,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
     if (selectedResult.type === "thread") {
       handleThreadClick(selectedResult.thread)
-      return
-    }
-
-    if (selectedResult.type === "subject") {
-      handleSubjectClick(selectedResult.subject)
       return
     }
 
@@ -353,7 +321,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <input
               ref={setInputRef}
               type="text"
-              placeholder="Search agents, memories, and subjects..."
+              placeholder="Search agents and memories..."
               value={inputValue()}
               onInput={(e) => handleInput(e.currentTarget.value)}
               class={cn(
@@ -361,7 +329,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 "placeholder:text-muted-foreground/60",
                 "focus:outline-none"
               )}
-              aria-label="Search agents, memories, and subjects"
+              aria-label="Search agents and memories"
               aria-activedescendant={
                 navigationResults()[selectedResultIndex()]?.key
               }
@@ -382,7 +350,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           <div class="max-h-[60vh] overflow-y-auto overflow-x-hidden">
             <Show when={!inputValue().trim()}>
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                Search your agents, memories, and subjects
+                Search your agents and memories
               </div>
             </Show>
 
@@ -469,60 +437,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                               class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
                             >
                               External
-                            </Badge>
-                          </Show>
-                        </button>
-                      )
-                    }}
-                  </For>
-                </div>
-              </div>
-            </Show>
-
-            {/* Subjects */}
-            <Show when={visibleSubjectResults().length > 0}>
-              <div class="px-3 pt-3 pb-1">
-                <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
-                  Subjects ({unifiedSearch.subjects.length})
-                </div>
-                <div class="space-y-0.5">
-                  <For each={visibleSubjectResults()}>
-                    {(subject) => {
-                      const resultKey = getSubjectResultKey(subject)
-                      const selected = () => isSelectedResult(resultKey)
-
-                      return (
-                        <button
-                          id={resultKey}
-                          data-quick-search-result="true"
-                          data-selected={selected() ? "true" : undefined}
-                          onClick={() => handleSubjectClick(subject)}
-                          onMouseEnter={() => selectResultByKey(resultKey)}
-                          class={cn(
-                            "flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-2",
-                            "w-full cursor-pointer border border-transparent text-left transition-all group",
-                            selected()
-                              ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
-                              : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
-                          )}
-                        >
-                          <Hash class="h-3.5 w-3.5 text-[var(--construction-blue-text)]/70 shrink-0" />
-                          <span
-                            class={cn(
-                              "text-sm truncate group-hover:text-[var(--construction-blue-text)]",
-                              selected()
-                                ? "text-[var(--construction-blue-text)] font-semibold"
-                                : "text-foreground"
-                            )}
-                          >
-                            {subject.subjectText}
-                          </span>
-                          <Show when={subject.pairCount}>
-                            <Badge
-                              variant="outline"
-                              class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
-                            >
-                              {subject.pairCount}
                             </Badge>
                           </Show>
                         </button>
@@ -625,10 +539,6 @@ function formatTimestamp(ts: string): string {
 
 function getThreadResultKey(thread: QuickSearchThreadResult) {
   return `quick-search-thread-${thread.id ?? "main"}`
-}
-
-function getSubjectResultKey(subject: Subject) {
-  return `quick-search-subject-${subject.id}`
 }
 
 function getMemoryResultKey(memory: Memory) {

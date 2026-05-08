@@ -238,8 +238,6 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       blurButtonBeforePanelOpen(subjectButton)
 
       const subjectID = subjectButton.dataset.subjectid
-
-      // Add loading state to button for visual feedback
       subjectButton.classList.add("loading")
 
       try {

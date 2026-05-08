@@ -32,11 +32,9 @@ interface ChatMessageProps {
   // Action visibility control
   hideActions?: {
     delete?: boolean
-    memories?: boolean
   }
   menuProps: {
     id: string
-    onShowMemories: () => void
   }
   // Progressive image rendering (only for partial images during streaming)
   imagePartial?: string
@@ -309,7 +307,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   return false
                 }}
                 onDelete={onDelete}
-                onShowMemories={props.menuProps.onShowMemories}
               />
             }
           >

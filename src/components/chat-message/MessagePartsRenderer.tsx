@@ -894,18 +894,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   const getQueryOpen = () =>
                     collapsedStates()[queryKey] ?? false
                   const resultCount = queryData.results?.length || 0
-                  // Detect result type: subjects have `name`, memories have `prompt`, URLs have neither
-                  const resultType = queryData.results?.[0]?.name
-                    ? "subject"
-                    : queryData.results?.[0]?.id
-                      ? "memory"
-                      : "url"
-                  const ResultIcon =
-                    resultType === "url"
-                      ? Globe
-                      : resultType === "memory"
-                        ? BookOpen
-                        : Search
+                  const resultType = queryData.results?.[0]?.id
+                    ? ("memory" as const)
+                    : ("url" as const)
+                  const ResultIcon = resultType === "url" ? Globe : BookOpen
 
                   return (
                     <Collapsible

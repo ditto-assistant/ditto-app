@@ -1,8 +1,7 @@
-import { ExternalLink, Eye, FileText, Loader2, Network } from "lucide-solid"
+import { ExternalLink, Eye, FileText, Loader2 } from "lucide-solid"
 import { createSignal, Show } from "solid-js"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
-import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 
 interface MemoryResultCardProps {
   result: {
@@ -15,17 +14,12 @@ interface MemoryResultCardProps {
     prompt?: string
     response?: string
     timestamp?: string
-    // Subject-specific fields
-    name?: string
-    similarity?: number
-    pairCount?: number
   }
-  type: "memory" | "url" | "subject"
+  type: "memory" | "url"
 }
 
 export function MemoryResultCard(props: MemoryResultCardProps) {
   const { viewMemory, isLoading } = useMemoryViewer()
-  const { viewSubject } = useSubjectViewer()
   const [isExpanded, setIsExpanded] = createSignal(false)
 
   const handleViewMemory = () => {
@@ -33,54 +27,9 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
     viewMemory(props.result.id)
   }
 
-  const handleViewSubject = () => {
-    if (!props.result.id || !props.result.name) return
-    viewSubject({
-      id: props.result.id,
-      name: props.result.name,
-      description: props.result.description,
-    })
-  }
-
   // Create a helper to check loading state for this card's memory
   const isMemoryLoading = () =>
     props.result.id ? isLoading(props.result.id) : false
-
-  // Subject type - show subject name, description, and button to view memory graph
-  const SubjectCard = () => {
-    const similarity = props.result.similarity
-    const similarityPct = similarity ? `${Math.round(similarity * 100)}%` : null
-
-    return (
-      <div class="p-2 bg-background/50 rounded border border-green-300/30">
-        <div class="flex items-start gap-2">
-          <button
-            onClick={handleViewSubject}
-            class="text-sm text-teal-600 dark:text-teal-400 hover:underline flex items-center gap-1 flex-shrink-0"
-            aria-label="View subject memory graph"
-          >
-            <Network size={14} />
-            View
-          </button>
-          <div class="flex-1 min-w-0 flex flex-col gap-0.5">
-            <span class="text-xs font-medium text-foreground">
-              {props.result.name}
-            </span>
-            <Show when={props.result.description}>
-              <span class="text-xs text-muted-foreground truncate">
-                {props.result.description}
-              </span>
-            </Show>
-            <Show when={similarityPct}>
-              <span class="text-xs text-muted-foreground">
-                {similarityPct} match
-              </span>
-            </Show>
-          </div>
-        </div>
-      </div>
-    )
-  }
 
   // Memory type - show preview and button to view
   const MemoryCard = () => {
@@ -181,21 +130,14 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
 
   return (
     <Show
-      when={props.type === "subject" && props.result.id && props.result.name}
+      when={props.type === "memory" && props.result.id}
       fallback={
-        <Show
-          when={props.type === "memory" && props.result.id}
-          fallback={
-            <Show when={props.type === "url" && props.result.url}>
-              <UrlCard />
-            </Show>
-          }
-        >
-          <MemoryCard />
+        <Show when={props.type === "url" && props.result.url}>
+          <UrlCard />
         </Show>
       }
     >
-      <SubjectCard />
+      <MemoryCard />
     </Show>
   )
 }

@@ -8,14 +8,14 @@
 
 import "./simulator-global.css"
 import { MemoryRouter, Route } from "@solidjs/router"
-import { Brain, Settings as SettingsIcon, UserCheck } from "lucide-solid"
+import { Settings as SettingsIcon, UserCheck } from "lucide-solid"
 import { Component, lazy, Suspense } from "solid-js"
 import { Toaster } from "sonner-solid"
 import { Portal } from "solid-js/web"
 import ComposeModal from "@/components/modals/ComposeModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
-import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
+import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import TokenModal from "@/components/modals/TokenModal"
@@ -29,7 +29,6 @@ import { AuthProvider } from "@/hooks/useAuth"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import { ImageViewerProvider } from "@/hooks/useImageViewer"
-import { MemoryNetworkProvider } from "@/hooks/useMemoryNetwork"
 import {
   MemoryLinkHandler,
   MemoryNodeViewerProvider,
@@ -37,7 +36,6 @@ import {
 import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
-import { SubjectLinkHandler } from "@/hooks/useSubjectViewer"
 import { ThreadProvider } from "@/hooks/useThreads"
 import { NewThreadModal } from "@/components/threads/NewThreadModal"
 import { LazyShow } from "@/lib/LazyShow"
@@ -83,28 +81,11 @@ const modalRegistry: ModalRegistry = {
       </LazyShow>
     ),
   },
-  [ModalId.memories]: {
-    component: () => (
-      <LazyShow
-        load={() =>
-          import("@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay")
-        }
-        fallback={
-          <Modal
-            id={ModalId.memories}
-            title="Neural Memory Network"
-            icon={<Brain class="h-5 w-5 text-cyan-500" />}
-          >
-            <MemoriesSkeleton />
-          </Modal>
-        }
-      >
-        {(MemoriesOverlay) => <MemoriesOverlay />}
-      </LazyShow>
-    ),
-  },
   [ModalId.memoryNodeViewer]: {
     component: () => <MemoryNodeModal />,
+  },
+  [ModalId.subjectViewer]: {
+    component: () => <SubjectModal />,
   },
   [ModalId.personalityAssessments]: {
     component: () => (
@@ -167,48 +148,45 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                   <ThemeProvider>
                     <FontSizeProvider>
                       <ConfirmationDialogProvider>
-                        <MemoryNetworkProvider>
-                          <SettingsSidebarProvider>
-                            <ThreadProvider>
-                              <ConversationProvider>
-                                <LiveModeProvider>
-                                  <ComposeProvider>
-                                    <ReadAloudProvider>
-                                      <MemoryNodeViewerProvider>
-                                        <ModalProvider registry={modalRegistry}>
-                                          <BookmarkProvider>
-                                            <SimulatorGateProvider>
-                                              <MemoryLinkHandler />
-                                              <SubjectLinkHandler />
-                                              <ComposeModal />
-                                              <Suspense
-                                                fallback={<AppSkeleton />}
-                                              >
-                                                <Layout class="main-layout simulator-layout">
-                                                  <HomeScreen />
-                                                </Layout>
-                                              </Suspense>
-                                              <Portal
-                                                mount={getInteractiveOverlayRoot()}
-                                              >
-                                                <Toaster
-                                                  position="top-center"
-                                                  closeButton
-                                                  richColors
-                                                  offset={50}
-                                                />
-                                              </Portal>
-                                            </SimulatorGateProvider>
-                                          </BookmarkProvider>
-                                        </ModalProvider>
-                                      </MemoryNodeViewerProvider>
-                                    </ReadAloudProvider>
-                                  </ComposeProvider>
-                                </LiveModeProvider>
-                              </ConversationProvider>
-                            </ThreadProvider>
-                          </SettingsSidebarProvider>
-                        </MemoryNetworkProvider>
+                        <SettingsSidebarProvider>
+                          <ThreadProvider>
+                            <ConversationProvider>
+                              <LiveModeProvider>
+                                <ComposeProvider>
+                                  <ReadAloudProvider>
+                                    <MemoryNodeViewerProvider>
+                                      <ModalProvider registry={modalRegistry}>
+                                        <BookmarkProvider>
+                                          <SimulatorGateProvider>
+                                            <MemoryLinkHandler />
+                                            <ComposeModal />
+                                            <Suspense
+                                              fallback={<AppSkeleton />}
+                                            >
+                                              <Layout class="main-layout simulator-layout">
+                                                <HomeScreen />
+                                              </Layout>
+                                            </Suspense>
+                                            <Portal
+                                              mount={getInteractiveOverlayRoot()}
+                                            >
+                                              <Toaster
+                                                position="top-center"
+                                                closeButton
+                                                richColors
+                                                offset={50}
+                                              />
+                                            </Portal>
+                                          </SimulatorGateProvider>
+                                        </BookmarkProvider>
+                                      </ModalProvider>
+                                    </MemoryNodeViewerProvider>
+                                  </ReadAloudProvider>
+                                </ComposeProvider>
+                              </LiveModeProvider>
+                            </ConversationProvider>
+                          </ThreadProvider>
+                        </SettingsSidebarProvider>
                       </ConfirmationDialogProvider>
                     </FontSizeProvider>
                   </ThemeProvider>
