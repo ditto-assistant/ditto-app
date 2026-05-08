@@ -111,7 +111,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
     const res = await fetchWithDittoHeaders(
-      `${BASE_URL}/api/v3/users/${uid}/sessions`,
+      `${getAPIBaseURL()}/api/v3/users/${uid}/sessions`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
