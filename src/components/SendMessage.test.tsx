@@ -391,6 +391,15 @@ vi.mock("@/lib/utils", () => ({
     "audio/webm",
   ],
   ALLOWED_DOCUMENT_TYPES: ["application/pdf"],
+  isImageFile: vi.fn((file: File) => file.type.startsWith("image/")),
+  isPDFFile: vi.fn((file: File) => file.type === "application/pdf"),
+  isMarkdownFile: vi.fn(
+    (file: File) =>
+      file.type === "text/markdown" ||
+      file.type === "text/x-markdown" ||
+      /\.(md|markdown|mdown)$/i.test(file.name)
+  ),
+  isAudioFile: vi.fn((file: File) => file.type.startsWith("audio/")),
   validateFileSizeCallback: vi.fn((file: File) => {
     // Reject files > 25MB
     return file.size <= 25 * 1024 * 1024
