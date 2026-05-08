@@ -26,13 +26,23 @@ import {
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
+import { cn } from "@/lib/utils"
 
-// External links — TODO: replace with real URLs once ClawHub registry is live.
 const LINKS = {
-  skill: "https://github.com/openclaw/openclaw",
-  openclawDocs: "https://github.com/openclaw/openclaw#readme",
-  clawhub: "https://github.com/openclaw/openclaw",
+  skill: "https://clawhub.ai/ditto/ditto",
+  openclawDocs: "https://docs.openclaw.ai/",
+  clawhubDocs: "https://documentation.openclaw.ai/clawhub",
 } as const
+
+const INSTALL_CLI = "openclaw skills install ditto"
+
+const INSTALL_PROMPT = `Install the skill "Ditto" (ditto/ditto) from ClawHub.
+Skill page: https://clawhub.ai/ditto/ditto
+Keep the work scoped to this skill only.
+After install, inspect the skill metadata and help me finish setup.
+Required binaries: ditto
+Use only the metadata you can verify from ClawHub; do not invent missing requirements.
+Ask before making any broader environment changes.`
 
 function formatDate(date: Date): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -84,14 +94,14 @@ const CopyableCode: Component<{ value: string; ariaLabel: string }> = (
     }
   }
   return (
-    <div class="flex items-center gap-2">
-      <code class="flex-1 break-all rounded bg-muted px-2.5 py-2 text-xs font-mono select-all">
+    <div class="flex items-start gap-2">
+      <pre class="flex-1 overflow-x-auto whitespace-pre-wrap break-words rounded bg-muted px-2.5 py-2 text-xs font-mono select-all">
         {props.value}
-      </code>
+      </pre>
       <Button
         variant="ghost"
         size="sm"
-        class="h-8 w-8 p-0"
+        class="h-8 w-8 p-0 shrink-0"
         onClick={handleCopy}
         aria-label={props.ariaLabel}
       >
@@ -100,6 +110,79 @@ const CopyableCode: Component<{ value: string; ariaLabel: string }> = (
         </Show>
       </Button>
     </div>
+  )
+}
+
+const InstallCard: Component = () => {
+  const [tab, setTab] = createSignal<"cli" | "prompt">("cli")
+
+  const handleTabChange = (next: "cli" | "prompt") => {
+    if (tab() === next) return
+    setTab(next)
+    track("connect_openclaw", {
+      action: "navigate",
+      context: `install_tab_${next}`,
+    })
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <div class="flex items-center justify-between gap-3">
+          <CardTitle class="text-base">Install the skill</CardTitle>
+          <div
+            role="tablist"
+            aria-label="Install method"
+            class="inline-flex rounded-md border bg-background p-0.5 text-xs"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab() === "cli"}
+              onClick={() => handleTabChange("cli")}
+              class={cn(
+                "rounded-sm px-2.5 py-1 font-mono uppercase tracking-wide transition-colors",
+                tab() === "cli"
+                  ? "bg-foreground text-background"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              CLI
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab() === "prompt"}
+              onClick={() => handleTabChange("prompt")}
+              class={cn(
+                "rounded-sm px-2.5 py-1 font-mono uppercase tracking-wide transition-colors",
+                tab() === "prompt"
+                  ? "bg-foreground text-background"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              Prompt
+            </button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <Switch>
+          <Match when={tab() === "cli"}>
+            <CopyableCode
+              value={INSTALL_CLI}
+              ariaLabel="Copy install command"
+            />
+          </Match>
+          <Match when={tab() === "prompt"}>
+            <CopyableCode
+              value={INSTALL_PROMPT}
+              ariaLabel="Copy install prompt"
+            />
+          </Match>
+        </Switch>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -198,7 +281,7 @@ const OpenClawConnect: Component = () => {
 
   return (
     <main class="min-h-screen flex justify-center px-4 py-8 sm:py-12 bg-background">
-      <div class="w-full max-w-md space-y-6">
+      <div class="w-full max-w-lg space-y-6">
         {/* Header */}
         <header class="flex flex-col items-center text-center space-y-3">
           <img src={DITTO_AVATAR} alt="Ditto" class="h-14 w-14 rounded-full" />
@@ -288,6 +371,9 @@ const OpenClawConnect: Component = () => {
               </Card>
             </Show>
 
+            {/* Install the skill */}
+            <InstallCard />
+
             {/* MCP endpoint */}
             <Card>
               <CardHeader>
@@ -312,7 +398,7 @@ const OpenClawConnect: Component = () => {
               <CardContent class="space-y-2">
                 <FooterLink
                   href={LINKS.skill}
-                  label="Get the Ditto ClawHub skill"
+                  label="Ditto skill on ClawHub"
                   context="skill"
                 />
                 <FooterLink
@@ -321,9 +407,9 @@ const OpenClawConnect: Component = () => {
                   context="openclaw_docs"
                 />
                 <FooterLink
-                  href={LINKS.clawhub}
-                  label="ClawHub"
-                  context="clawhub"
+                  href={LINKS.clawhubDocs}
+                  label="ClawHub docs"
+                  context="clawhub_docs"
                 />
               </CardContent>
             </Card>
