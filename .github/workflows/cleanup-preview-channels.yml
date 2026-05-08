@@ -13,7 +13,11 @@ jobs:
       pull-requests: read
     steps:
       - name: Install Firebase CLI
-        run: npm install -g firebase-tools
+        run: |
+          # Install to a runner-writable prefix; the global system path
+          # (/usr/local/lib/node_modules) is root-owned on self-hosted runners.
+          npm install -g --prefix "$RUNNER_TEMP/npm-global" firebase-tools
+          echo "$RUNNER_TEMP/npm-global/bin" >> "$GITHUB_PATH"
 
       - name: Authenticate with Firebase
         run: |
