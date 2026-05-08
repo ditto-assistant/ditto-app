@@ -1,19 +1,11 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
-import {
-  Check,
-  ClipboardCopy,
-  ExternalLink,
-  Key,
-  Plus,
-  Trash2,
-} from "lucide-solid"
+import { Check, ClipboardCopy, ExternalLink, Key, Trash2 } from "lucide-solid"
 import {
   Component,
   createEffect,
   createSignal,
   For,
   Match,
-  onMount,
   Show,
   Switch,
 } from "solid-js"
@@ -33,8 +25,14 @@ import {
 } from "@/hooks/useMCPKeys"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
-import { MCP_URLS } from "@/lib/mcpUrls"
-import { cn } from "@/lib/utils"
+import { getCurrentMCPURL } from "@/lib/mcpUrls"
+
+// External links — TODO: replace with real URLs once ClawHub registry is live.
+const LINKS = {
+  skill: "https://github.com/openclaw/openclaw",
+  openclawDocs: "https://github.com/openclaw/openclaw#readme",
+  clawhub: "https://github.com/openclaw/openclaw",
+} as const
 
 function formatDate(date: Date): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -72,33 +70,30 @@ const KeyRow: Component<{
   </div>
 )
 
-const EndpointRow: Component<{ label: string; url: string }> = (props) => {
+const CopyableCode: Component<{ value: string; ariaLabel: string }> = (
+  props
+) => {
   const [copied, setCopied] = createSignal(false)
-
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(props.url)
+      await navigator.clipboard.writeText(props.value)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
       // Silent fail; icon swap provides feedback
     }
   }
-
   return (
     <div class="flex items-center gap-2">
-      <span class="w-20 shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        {props.label}
-      </span>
       <code class="flex-1 break-all rounded bg-muted px-2.5 py-2 text-xs font-mono select-all">
-        {props.url}
+        {props.value}
       </code>
       <Button
         variant="ghost"
         size="sm"
         class="h-8 w-8 p-0"
         onClick={handleCopy}
-        aria-label={`Copy ${props.label} URL`}
+        aria-label={props.ariaLabel}
       >
         <Show when={copied()} fallback={<ClipboardCopy class="h-3.5 w-3.5" />}>
           <Check class="h-3.5 w-3.5 text-green-500" />
@@ -108,7 +103,29 @@ const EndpointRow: Component<{ label: string; url: string }> = (props) => {
   )
 }
 
-const MCPOnboarding: Component<{ autoOpenCreate?: boolean }> = (props) => {
+const FooterLink: Component<{
+  href: string
+  label: string
+  context: string
+}> = (props) => (
+  <a
+    href={props.href}
+    target="_blank"
+    rel="noopener noreferrer"
+    class="flex items-center justify-between gap-3 rounded-md border bg-background/60 px-3 py-2 text-sm hover:bg-muted transition-colors"
+    onClick={() =>
+      track("connect_openclaw", {
+        action: "navigate",
+        context: props.context,
+      })
+    }
+  >
+    <span>{props.label}</span>
+    <ExternalLink class="h-3.5 w-3.5 text-muted-foreground" />
+  </a>
+)
+
+const OpenClawConnect: Component = () => {
   const auth = useAuth()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams<{ source?: string }>()
@@ -118,26 +135,19 @@ const MCPOnboarding: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const [newKeyName, setNewKeyName] = createSignal("")
-  const [showCreateForm, setShowCreateForm] = createSignal(
-    !!props.autoOpenCreate
-  )
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
   )
 
-  // Auth gate — preserve return path so user lands back here after sign-in.
-  // Uses `?next=` to match the issue-documented URL (/login?next=/mcp/newkey)
-  // that will be quoted externally in ClawHub, Discord, and docs.
+  // Auth gate — preserve return path so users land back here after sign-in.
+  // Uses `?next=` for the documented URL pattern.
   createEffect(() => {
     if (auth.isLoading()) return
     if (!canAccessAuthenticatedRoutes(auth.user())) {
-      const path = props.autoOpenCreate ? "/mcp/newkey" : "/mcp"
       const query = searchParams.source
-        ? `${path}?source=${encodeURIComponent(searchParams.source)}`
-        : path
-      navigate(`/login?next=${encodeURIComponent(query)}`, {
-        replace: true,
-      })
+        ? `/connect/openclaw?source=${encodeURIComponent(searchParams.source)}`
+        : "/connect/openclaw"
+      navigate(`/login?next=${encodeURIComponent(query)}`, { replace: true })
     }
   })
 
@@ -147,15 +157,10 @@ const MCPOnboarding: Component<{ autoOpenCreate?: boolean }> = (props) => {
     if (hasTracked || auth.isLoading()) return
     if (!canAccessAuthenticatedRoutes(auth.user())) return
     hasTracked = true
-    track("mcp_onboarding_landing", {
+    track("connect_openclaw", {
+      action: "view",
       source: searchParams.source ?? "direct",
-      auto_open: props.autoOpenCreate ? "true" : "false",
     })
-  })
-
-  // If user arrived via /mcp/newkey, show the create form on mount
-  onMount(() => {
-    if (props.autoOpenCreate) setShowCreateForm(true)
   })
 
   const activeKeys = () => {
@@ -163,14 +168,14 @@ const MCPOnboarding: Component<{ autoOpenCreate?: boolean }> = (props) => {
     return (keysQuery.data?.keys ?? []).filter((k) => !k.revokedAt)
   }
 
-  const handleCreateKey = async () => {
-    const name = newKeyName().trim() || undefined
+  const handleCreateKey = async (e: Event) => {
+    e.preventDefault()
+    const name = newKeyName().trim() || "OpenClaw"
     try {
-      track("mcp_keys", { action: "create", context: "onboarding" })
+      track("mcp_keys", { action: "create", context: "connect_openclaw" })
       const result = await createKeyMutation.mutateAsync(name)
       if (result.key) setNewlyCreatedKey(result.key)
       setNewKeyName("")
-      setShowCreateForm(false)
     } catch {
       // Error toast handled by the mutation hook
     }
@@ -180,11 +185,11 @@ const MCPOnboarding: Component<{ autoOpenCreate?: boolean }> = (props) => {
     showConfirmationDialog({
       title: "Revoke API Key",
       content:
-        "Are you sure you want to revoke this API key? Any MCP clients using it will lose access immediately.",
+        "Are you sure you want to revoke this API key? OpenClaw will lose access to your Ditto memories immediately.",
       confirmLabel: "Revoke",
       cancelLabel: "Cancel",
       onConfirm: () => {
-        track("mcp_keys", { action: "revoke", context: "onboarding" })
+        track("mcp_keys", { action: "revoke", context: "connect_openclaw" })
         revokeKeyMutation.mutate(keyId)
       },
       variant: "destructive",
@@ -193,7 +198,7 @@ const MCPOnboarding: Component<{ autoOpenCreate?: boolean }> = (props) => {
 
   return (
     <main class="min-h-screen flex justify-center px-4 py-8 sm:py-12 bg-background">
-      <div class="w-full max-w-xl space-y-6">
+      <div class="w-full max-w-md space-y-6">
         {/* Header */}
         <header class="flex flex-col items-center text-center space-y-3">
           <img src={DITTO_AVATAR} alt="Ditto" class="h-14 w-14 rounded-full" />
@@ -202,7 +207,11 @@ const MCPOnboarding: Component<{ autoOpenCreate?: boolean }> = (props) => {
               Ditto for OpenClaw
             </h1>
             <p class="text-sm text-muted-foreground">
-              Create an API key to connect Ditto to your MCP client.
+              Create an API key, paste it into OpenClaw as{" "}
+              <code class="rounded bg-muted px-1 py-0.5 text-xs">
+                DITTO_API_KEY
+              </code>
+              .
             </p>
           </div>
         </header>
@@ -220,7 +229,7 @@ const MCPOnboarding: Component<{ autoOpenCreate?: boolean }> = (props) => {
             </Card>
           </Match>
           <Match when={auth.user()}>
-            {/* Newly Created Key Display */}
+            {/* Newly created key */}
             <Show when={newlyCreatedKey()}>
               {(key) => (
                 <NewKeyDisplay
@@ -230,80 +239,44 @@ const MCPOnboarding: Component<{ autoOpenCreate?: boolean }> = (props) => {
               )}
             </Show>
 
-            {/* Keys + Create */}
+            {/* Create form (always visible, pre-focused) */}
             <Card>
               <CardHeader>
-                <div class="flex items-center justify-between">
-                  <CardTitle class="text-base">Your API Keys</CardTitle>
-                  <Show
-                    when={!showCreateForm()}
-                    fallback={
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setShowCreateForm(false)}
-                      >
-                        Cancel
-                      </Button>
-                    }
-                  >
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setShowCreateForm(true)}
-                    >
-                      <Plus class="h-4 w-4 mr-1" />
-                      Create Key
-                    </Button>
-                  </Show>
-                </div>
+                <CardTitle class="text-base">Create API Key</CardTitle>
               </CardHeader>
-              <CardContent class="space-y-4">
-                <Show when={showCreateForm()}>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      handleCreateKey()
-                    }}
-                    class="flex items-center gap-2"
-                  >
-                    <Input
-                      placeholder="Key name (optional)"
-                      aria-label="API key name"
-                      value={newKeyName()}
-                      onInput={(e) => setNewKeyName(e.currentTarget.value)}
-                      class="h-9"
-                      autofocus
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      disabled={createKeyMutation.isPending}
-                    >
-                      <Show
-                        when={createKeyMutation.isPending}
-                        fallback="Create"
-                      >
-                        Creating...
-                      </Show>
-                    </Button>
-                  </form>
-                </Show>
-
-                <Show
-                  when={activeKeys().length > 0}
-                  fallback={
-                    <Show when={!showCreateForm()}>
-                      <div class="text-center py-6 text-sm text-muted-foreground">
-                        <Key class="h-7 w-7 mx-auto mb-2 opacity-40" />
-                        <p>No API keys yet</p>
-                        <p class="text-xs mt-1">
-                          Create one to connect Ditto to your MCP client.
-                        </p>
-                      </div>
-                    </Show>
-                  }
+              <CardContent>
+                <form
+                  onSubmit={handleCreateKey}
+                  class="flex items-center gap-2"
                 >
+                  <Input
+                    placeholder="Key name (optional)"
+                    aria-label="API key name"
+                    value={newKeyName()}
+                    onInput={(e) => setNewKeyName(e.currentTarget.value)}
+                    class="h-9"
+                    autofocus
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={createKeyMutation.isPending}
+                  >
+                    <Show when={createKeyMutation.isPending} fallback="Create">
+                      Creating...
+                    </Show>
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            {/* Existing keys (if any) */}
+            <Show when={activeKeys().length > 0}>
+              <Card>
+                <CardHeader>
+                  <CardTitle class="text-base">Your Keys</CardTitle>
+                </CardHeader>
+                <CardContent>
                   <div class="space-y-2">
                     <For each={activeKeys()}>
                       {(keyItem) => (
@@ -311,46 +284,49 @@ const MCPOnboarding: Component<{ autoOpenCreate?: boolean }> = (props) => {
                       )}
                     </For>
                   </div>
-                </Show>
-              </CardContent>
-            </Card>
+                </CardContent>
+              </Card>
+            </Show>
 
-            {/* Endpoint URLs */}
+            {/* MCP endpoint */}
             <Card>
               <CardHeader>
-                <CardTitle class="text-base">MCP Endpoint URLs</CardTitle>
+                <CardTitle class="text-base">MCP Endpoint</CardTitle>
               </CardHeader>
               <CardContent class="space-y-2">
                 <p class="text-xs text-muted-foreground">
-                  Use the production URL with your API key as a Bearer token.
+                  Use this URL with your API key as a Bearer token.
                 </p>
-                <EndpointRow label="Production" url={MCP_URLS.prod} />
-                <EndpointRow label="Staging" url={MCP_URLS.staging} />
-                <EndpointRow label="Local" url={MCP_URLS.local} />
+                <CopyableCode
+                  value={getCurrentMCPURL()}
+                  ariaLabel="Copy MCP endpoint URL"
+                />
               </CardContent>
             </Card>
 
-            {/* Footer link */}
-            <div class="flex justify-center pt-2">
-              <a
-                href="https://github.com/openclaw/openclaw"
-                target="_blank"
-                rel="noopener noreferrer"
-                class={cn(
-                  "inline-flex items-center gap-1.5 text-xs text-muted-foreground",
-                  "hover:text-foreground transition-colors"
-                )}
-                onClick={() =>
-                  track("mcp_onboarding_click", {
-                    action: "navigate",
-                    context: "what_is_this",
-                  })
-                }
-              >
-                What is this?
-                <ExternalLink class="h-3 w-3" />
-              </a>
-            </div>
+            {/* Helpful links */}
+            <Card>
+              <CardHeader>
+                <CardTitle class="text-base">Learn more</CardTitle>
+              </CardHeader>
+              <CardContent class="space-y-2">
+                <FooterLink
+                  href={LINKS.skill}
+                  label="Get the Ditto ClawHub skill"
+                  context="skill"
+                />
+                <FooterLink
+                  href={LINKS.openclawDocs}
+                  label="OpenClaw docs"
+                  context="openclaw_docs"
+                />
+                <FooterLink
+                  href={LINKS.clawhub}
+                  label="ClawHub"
+                  context="clawhub"
+                />
+              </CardContent>
+            </Card>
           </Match>
         </Switch>
       </div>
@@ -358,4 +334,4 @@ const MCPOnboarding: Component<{ autoOpenCreate?: boolean }> = (props) => {
   )
 }
 
-export default MCPOnboarding
+export default OpenClawConnect

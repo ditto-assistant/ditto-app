@@ -49,7 +49,8 @@ const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
 const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
-const MCPOnboarding = lazy(() => import("@/screens/MCPOnboarding"))
+const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
+const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 
 const SettingsSkeletonModal = () => (
   <Modal
@@ -305,7 +306,7 @@ const FullApp = () => (
                               path="/mcp"
                               component={() => (
                                 <Suspense fallback={<FullScreenSpinner />}>
-                                  <MCPOnboarding />
+                                  <MCPSettings />
                                 </Suspense>
                               )}
                             />
@@ -313,7 +314,15 @@ const FullApp = () => (
                               path="/mcp/newkey"
                               component={() => (
                                 <Suspense fallback={<FullScreenSpinner />}>
-                                  <MCPOnboarding autoOpenCreate />
+                                  <MCPSettings autoOpenCreate />
+                                </Suspense>
+                              )}
+                            />
+                            <Route
+                              path="/connect/openclaw"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <OpenClawConnect />
                                 </Suspense>
                               )}
                             />

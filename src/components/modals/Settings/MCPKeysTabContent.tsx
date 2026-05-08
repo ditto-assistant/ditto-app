@@ -670,7 +670,7 @@ bearer_token_env_var = "${codexAppEnvVar}"`
   )
 }
 
-const MCPKeysTabContent: Component = () => {
+const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const auth = useAuth()
   const keysQuery = useMCPKeysList()
   const createKeyMutation = useCreateMCPKey()
@@ -678,7 +678,9 @@ const MCPKeysTabContent: Component = () => {
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const [newKeyName, setNewKeyName] = createSignal("")
-  const [showCreateForm, setShowCreateForm] = createSignal(false)
+  const [showCreateForm, setShowCreateForm] = createSignal(
+    !!props.autoOpenCreate
+  )
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
   )

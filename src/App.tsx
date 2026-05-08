@@ -69,16 +69,19 @@ const UpdateNotificationWrapper = () => {
 }
 
 // Lazy-loaded app shells — only one of these downloads on first paint, decided
-// by the entry pathname. /mcp* routes get the slim shell; everything else gets
-// the full provider tree (chat, memories, threads, modals, etc.).
+// by the entry pathname. /mcp* and /connect/* routes get the slim onboarding
+// shell; everything else gets the full provider tree (chat, memories,
+// threads, modals, etc.).
 // Captured at module load: the tree is fixed for the session. Internal
-// navigation between /mcp and the main app surface uses a hard reload via the
-// McpApp `*` route fallback, so the right tree always mounts.
+// navigation from the onboarding shell to the main app uses a hard reload
+// via OnboardingApp's `*` route fallback, so the right tree always mounts.
 const FullApp = lazy(() => import("./FullApp"))
-const McpApp = lazy(() => import("./McpApp"))
+const OnboardingApp = lazy(() => import("./OnboardingApp"))
 
-const isMcpEntry =
-  typeof window !== "undefined" && window.location.pathname.startsWith("/mcp")
+const isOnboardingEntry =
+  typeof window !== "undefined" &&
+  (window.location.pathname.startsWith("/mcp") ||
+    window.location.pathname.startsWith("/connect/"))
 
 function App() {
   onMount(() => {
@@ -147,7 +150,7 @@ function App() {
             <ConfirmationDialogProvider>
               <AppErrorBoundary>
                 <Suspense fallback={<FullScreenSpinner />}>
-                  {isMcpEntry ? <McpApp /> : <FullApp />}
+                  {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
                 </Suspense>
               </AppErrorBoundary>
               <UpdateNotificationWrapper />
