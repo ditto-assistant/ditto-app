@@ -1,70 +1,19 @@
-import { Route, Router } from "@solidjs/router"
 import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
-import {
-  Brain,
-  Briefcase,
-  Image,
-  Settings as SettingsIcon,
-  UserCheck,
-} from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  JSX,
-  lazy,
-  onCleanup,
-  onMount,
-  Show,
-  Suspense,
-} from "solid-js"
+import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
-import ComposeModal from "@/components/modals/ComposeModal"
-import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
-import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
-import Modal from "@/components/modals/Modal"
-import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
-import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
-import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
-import TokenModal from "@/components/modals/TokenModal"
-import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
-import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
-import WhatsNew from "@/components/WhatsNew/WhatsNew"
-import LiveMode from "@/components/LiveMode"
-import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
-import { BookmarkProvider } from "@/contexts/BookmarkContext"
-import { ComposeProvider } from "@/contexts/ComposeContext"
-import { LiveModeProvider } from "@/contexts/LiveModeContext"
-import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { AuthProvider } from "@/hooks/useAuth"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
-import { ImageViewerProvider } from "@/hooks/useImageViewer"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
-import { MemoryNetworkProvider } from "@/hooks/useMemoryNetwork"
-import {
-  MemoryLinkHandler,
-  MemoryNodeViewerProvider,
-} from "@/hooks/useMemoryNodeViewer"
-import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
-import { useRegionStatus } from "@/hooks/useRegionStatus"
-import { ReadAloudProvider } from "@/hooks/useReadAloud"
-import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
-import { SubjectLinkHandler } from "@/hooks/useSubjectViewer"
-import { ThreadProvider } from "@/hooks/useThreads"
-import { NewThreadModal } from "@/components/threads/NewThreadModal"
-import { track } from "@/lib/analytics"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
-import { LazyShow } from "@/lib/LazyShow"
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
-import Layout from "./components/ui/Layout"
-import { ConversationProvider } from "./hooks/useConversationHistory"
 import { persistOptions, queryClient } from "./lib/queryClient"
 
 // Defer service worker registration to avoid blocking Firebase auth
@@ -97,210 +46,6 @@ const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   return <ErrorBoundaryWrapper>{props.children}</ErrorBoundaryWrapper>
 }
 
-// Lazy load route components
-const Login = lazy(() => import("@/components/Login"))
-const HomeScreen = lazy(() => import("@/components/HomeScreen"))
-const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
-const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
-const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
-const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
-
-// Full skeleton modal for Settings which renders its own Modal internally
-const SettingsSkeletonModal = () => (
-  <Modal
-    id={ModalId.settings}
-    title="Settings"
-    icon={<SettingsIcon class="h-5 w-5 text-primary" />}
-    fixedCentered={true}
-    initialSize={{ width: 1300, height: 850 }}
-    sidebarTabs={true}
-  >
-    <SettingsSkeleton />
-  </Modal>
-)
-
-// Full skeleton modal for Personality which renders its own Modal internally
-const PersonalitySkeletonModal = () => (
-  <Modal
-    id={ModalId.personalityAssessments}
-    title="Ditto's Personality"
-    icon={<UserCheck class="h-5 w-5 text-purple-500" />}
-  >
-    <PersonalitySkeleton />
-  </Modal>
-)
-
-// Skeleton for ImageViewer - shows placeholder for media content area
-const ImageViewerSkeletonModal = () => (
-  <Modal
-    id={ModalId.imageViewer}
-    title="Image Preview"
-    headerRightContent={
-      <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
-    }
-  >
-    <div class="flex flex-col h-full items-center justify-center p-4 min-h-[400px]">
-      {/* Media placeholder */}
-      <div class="relative w-full max-w-md aspect-square bg-muted/60 rounded-lg animate-skeleton-pulse flex items-center justify-center">
-        <Image class="h-16 w-16 text-muted-foreground/40" />
-      </div>
-      {/* Controls placeholder */}
-      <div class="flex gap-2 mt-4">
-        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
-        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
-        <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
-      </div>
-    </div>
-  </Modal>
-)
-
-const modalRegistry: ModalRegistry = {
-  [ModalId.imageViewer]: {
-    // ImageViewer - use LazyShow so only chunk load shows skeleton
-    component: () => (
-      <LazyShow
-        load={() => import("@/components/modals/ImageViewer")}
-        fallback={<ImageViewerSkeletonModal />}
-      >
-        {(ImageViewer) => <ImageViewer />}
-      </LazyShow>
-    ),
-  },
-  [ModalId.settings]: {
-    // Settings - use LazyShow so only chunk load shows skeleton, not internal data fetches
-    component: () => (
-      <LazyShow
-        load={() => import("@/components/modals/Settings")}
-        fallback={<SettingsSkeletonModal />}
-      >
-        {(Settings) => <Settings />}
-      </LazyShow>
-    ),
-  },
-  [ModalId.memories]: {
-    // Memories - use LazyShow since MemoriesDashboardOverlay renders its own Modal
-    // with lifted state for layout mode and header buttons
-    component: () => (
-      <LazyShow
-        load={() =>
-          import("@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay")
-        }
-        fallback={
-          <Modal
-            id={ModalId.memories}
-            title="Neural Memory Network"
-            icon={<Brain class="h-5 w-5 text-cyan-500" />}
-          >
-            <MemoriesSkeleton />
-          </Modal>
-        }
-      >
-        {(MemoriesOverlay) => <MemoriesOverlay />}
-      </LazyShow>
-    ),
-  },
-  [ModalId.memoryNodeViewer]: {
-    component: () => <MemoryNodeModal />,
-  },
-  [ModalId.personalityAssessments]: {
-    // Personality - use LazyShow so only chunk load shows skeleton, not internal data fetches
-    component: () => (
-      <LazyShow
-        load={() =>
-          import("@/components/modals/PersonalityAssessments/PersonalityAssessmentOverlay")
-        }
-        fallback={<PersonalitySkeletonModal />}
-      >
-        {(PersonalityOverlay) => <PersonalityOverlay />}
-      </LazyShow>
-    ),
-  },
-  [ModalId.whatsNew]: {
-    component: () => <WhatsNew />,
-  },
-  [ModalId.tokenCheckout]: {
-    component: () => <TokenModal />,
-  },
-  [ModalId.artifacts]: {
-    component: () => (
-      <LazyShow
-        load={() => import("@/components/ArtifactsModal")}
-        cacheKey="artifacts-modal"
-        fallback={
-          <Modal
-            id={ModalId.artifacts}
-            title="Files"
-            icon={<Briefcase class="h-5 w-5 text-primary" />}
-            initialSize={{ width: 1120, height: 760 }}
-            fullScreen={true}
-            mobileDock="top"
-            mobileDockSize="50dvh"
-            mobileDockBreakpoint="(max-width: 900px)"
-            dockBackgroundInteractive={true}
-            useGradientTitle={false}
-          >
-            <div class="flex flex-col gap-4 p-4 min-h-[400px]">
-              <div class="h-10 w-48 bg-muted/60 rounded animate-skeleton-pulse" />
-              <div class="flex gap-4 flex-1">
-                <div class="w-48 space-y-2">
-                  <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-                  <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-                  <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-                </div>
-                <div class="flex-1 grid grid-cols-2 gap-3">
-                  <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                  <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                  <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                  <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                </div>
-              </div>
-            </div>
-          </Modal>
-        }
-      >
-        {(ArtifactsModalComponent) => <ArtifactsModalComponent />}
-      </LazyShow>
-    ),
-  },
-  [ModalId.newThread]: {
-    component: () => <NewThreadModal />,
-  },
-  [ModalId.keyboardShortcuts]: {
-    component: () => <KeyboardShortcutsModal />,
-  },
-}
-
-/**
- * Region gate for authenticated routes.
- * Tier 1 blocked users see RegionBlocked page.
- * Everyone else passes through — Tier 2 model filtering is handled server-side.
- */
-const RegionGate: Component<{ children: JSX.Element }> = (props) => {
-  const region = useRegionStatus()
-
-  let hasTracked = false
-  createEffect(() => {
-    if (hasTracked || region.isLoading) return
-    hasTracked = true
-    if (region.isBlocked) {
-      track("Region Blocked", { country: region.countryCode })
-    }
-  })
-
-  return (
-    <Show
-      when={!region.isBlocked}
-      fallback={
-        <Suspense fallback={<FullScreenSpinner />}>
-          <RegionBlocked />
-        </Suspense>
-      }
-    >
-      {props.children}
-    </Show>
-  )
-}
-
 // Component to handle dynamic toast offset based on PWA vs web and screen size
 const ToasterWrapper = () => {
   const { isPWA } = getPlatformInfo()
@@ -322,6 +67,18 @@ const UpdateNotificationWrapper = () => {
     </Portal>
   )
 }
+
+// Lazy-loaded app shells — only one of these downloads on first paint, decided
+// by the entry pathname. /mcp* routes get the slim shell; everything else gets
+// the full provider tree (chat, memories, threads, modals, etc.).
+// Captured at module load: the tree is fixed for the session. Internal
+// navigation between /mcp and the main app surface uses a hard reload via the
+// McpApp `*` route fallback, so the right tree always mounts.
+const FullApp = lazy(() => import("./FullApp"))
+const McpApp = lazy(() => import("./McpApp"))
+
+const isMcpEntry =
+  typeof window !== "undefined" && window.location.pathname.startsWith("/mcp")
 
 function App() {
   onMount(() => {
@@ -385,120 +142,19 @@ function App() {
       persistOptions={persistOptions}
     >
       <AuthProvider>
-        <ImageViewerProvider>
-          <ThemeProvider>
-            <FontSizeProvider>
-              <ConfirmationDialogProvider>
-                <MemoryNetworkProvider>
-                  <SettingsSidebarProvider>
-                    <ThreadProvider>
-                      <ConversationProvider>
-                        <LiveModeProvider>
-                          <ComposeProvider>
-                            <ReadAloudProvider>
-                              <MemoryNodeViewerProvider>
-                                <ModalProvider registry={modalRegistry}>
-                                  <BookmarkProvider>
-                                    <MemoryLinkHandler />
-                                    <SubjectLinkHandler />
-                                    <ComposeModal />
-                                    <AppErrorBoundary>
-                                      <Router>
-                                        <Route
-                                          path="/"
-                                          component={(props) => (
-                                            <RouterErrorBoundary>
-                                              {props.children}
-                                            </RouterErrorBoundary>
-                                          )}
-                                        >
-                                          <Route
-                                            path="/login"
-                                            component={() => (
-                                              <Layout class="login-layout">
-                                                <Suspense
-                                                  fallback={
-                                                    <FullScreenSpinner />
-                                                  }
-                                                >
-                                                  <Login />
-                                                </Suspense>
-                                              </Layout>
-                                            )}
-                                          />
-                                          <Route
-                                            path="/device"
-                                            component={() => (
-                                              <Suspense
-                                                fallback={<FullScreenSpinner />}
-                                              >
-                                                <AuthenticatedRoute>
-                                                  <Layout class="device-auth-layout">
-                                                    <DeviceAuth />
-                                                  </Layout>
-                                                </AuthenticatedRoute>
-                                              </Suspense>
-                                            )}
-                                          />
-                                          <Route
-                                            path="/google/callback"
-                                            component={() => (
-                                              <Suspense
-                                                fallback={<FullScreenSpinner />}
-                                              >
-                                                <GoogleOAuthCallback />
-                                              </Suspense>
-                                            )}
-                                          />
-                                          <Route
-                                            path="/oauth/consent"
-                                            component={() => (
-                                              <Suspense
-                                                fallback={<FullScreenSpinner />}
-                                              >
-                                                <Layout class="oauth-consent-layout">
-                                                  <OAuthConsent />
-                                                </Layout>
-                                              </Suspense>
-                                            )}
-                                          />
-                                          <Route
-                                            path="/"
-                                            component={() => (
-                                              <Suspense
-                                                fallback={<AppSkeleton />}
-                                              >
-                                                <AuthenticatedRoute>
-                                                  <RegionGate>
-                                                    <Layout class="main-layout">
-                                                      <HomeScreen />
-                                                    </Layout>
-                                                  </RegionGate>
-                                                </AuthenticatedRoute>
-                                              </Suspense>
-                                            )}
-                                          />
-                                        </Route>
-                                      </Router>
-                                    </AppErrorBoundary>
-                                    <FeedbackCommentModalHost />
-                                    <UpdateNotificationWrapper />
-                                    <ToasterWrapper />
-                                  </BookmarkProvider>
-                                </ModalProvider>
-                              </MemoryNodeViewerProvider>
-                            </ReadAloudProvider>
-                          </ComposeProvider>
-                          <LiveMode />
-                        </LiveModeProvider>
-                      </ConversationProvider>
-                    </ThreadProvider>
-                  </SettingsSidebarProvider>
-                </MemoryNetworkProvider>
-              </ConfirmationDialogProvider>
-            </FontSizeProvider>
-          </ThemeProvider>
-        </ImageViewerProvider>
+        <ThemeProvider>
+          <FontSizeProvider>
+            <ConfirmationDialogProvider>
+              <AppErrorBoundary>
+                <Suspense fallback={<FullScreenSpinner />}>
+                  {isMcpEntry ? <McpApp /> : <FullApp />}
+                </Suspense>
+              </AppErrorBoundary>
+              <UpdateNotificationWrapper />
+              <ToasterWrapper />
+            </ConfirmationDialogProvider>
+          </FontSizeProvider>
+        </ThemeProvider>
       </AuthProvider>
       <SolidQueryDevtools initialIsOpen={false} buttonPosition="bottom-left" />
     </PersistQueryClientProvider>

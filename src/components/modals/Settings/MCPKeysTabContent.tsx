@@ -5,12 +5,11 @@ import {
   Key,
   Plus,
   Trash2,
-  X,
 } from "lucide-solid"
 import { Component, createSignal, For, Match, Show, Switch } from "solid-js"
 import { Dynamic } from "solid-js/web"
-import { toast } from "sonner-solid"
 import { MCPAPIKeyListItem } from "@/api/mcpKeys"
+import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -24,6 +23,7 @@ import {
 } from "@/hooks/useMCPKeys"
 import { track } from "@/lib/analytics"
 import { SiClaude, SiCursor, SiGemini, SiOpenai } from "@/lib/brand-icons"
+import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import { cn } from "@/lib/utils"
 
 function formatDate(date: Date): string {
@@ -49,62 +49,6 @@ function formatRelativeDate(date: Date): string {
   if (diffHours < 24) return `${diffHours}h ago`
   if (diffDays < 7) return `${diffDays}d ago`
   return formatDate(date)
-}
-
-const NewKeyDisplay: Component<{
-  apiKey: string
-  onDismiss: () => void
-}> = (props) => {
-  const [copied, setCopied] = createSignal(false)
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(props.apiKey)
-      track("mcp_keys", { action: "copy" })
-      setCopied(true)
-      toast.success("API key copied to clipboard")
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      toast.error("Failed to copy to clipboard")
-    }
-  }
-
-  return (
-    <div class="bg-primary/5 border border-primary/20 rounded-lg p-4 space-y-3">
-      <div class="flex items-center justify-between">
-        <span class="text-sm font-medium text-primary">
-          New API Key Created
-        </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          class="h-6 w-6 p-0"
-          onClick={props.onDismiss}
-          aria-label="Dismiss"
-        >
-          <X class="h-4 w-4" />
-        </Button>
-      </div>
-      <p class="text-xs text-muted-foreground">
-        Copy this key now. You won't be able to see it again.
-      </p>
-      <div class="flex items-center gap-2">
-        <code class="flex-1 bg-muted px-3 py-2 rounded text-xs font-mono break-all select-all">
-          {props.apiKey}
-        </code>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleCopy}
-          aria-label="Copy API key"
-        >
-          <Show when={copied()} fallback={<ClipboardCopy class="h-4 w-4" />}>
-            <Check class="h-4 w-4 text-green-500" />
-          </Show>
-        </Button>
-      </div>
-    </div>
-  )
 }
 
 const KeyRow: Component<{
@@ -152,27 +96,6 @@ const KeyRow: Component<{
       </Show>
     </div>
   )
-}
-
-const MODE = import.meta.env.MODE
-
-const MCP_URLS = {
-  prod: "https://api.heyditto.ai/mcp",
-  staging: "https://staging-api.heyditto.ai/mcp",
-  local: "http://localhost:3400/mcp",
-} as const
-
-// Get the current environment's MCP URL
-function getCurrentMCPURL(): string {
-  switch (MODE) {
-    case "development":
-      return MCP_URLS.local
-    case "staging":
-      return MCP_URLS.staging
-    case "production":
-    default:
-      return MCP_URLS.prod
-  }
 }
 
 // Simple syntax highlighter for JSON and bash
