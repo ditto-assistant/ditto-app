@@ -279,8 +279,11 @@ const OpenClawConnect: Component = () => {
     })
   }
 
+  // `flex-1 overflow-y-auto` because global.css locks html/body/#root with
+  // overflow:hidden — the chat app relies on internal scrollers, so this
+  // standalone page has to be its own scroll container.
   return (
-    <main class="min-h-screen flex justify-center px-4 py-8 sm:py-12 bg-background">
+    <main class="flex-1 overflow-y-auto flex justify-center px-4 py-8 sm:py-12 bg-background">
       <div class="w-full max-w-lg space-y-6">
         {/* Header */}
         <header class="flex flex-col items-center text-center space-y-3">
