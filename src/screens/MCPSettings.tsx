@@ -1,0 +1,57 @@
+import { useNavigate } from "@solidjs/router"
+import { Component, createEffect } from "solid-js"
+import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
+import { DITTO_AVATAR } from "@/constants"
+import { useAuth } from "@/hooks/useAuth"
+import { track } from "@/lib/analytics"
+import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+
+/**
+ * Generic MCP onboarding page — same content as Settings → MCP Keys tab,
+ * but as a standalone, deep-linkable page (no app shell). Use this when you
+ * need the full setup instructions for every MCP client (Claude Desktop,
+ * Cursor, Codex, Antigravity, etc.).
+ */
+const MCPSettings: Component<{ autoOpenCreate?: boolean }> = (props) => {
+  const auth = useAuth()
+  const navigate = useNavigate()
+
+  createEffect(() => {
+    if (auth.isLoading()) return
+    if (!canAccessAuthenticatedRoutes(auth.user())) {
+      const path = props.autoOpenCreate ? "/mcp/newkey" : "/mcp"
+      navigate(`/login?next=${encodeURIComponent(path)}`, { replace: true })
+    }
+  })
+
+  let hasTracked = false
+  createEffect(() => {
+    if (hasTracked || auth.isLoading()) return
+    if (!canAccessAuthenticatedRoutes(auth.user())) return
+    hasTracked = true
+    track("mcp_landing", {
+      action: "view",
+      auto_open: props.autoOpenCreate ? "true" : "false",
+    })
+  })
+
+  return (
+    <main class="min-h-screen flex justify-center px-4 py-8 sm:py-12 bg-background">
+      <div class="w-full max-w-2xl space-y-6">
+        <header class="flex flex-col items-center text-center space-y-3">
+          <img src={DITTO_AVATAR} alt="Ditto" class="h-14 w-14 rounded-full" />
+          <div class="space-y-1">
+            <h1 class="text-2xl font-bold tracking-tight">Ditto MCP</h1>
+            <p class="text-sm text-muted-foreground">
+              Connect Claude, Cursor, Codex, and other MCP clients to your Ditto
+              memories.
+            </p>
+          </div>
+        </header>
+        <MCPKeysTabContent autoOpenCreate={props.autoOpenCreate} />
+      </div>
+    </main>
+  )
+}
+
+export default MCPSettings
