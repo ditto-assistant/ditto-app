@@ -1,12 +1,12 @@
 {
   "meta": {
-    "id": "college-student",
-    "name": "College Student",
-    "description": "A computer science student using Ditto to organize their studies, projects, and personal interests."
+    "id": "operator-workspace",
+    "name": "Operator Workspace",
+    "description": "A founder/operator using Ditto as an agentic operating system across files, projects, live sessions, and connected tools."
   },
   "user": {
     "balance": 250000,
-    "email": "alex.demo@university.edu",
+    "email": "alex.demo@heyditto.ai",
     "firstName": "Alex",
     "lastName": "Chen",
     "subscriptionStatus": "active",
@@ -19,7 +19,7 @@
         "imageModel": "dall-e-3",
         "imageModelSize": "1024x1024"
       },
-      "theme": "dark",
+      "theme": "light",
       "tools": {
         "imageGeneration": true,
         "googleSearch": true,
@@ -42,13 +42,13 @@
         "input": [
           {
             "type": "text",
-            "content": "I need help structuring my machine learning final project. I want to build a recommendation system for music playlists using collaborative filtering."
+            "content": "Turn the launch notes, customer calls, and roadmap into a concrete owner-by-owner checklist for the enterprise pilot."
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Great choice for a final project! Here's a structured approach for your music playlist recommendation system:\n\n**1. Data Collection & Preprocessing**\n- Use the Million Song Dataset or Spotify's API for user listening history\n- Create a user-item interaction matrix\n- Handle cold start problems with content-based fallbacks\n\n**2. Model Architecture**\n- Start with matrix factorization (SVD) as baseline\n- Implement neural collaborative filtering for comparison\n- Consider hybrid approach combining collaborative + content features\n\n**3. Evaluation**\n- Use NDCG@K and MAP for ranking quality\n- A/B test against random and popularity baselines\n- Cross-validation with temporal splits\n\nShall I help you set up the project structure and data pipeline first?"
+            "content": "I pulled from `launch-plan.md`, `customer-calls.csv`, and the security questionnaire. Here's the pilot checklist:\n\n**Security**\n- Maya owns SOC2 packet review\n- Luis owns deployment architecture notes\n\n**Product**\n- Research agent summarizes call objections\n- Writing agent drafts the customer-facing pilot brief\n\n**Ops**\n- Schedule legal review\n- Add on-prem licensing questions to Friday's agenda"
           }
         ]
       },
@@ -60,13 +60,13 @@
         "input": [
           {
             "type": "text",
-            "content": "Help me create a study schedule for finals. I have exams in Machine Learning, Distributed Systems, and Algorithms. Finals start April 10th."
+            "content": "What changed since the last customer call, and which files should the Research agent read before tomorrow?"
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Here's a 3-week study plan leading up to April 10th:\n\n**Week 1 (March 20-26): Foundation Review**\n- Mon/Wed/Fri: Machine Learning - review lecture notes, key algorithms\n- Tue/Thu: Distributed Systems - consensus protocols, replication\n- Weekends: Algorithms - review problem sets 1-5\n\n**Week 2 (March 27 - April 2): Deep Dive**\n- Focus on weak areas identified in week 1\n- Do practice problems for each subject daily\n- ML: Implement key algorithms from scratch\n- DS: Draw system diagrams for major architectures\n\n**Week 3 (April 3-9): Practice Exams**\n- Take full practice exams under timed conditions\n- Review mistakes same day\n- Light review only on April 9th\n\nBased on what you've told me about your ML project work, you're strongest in ML. I'd suggest spending more time on Distributed Systems where you mentioned struggling with Paxos."
+            "content": "The main change is procurement: the customer now wants on-prem licensing details before they approve the pilot.\n\nHave the Research agent read:\n\n- `security-questionnaire.pdf`\n- `on-prem-architecture.png`\n- `customer-calls.csv`\n\nI also found three unresolved questions around audit logging, model routing, and data retention."
           }
         ]
       },
@@ -78,13 +78,13 @@
         "input": [
           {
             "type": "text",
-            "content": "What was that ramen recipe we talked about last week? The one with the miso broth?"
+            "content": "Start a live mode session and help me talk through the SOC2 response."
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Here's the miso ramen recipe we discussed! You mentioned wanting to make it for your roommates:\n\n**Miso Ramen (4 servings)**\n\n*Broth:*\n- 6 cups chicken stock\n- 3 tbsp white miso paste\n- 1 tbsp soy sauce\n- 1 tsp sesame oil\n- 2 cloves garlic, minced\n- 1 inch ginger, grated\n\n*Toppings:*\n- Soft-boiled eggs (6.5 min)\n- Chashu pork (or tofu for your roommate who's vegetarian)\n- Corn, green onions, nori\n- Chili oil to taste\n\n*Steps:*\n1. Sauté garlic and ginger, add stock\n2. Whisk in miso paste (don't boil after adding)\n3. Cook noodles separately\n4. Assemble bowls and top\n\nYou said you wanted to try adding kimchi next time - that's a great idea, it adds a nice fermented depth to the miso base."
+            "content": "Live mode is ready. I have the security questionnaire and architecture notes in context, so we can work through the answers conversationally. After the call, I'll save a summary back to this thread and create follow-up tasks."
           }
         ]
       },

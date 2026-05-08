@@ -17,29 +17,25 @@ import {
   renderChatSnapshot,
 } from "../snapshots/components/ChatSnapshot"
 import {
-  type DashboardSnapshotData,
-  renderDashboardSnapshot,
-} from "../snapshots/components/DashboardSnapshot"
+  type AgentWorkspaceSnapshotData,
+  renderAgentWorkspaceSnapshot,
+} from "../snapshots/components/AgentWorkspaceSnapshot"
 import {
-  type KnowledgeGraphSnapshotData,
-  renderKnowledgeGraphSnapshot,
-} from "../snapshots/components/KnowledgeGraphSnapshot"
+  type FilesSnapshotData,
+  renderFilesSnapshot,
+} from "../snapshots/components/FilesSnapshot"
 import {
-  type PersonalitySnapshotData,
-  renderPersonalitySnapshot,
-} from "../snapshots/components/PersonalitySnapshot"
+  type LiveModeSnapshotData,
+  renderLiveModeSnapshot,
+} from "../snapshots/components/LiveModeSnapshot"
 import {
   type MobileChatSnapshotData,
   renderMobileChatSnapshot,
 } from "../snapshots/components/MobileChatSnapshot"
 import {
-  type MobileDashboardSnapshotData,
-  renderMobileDashboardSnapshot,
-} from "../snapshots/components/MobileDashboardSnapshot"
-import {
-  type HeroSnapshotData,
-  renderHeroSnapshot,
-} from "../snapshots/components/HeroSnapshot"
+  type MobileFilesSnapshotData,
+  renderMobileFilesSnapshot,
+} from "../snapshots/components/MobileFilesSnapshot"
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -89,28 +85,23 @@ const chatData: ChatSnapshotData = {
 }
 const chatHtml = renderChatSnapshot(chatData)
 
-// --- Dashboard Snapshot ---
-const dashboardData: DashboardSnapshotData = {
-  subjects: scenario.topMemorySubjects.subjects,
-  memories: scenario.topMemorySubjects.memories,
-  details: scenario.topMemorySubjects.details,
-  memoryCount:
-    scenario.conversations?.length ??
-    scenario.topMemorySubjects.memories.length,
+// --- Agents / Projects Snapshot ---
+const agentsData: AgentWorkspaceSnapshotData = {
+  userName: scenario.user.firstName ?? "Alex",
 }
-const dashboardHtml = renderDashboardSnapshot(dashboardData)
+const agentsHtml = renderAgentWorkspaceSnapshot(agentsData)
 
-// --- Knowledge Graph Snapshot ---
-const graphData: KnowledgeGraphSnapshotData = {
-  subjects: scenario.subjects.results,
+// --- Files Snapshot ---
+const filesData: FilesSnapshotData = {
+  userName: scenario.user.firstName ?? "Alex",
 }
-const graphHtml = renderKnowledgeGraphSnapshot(graphData)
+const filesHtml = renderFilesSnapshot(filesData)
 
-// --- Personality Snapshot ---
-const personalityData: PersonalitySnapshotData = {
-  name: scenario.user.firstName ?? "Alex",
+// --- Live Mode Snapshot ---
+const liveData: LiveModeSnapshotData = {
+  userName: scenario.user.firstName ?? "Alex",
 }
-const personalityHtml = renderPersonalitySnapshot(personalityData)
+const liveHtml = renderLiveModeSnapshot(liveData)
 
 // --- Mobile Chat Snapshot ---
 const mobileChatData: MobileChatSnapshotData = {
@@ -119,21 +110,11 @@ const mobileChatData: MobileChatSnapshotData = {
 }
 const mobileChatHtml = renderMobileChatSnapshot(mobileChatData)
 
-// --- Mobile Dashboard Snapshot ---
-const mobileDashData: MobileDashboardSnapshotData = {
-  subjects: scenario.topMemorySubjects.subjects,
-  memories: scenario.topMemorySubjects.memories,
-}
-const mobileDashHtml = renderMobileDashboardSnapshot(mobileDashData)
-
-// --- Hero (Widescreen) Snapshot ---
-const heroData: HeroSnapshotData = {
-  memories: scenario.topMemorySubjects.memories,
-  details: scenario.topMemorySubjects.details,
-  subjects: scenario.topMemorySubjects.subjects,
+// --- Mobile Files Snapshot ---
+const mobileFilesData: MobileFilesSnapshotData = {
   userName: scenario.user.firstName ?? "Alex",
 }
-const heroHtml = renderHeroSnapshot(heroData)
+const mobileFilesHtml = renderMobileFilesSnapshot(mobileFilesData)
 
 // ---------------------------------------------------------------------------
 // 4. Write self-contained HTML files
@@ -142,14 +123,17 @@ const heroHtml = renderHeroSnapshot(heroData)
 /**
  * Wraps a rendered HTML fragment in a full HTML document with:
  *   - The extracted simulator CSS
- *   - Dark theme class on the wrapper
+ *   - Light and dark theme variables
  *   - CSS custom properties from the app's variable system
  */
 function wrapInDocument(
   title: string,
   bodyHtml: string,
+  theme: "light" | "dark",
   extraStyles = ""
 ): string {
+  const themeClass = theme === "dark" ? "dark" : "light"
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -160,8 +144,37 @@ function wrapInDocument(
     /* Ditto Simulator CSS */
     ${css}
 
-    /* Dark theme variables (inline for self-containment) */
+    .light {
+      --snapshot-bg: #f7f4ed;
+      --snapshot-panel: #fffaf0;
+      --snapshot-card: #fffdf8;
+      --snapshot-fg: #241f1a;
+      --snapshot-soft: #51483d;
+      --snapshot-muted: #7a6c5e;
+      --snapshot-border: rgba(92, 74, 52, 0.16);
+      --snapshot-rail: rgba(92, 74, 52, 0.13);
+      --snapshot-accent: #2d7dd2;
+      --snapshot-accent-soft: rgba(45, 125, 210, 0.13);
+      --snapshot-green: #367a48;
+      --snapshot-green-soft: rgba(54, 122, 72, 0.12);
+      --snapshot-shadow: 0 10px 26px -22px rgba(68, 46, 20, 0.45);
+      color-scheme: light;
+    }
+
     .dark {
+      --snapshot-bg: #121212;
+      --snapshot-panel: #171717;
+      --snapshot-card: #1e1e1e;
+      --snapshot-fg: #f1f3f5;
+      --snapshot-soft: rgba(255, 255, 255, 0.74);
+      --snapshot-muted: rgba(255, 255, 255, 0.48);
+      --snapshot-border: rgba(255, 255, 255, 0.1);
+      --snapshot-rail: rgba(255, 255, 255, 0.08);
+      --snapshot-accent: #5ea0df;
+      --snapshot-accent-soft: rgba(94, 160, 223, 0.14);
+      --snapshot-green: #34d399;
+      --snapshot-green-soft: rgba(52, 211, 153, 0.12);
+      --snapshot-shadow: 0 12px 30px -24px rgba(0, 0, 0, 0.8);
       --background: #121212;
       --foreground: #f1f3f5;
       --card: #1e1e1e;
@@ -215,7 +228,7 @@ function wrapInDocument(
   </style>
 </head>
 <body>
-  <div class="dark" style="background: var(--background); color: var(--foreground); min-height: 100vh;">
+  <div class="${themeClass}" style="background: var(--snapshot-bg); color: var(--snapshot-fg); min-height: 100vh;">
     ${bodyHtml}
   </div>
 </body>
@@ -224,19 +237,20 @@ function wrapInDocument(
 
 const snapshots: [string, string, string][] = [
   ["chat", chatHtml, "Chat Conversation"],
-  ["dashboard", dashboardHtml, "Memory Dashboard"],
-  ["knowledge-graph", graphHtml, "Knowledge Graph"],
-  ["personality", personalityHtml, "Personality Insights"],
+  ["agents", agentsHtml, "Agent Workspace"],
+  ["files", filesHtml, "Files"],
+  ["live-mode", liveHtml, "Live Mode"],
   ["mobile-chat", mobileChatHtml, "Mobile Chat"],
-  ["mobile-dashboard", mobileDashHtml, "Mobile Dashboard"],
-  ["hero", heroHtml, "Desktop App"],
+  ["mobile-files", mobileFilesHtml, "Mobile Files"],
 ]
 
 for (const [name, html, title] of snapshots) {
-  const outputPath = resolve(SNAPSHOTS_DIR, `${name}.html`)
-  const document = wrapInDocument(title, html)
-  await Bun.write(outputPath, document)
-  console.log(`Wrote ${outputPath} (${document.length} bytes)`)
+  for (const theme of ["light", "dark"] as const) {
+    const outputPath = resolve(SNAPSHOTS_DIR, `${name}-${theme}.html`)
+    const document = wrapInDocument(title, html, theme)
+    await Bun.write(outputPath, document)
+    console.log(`Wrote ${outputPath} (${document.length} bytes)`)
+  }
 }
 
 console.log(

@@ -36,18 +36,18 @@ export function renderMobileChatSnapshot(data: MobileChatSnapshotData): string {
   const responseHtml = marked.parse(response) as string
 
   return `
-    <div style="width:100%; max-width:375px; min-height:667px; background:#121212; color:#f1f3f5; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; display:flex; flex-direction:column; border-radius:12px; overflow:hidden; margin:0 auto;">
+    <div style="width:100%; max-width:375px; min-height:667px; background:var(--snapshot-bg); color:var(--snapshot-fg); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; display:flex; flex-direction:column; border-radius:12px; overflow:hidden; margin:0 auto;">
       <!-- Status bar -->
-      <div style="padding:8px 16px; display:flex; justify-content:space-between; align-items:center; font-size:11px; color:rgba(255,255,255,0.5);">
+      <div style="padding:8px 16px; display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--snapshot-muted);">
         <span>9:41</span>
-        <span style="font-weight:600; color:rgba(255,255,255,0.8);">Ditto</span>
+        <span style="font-weight:600; color:var(--snapshot-fg);">Ditto</span>
         <span>100%</span>
       </div>
 
       <!-- Thread header -->
-      <div style="padding:8px 12px; border-bottom:1px solid rgba(255,255,255,0.06); display:flex; align-items:center; gap:8px;">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
-        <span style="font-size:14px; font-weight:500; color:rgba(255,255,255,0.8);">Main Thread</span>
+      <div style="padding:8px 12px; border-bottom:1px solid var(--snapshot-border); display:flex; align-items:center; gap:8px; background:var(--snapshot-panel);">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--snapshot-muted)" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+        <span style="font-size:14px; font-weight:500; color:var(--snapshot-fg);">Launch plan</span>
       </div>
 
       <!-- Messages -->
@@ -58,11 +58,11 @@ export function renderMobileChatSnapshot(data: MobileChatSnapshotData): string {
             ${escapeHtml(prompt)}
           </div>
         </div>
-        <div style="font-size:9px; color:rgba(255,255,255,0.25); text-align:right; margin:-8px 0 8px;">${formatShort(m.timestamp)}</div>
+        <div style="font-size:9px; color:var(--snapshot-muted); text-align:right; margin:-8px 0 8px;">${formatShort(m.timestamp)}</div>
 
         <!-- Assistant -->
         <div style="display:flex; justify-content:flex-start; margin-bottom:8px;">
-          <div style="max-width:90%; padding:12px 14px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.06); border-radius:4px 16px 16px 16px; font-size:13px; line-height:1.55; color:rgba(255,255,255,0.85);">
+          <div style="max-width:90%; padding:12px 14px; background:var(--snapshot-card); border:1px solid var(--snapshot-border); border-radius:4px 16px 16px 16px; font-size:13px; line-height:1.55; color:var(--snapshot-soft);">
             <div class="snapshot-prose">${responseHtml}</div>
           </div>
         </div>
@@ -70,24 +70,24 @@ export function renderMobileChatSnapshot(data: MobileChatSnapshotData): string {
           <div style="width:16px; height:16px; border-radius:50%; background:linear-gradient(135deg,#059669,#10b981); display:flex; align-items:center; justify-content:center;">
             <span style="font-size:7px; color:#fff; font-weight:700;">D</span>
           </div>
-          <span style="font-size:9px; color:rgba(255,255,255,0.25);">${formatShort(m.timestamp)}</span>
+          <span style="font-size:9px; color:var(--snapshot-muted);">${formatShort(m.timestamp)}</span>
         </div>
       </div>
 
       <!-- Input -->
-      <div style="padding:10px 12px; border-top:1px solid rgba(255,255,255,0.06);">
-        <div style="display:flex; align-items:center; gap:8px; padding:10px 12px; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.1); border-radius:20px;">
-          <span style="font-size:13px; color:rgba(255,255,255,0.3); flex:1;">Message Ditto</span>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.3)" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+      <div style="padding:10px 12px; border-top:1px solid var(--snapshot-border); background:var(--snapshot-panel);">
+        <div style="display:flex; align-items:center; gap:8px; padding:10px 12px; background:var(--snapshot-card); border:1px solid var(--snapshot-border); border-radius:20px;">
+          <span style="font-size:13px; color:var(--snapshot-muted); flex:1;">Message Ditto</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--snapshot-muted)" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
         </div>
       </div>
     </div>
 
     <style>
-      .snapshot-prose h1,.snapshot-prose h2,.snapshot-prose h3 { color:rgba(255,255,255,0.95); margin:0 0 6px; font-size:14px; font-weight:600; }
+      .snapshot-prose h1,.snapshot-prose h2,.snapshot-prose h3 { color:var(--snapshot-fg); margin:0 0 6px; font-size:14px; font-weight:600; }
       .snapshot-prose p { margin:0 0 6px; } .snapshot-prose p:last-child { margin-bottom:0; }
       .snapshot-prose ul,.snapshot-prose ol { margin:4px 0 6px; padding-left:18px; }
       .snapshot-prose li { margin:2px 0; font-size:12px; }
-      .snapshot-prose strong { color:rgba(255,255,255,0.95); }
+      .snapshot-prose strong { color:var(--snapshot-fg); }
     </style>`
 }
