@@ -1,4 +1,4 @@
-export type DittoLinkKind = "artifact" | "memory" | "subject"
+export type DittoLinkKind = "artifact" | "memory"
 
 interface ParsedDittoLink {
   kind: DittoLinkKind
@@ -6,7 +6,7 @@ interface ParsedDittoLink {
   agentId?: string
 }
 
-const supportedKinds = new Set<DittoLinkKind>(["artifact", "memory", "subject"])
+const supportedKinds = new Set<DittoLinkKind>(["artifact", "memory"])
 
 const decodePart = (value: string) => {
   try {

@@ -3,52 +3,12 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { formatTimestamp } from "@/lib/time"
 import {
   Result,
-  Subject,
   SubjectSchema,
   SubjectSearchResult,
   SubjectSearchResultSchema,
 } from "@/types/common"
 
 const COMPREHENSIVE_PAIR_DETAILS_MAX_IDS_PER_REQUEST = 50
-
-/**
- * Sanitizes subject text input to prevent injection attacks
- * @param text - The subject text to sanitize
- * @returns Sanitized subject text
- */
-function stripControlChars(text: string): string {
-  return Array.from(text)
-    .filter((char) => {
-      const code = char.charCodeAt(0)
-      return code > 0x1f && code !== 0x7f
-    })
-    .join("")
-}
-
-function sanitizeSubjectText(text: string): string {
-  const sanitizedText = text
-    .trim() // Remove leading/trailing whitespace
-    .slice(0, 200) // Limit to 200 characters
-    .replace(/[<>]/g, "") // Remove potential HTML/XML tags
-
-  return stripControlChars(sanitizedText)
-}
-
-/**
- * Validates that sanitized subject text is not empty
- * @param text - The sanitized subject text
- * @returns true if valid, false otherwise
- */
-function isValidSubjectText(text: string): boolean {
-  return text.length > 0 && text.length <= 200
-}
-
-const RenameSubjectResponseSchema = z.object({
-  success: z.boolean(),
-  subject: SubjectSchema,
-  message: z.string(),
-})
-type RenameSubjectResponse = z.infer<typeof RenameSubjectResponseSchema>
 
 const GetTopSubjectsResponseSchema = z.object({
   results: z.array(SubjectSchema),
@@ -92,83 +52,6 @@ export function getTopSubjects({
     })
     return `/api/v4/users/${userId}/kg/subjects/top?${params}`
   }, GetTopSubjectsResponseSchema)
-}
-
-/**
- * Fetch a single subject by ID.
- * Used by subject links (ditto://subject/{id}) to resolve subject name for search.
- */
-export function getSubjectById({
-  subjectId,
-}: {
-  subjectId: string
-}): Promise<Result<Subject>> {
-  return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/kg/subjects/${subjectId}`,
-    SubjectSchema
-  )
-}
-
-// PatchSubjectRequest represents fields that can be updated on a subject
-interface PatchSubjectRequest {
-  subjectText?: string
-  description?: string
-}
-
-/**
- * Patch a subject's text and/or description.
- * At least one field must be provided.
- * Empty strings are not allowed for either field.
- */
-export function patchSubject({
-  subjectId,
-  updates,
-}: {
-  subjectId: string
-  updates: PatchSubjectRequest
-}): Promise<Result<RenameSubjectResponse>> {
-  // Validate that at least one field is provided
-  if (updates.subjectText === undefined && updates.description === undefined) {
-    return Promise.resolve({
-      err: new Error(
-        "At least one field (subjectText or description) is required"
-      ),
-    })
-  }
-
-  // Build the request body with only provided fields
-  const body: PatchSubjectRequest = {}
-
-  if (updates.subjectText !== undefined) {
-    // Sanitize subject text
-    const sanitizedText = sanitizeSubjectText(updates.subjectText)
-    if (!isValidSubjectText(sanitizedText)) {
-      return Promise.resolve({
-        err: new Error(
-          "Invalid subject text: must be between 1 and 200 characters after sanitization"
-        ),
-      })
-    }
-    body.subjectText = sanitizedText
-  }
-
-  if (updates.description !== undefined) {
-    // Sanitize description (allow up to 1000 chars)
-    const sanitizedDescription = stripControlChars(
-      updates.description.trim().slice(0, 1000).replace(/[<>]/g, "")
-    )
-
-    if (sanitizedDescription === "") {
-      return Promise.resolve({ err: new Error("Description cannot be empty") })
-    }
-    body.description = sanitizedDescription
-  }
-
-  return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/kg/subjects/${subjectId}`,
-    RenameSubjectResponseSchema,
-    { method: "PATCH", body }
-  )
 }
 
 const PairSubjectSchema = z.object({

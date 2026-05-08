@@ -1,7 +1,6 @@
 import { Trash } from "lucide-solid"
 import { createMemo, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import { useMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import {
   createMemoryNodeViewer,
   getMemoryLinkStore,
@@ -16,11 +15,6 @@ import Modal from "./Modal"
 export default function MemoryNodeModal() {
   // Use optional mode since modal is rendered outside MemoryNodeViewerProvider
   const viewer = createMemoryNodeViewer({ optional: true })
-  // Use optional mode since modal renders inside ModalProvider (portal),
-  // which may be outside MemoryNetworkProvider in some render paths.
-  // Without optional: true, useMemoryNetwork() throws if context is undefined,
-  // which the ErrorBoundary catches and shows "Failed to Load Modal".
-  const { showMemoryNetwork } = useMemoryNetwork({ optional: true })
   const { createCloseHandler } = useModal()
   const closeModal = createCloseHandler(ModalId.memoryNodeViewer)
   const store = getMemoryLinkStore()
@@ -80,7 +74,6 @@ export default function MemoryNodeModal() {
                           isUser={true}
                           menuProps={{
                             id: data().id,
-                            onShowMemories: () => showMemoryNetwork(data()),
                           }}
                         />
 
@@ -92,7 +85,6 @@ export default function MemoryNodeModal() {
                           isUser={false}
                           menuProps={{
                             id: data().id,
-                            onShowMemories: () => showMemoryNetwork(data()),
                           }}
                         />
                       </>

@@ -7,11 +7,7 @@ const mockOnClose = vi.fn()
 const mockSetActiveThreadId = vi.fn()
 const mockFocusMainInput = vi.fn()
 const mockTrack = vi.fn()
-const mockViewSubject = vi.fn()
-const mockShowMemoryNetwork = vi.fn()
-const mockSetRequestedDashboardView = vi.fn()
 const mockSetPendingMemory = vi.fn()
-const mockOpenMemories = vi.fn()
 
 const mockUnifiedSearchState = {
   subjects: [],
@@ -122,34 +118,9 @@ vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
   useUnifiedMemorySearch: () => mockUnifiedSearchState,
 }))
 
-vi.mock("@/hooks/useSubjectViewer", () => ({
-  useSubjectViewer: () => ({
-    viewSubject: mockViewSubject,
-  }),
-}))
-
-vi.mock("@/hooks/useMemoryNetwork", () => ({
-  useMemoryNetwork: () => ({
-    showMemoryNetwork: mockShowMemoryNetwork,
-  }),
-}))
-
-vi.mock("@/hooks/useHomeScreen", () => ({
-  setRequestedDashboardView: (
-    ...args: Parameters<typeof mockSetRequestedDashboardView>
-  ) => mockSetRequestedDashboardView(...args),
-}))
-
 vi.mock("@/hooks/useMemoryNodeViewer", () => ({
   setPendingMemory: (...args: Parameters<typeof mockSetPendingMemory>) =>
     mockSetPendingMemory(...args),
-}))
-
-vi.mock("@/hooks/useModal", () => ({
-  ModalId: { memories: 1 },
-  useModal: () => ({
-    createOpenHandler: () => mockOpenMemories,
-  }),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -172,11 +143,7 @@ describe("QuickSearch keyboard navigation", () => {
     mockSetActiveThreadId.mockReset()
     mockFocusMainInput.mockReset()
     mockTrack.mockReset()
-    mockViewSubject.mockReset()
-    mockShowMemoryNetwork.mockReset()
-    mockSetRequestedDashboardView.mockReset()
     mockSetPendingMemory.mockReset()
-    mockOpenMemories.mockReset()
     mockUnifiedSearchState.search.mockClear()
     mockUnifiedSearchState.clear.mockClear()
 
@@ -191,7 +158,7 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents, memories, and subjects")
+    const input = screen.getByLabelText("Search agents and memories")
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "Enter" })
 
@@ -204,7 +171,7 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents, memories, and subjects")
+    const input = screen.getByLabelText("Search agents and memories")
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "ArrowDown" })
     fireEvent.keyDown(input, { key: "Enter" })
@@ -217,7 +184,7 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents, memories, and subjects")
+    const input = screen.getByLabelText("Search agents and memories")
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "ArrowUp" })
     fireEvent.keyDown(input, { key: "Enter" })

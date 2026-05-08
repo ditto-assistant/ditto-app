@@ -2,13 +2,11 @@
  * Strategic query prefetching for modal data.
  *
  * These queries are prefetched after auth to warm the cache for:
- * - MemoriesDashboardModal (useSubjectGraph, useMemoryCount)
  * - PersonalityAssessmentModal (usePersonalityAssessments, useMemoryCount)
  * - Settings (useUser, useSubscriptionTiers)
  * - Main chat (useConversationHistory) - most critical for page load
  */
 import { getUser } from "@/api/getUser"
-import { getTopMemorySubjects } from "@/api/memories"
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { getConversationCount } from "@/api/userContent"
 import {
@@ -16,7 +14,6 @@ import {
   personalityKeys,
 } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
 import { ConversationResponseSchema } from "@/hooks/useConversationHistory"
-import { subjectGraphKeys } from "@/hooks/useSubjectGraph"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { queryClient } from "@/lib/queryClient"
 
@@ -43,20 +40,11 @@ export function prefetchQueries(uid: string) {
       staleTime: TEN_MINUTES_MS,
     })
 
-    // useMemoryCount - MemoriesDashboard, PersonalityAssessment
+    // useMemoryCount - PersonalityAssessment
     queryClient.prefetchQuery({
       queryKey: ["memory-count", uid],
       queryFn: getConversationCount,
       staleTime: 5 * 1000,
-    })
-
-    // useSubjectGraph(7) - MemoriesDashboard primary visualization
-    queryClient.prefetchQuery({
-      queryKey: subjectGraphKeys.graph(uid, 7, 20),
-      queryFn: async () => {
-        return await getTopMemorySubjects({ limit: 7, memoryLimit: 20 })
-      },
-      staleTime: TEN_MINUTES_MS,
     })
 
     // usePersonalityAssessments - PersonalityAssessmentModal

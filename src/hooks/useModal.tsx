@@ -19,7 +19,6 @@ export const ModalId = {
   memoryNodeViewer: 4,
   whatsNew: 5,
   tokenCheckout: 6,
-  memories: 7,
   personalityAssessments: 8,
   artifacts: 9, // Artifacts hub (Library tab)
   newThread: 10,

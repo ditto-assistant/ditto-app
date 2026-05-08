@@ -2,7 +2,6 @@ import { Route, Router } from "@solidjs/router"
 import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
 import {
-  Brain,
   Briefcase,
   Image,
   Settings as SettingsIcon,
@@ -24,7 +23,6 @@ import ComposeModal from "@/components/modals/ComposeModal"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
-import MemoriesSkeleton from "@/components/modals/skeletons/MemoriesSkeleton"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import TokenModal from "@/components/modals/TokenModal"
@@ -45,7 +43,6 @@ import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import { ImageViewerProvider } from "@/hooks/useImageViewer"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
-import { MemoryNetworkProvider } from "@/hooks/useMemoryNetwork"
 import {
   MemoryLinkHandler,
   MemoryNodeViewerProvider,
@@ -54,7 +51,6 @@ import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
-import { SubjectLinkHandler } from "@/hooks/useSubjectViewer"
 import { ThreadProvider } from "@/hooks/useThreads"
 import { NewThreadModal } from "@/components/threads/NewThreadModal"
 import { track } from "@/lib/analytics"
@@ -174,28 +170,6 @@ const modalRegistry: ModalRegistry = {
         fallback={<SettingsSkeletonModal />}
       >
         {(Settings) => <Settings />}
-      </LazyShow>
-    ),
-  },
-  [ModalId.memories]: {
-    // Memories - use LazyShow since MemoriesDashboardOverlay renders its own Modal
-    // with lifted state for layout mode and header buttons
-    component: () => (
-      <LazyShow
-        load={() =>
-          import("@/components/modals/MemoriesDashboard/MemoriesDashboardOverlay")
-        }
-        fallback={
-          <Modal
-            id={ModalId.memories}
-            title="Neural Memory Network"
-            icon={<Brain class="h-5 w-5 text-cyan-500" />}
-          >
-            <MemoriesSkeleton />
-          </Modal>
-        }
-      >
-        {(MemoriesOverlay) => <MemoriesOverlay />}
       </LazyShow>
     ),
   },
@@ -389,112 +363,107 @@ function App() {
           <ThemeProvider>
             <FontSizeProvider>
               <ConfirmationDialogProvider>
-                <MemoryNetworkProvider>
-                  <SettingsSidebarProvider>
-                    <ThreadProvider>
-                      <ConversationProvider>
-                        <LiveModeProvider>
-                          <ComposeProvider>
-                            <ReadAloudProvider>
-                              <MemoryNodeViewerProvider>
-                                <ModalProvider registry={modalRegistry}>
-                                  <BookmarkProvider>
-                                    <MemoryLinkHandler />
-                                    <SubjectLinkHandler />
-                                    <ComposeModal />
-                                    <AppErrorBoundary>
-                                      <Router>
+                <SettingsSidebarProvider>
+                  <ThreadProvider>
+                    <ConversationProvider>
+                      <LiveModeProvider>
+                        <ComposeProvider>
+                          <ReadAloudProvider>
+                            <MemoryNodeViewerProvider>
+                              <ModalProvider registry={modalRegistry}>
+                                <BookmarkProvider>
+                                  <MemoryLinkHandler />
+                                  <ComposeModal />
+                                  <AppErrorBoundary>
+                                    <Router>
+                                      <Route
+                                        path="/"
+                                        component={(props) => (
+                                          <RouterErrorBoundary>
+                                            {props.children}
+                                          </RouterErrorBoundary>
+                                        )}
+                                      >
+                                        <Route
+                                          path="/login"
+                                          component={() => (
+                                            <Layout class="login-layout">
+                                              <Suspense
+                                                fallback={<FullScreenSpinner />}
+                                              >
+                                                <Login />
+                                              </Suspense>
+                                            </Layout>
+                                          )}
+                                        />
+                                        <Route
+                                          path="/device"
+                                          component={() => (
+                                            <Suspense
+                                              fallback={<FullScreenSpinner />}
+                                            >
+                                              <AuthenticatedRoute>
+                                                <Layout class="device-auth-layout">
+                                                  <DeviceAuth />
+                                                </Layout>
+                                              </AuthenticatedRoute>
+                                            </Suspense>
+                                          )}
+                                        />
+                                        <Route
+                                          path="/google/callback"
+                                          component={() => (
+                                            <Suspense
+                                              fallback={<FullScreenSpinner />}
+                                            >
+                                              <GoogleOAuthCallback />
+                                            </Suspense>
+                                          )}
+                                        />
+                                        <Route
+                                          path="/oauth/consent"
+                                          component={() => (
+                                            <Suspense
+                                              fallback={<FullScreenSpinner />}
+                                            >
+                                              <Layout class="oauth-consent-layout">
+                                                <OAuthConsent />
+                                              </Layout>
+                                            </Suspense>
+                                          )}
+                                        />
                                         <Route
                                           path="/"
-                                          component={(props) => (
-                                            <RouterErrorBoundary>
-                                              {props.children}
-                                            </RouterErrorBoundary>
-                                          )}
-                                        >
-                                          <Route
-                                            path="/login"
-                                            component={() => (
-                                              <Layout class="login-layout">
-                                                <Suspense
-                                                  fallback={
-                                                    <FullScreenSpinner />
-                                                  }
-                                                >
-                                                  <Login />
-                                                </Suspense>
-                                              </Layout>
-                                            )}
-                                          />
-                                          <Route
-                                            path="/device"
-                                            component={() => (
-                                              <Suspense
-                                                fallback={<FullScreenSpinner />}
-                                              >
-                                                <AuthenticatedRoute>
-                                                  <Layout class="device-auth-layout">
-                                                    <DeviceAuth />
+                                          component={() => (
+                                            <Suspense
+                                              fallback={<AppSkeleton />}
+                                            >
+                                              <AuthenticatedRoute>
+                                                <RegionGate>
+                                                  <Layout class="main-layout">
+                                                    <HomeScreen />
                                                   </Layout>
-                                                </AuthenticatedRoute>
-                                              </Suspense>
-                                            )}
-                                          />
-                                          <Route
-                                            path="/google/callback"
-                                            component={() => (
-                                              <Suspense
-                                                fallback={<FullScreenSpinner />}
-                                              >
-                                                <GoogleOAuthCallback />
-                                              </Suspense>
-                                            )}
-                                          />
-                                          <Route
-                                            path="/oauth/consent"
-                                            component={() => (
-                                              <Suspense
-                                                fallback={<FullScreenSpinner />}
-                                              >
-                                                <Layout class="oauth-consent-layout">
-                                                  <OAuthConsent />
-                                                </Layout>
-                                              </Suspense>
-                                            )}
-                                          />
-                                          <Route
-                                            path="/"
-                                            component={() => (
-                                              <Suspense
-                                                fallback={<AppSkeleton />}
-                                              >
-                                                <AuthenticatedRoute>
-                                                  <RegionGate>
-                                                    <Layout class="main-layout">
-                                                      <HomeScreen />
-                                                    </Layout>
-                                                  </RegionGate>
-                                                </AuthenticatedRoute>
-                                              </Suspense>
-                                            )}
-                                          />
-                                        </Route>
-                                      </Router>
-                                    </AppErrorBoundary>
-                                    <FeedbackCommentModalHost />
-                                    <UpdateNotificationWrapper />
-                                    <ToasterWrapper />
-                                  </BookmarkProvider>
-                                </ModalProvider>
-                              </MemoryNodeViewerProvider>
-                            </ReadAloudProvider>
-                          </ComposeProvider>
-                          <LiveMode />
-                        </LiveModeProvider>
-                      </ConversationProvider>
-                    </ThreadProvider>
-                  </SettingsSidebarProvider>
-                </MemoryNetworkProvider>
+                                                </RegionGate>
+                                              </AuthenticatedRoute>
+                                            </Suspense>
+                                          )}
+                                        />
+                                      </Route>
+                                    </Router>
+                                  </AppErrorBoundary>
+                                  <FeedbackCommentModalHost />
+                                  <UpdateNotificationWrapper />
+                                  <ToasterWrapper />
+                                </BookmarkProvider>
+                              </ModalProvider>
+                            </MemoryNodeViewerProvider>
+                          </ReadAloudProvider>
+                        </ComposeProvider>
+                        <LiveMode />
+                      </LiveModeProvider>
+                    </ConversationProvider>
+                  </ThreadProvider>
+                </SettingsSidebarProvider>
               </ConfirmationDialogProvider>
             </FontSizeProvider>
           </ThemeProvider>

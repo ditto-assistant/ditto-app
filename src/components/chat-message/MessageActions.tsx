@@ -36,7 +36,6 @@ interface MessageActionsProps {
   pairID: string
   hideActions: {
     delete?: boolean
-    memories?: boolean
     feedback?: boolean
   }
   isOptimistic?: boolean
@@ -46,7 +45,6 @@ interface MessageActionsProps {
   initialFeedbackComment?: string
   onCopy: () => Promise<boolean>
   onDelete: () => void
-  onShowMemories: () => void
 }
 
 const MessageActions: Component<MessageActionsProps> = (props) => {
@@ -88,8 +86,8 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
 
   // Bookmark state from shared context (single query for the entire chat feed,
   // not N queries for N messages).
-  // Optional mode: MessageActions can render inside modals (e.g. MemoryNodeModal)
-  // which are outside BookmarkProvider in the component tree.
+  // Optional mode: MessageActions can render inside modals which are outside
+  // BookmarkProvider in the component tree.
   const bookmarks = useBookmarkContext({ optional: true })
   const isBookmarked = () => bookmarks.isBookmarked(props.pairID)
 

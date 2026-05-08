@@ -16,8 +16,9 @@ import Spinner from "@/components/ui/Spinner"
 import {
   requestArtifactViewer,
   requestArtifactWorkspaceMode,
+  rightSidebarOpen,
+  setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
-import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { track } from "@/lib/analytics"
@@ -36,7 +37,6 @@ interface DesktopLayoutProps {
  * Only rendered on screens >= 1280px width.
  */
 export default function DesktopLayout(props: DesktopLayoutProps) {
-  const { sidebarOpen, setSidebarOpen } = createMemoryNetwork()
   const { effectiveTheme } = useTheme()
   const modal = useModal()
 
@@ -49,19 +49,6 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   let resizeHandleRef!: HTMLDivElement
 
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
-
-  // The desktop right sidebar is only a contextual previewer/file browser.
-  // If legacy dashboard/graph code requests the memories modal on desktop,
-  // close it instead of opening a duplicate right-side navigation surface.
-  createEffect(() => {
-    const modalState = modal.getModalState(ModalId.memories)
-
-    if (modalState) {
-      untrack(() => {
-        modal.createCloseHandler(ModalId.memories)()
-      })
-    }
-  })
 
   // Widescreen keeps artifact inspection attached to the chat instead of
   // opening a fullscreen modal.
@@ -80,7 +67,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         }
         modal.createCloseHandler(ModalId.artifacts)()
         withScrollPreservation(() => {
-          setSidebarOpen(true)
+          setRightSidebarOpen(true)
         })
       })
     }
@@ -130,7 +117,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
   const toggleCollapse = () => {
     withScrollPreservation(() => {
-      setSidebarOpen((prev) => !prev)
+      setRightSidebarOpen((prev) => !prev)
     })
   }
 
@@ -171,7 +158,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
           </main>
 
           {/* Right Resize Handle */}
-          <Show when={sidebarOpen()}>
+          <Show when={rightSidebarOpen()}>
             <div
               ref={resizeHandleRef}
               class={cn(
@@ -201,22 +188,22 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
           {/* Right Sidebar */}
           <aside
             ref={sidebarRef}
-            aria-label="Memory network"
+            aria-label="Files"
             class={cn(
               "widescreen-sidebar",
-              !sidebarOpen() && "widescreen-sidebar-collapsed",
+              !rightSidebarOpen() && "widescreen-sidebar-collapsed",
               isResizing() && "no-transition"
             )}
             style={{
-              width: !sidebarOpen() ? "0px" : `${sidebarWidth()}px`,
-              "min-width": !sidebarOpen() ? "0px" : `${sidebarWidth()}px`,
+              width: !rightSidebarOpen() ? "0px" : `${sidebarWidth()}px`,
+              "min-width": !rightSidebarOpen() ? "0px" : `${sidebarWidth()}px`,
             }}
           >
             <div
               class="widescreen-sidebar-content"
               data-theme={effectiveTheme()}
             >
-              <Show when={sidebarOpen()}>
+              <Show when={rightSidebarOpen()}>
                 <div class="widescreen-sidebar-view-header">
                   <div class="flex min-w-0 items-center gap-2">
                     <Briefcase class="h-4 w-4 text-primary" />
@@ -231,7 +218,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         action: "close",
                         entry: "widescreen_sidebar",
                       })
-                      setSidebarOpen(false)
+                      setRightSidebarOpen(false)
                     }}
                     aria-label="Close files sidebar"
                   >
@@ -240,7 +227,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                 </div>
               </Show>
 
-              <Show when={sidebarOpen()}>
+              <Show when={rightSidebarOpen()}>
                 <SidebarErrorBoundary context="artifacts">
                   <Suspense
                     fallback={

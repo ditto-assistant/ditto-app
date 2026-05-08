@@ -15,20 +15,15 @@ import {
 import "./ChatFeed.css"
 import {
   ArrowLeft,
-  Brain,
   Briefcase,
   ChevronUp,
   FolderOpen,
   Loader2,
   Settings,
 } from "lucide-solid"
-import { toast } from "sonner-solid"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
-import MemoriesDashboardContent, {
-  type DashboardView,
-} from "@/components/modals/MemoriesDashboard/MemoriesDashboardContent"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
@@ -47,7 +42,6 @@ import {
   type StreamingAssistant,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
-import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
@@ -72,7 +66,6 @@ interface ChatFeedProps {
 const ChatFeed: Component<ChatFeedProps> = (props) => {
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
-  const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
   const { activeThreadId, sessions } = useThreads()
   const liveMode = useLiveMode()
@@ -207,7 +200,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showHome = createMemo(
     () => mainSurface() === "new-chat" && !activeThreadId() && !isLoading()
   )
-  const showDashboard = createMemo(() => mainSurface() === "dashboard")
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
 
@@ -309,22 +301,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   )
 
-  const handleShowMemories = (message: Memory) => {
-    try {
-      showMemoryNetwork(message)
-    } catch (error) {
-      console.error("Error showing memory network:", error)
-      toast.error("Failed to show memory network")
-    }
-  }
-
   return (
     <div class="chat-feed-container">
       <Switch>
-        <Match when={showDashboard()}>
-          <DashboardSurface />
-        </Match>
-
         <Match when={showFiles()}>
           <FilesSurface
             initialWorkspaceId={activeThreadId()}
@@ -380,7 +359,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 <MessagesList
                   messages={displayMessages()}
                   streamingAssistant={streamingAssistant()}
-                  onShowMemories={handleShowMemories}
                   isStreaming={!!streamingAssistant()}
                   isSummarizing={liveMode.isSummarizing()}
                 />
@@ -408,41 +386,6 @@ export default ChatFeed
 // ============================================================================
 // Subcomponents
 // ============================================================================
-
-const DashboardSurface: Component = () => {
-  const [currentView, setCurrentView] = createSignal<DashboardView>({
-    type: "home",
-  })
-
-  return (
-    <section
-      class="main-surface-shell"
-      aria-label="Dashboard"
-      data-main-surface="dashboard"
-    >
-      <div class="main-surface-header">
-        <div class="flex items-center gap-3 min-w-0">
-          <Brain class="h-5 w-5 text-primary" />
-          <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Dashboard
-            </p>
-            <h1 class="truncate font-serif text-xl font-bold text-foreground">
-              Main Agent
-            </h1>
-          </div>
-        </div>
-      </div>
-      <div class="main-surface-body">
-        <MemoriesDashboardContent
-          currentView={currentView()}
-          setCurrentView={setCurrentView}
-          context="modal"
-        />
-      </div>
-    </section>
-  )
-}
 
 const FilesSurface: Component<{
   initialWorkspaceId: string | null
@@ -795,7 +738,6 @@ const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
 interface MessagesListProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
-  onShowMemories: (message: Memory) => void
   isStreaming: boolean
   isSummarizing: boolean
 }
@@ -850,7 +792,6 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       <ServerMessages
         messages={props.messages}
         streamingAssistant={props.streamingAssistant}
-        onShowMemories={props.onShowMemories}
       />
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
@@ -896,7 +837,6 @@ const SummarizingIndicator: Component = () => {
 interface ServerMessagesProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
-  onShowMemories: (message: Memory) => void
 }
 
 // ----------------------------------------------------------------------------
@@ -908,7 +848,6 @@ interface ServerMessagesProps {
 interface MessageRowProps {
   message: Memory
   streamingAssistant: StreamingAssistant | null
-  onShowMemories: (message: Memory) => void
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
@@ -916,13 +855,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // Recalculates only when streamingAssistant changes — not when other messages update.
   const isPending = createMemo(
     () => props.streamingAssistant?.pendingMessageId === props.message.id
-  )
-
-  // Memoize the stable callback so it doesn't create a new function reference
-  // on every render of the parent. ChatMessage receives the same reference
-  // across renders, avoiding unnecessary child re-renders.
-  const handleShowMemories = createMemo(
-    () => () => props.onShowMemories(props.message)
   )
 
   // Memoize the finalized outputParts array so that:
@@ -960,7 +892,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           isUser={true}
           menuProps={{
             id: props.message.id,
-            onShowMemories: handleShowMemories(),
           }}
         />
       </Show>
@@ -986,7 +917,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               feedbackComment={props.message.feedbackComment}
               menuProps={{
                 id: props.message.id,
-                onShowMemories: handleShowMemories(),
               }}
             />
           </Show>
@@ -1002,7 +932,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           imagePartial={props.streamingAssistant!.generatedImagePartial}
           menuProps={{
             id: props.message.id,
-            onShowMemories: handleShowMemories(),
           }}
         />
       </Show>
@@ -1020,7 +949,6 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
         <MessageRow
           message={message}
           streamingAssistant={props.streamingAssistant}
-          onShowMemories={props.onShowMemories}
         />
       )}
     </For>
