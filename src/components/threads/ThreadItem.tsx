@@ -2,6 +2,11 @@ import { Bot, Pencil, Plug2, Trash2 } from "lucide-solid"
 import { Show } from "solid-js"
 import { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 interface ThreadItemProps {
@@ -32,7 +37,7 @@ export function ThreadItem(props: ThreadItemProps) {
     return date.toLocaleDateString()
   }
 
-  return (
+  const item = (
     <div
       class={cn(
         "group relative flex items-center cursor-pointer transition-colors rounded-md",
@@ -126,5 +131,16 @@ export function ThreadItem(props: ThreadItemProps) {
         </Button>
       </div>
     </div>
+  )
+
+  return (
+    <Show when={props.compact} fallback={item}>
+      <Tooltip placement="right">
+        <TooltipTrigger asChild>{item}</TooltipTrigger>
+        <TooltipContent side="right" gapSize={8}>
+          {props.session.title || "Untitled Agent"}
+        </TooltipContent>
+      </Tooltip>
+    </Show>
   )
 }
