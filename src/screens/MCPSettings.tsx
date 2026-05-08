@@ -35,8 +35,11 @@ const MCPSettings: Component<{ autoOpenCreate?: boolean }> = (props) => {
     })
   })
 
+  // `flex-1 overflow-y-auto` because global.css locks html/body/#root with
+  // overflow:hidden — the chat app relies on internal scrollers, so this
+  // standalone page has to be its own scroll container.
   return (
-    <main class="min-h-screen flex justify-center px-4 py-8 sm:py-12 bg-background">
+    <main class="flex-1 overflow-y-auto flex justify-center px-4 py-8 sm:py-12 bg-background">
       <div class="w-full max-w-2xl space-y-6">
         <header class="flex flex-col items-center text-center space-y-3">
           <img src={DITTO_AVATAR} alt="Ditto" class="h-14 w-14 rounded-full" />
