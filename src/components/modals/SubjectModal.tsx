@@ -10,13 +10,52 @@ import Modal from "./Modal"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const MEMORY_LIMIT = 25
+const HEADLINE_MAX_LEN = 100
+
+// Schema fallback for null titles — strip and derive a real headline instead.
+const TITLE_FALLBACK = "Memory Pair"
 
 interface SubjectMemoryItem {
   pairId: string
-  title: string
+  headline: string
+  /** Description is only rendered when distinct from the headline. */
   description: string
   timestamp: string | null
   timestampFormatted: string
+}
+
+function truncate(text: string, max = HEADLINE_MAX_LEN): string {
+  const trimmed = text.trim()
+  return trimmed.length > max ? trimmed.slice(0, max) + "…" : trimmed
+}
+
+/** Build a meaningful first-line label for a memory pair.
+ *  Backend titles are often null (rendered "Memory Pair" by the schema
+ *  transform), so we prefer a preview of the user's prompt when no real
+ *  title exists. */
+function getMemoryHeadline(detail: {
+  title: string
+  description: string
+  input?: unknown
+}): string {
+  const title = detail.title.trim()
+  if (title && title !== TITLE_FALLBACK) return title
+
+  const input = detail.input as
+    | Array<{ type?: string; content?: string }>
+    | undefined
+  const textPart = input?.find(
+    (part) =>
+      part?.type === "text" &&
+      typeof part.content === "string" &&
+      part.content.trim().length > 0
+  )
+  if (textPart?.content) return truncate(textPart.content)
+
+  const description = detail.description.trim()
+  if (description) return truncate(description)
+
+  return "Untitled memory"
 }
 
 export default function SubjectModal() {
@@ -41,13 +80,18 @@ export default function SubjectModal() {
       })
       if ("err" in detailsResult) throw detailsResult.err
       return Object.entries(detailsResult.ok)
-        .map(([pairId, d]) => ({
-          pairId,
-          title: d.title,
-          description: d.description,
-          timestamp: d.timestamp,
-          timestampFormatted: d.timestampFormatted,
-        }))
+        .map(([pairId, d]) => {
+          const headline = getMemoryHeadline(d)
+          const description = d.description.trim()
+          return {
+            pairId,
+            headline,
+            // Suppress the second line when it would just repeat the headline.
+            description: description === headline ? "" : description,
+            timestamp: d.timestamp,
+            timestampFormatted: d.timestampFormatted,
+          }
+        })
         .sort(
           (a, b) =>
             new Date(b.timestamp ?? 0).getTime() -
@@ -136,7 +180,7 @@ export default function SubjectModal() {
                             disabled={isMemoryLoading(memory.pairId)}
                             onClick={() => viewMemory(memory.pairId)}
                             class="group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-3 py-2.5 text-left transition-all hover:border-primary/30 hover:bg-muted disabled:cursor-wait disabled:opacity-60"
-                            aria-label={`View memory: ${memory.title}`}
+                            aria-label={`View memory: ${memory.headline}`}
                           >
                             <div class="flex items-start gap-2">
                               <Show
@@ -147,8 +191,8 @@ export default function SubjectModal() {
                               >
                                 <Loader2 class="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
                               </Show>
-                              <span class="line-clamp-1 text-sm font-medium text-foreground">
-                                {memory.title}
+                              <span class="line-clamp-2 text-sm font-medium text-foreground">
+                                {memory.headline}
                               </span>
                             </div>
                             <Show when={memory.description}>
