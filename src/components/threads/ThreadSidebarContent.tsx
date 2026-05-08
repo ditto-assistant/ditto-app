@@ -200,30 +200,11 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
 
         {/* Empty state — only after fetch completes with 0 agents */}
         <Show when={!isPending() && !isFetching() && sessions().length === 0}>
-          <div class="flex flex-col items-center gap-2 px-4 py-6 text-center">
-            <Bot class="h-8 w-8 text-muted-foreground/50" />
-            <div class="space-y-1">
-              <p class="text-sm text-muted-foreground">No agents yet</p>
-              <p class="text-xs text-muted-foreground/70">
-                Create an agent to organize conversations by topic
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              class="mt-1 text-construction-green border-construction-green/30 hover:bg-construction-green/10"
-              onClick={handleNewThread}
-              disabled={navigationLocked()}
-              title={
-                navigationLocked()
-                  ? "Wait for the current response to finish"
-                  : "New Agent"
-              }
-            >
-              <Plus class="h-3.5 w-3.5 mr-1.5" />
-              New Agent
-            </Button>
-          </div>
+          <EmptyAgentsState
+            compact={props.compact}
+            disabled={navigationLocked()}
+            onNewThread={handleNewThread}
+          />
         </Show>
 
         {/* No search results */}
@@ -307,6 +288,70 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         </Show>
       </div>
     </div>
+  )
+}
+
+function EmptyAgentsState(props: {
+  compact?: boolean
+  disabled: boolean
+  onNewThread: () => void
+}) {
+  const newAgentTitle = () =>
+    props.disabled ? "Wait for the current response to finish" : "New Agent"
+
+  return (
+    <Show
+      when={props.compact}
+      fallback={
+        <div class="flex flex-col items-center gap-2 px-4 py-6 text-center">
+          <Bot class="h-8 w-8 text-muted-foreground/50" />
+          <div class="space-y-1">
+            <p class="text-sm text-muted-foreground">No agents yet</p>
+            <p class="text-xs text-muted-foreground/70">
+              Create an agent to organize conversations by topic
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            class="mt-1 text-construction-green border-construction-green/30 hover:bg-construction-green/10"
+            onClick={props.onNewThread}
+            disabled={props.disabled}
+            title={newAgentTitle()}
+          >
+            <Plus class="h-3.5 w-3.5 mr-1.5" />
+            New Agent
+          </Button>
+        </div>
+      }
+    >
+      <div class="grid auto-rows-[44px]" aria-label="No agents yet">
+        <Tooltip placement="right">
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={props.onNewThread}
+              disabled={props.disabled}
+              class={cn(
+                "mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+                props.disabled
+                  ? "cursor-not-allowed opacity-45 grayscale"
+                  : "hover:bg-muted hover:text-foreground"
+              )}
+              aria-label="Create your first agent"
+              title={newAgentTitle()}
+            >
+              <Plus class="h-[18px] w-[18px] text-primary/85" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right" gapSize={8}>
+            {props.disabled
+              ? "Wait for the current response to finish"
+              : "Create your first agent"}
+          </TooltipContent>
+        </Tooltip>
+      </div>
+    </Show>
   )
 }
 
