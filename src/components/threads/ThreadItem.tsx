@@ -37,7 +37,7 @@ export function ThreadItem(props: ThreadItemProps) {
     return date.toLocaleDateString()
   }
 
-  const item = (
+  const renderItem = () => (
     <div
       class={cn(
         "group relative flex items-center cursor-pointer transition-colors rounded-md",
@@ -134,9 +134,9 @@ export function ThreadItem(props: ThreadItemProps) {
   )
 
   return (
-    <Show when={props.compact} fallback={item}>
+    <Show when={props.compact} fallback={renderItem()}>
       <Tooltip placement="right">
-        <TooltipTrigger asChild>{item}</TooltipTrigger>
+        <TooltipTrigger asChild>{renderItem()}</TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
           {props.session.title || "Untitled Agent"}
         </TooltipContent>

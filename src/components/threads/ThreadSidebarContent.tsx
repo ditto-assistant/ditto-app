@@ -316,7 +316,7 @@ function MainAgentItem(props: {
   disabled: boolean
   onSwitch: () => void
 }) {
-  const item = (
+  const renderItem = () => (
     <div
       class={cn(
         "group relative flex items-center cursor-pointer transition-colors rounded-md",
@@ -366,10 +366,10 @@ function MainAgentItem(props: {
   )
 
   return (
-    <Show when={props.compact} fallback={item}>
+    <Show when={props.compact} fallback={renderItem()}>
       <Tooltip placement="right">
         <TooltipTrigger asChild class="block h-10 w-full">
-          {item}
+          {renderItem()}
         </TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
           Main Agent
