@@ -47,7 +47,8 @@ import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { DITTO_AVATAR } from "@/constants"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import CustomScrollToBottom from "./CustomScrollToBottom"
@@ -821,6 +822,12 @@ const SummarizingIndicator: Component = () => {
       <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
         <div class="shrink-0" role="img" aria-label="Ditto assistant message">
           <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
+            <AvatarImage
+              src={DITTO_AVATAR}
+              alt="Ditto Avatar"
+              class="object-cover"
+              draggable={false}
+            />
             <AvatarFallback aria-hidden="true">AI</AvatarFallback>
           </Avatar>
         </div>

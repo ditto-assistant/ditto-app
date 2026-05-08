@@ -124,10 +124,14 @@ const Login = () => {
   const [authReasonShown, setAuthReasonShown] = createSignal(false)
   const [searchParams] = useSearchParams<{
     redirect?: string
+    next?: string
     authReason?: string
   }>()
   // SolidJS router: searchParams is a reactive object, access properties directly
-  const redirectTo = (): string => searchParams.redirect ?? "/"
+  // `next` is accepted as an alias for `redirect` so externally-documented URLs
+  // like /login?next=/mcp/newkey work without changes here.
+  const redirectTo = (): string =>
+    searchParams.redirect ?? searchParams.next ?? "/"
 
   // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
   createEffect(() => {

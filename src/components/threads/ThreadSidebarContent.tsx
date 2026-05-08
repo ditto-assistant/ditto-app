@@ -5,6 +5,11 @@ import { Session } from "@/api/sessions"
 import { ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
@@ -154,56 +159,12 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
       >
         {/* Main Agent — hidden when searching */}
         <Show when={!props.searchFilter?.trim()}>
-          <div
-            class={cn(
-              "group relative flex items-center cursor-pointer transition-colors rounded-md",
-              "hover:bg-muted/60",
-              props.compact
-                ? "mx-auto h-10 w-10 justify-center px-0 py-0"
-                : "mx-1 gap-2 px-3 py-2.5",
-              chatSurfaceIsSelected() &&
-                activeThreadId() === null &&
-                "bg-muted ring-1 ring-border",
-              isSwitchDisabled(null) &&
-                "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
-            )}
-            onClick={() => handleSwitch(null)}
-            role="button"
-            tabIndex={isSwitchDisabled(null) ? -1 : 0}
-            onKeyDown={(e) => e.key === "Enter" && handleSwitch(null)}
-            aria-current={
-              chatSurfaceIsSelected() && activeThreadId() === null
-                ? "true"
-                : undefined
-            }
-            aria-disabled={isSwitchDisabled(null) ? "true" : undefined}
-            aria-label="Main Agent"
-          >
-            <Home
-              class={cn(
-                props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
-                "flex-shrink-0 text-muted-foreground",
-                chatSurfaceIsSelected() &&
-                  activeThreadId() === null &&
-                  "text-primary"
-              )}
-            />
-            <Show when={!props.compact}>
-              <div class="flex-1 min-w-0">
-                <div
-                  class={cn(
-                    "text-sm",
-                    activeThreadId() === null && "font-medium text-foreground"
-                  )}
-                >
-                  Main Agent
-                </div>
-                <div class="text-xs text-muted-foreground">
-                  All conversations
-                </div>
-              </div>
-            </Show>
-          </div>
+          <MainAgentItem
+            compact={props.compact}
+            selected={chatSurfaceIsSelected() && activeThreadId() === null}
+            disabled={isSwitchDisabled(null)}
+            onSwitch={() => handleSwitch(null)}
+          />
 
           {/* Separator — only when there are chat agents to separate from
               Main Agent. External agents get their own separator below. */}
@@ -346,5 +307,74 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         </Show>
       </div>
     </div>
+  )
+}
+
+function MainAgentItem(props: {
+  compact?: boolean
+  selected: boolean
+  disabled: boolean
+  onSwitch: () => void
+}) {
+  const renderItem = () => (
+    <div
+      class={cn(
+        "group relative flex items-center cursor-pointer transition-colors rounded-md",
+        "hover:bg-muted/60",
+        props.compact
+          ? "mx-auto h-10 w-10 justify-center px-0 py-0"
+          : "mx-1 gap-2 px-3 py-2.5",
+        props.selected && "bg-muted ring-1 ring-border",
+        props.disabled &&
+          "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
+      )}
+      onClick={() => {
+        if (props.disabled) return
+        props.onSwitch()
+      }}
+      role="button"
+      tabIndex={props.disabled ? -1 : 0}
+      onKeyDown={(e) => {
+        if (props.disabled) return
+        if (e.key === "Enter") props.onSwitch()
+      }}
+      aria-current={props.selected ? "true" : undefined}
+      aria-disabled={props.disabled ? "true" : undefined}
+      aria-label="Main Agent"
+    >
+      <Home
+        class={cn(
+          props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+          "flex-shrink-0 text-muted-foreground",
+          props.selected && "text-primary"
+        )}
+      />
+      <Show when={!props.compact}>
+        <div class="flex-1 min-w-0">
+          <div
+            class={cn(
+              "text-sm",
+              props.selected && "font-medium text-foreground"
+            )}
+          >
+            Main Agent
+          </div>
+          <div class="text-xs text-muted-foreground">All conversations</div>
+        </div>
+      </Show>
+    </div>
+  )
+
+  return (
+    <Show when={props.compact} fallback={renderItem()}>
+      <Tooltip placement="right">
+        <TooltipTrigger asChild class="block h-10 w-full">
+          {renderItem()}
+        </TooltipTrigger>
+        <TooltipContent side="right" gapSize={8}>
+          Main Agent
+        </TooltipContent>
+      </Tooltip>
+    </Show>
   )
 }

@@ -491,14 +491,13 @@ function DefaultSidebarNav(props: {
 
 function SidebarIconButton(props: SidebarIconButtonProps) {
   return (
-    <Tooltip>
+    <Tooltip placement="right">
       <TooltipTrigger asChild>
         <button
           ref={props.buttonRef}
           type="button"
           onClick={props.onClick}
           disabled={props.disabled}
-          title={props.disabled ? props.disabledReason : props.label}
           class={cn(
             "mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
             props.selected && "bg-muted text-foreground ring-1 ring-primary/50",
@@ -517,14 +516,16 @@ function SidebarIconButton(props: SidebarIconButtonProps) {
           />
         </button>
       </TooltipTrigger>
-      <TooltipContent side="right">{props.label}</TooltipContent>
+      <TooltipContent side="right" gapSize={8}>
+        {props.disabled ? props.disabledReason || props.label : props.label}
+      </TooltipContent>
     </Tooltip>
   )
 }
 
 function SettingsNavIconButton(props: { item: SettingsNavItem }) {
   return (
-    <Tooltip>
+    <Tooltip placement="right">
       <TooltipTrigger asChild>
         <button
           type="button"
@@ -549,7 +550,9 @@ function SettingsNavIconButton(props: { item: SettingsNavItem }) {
           <span class="text-primary/85">{props.item.icon}</span>
         </button>
       </TooltipTrigger>
-      <TooltipContent side="right">{props.item.label}</TooltipContent>
+      <TooltipContent side="right" gapSize={8}>
+        {props.item.label}
+      </TooltipContent>
     </Tooltip>
   )
 }
