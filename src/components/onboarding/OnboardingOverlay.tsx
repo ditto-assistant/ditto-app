@@ -1,4 +1,4 @@
-import { Bot, Image, Settings, X } from "lucide-solid"
+import { Bot, CreditCard, Image, Settings, X } from "lucide-solid"
 import { createEffect, For, onCleanup, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Button } from "@/components/ui/button"
@@ -31,6 +31,12 @@ const highlights: FeatureHighlight[] = [
     label: "Settings",
     description: "Customize your experience",
     color: "text-green-400",
+  },
+  {
+    icon: () => <CreditCard class="h-5 w-5" />,
+    label: "Free trial included",
+    description: "$5 in free credits to start. Subscribe for monthly credits.",
+    color: "text-amber-400",
   },
 ]
 

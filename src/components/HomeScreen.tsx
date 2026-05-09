@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useOnboarding } from "@/hooks/useOnboarding"
+import { useUser } from "@/hooks/useUser"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import {
@@ -39,6 +40,7 @@ export default function HomeScreen() {
     advance,
     onMessageSent: trackMessage,
   } = useOnboarding()
+  const userQuery = useUser()
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
@@ -69,6 +71,23 @@ export default function HomeScreen() {
     if (count === 10) {
       track("onboarding", { action: "power_user_hint" })
       toast("Pro tip: press ? to see keyboard shortcuts", { duration: 6000 })
+    }
+  })
+
+  // Phase 5: suggest subscription for free users using credits quickly
+  createEffect(() => {
+    const count = messageCount()
+    if (count === 15) {
+      const u = userQuery.isLoading ? null : userQuery.data
+      if (!u || u.subscriptionStatus !== "free") return
+      track("onboarding", { action: "subscription_suggestion" })
+      const openSettings = modal.createOpenHandler(ModalIdEnum.settings)
+      toast("Your free trial is going fast!", {
+        description:
+          "Subscribe to get monthly credits and keep the conversation going.",
+        duration: 10000,
+        action: { label: "See plans", onClick: openSettings },
+      })
     }
   })
 
