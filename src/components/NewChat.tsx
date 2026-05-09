@@ -114,10 +114,15 @@ const NewChat: Component = () => {
 
   return (
     <div class="flex-1 flex items-center justify-center px-4 py-10 sm:py-14">
-      <div class="w-full max-w-3xl space-y-6">
+      <div class="w-full max-w-3xl space-y-5">
         {/* Greeting */}
-        <div class="text-center space-y-3">
-          <h1 class="text-xl sm:text-2xl font-semibold text-foreground tracking-tight">
+        <div class="flex flex-col items-center justify-center gap-3 text-center sm:flex-row sm:gap-4">
+          <img
+            src="/assets/originals/paperditto.svg"
+            alt="Ditto face"
+            class="h-14 w-14 shrink-0 rounded-full bg-card shadow-paper ring-1 ring-border/70 sm:h-16 sm:w-16"
+          />
+          <h1 class="text-2xl font-semibold leading-tight text-foreground sm:text-3xl">
             {greeting()}
           </h1>
         </div>
