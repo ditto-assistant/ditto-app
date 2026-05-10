@@ -798,27 +798,11 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             }
           })
         } else if (wasStreaming) {
-          // Stream ended: keep user at the bottom through the finalization
-          // DOM swap (pending ID → final ID causes <For> to recreate the row,
-          // which can clamp scrollTop). Multiple attempts cover deferred
-          // Solid Query store reconciliation.
-          const scrollToBottom = () => {
-            const el = document.querySelector(
-              ".messages-scroll-view"
-            ) as HTMLElement
-            if (el) el.scrollTop = el.scrollHeight
-          }
-          scrollToBottom()
-          requestAnimationFrame(scrollToBottom)
-          requestAnimationFrame(() => requestAnimationFrame(scrollToBottom))
-
-          // Collapse gesture buffer smoothly after finalization settles
+          // Stream ended: collapse smoothly after finalization settles
           collapseTimer = setTimeout(() => {
             collapseTimer = undefined
             if (!containerRef) return
             containerRef.style.setProperty("--gesture-buffer", "0px")
-            // Scroll to bottom again after buffer collapse starts
-            requestAnimationFrame(scrollToBottom)
           }, 600)
         }
       }

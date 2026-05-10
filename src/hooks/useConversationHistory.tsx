@@ -538,26 +538,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
-    // Capture scroll state BEFORE the DOM swap.
-    // When we update the cache and clear streaming state, SolidJS For replaces
-    // the message node (pendingId → finalizedPairId) and the Show swaps from
-    // streaming ChatMessage to finalized ChatMessage. During this swap,
-    // scrollHeight temporarily drops, causing the browser to clamp scrollTop.
-    const scrollEl = document.querySelector(
-      ".messages-scroll-view"
-    ) as HTMLElement | null
-    const scrollBefore = scrollEl?.scrollTop ?? 0
-    // Check if user was near the bottom (following the stream)
-    const wasAtBottom = scrollEl
-      ? scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 80
-      : true
+    // Phase 1: Update the pending message output but KEEP the temp ID.
+    // Changing the ID here would cause <For each={messageIds()}> to destroy
+    // and recreate the DOM node, which clamps scrollTop and causes a visible
+    // jump to the top of the feed. By keeping the temp ID, the <For> sees
+    // no change in its items — only the message data (output) updates.
+    const queryKey = conversationKeys.list(user()?.uid ?? "", pendingSessionId)
 
-    // Update the pending message in-place: change ID to final pairId and set output
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", pendingSessionId),
+      queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
         const finalizedMessage: Memory = {
-          id: finalizedPairId,
+          id: pendingId,
           input: pendingInput,
           output: streamedOutput,
           timestamp: new Date(),
@@ -579,16 +571,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           ...oldData,
           pages: oldData.pages.map((page, idx) => {
             if (idx === 0) {
-              // Find and update the pending message in first page
+              // Update output in-place, keep temp ID for DOM stability
               return {
                 ...page,
                 items: page.items.map((item) => {
                   if (item.id === pendingId) {
                     foundPending = true
-                    // Update in-place: new ID and final output
                     return {
                       ...item,
-                      id: finalizedPairId,
                       output: streamedOutput,
                     }
                   }
@@ -615,6 +605,37 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       }
     )
 
+    // Phase 2: Deferred ID swap — update the temp ID to the real pair ID
+    // after the DOM has settled. This causes a <For> row swap, but since
+    // the content is already rendered, the height doesn't change and
+    // scrollTop is stable.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        queryClient.setQueryData(
+          queryKey,
+          (oldData: InfiniteData<ConversationResponse> | undefined) => {
+            if (!oldData) return oldData
+            return {
+              ...oldData,
+              pages: oldData.pages.map((page, idx) => {
+                if (idx === 0) {
+                  return {
+                    ...page,
+                    items: page.items.map((item) =>
+                      item.id === pendingId
+                        ? { ...item, id: finalizedPairId }
+                        : item
+                    ),
+                  }
+                }
+                return page
+              }),
+            }
+          }
+        )
+      })
+    })
+
     // Clear streaming state immediately - user message DOM is stable,
     // only the assistant message DOM updates (no destruction/recreation)
     setStreamingStore({
@@ -626,25 +647,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       rollbackData: null,
     })
 
-    // Restore scroll position after the DOM swap.
-    // The streaming→finalized swap causes <For> to destroy/recreate the last
-    // message row (ID changes from pending to final). With overflow-anchor:none,
-    // the browser can clamp scrollTop during this swap. Solid Query's store
-    // reconciliation may also defer, so we need multiple restore attempts.
-    const restore = () => {
-      if (!scrollEl) return
-      if (wasAtBottom) {
-        // User was following the stream — keep them at the bottom
-        scrollEl.scrollTop = scrollEl.scrollHeight
-      } else if (scrollBefore > 0 && scrollEl.scrollTop < scrollBefore - 20) {
-        // User was scrolled up — restore their position
-        scrollEl.scrollTop = scrollBefore
-      }
-    }
-    queueMicrotask(restore)
-    requestAnimationFrame(restore)
-    // Third attempt after Solid Query's deferred store reconciliation settles
-    requestAnimationFrame(() => requestAnimationFrame(restore))
+    // No scroll restore needed — the temp ID is preserved in phase 1,
+    // so <For> sees no item change and the DOM stays stable. The deferred
+    // ID swap in phase 2 happens after the content is rendered at full
+    // height, so the row recreation doesn't change scrollHeight.
   }
 
   // Image generation progressive updates (partial frames)
