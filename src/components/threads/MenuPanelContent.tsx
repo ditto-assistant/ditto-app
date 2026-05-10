@@ -421,6 +421,7 @@ function DefaultSidebarNav(props: {
               aria-label="Search"
             >
               <Search class="h-4 w-4 shrink-0" />
+              <span>Search</span>
             </button>
           }
         >
