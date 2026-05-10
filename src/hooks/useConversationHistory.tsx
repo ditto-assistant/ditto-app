@@ -305,12 +305,35 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (checkHasUnrevealedPages()) {
       // Reveal one more cached page
       setVisiblePageCount((prev) => prev + 1)
-    } else if (query.hasNextPage) {
-      // Fetch from server AND increment visiblePageCount so new page is shown
-      // (slice handles visiblePageCount > pages.length gracefully)
-      setVisiblePageCount((prev) => prev + 1)
-      query.fetchNextPage()
+      return
     }
+    if (!query.hasNextPage) return
+
+    // If every cached page is empty (user deleted all visible messages), the
+    // stored cursors anchor on now-deleted records, so `fetchNextPage` would
+    // reuse a stale cursor and return nothing. Reset the cache so the next
+    // fetch starts from the initial cursor and pulls whatever the server
+    // actually has left.
+    const data = query.data
+    const allEmpty =
+      !!data &&
+      data.pages.length > 0 &&
+      data.pages.every((page) => page.items.length === 0)
+    if (allEmpty) {
+      setVisiblePageCount(1)
+      void queryClient.resetQueries({
+        queryKey: conversationKeys.list(
+          user()?.uid ?? "",
+          activeThreadId() ?? "main"
+        ),
+      })
+      return
+    }
+
+    // Fetch from server AND increment visiblePageCount so new page is shown
+    // (slice handles visiblePageCount > pages.length gracefully)
+    setVisiblePageCount((prev) => prev + 1)
+    query.fetchNextPage()
   }
 
   // Listen for memory updates (deletions) — optimistically remove from cache
@@ -326,10 +349,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const uid = user()?.uid
       if (!memoryId || !uid) return
 
-      const queryKey = conversationKeys.list(uid, activeThreadId() ?? "main")
-
       queryClient.setQueryData(
-        queryKey,
+        conversationKeys.list(uid, activeThreadId() ?? "main"),
         (oldData: InfiniteData<ConversationResponse> | undefined) => {
           if (!oldData) return oldData
 
@@ -342,23 +363,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           }
         }
       )
-
-      // Cursor-based pagination keys the next page off the oldest item in the
-      // last cached page. Once every cached page is empty, that anchor — and
-      // every cursor we've stored — references a deleted record, so further
-      // `fetchNextPage` calls reuse a stale cursor and load nothing. Reset the
-      // progressive reveal and refetch from scratch so the next "Load older
-      // messages" click queries the server with a valid initial cursor.
-      const updated =
-        queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
-      if (
-        updated &&
-        updated.pages.length > 0 &&
-        updated.pages.every((page) => page.items.length === 0)
-      ) {
-        setVisiblePageCount(1)
-        void queryClient.invalidateQueries({ queryKey })
-      }
     }
 
     if (user()?.uid) {
