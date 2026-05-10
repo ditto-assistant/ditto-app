@@ -378,13 +378,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       touchSession(sessionId)
     }
 
-    void queryClient.cancelQueries({
-      queryKey: conversationKeys.list(user()?.uid ?? "", cacheSessionId),
-    })
+    const queryKey = conversationKeys.list(user()?.uid ?? "", cacheSessionId)
+    const existingConversationCache =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+    const hasHydratedConversationCache =
+      existingConversationCache !== undefined &&
+      existingConversationCache.pages.length > 0
+
+    void queryClient.cancelQueries({ queryKey })
 
     // Add to query cache immediately - user message is now stable DOM
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", cacheSessionId),
+      queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
         if (!oldData) {
           // Create first page with pending message
@@ -412,7 +417,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             ...oldData.pages.slice(1),
           ],
         }
-      }
+      },
+      // If this send creates the thread cache, keep it stale so activating the
+      // thread still fetches existing history instead of showing only pending.
+      hasHydratedConversationCache ? undefined : { updatedAt: 0 }
     )
 
     // Initialize streaming state for the assistant response
