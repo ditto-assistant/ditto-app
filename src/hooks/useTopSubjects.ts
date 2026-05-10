@@ -70,9 +70,9 @@ export function useTopSubjects(): TopSubjectsResult {
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset,
     enabled: !!user()?.uid,
-    staleTime: FIVE_MINUTES_MS,
+    staleTime: 30_000, // 30s — subjects change after each conversation
     gcTime: FIVE_MINUTES_MS,
-    refetchOnMount: true,
+    refetchOnMount: "always",
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   }))
