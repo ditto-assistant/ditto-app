@@ -197,8 +197,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const isLoading = createMemo(
     () =>
-      conversationHistory.isLoading() ||
       switchingThread() ||
+      (conversationHistory.isLoading() && !isNewChatSurface()) ||
       (isAuthLoading() && !isNewChatSurface())
   )
   const hasContentRaw = createMemo(() => messages().length > 0)
