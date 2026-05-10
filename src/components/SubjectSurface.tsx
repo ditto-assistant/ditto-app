@@ -1,7 +1,13 @@
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import { useQuery } from "@tanstack/solid-query"
-import { ArrowLeft, Hash, Loader2, MessageSquare, Search } from "lucide-solid"
-import { Badge } from "@/components/ui/badge"
+import {
+  ArrowLeft,
+  Brain,
+  Hash,
+  Loader2,
+  MessageSquare,
+  Search,
+} from "lucide-solid"
 import { Button } from "@/components/ui/button"
 import { getComprehensivePairDetails, getPairIdsBySubjectId } from "@/api/kg"
 import { useAuth } from "@/hooks/useAuth"
@@ -59,13 +65,12 @@ function getMemoryHeadline(detail: {
 }
 
 /**
- * Full-page subject browser surface.
- * When no subject is selected, shows the browsable list of all subjects.
- * When a subject is selected, shows its linked memories.
+ * Full-page subject browser surface with sidebar + viewer layout on desktop.
+ * On narrow viewports, shows either the subject list or the detail view.
  */
 const SubjectSurface: Component = () => {
   const subject = activeSubjectData
-  const isDetailView = createMemo(() => {
+  const hasSelectedSubject = createMemo(() => {
     const s = subject()
     return s != null && s.id !== ""
   })
@@ -73,12 +78,68 @@ const SubjectSurface: Component = () => {
   return (
     <section
       class="main-surface-shell"
-      aria-label="Subjects"
+      aria-label="Memories"
       data-main-surface="subject"
     >
-      <Show when={isDetailView()} fallback={<SubjectBrowser />}>
-        <SubjectDetail subject={subject()!} />
-      </Show>
+      <div class="main-surface-header">
+        <div class="flex items-center gap-3 min-w-0">
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-9 w-9 rounded-full md:hidden"
+            onClick={() => {
+              if (hasSelectedSubject()) {
+                requestSubjectView({ id: "", name: "" })
+              } else {
+                requestMainAgent()
+              }
+            }}
+            aria-label={
+              hasSelectedSubject() ? "Back to subjects" : "Back to chat"
+            }
+            title={hasSelectedSubject() ? "Back to subjects" : "Back to chat"}
+          >
+            <ArrowLeft class="h-4 w-4 text-primary" />
+          </Button>
+          <Brain class="h-5 w-5 text-primary" />
+          <div class="min-w-0">
+            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Memory
+            </p>
+            <h1 class="truncate font-serif text-xl font-bold text-foreground">
+              Subjects
+            </h1>
+          </div>
+        </div>
+      </div>
+
+      <div class="main-surface-body">
+        {/* Desktop: sidebar + viewer */}
+        <div class="hidden h-full md:flex">
+          <div class="w-72 shrink-0 border-r border-border overflow-y-auto">
+            <SubjectList />
+          </div>
+          <div class="flex-1 min-w-0 overflow-y-auto">
+            <Show
+              when={hasSelectedSubject()}
+              fallback={
+                <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
+                  Select a subject to view its memories
+                </div>
+              }
+            >
+              <SubjectDetail subject={subject()!} />
+            </Show>
+          </div>
+        </div>
+
+        {/* Mobile: single panel */}
+        <div class="h-full overflow-y-auto md:hidden">
+          <Show when={hasSelectedSubject()} fallback={<SubjectList />}>
+            <SubjectDetail subject={subject()!} />
+          </Show>
+        </div>
+      </div>
     </section>
   )
 }
@@ -86,12 +147,13 @@ const SubjectSurface: Component = () => {
 export default SubjectSurface
 
 // ---------------------------------------------------------------------------
-// Subject Browser — paginated list of all subjects
+// Subject List — shared between desktop sidebar and mobile view
 // ---------------------------------------------------------------------------
 
-const SubjectBrowser: Component = () => {
+const SubjectList: Component = () => {
   const topSubjects = useTopSubjects()
   const [filterText, setFilterText] = createSignal("")
+  const selected = activeSubjectData
 
   const filteredSubjects = createMemo(() => {
     const term = filterText().trim().toLowerCase()
@@ -102,76 +164,51 @@ const SubjectBrowser: Component = () => {
   })
 
   return (
-    <>
-      <div class="main-surface-header">
-        <div class="flex items-center gap-3 min-w-0">
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-9 w-9 rounded-full md:hidden"
-            onClick={requestMainAgent}
-            aria-label="Back to chat"
-            title="Back to chat"
-          >
-            <ArrowLeft class="h-4 w-4 text-primary" />
-          </Button>
-          <Hash class="h-5 w-5 text-primary" />
-          <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Knowledge Graph
-            </p>
-            <h1 class="truncate font-serif text-xl font-bold text-foreground">
-              Subjects
-              <Show when={topSubjects.totalCount() > 0}>
-                <span class="ml-2 text-base font-normal text-muted-foreground">
-                  ({topSubjects.totalCount()})
-                </span>
-              </Show>
-            </h1>
-          </div>
+    <div class="flex h-full flex-col">
+      {/* Search filter */}
+      <div class="shrink-0 p-3">
+        <div class="relative">
+          <Search class="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Filter subjects..."
+            value={filterText()}
+            onInput={(e) => setFilterText(e.currentTarget.value)}
+            class={cn(
+              "w-full rounded-lg border border-border bg-background py-1.5 pl-8 pr-3 text-sm",
+              "placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
+            )}
+            aria-label="Filter subjects"
+          />
         </div>
       </div>
 
-      <div class="main-surface-body">
-        <div class="mx-auto w-full max-w-2xl px-4 py-4">
-          {/* Search filter */}
-          <div class="relative mb-4">
-            <Search class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Filter subjects..."
-              value={filterText()}
-              onInput={(e) => setFilterText(e.currentTarget.value)}
-              class={cn(
-                "w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-sm",
-                "placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
-              )}
-              aria-label="Filter subjects"
-            />
-          </div>
-
+      <div class="flex-1 min-h-0 overflow-y-auto px-3 pb-3">
+        <Show
+          when={!topSubjects.isLoading()}
+          fallback={
+            <div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+              <Loader2 class="h-4 w-4 animate-spin" />
+              Loading…
+            </div>
+          }
+        >
           <Show
-            when={!topSubjects.isLoading()}
+            when={filteredSubjects().length > 0}
             fallback={
-              <div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-                <Loader2 class="h-4 w-4 animate-spin" />
-                Loading subjects…
+              <div class="py-12 text-center text-sm text-muted-foreground">
+                {filterText().trim()
+                  ? "No subjects match your filter"
+                  : "No subjects yet. Start chatting to build your knowledge graph."}
               </div>
             }
           >
-            <Show
-              when={filteredSubjects().length > 0}
-              fallback={
-                <div class="py-12 text-center text-sm text-muted-foreground">
-                  {filterText().trim()
-                    ? "No subjects match your filter"
-                    : "No subjects yet. Start chatting to build your knowledge graph."}
-                </div>
-              }
-            >
-              <ul class="space-y-1.5" role="list">
-                <For each={filteredSubjects()}>
-                  {(subject) => (
+            <ul class="space-y-1" role="list">
+              <For each={filteredSubjects()}>
+                {(subject) => {
+                  const isSelected = () => selected()?.id === subject.id
+
+                  return (
                     <li>
                       <button
                         type="button"
@@ -184,63 +221,58 @@ const SubjectBrowser: Component = () => {
                           })
                         }
                         class={cn(
-                          "group flex w-full items-center gap-3 rounded-lg border border-border bg-card/30 px-4 py-3",
-                          "text-left transition-all hover:border-primary/30 hover:bg-muted"
+                          "group flex w-full items-center gap-2.5 rounded-lg px-3 py-2",
+                          "text-left text-sm transition-all",
+                          isSelected()
+                            ? "bg-muted text-foreground ring-1 ring-primary/50"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground"
                         )}
+                        aria-current={isSelected() ? "page" : undefined}
                         aria-label={`View subject: ${subject.subjectText}`}
                       >
-                        <Hash class="h-4 w-4 shrink-0 text-primary/70 group-hover:text-primary" />
-                        <div class="flex-1 min-w-0">
-                          <div class="text-sm font-medium text-foreground truncate">
-                            {subject.subjectText}
-                          </div>
-                          <Show when={subject.description}>
-                            <p class="mt-0.5 text-xs text-muted-foreground line-clamp-1">
-                              {subject.description}
-                            </p>
-                          </Show>
-                        </div>
+                        <Hash class="h-3.5 w-3.5 shrink-0 text-primary/70" />
+                        <span class="flex-1 min-w-0 truncate">
+                          {subject.subjectText}
+                        </span>
                         <Show when={subject.pairCount != null}>
-                          <Badge
-                            variant="secondary"
-                            class="shrink-0 text-[10px] px-1.5 py-0 h-5"
-                          >
+                          <span class="shrink-0 text-[10px] text-muted-foreground/70">
                             {subject.pairCount}
-                          </Badge>
+                          </span>
                         </Show>
                       </button>
                     </li>
-                  )}
-                </For>
-              </ul>
+                  )
+                }}
+              </For>
+            </ul>
 
-              <Show when={topSubjects.hasNextPage()}>
-                <div class="flex justify-center pt-4">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => topSubjects.fetchNextPage()}
-                    disabled={topSubjects.isFetchingNextPage()}
+            <Show when={topSubjects.hasNextPage()}>
+              <div class="flex justify-center pt-3">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => topSubjects.fetchNextPage()}
+                  disabled={topSubjects.isFetchingNextPage()}
+                  class="text-xs text-muted-foreground"
+                >
+                  <Show
+                    when={!topSubjects.isFetchingNextPage()}
+                    fallback={
+                      <>
+                        <Loader2 class="h-3 w-3 animate-spin mr-1.5" />
+                        Loading…
+                      </>
+                    }
                   >
-                    <Show
-                      when={!topSubjects.isFetchingNextPage()}
-                      fallback={
-                        <>
-                          <Loader2 class="h-3.5 w-3.5 animate-spin mr-2" />
-                          Loading…
-                        </>
-                      }
-                    >
-                      Load more
-                    </Show>
-                  </Button>
-                </div>
-              </Show>
+                    Load more
+                  </Show>
+                </Button>
+              </div>
             </Show>
           </Show>
-        </div>
+        </Show>
       </div>
-    </>
+    </div>
   )
 }
 
@@ -286,120 +318,98 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
   }))
 
   return (
-    <>
-      <div class="main-surface-header">
-        <div class="flex items-center gap-3 min-w-0">
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-9 w-9 rounded-full"
-            onClick={() => requestSubjectView({ id: "", name: "" })}
-            aria-label="Back to subjects"
-            title="Back to subjects"
-          >
-            <ArrowLeft class="h-4 w-4 text-primary" />
-          </Button>
-          <Hash class="h-5 w-5 text-primary" />
-          <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Subject
-            </p>
-            <h1 class="truncate font-serif text-xl font-bold text-foreground">
-              {props.subject.name}
-            </h1>
-          </div>
-        </div>
+    <div class="px-6 py-5">
+      <div class="flex items-start gap-2 mb-1">
+        <Hash class="mt-0.5 h-4 w-4 shrink-0 text-primary/80" />
+        <h2 class="font-serif text-xl font-semibold leading-tight text-foreground">
+          {props.subject.name}
+        </h2>
+      </div>
+      <Show when={props.subject.description}>
+        <p class="mt-2 mb-4 whitespace-pre-wrap text-sm leading-relaxed text-foreground/80">
+          {props.subject.description}
+        </p>
+      </Show>
+
+      <div class="mb-3 mt-4 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        Memories
+        <Show when={memoriesQuery.data?.length}>
+          {" "}
+          ({memoriesQuery.data!.length})
+        </Show>
       </div>
 
-      <div class="main-surface-body">
-        <div class="mx-auto w-full max-w-2xl px-4 py-4">
-          <Show when={props.subject.description}>
-            <p class="mb-4 whitespace-pre-wrap text-sm leading-relaxed text-foreground/80">
-              {props.subject.description}
-            </p>
-          </Show>
-
-          <div class="mb-3 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Memories
-            <Show when={memoriesQuery.data?.length}>
-              {" "}
-              ({memoriesQuery.data!.length})
-            </Show>
+      <Show
+        when={!memoriesQuery.isLoading}
+        fallback={
+          <div class="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+            <Loader2 class="h-4 w-4 animate-spin" />
+            Loading memories…
           </div>
-
-          <Show
-            when={!memoriesQuery.isLoading}
-            fallback={
-              <div class="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-                <Loader2 class="h-4 w-4 animate-spin" />
-                Loading memories…
-              </div>
-            }
-          >
+        }
+      >
+        <Show
+          when={memoriesQuery.data && memoriesQuery.data.length > 0}
+          fallback={
             <Show
-              when={memoriesQuery.data && memoriesQuery.data.length > 0}
+              when={!memoriesQuery.error}
               fallback={
-                <Show
-                  when={!memoriesQuery.error}
-                  fallback={
-                    <p class="py-8 text-sm text-destructive">
-                      Failed to load memories for this subject.
-                    </p>
-                  }
-                >
-                  <p class="py-8 text-sm italic text-muted-foreground">
-                    No memories tagged with this subject yet.
-                  </p>
-                </Show>
+                <p class="py-8 text-sm text-destructive">
+                  Failed to load memories for this subject.
+                </p>
               }
             >
-              <ul class="space-y-2" role="list">
-                <For each={memoriesQuery.data}>
-                  {(memory) => (
-                    <li>
-                      <button
-                        type="button"
-                        disabled={isMemoryLoading(memory.pairId)}
-                        onClick={() => viewMemory(memory.pairId)}
-                        class={cn(
-                          "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
-                          "text-left transition-all hover:border-primary/30 hover:bg-muted",
-                          "disabled:cursor-wait disabled:opacity-60"
-                        )}
-                        aria-label={`View memory: ${memory.headline}`}
-                      >
-                        <div class="flex items-start gap-2">
-                          <Show
-                            when={isMemoryLoading(memory.pairId)}
-                            fallback={
-                              <MessageSquare class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
-                            }
-                          >
-                            <Loader2 class="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
-                          </Show>
-                          <span class="line-clamp-2 text-sm font-medium text-foreground">
-                            {memory.headline}
-                          </span>
-                        </div>
-                        <Show when={memory.description}>
-                          <p class="line-clamp-2 pl-5.5 text-xs text-muted-foreground">
-                            {memory.description}
-                          </p>
-                        </Show>
-                        <Show when={memory.timestampFormatted}>
-                          <span class="pl-5.5 text-[10px] text-muted-foreground/80">
-                            {memory.timestampFormatted}
-                          </span>
-                        </Show>
-                      </button>
-                    </li>
-                  )}
-                </For>
-              </ul>
+              <p class="py-8 text-sm italic text-muted-foreground">
+                No memories tagged with this subject yet.
+              </p>
             </Show>
-          </Show>
-        </div>
-      </div>
-    </>
+          }
+        >
+          <ul class="space-y-2" role="list">
+            <For each={memoriesQuery.data}>
+              {(memory) => (
+                <li>
+                  <button
+                    type="button"
+                    disabled={isMemoryLoading(memory.pairId)}
+                    onClick={() => viewMemory(memory.pairId)}
+                    class={cn(
+                      "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
+                      "text-left transition-all hover:border-primary/30 hover:bg-muted",
+                      "disabled:cursor-wait disabled:opacity-60"
+                    )}
+                    aria-label={`View memory: ${memory.headline}`}
+                  >
+                    <div class="flex items-start gap-2">
+                      <Show
+                        when={isMemoryLoading(memory.pairId)}
+                        fallback={
+                          <MessageSquare class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
+                        }
+                      >
+                        <Loader2 class="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
+                      </Show>
+                      <span class="line-clamp-2 text-sm font-medium text-foreground">
+                        {memory.headline}
+                      </span>
+                    </div>
+                    <Show when={memory.description}>
+                      <p class="line-clamp-2 pl-5.5 text-xs text-muted-foreground">
+                        {memory.description}
+                      </p>
+                    </Show>
+                    <Show when={memory.timestampFormatted}>
+                      <span class="pl-5.5 text-[10px] text-muted-foreground/80">
+                        {memory.timestampFormatted}
+                      </span>
+                    </Show>
+                  </button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
+      </Show>
+    </div>
   )
 }
