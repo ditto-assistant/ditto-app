@@ -95,18 +95,10 @@ const SubjectSurface: Component = () => {
           <Button
             variant="ghost"
             size="icon"
-            class="h-9 w-9 rounded-full md:hidden"
-            onClick={() => {
-              if (hasSelectedSubject()) {
-                requestSubjectView({ id: "", name: "" })
-              } else {
-                requestMainAgent()
-              }
-            }}
-            aria-label={
-              hasSelectedSubject() ? "Back to subjects" : "Back to chat"
-            }
-            title={hasSelectedSubject() ? "Back to subjects" : "Back to chat"}
+            class="h-9 w-9 rounded-full"
+            onClick={requestMainAgent}
+            aria-label="Back to chat"
+            title="Back to chat"
           >
             <ArrowLeft class="h-4 w-4 text-primary" />
           </Button>
