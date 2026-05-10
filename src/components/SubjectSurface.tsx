@@ -1,5 +1,5 @@
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
-import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { useQuery } from "@tanstack/solid-query"
 import {
   ArrowLeft,
   Brain,
@@ -292,7 +292,7 @@ const SubjectList: Component = () => {
 const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
-  const queryClient = useQueryClient()
+  const topSubjects = useTopSubjects()
 
   // Inline editing state
   const [editingName, setEditingName] = createSignal(false)
@@ -341,8 +341,11 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
         description: updated.description,
         pairCount: props.subject.pairCount,
       })
-      // Invalidate top-subjects cache so the sidebar list updates
-      queryClient.invalidateQueries({ queryKey: ["top-subjects"] })
+      // Update the sidebar list cache immediately
+      topSubjects.updateSubjectInCache(updated.id, {
+        subjectText: updated.subjectText,
+        description: updated.description,
+      })
       toast.success("Subject updated")
     } catch (e) {
       toast.error(`Failed to update: ${e}`)
