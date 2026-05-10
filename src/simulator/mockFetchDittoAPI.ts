@@ -58,6 +58,88 @@ type SimulatorArtifact = {
   updatedAt: string
 }
 
+type SimulatorCollaborationAgent = {
+  id: string
+  uuid: string
+  mainThreadID: string
+  ownerType: "user" | "org"
+  ownerOrgID: string
+  title: string
+  metadata: Record<string, unknown>
+  profilePictureURL: string
+  profilePictureFileURL: string
+  profilePictureFileID: string
+  profilePictureContentType: string
+  profilePictureOriginalFilename: string
+  profilePicturePrompt: string
+  profilePictureSource: string
+  profilePictureUpdatedAt: string
+  lifecycleStatus: string
+  createdAt: string
+  updatedAt: string
+}
+
+type SimulatorOrg = {
+  id: string
+  slug: string
+  name: string
+  description: string
+  profilePictureDownloadURL: string
+  profilePictureFileID: string
+  profilePictureContentType: string
+  metadata: Record<string, unknown>
+  createdByUserID: string
+  createdAt: string
+  updatedAt: string
+}
+
+type SimulatorOrgMembership = {
+  id: string
+  orgID: string
+  userID: string
+  role: string
+  status: string
+  invitedByUserID: string
+  createdAt: string
+  updatedAt: string
+}
+
+type SimulatorProject = {
+  id: string
+  ownerType: "user" | "org"
+  userID: string
+  orgID: string
+  title: string
+  slug: string
+  description: string
+  goals: string
+  status: string
+  visibility: string
+  defaultAgentUUID: string
+  metadata: Record<string, unknown>
+  createdByUserID: string
+  createdAt: string
+  updatedAt: string
+  archivedAt: string
+}
+
+type SimulatorResourceACL = {
+  id: string
+  resourceType: string
+  resourceID: string
+  subjectType: string
+  subjectUserID: string
+  subjectOrgID: string
+  subjectAgentUUID: string
+  role: string
+  status: string
+  grantedByUserID: string
+  expiresAt: string
+  metadata: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+}
+
 type SimulatorResponse =
   | { handled: true; status: number; body?: unknown }
   | { handled: false }
@@ -217,6 +299,160 @@ const simulatorCollections = [
     description: "Simulator bookmarks",
     created_at: simulatorTimestamp,
     updated_at: simulatorTimestamp,
+  },
+]
+
+const simulatorOrgID = "11111111-1111-4111-8111-111111111111"
+const simulatorAgentUUID = "22222222-2222-4222-8222-222222222222"
+const simulatorResearchAgentUUID = "33333333-3333-4333-8333-333333333333"
+const simulatorProjectID = "44444444-4444-4444-8444-444444444444"
+
+const simulatorId = (prefix: string) =>
+  `${prefix}-${globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)}`
+
+const currentSimulatorTimestamp = () => new Date().toISOString()
+
+let simulatorOrgs: SimulatorOrg[] = [
+  {
+    id: simulatorOrgID,
+    slug: "ditto-labs",
+    name: "Ditto Labs",
+    description: "Simulator org for collaboration QA.",
+    profilePictureDownloadURL: "",
+    profilePictureFileID: "",
+    profilePictureContentType: "",
+    metadata: { source: "simulator" },
+    createdByUserID: SIMULATOR_USER_ID,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+]
+
+let simulatorOrgMemberships: SimulatorOrgMembership[] = [
+  {
+    id: "sim-membership-owner",
+    orgID: simulatorOrgID,
+    userID: SIMULATOR_USER_ID,
+    role: "owner",
+    status: "active",
+    invitedByUserID: SIMULATOR_USER_ID,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+]
+
+let simulatorCollaborationAgents: SimulatorCollaborationAgent[] = [
+  {
+    id: "main",
+    uuid: simulatorAgentUUID,
+    mainThreadID: "main",
+    ownerType: "user",
+    ownerOrgID: "",
+    title: "Main Agent",
+    metadata: { source: "simulator" },
+    profilePictureURL: "/icons/round/ditto-avatar-192x192.png",
+    profilePictureFileURL: "",
+    profilePictureFileID: "",
+    profilePictureContentType: "",
+    profilePictureOriginalFilename: "",
+    profilePicturePrompt: "",
+    profilePictureSource: "system",
+    profilePictureUpdatedAt: simulatorTimestamp,
+    lifecycleStatus: "active",
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+  {
+    id: "sim-research-agent",
+    uuid: simulatorResearchAgentUUID,
+    mainThreadID: "sim-research-agent",
+    ownerType: "org",
+    ownerOrgID: simulatorOrgID,
+    title: "Research Agent",
+    metadata: { source: "simulator" },
+    profilePictureURL: "",
+    profilePictureFileURL: "",
+    profilePictureFileID: "",
+    profilePictureContentType: "",
+    profilePictureOriginalFilename: "",
+    profilePicturePrompt: "",
+    profilePictureSource: "",
+    profilePictureUpdatedAt: simulatorTimestamp,
+    lifecycleStatus: "active",
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+]
+
+let simulatorProjects: SimulatorProject[] = [
+  {
+    id: simulatorProjectID,
+    ownerType: "org",
+    userID: "",
+    orgID: simulatorOrgID,
+    title: "Launch Workspace",
+    slug: "launch-workspace",
+    description: "Shared project for agent collaboration QA.",
+    goals: "Keep project state, agent access, and ACL controls visible.",
+    status: "active",
+    visibility: "org",
+    defaultAgentUUID: simulatorAgentUUID,
+    metadata: { source: "simulator" },
+    createdByUserID: SIMULATOR_USER_ID,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+    archivedAt: "",
+  },
+]
+
+let simulatorResourceACLs: SimulatorResourceACL[] = [
+  {
+    id: "sim-project-acl-viewer",
+    resourceType: "project",
+    resourceID: simulatorProjectID,
+    subjectType: "user",
+    subjectUserID: "teammate_uid",
+    subjectOrgID: "",
+    subjectAgentUUID: "",
+    role: "viewer",
+    status: "active",
+    grantedByUserID: SIMULATOR_USER_ID,
+    expiresAt: "",
+    metadata: { source: "simulator" },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+  {
+    id: "sim-agent-acl-org",
+    resourceType: "agent",
+    resourceID: "sim-research-agent",
+    subjectType: "org",
+    subjectUserID: "",
+    subjectOrgID: simulatorOrgID,
+    subjectAgentUUID: "",
+    role: "participant",
+    status: "active",
+    grantedByUserID: SIMULATOR_USER_ID,
+    expiresAt: "",
+    metadata: { source: "simulator" },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+  {
+    id: "sim-agent-project-runner",
+    resourceType: "project",
+    resourceID: simulatorProjectID,
+    subjectType: "agent",
+    subjectUserID: "",
+    subjectOrgID: "",
+    subjectAgentUUID: simulatorResearchAgentUUID,
+    role: "runner",
+    status: "active",
+    grantedByUserID: SIMULATOR_USER_ID,
+    expiresAt: "",
+    metadata: { source: "simulator" },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
   },
 ]
 
@@ -463,6 +699,7 @@ const handleSimulatorRequest = (
   options: FetchDittoAPIOptions
 ): SimulatorResponse => {
   const method = options.method ?? "GET"
+  const pathname = path.split("?")[0]
 
   const modelDetailsMatch = path.match(/^\/api\/v2\/services\/prompt\/([^?]+)/)
   if (method === "GET" && modelDetailsMatch) {
@@ -643,6 +880,632 @@ const handleSimulatorRequest = (
       status: 200,
       body: listSimulatorConversations(sessionId, params),
     }
+  }
+
+  if (pathname === "/api/v5/orgs") {
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        slug?: string
+        name?: string
+        description?: string
+        metadata?: Record<string, unknown>
+      }
+      const now = currentSimulatorTimestamp()
+      const org: SimulatorOrg = {
+        id: simulatorId("sim-org"),
+        slug: body.slug ?? "new-org",
+        name: body.name ?? "New org",
+        description: body.description ?? "",
+        profilePictureDownloadURL: "",
+        profilePictureFileID: "",
+        profilePictureContentType: "",
+        metadata: body.metadata ?? { source: "simulator" },
+        createdByUserID: SIMULATOR_USER_ID,
+        createdAt: now,
+        updatedAt: now,
+      }
+      simulatorOrgs = [org, ...simulatorOrgs]
+      simulatorOrgMemberships = [
+        {
+          id: simulatorId("sim-membership"),
+          orgID: org.id,
+          userID: SIMULATOR_USER_ID,
+          role: "owner",
+          status: "active",
+          invitedByUserID: SIMULATOR_USER_ID,
+          createdAt: now,
+          updatedAt: now,
+        },
+        ...simulatorOrgMemberships,
+      ]
+      return { handled: true, status: 201, body: org }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: { items: simulatorOrgs },
+    }
+  }
+
+  const orgMatch = pathname.match(/^\/api\/v5\/orgs\/([^/]+)$/)
+  if (orgMatch) {
+    const orgId = decodeURIComponent(orgMatch[1])
+    const org = simulatorOrgs.find((item) => item.id === orgId)
+    if (!org) {
+      return { handled: true, status: 404, body: { error: "org not found" } }
+    }
+
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as {
+        slug?: string
+        name?: string
+        description?: string
+        metadata?: Record<string, unknown>
+      }
+      const updated = {
+        ...org,
+        slug: body.slug ?? org.slug,
+        name: body.name ?? org.name,
+        description: body.description ?? org.description,
+        metadata: body.metadata ?? org.metadata,
+        updatedAt: currentSimulatorTimestamp(),
+      }
+      simulatorOrgs = simulatorOrgs.map((item) =>
+        item.id === updated.id ? updated : item
+      )
+      return { handled: true, status: 200, body: updated }
+    }
+
+    return { handled: true, status: 200, body: org }
+  }
+
+  const orgMembersMatch = pathname.match(/^\/api\/v5\/orgs\/([^/]+)\/members$/)
+  if (orgMembersMatch) {
+    const orgId = decodeURIComponent(orgMembersMatch[1])
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        userID?: string
+        role?: string
+        status?: string
+      }
+      const now = currentSimulatorTimestamp()
+      const membership: SimulatorOrgMembership = {
+        id: simulatorId("sim-membership"),
+        orgID: orgId,
+        userID: body.userID ?? "teammate_uid",
+        role: body.role ?? "member",
+        status: body.status ?? "active",
+        invitedByUserID: SIMULATOR_USER_ID,
+        createdAt: now,
+        updatedAt: now,
+      }
+      simulatorOrgMemberships = [membership, ...simulatorOrgMemberships]
+      return { handled: true, status: 201, body: membership }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        items: simulatorOrgMemberships.filter(
+          (membership) => membership.orgID === orgId
+        ),
+      },
+    }
+  }
+
+  const orgMemberMatch = pathname.match(
+    /^\/api\/v5\/orgs\/([^/]+)\/members\/([^/]+)$/
+  )
+  if (orgMemberMatch) {
+    const orgId = decodeURIComponent(orgMemberMatch[1])
+    const membershipId = decodeURIComponent(orgMemberMatch[2])
+    const membership = simulatorOrgMemberships.find(
+      (item) => item.orgID === orgId && item.id === membershipId
+    )
+    if (!membership) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "membership not found" },
+      }
+    }
+
+    if (method === "DELETE") {
+      simulatorOrgMemberships = simulatorOrgMemberships.filter(
+        (item) => item.id !== membershipId
+      )
+      return { handled: true, status: 204 }
+    }
+
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as { role?: string; status?: string }
+      const updated = {
+        ...membership,
+        role: body.role ?? membership.role,
+        status: body.status ?? membership.status,
+        updatedAt: currentSimulatorTimestamp(),
+      }
+      simulatorOrgMemberships = simulatorOrgMemberships.map((item) =>
+        item.id === updated.id ? updated : item
+      )
+      return { handled: true, status: 200, body: updated }
+    }
+
+    return { handled: true, status: 200, body: membership }
+  }
+
+  if (pathname === "/api/v5/projects") {
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        ownerType?: "user" | "org"
+        orgID?: string
+        title?: string
+        slug?: string
+        description?: string
+        goals?: string
+        visibility?: string
+        defaultAgentID?: string
+        defaultAgentUUID?: string
+        metadata?: Record<string, unknown>
+      }
+      const defaultAgent = simulatorCollaborationAgents.find(
+        (agent) => agent.id === body.defaultAgentID
+      )
+      const now = currentSimulatorTimestamp()
+      const project: SimulatorProject = {
+        id: simulatorId("sim-project"),
+        ownerType: body.ownerType ?? "user",
+        userID: body.ownerType === "org" ? "" : SIMULATOR_USER_ID,
+        orgID: body.ownerType === "org" ? (body.orgID ?? "") : "",
+        title: body.title ?? "New project",
+        slug: body.slug ?? "new-project",
+        description: body.description ?? "",
+        goals: body.goals ?? "",
+        status: "active",
+        visibility: body.visibility ?? "private",
+        defaultAgentUUID: body.defaultAgentUUID || defaultAgent?.uuid || "",
+        metadata: body.metadata ?? { source: "simulator" },
+        createdByUserID: SIMULATOR_USER_ID,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: "",
+      }
+      simulatorProjects = [project, ...simulatorProjects]
+      return { handled: true, status: 201, body: project }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        items: simulatorProjects.filter((project) => !project.archivedAt),
+      },
+    }
+  }
+
+  const projectMatch = pathname.match(/^\/api\/v5\/projects\/([^/]+)$/)
+  if (projectMatch) {
+    const projectId = decodeURIComponent(projectMatch[1])
+    const project = simulatorProjects.find((item) => item.id === projectId)
+    if (!project) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "project not found" },
+      }
+    }
+
+    if (method === "DELETE") {
+      simulatorProjects = simulatorProjects.map((item) =>
+        item.id === projectId
+          ? {
+              ...item,
+              status: "archived",
+              archivedAt: currentSimulatorTimestamp(),
+              updatedAt: currentSimulatorTimestamp(),
+            }
+          : item
+      )
+      return { handled: true, status: 204 }
+    }
+
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as {
+        title?: string
+        slug?: string
+        description?: string
+        goals?: string
+        visibility?: string
+        defaultAgentID?: string
+        defaultAgentUUID?: string
+        metadata?: Record<string, unknown>
+      }
+      const defaultAgent = simulatorCollaborationAgents.find(
+        (agent) => agent.id === body.defaultAgentID
+      )
+      const updated = {
+        ...project,
+        title: body.title ?? project.title,
+        slug: body.slug ?? project.slug,
+        description: body.description ?? project.description,
+        goals: body.goals ?? project.goals,
+        visibility: body.visibility ?? project.visibility,
+        defaultAgentUUID:
+          body.defaultAgentUUID ??
+          defaultAgent?.uuid ??
+          project.defaultAgentUUID,
+        metadata: body.metadata ?? project.metadata,
+        updatedAt: currentSimulatorTimestamp(),
+      }
+      simulatorProjects = simulatorProjects.map((item) =>
+        item.id === updated.id ? updated : item
+      )
+      return { handled: true, status: 200, body: updated }
+    }
+
+    return { handled: true, status: 200, body: project }
+  }
+
+  const projectACLMatch = pathname.match(/^\/api\/v5\/projects\/([^/]+)\/acl$/)
+  if (projectACLMatch) {
+    const projectId = decodeURIComponent(projectACLMatch[1])
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        subjectType?: string
+        subjectUserID?: string
+        subjectOrgID?: string
+        subjectAgentID?: string
+        subjectAgentUUID?: string
+        role?: string
+        metadata?: Record<string, unknown>
+      }
+      const agent = simulatorCollaborationAgents.find(
+        (item) => item.id === body.subjectAgentID
+      )
+      const now = currentSimulatorTimestamp()
+      const grant: SimulatorResourceACL = {
+        id: simulatorId("sim-acl"),
+        resourceType: "project",
+        resourceID: projectId,
+        subjectType: body.subjectType ?? "user",
+        subjectUserID: body.subjectUserID ?? "",
+        subjectOrgID: body.subjectOrgID ?? "",
+        subjectAgentUUID: body.subjectAgentUUID ?? agent?.uuid ?? "",
+        role: body.role ?? "viewer",
+        status: "active",
+        grantedByUserID: SIMULATOR_USER_ID,
+        expiresAt: "",
+        metadata: body.metadata ?? { source: "simulator" },
+        createdAt: now,
+        updatedAt: now,
+      }
+      simulatorResourceACLs = [grant, ...simulatorResourceACLs]
+      return { handled: true, status: 201, body: grant }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        items: simulatorResourceACLs.filter(
+          (acl) =>
+            acl.resourceType === "project" &&
+            acl.resourceID === projectId &&
+            acl.subjectType !== "agent"
+        ),
+      },
+    }
+  }
+
+  const projectACLItemMatch = pathname.match(
+    /^\/api\/v5\/projects\/([^/]+)\/acl\/([^/]+)$/
+  )
+  if (projectACLItemMatch) {
+    const projectId = decodeURIComponent(projectACLItemMatch[1])
+    const aclId = decodeURIComponent(projectACLItemMatch[2])
+    const grant = simulatorResourceACLs.find(
+      (acl) =>
+        acl.resourceType === "project" &&
+        acl.resourceID === projectId &&
+        acl.id === aclId
+    )
+    if (!grant) {
+      return { handled: true, status: 404, body: { error: "grant not found" } }
+    }
+
+    if (method === "DELETE") {
+      simulatorResourceACLs = simulatorResourceACLs.filter(
+        (acl) => acl.id !== aclId
+      )
+      return { handled: true, status: 204 }
+    }
+
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as {
+        role?: string
+        metadata?: Record<string, unknown>
+      }
+      const updated = {
+        ...grant,
+        role: body.role ?? grant.role,
+        metadata: body.metadata ?? grant.metadata,
+        updatedAt: currentSimulatorTimestamp(),
+      }
+      simulatorResourceACLs = simulatorResourceACLs.map((acl) =>
+        acl.id === updated.id ? updated : acl
+      )
+      return { handled: true, status: 200, body: updated }
+    }
+
+    return { handled: true, status: 200, body: grant }
+  }
+
+  if (pathname === "/api/v5/agents") {
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        id?: string
+        ownerType?: "user" | "org"
+        orgID?: string
+        title?: string
+        metadata?: Record<string, unknown>
+      }
+      const agentId = body.id || simulatorId("sim-agent")
+      const now = currentSimulatorTimestamp()
+      const agent: SimulatorCollaborationAgent = {
+        id: agentId,
+        uuid:
+          globalThis.crypto?.randomUUID?.() ?? simulatorId("sim-agent-uuid"),
+        mainThreadID: agentId,
+        ownerType: body.ownerType ?? "user",
+        ownerOrgID: body.ownerType === "org" ? (body.orgID ?? "") : "",
+        title: body.title || "Untitled agent",
+        metadata: body.metadata ?? { source: "simulator" },
+        profilePictureURL: "",
+        profilePictureFileURL: "",
+        profilePictureFileID: "",
+        profilePictureContentType: "",
+        profilePictureOriginalFilename: "",
+        profilePicturePrompt: "",
+        profilePictureSource: "",
+        profilePictureUpdatedAt: "",
+        lifecycleStatus: "active",
+        createdAt: now,
+        updatedAt: now,
+      }
+      simulatorCollaborationAgents = [agent, ...simulatorCollaborationAgents]
+      return {
+        handled: true,
+        status: 201,
+        body: {
+          agent,
+          mainThread: {
+            id: agent.mainThreadID,
+            agentID: agent.id,
+            ownerType: agent.ownerType,
+            ownerOrgID: agent.ownerOrgID,
+            type: "chat",
+            schemaVersion: "v5",
+            title: agent.title,
+            status: "active",
+            metadata: { source: "simulator" },
+            createdAt: now,
+            updatedAt: now,
+          },
+        },
+      }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        items: simulatorCollaborationAgents.filter(
+          (agent) => agent.lifecycleStatus === "active"
+        ),
+        nextCursor: "",
+      },
+    }
+  }
+
+  const agentMatch = pathname.match(/^\/api\/v5\/agents\/([^/]+)$/)
+  if (agentMatch) {
+    const agentId = decodeURIComponent(agentMatch[1])
+    const agent = simulatorCollaborationAgents.find(
+      (item) => item.id === agentId
+    )
+    if (!agent) {
+      return { handled: true, status: 404, body: { error: "agent not found" } }
+    }
+
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as {
+        title?: string
+        metadata?: Record<string, unknown>
+      }
+      const updated = {
+        ...agent,
+        title: body.title ?? agent.title,
+        metadata: body.metadata ?? agent.metadata,
+        updatedAt: currentSimulatorTimestamp(),
+      }
+      simulatorCollaborationAgents = simulatorCollaborationAgents.map((item) =>
+        item.id === updated.id ? updated : item
+      )
+      return { handled: true, status: 200, body: updated }
+    }
+
+    return { handled: true, status: 200, body: agent }
+  }
+
+  const agentACLMatch = pathname.match(/^\/api\/v5\/agents\/([^/]+)\/acl$/)
+  if (agentACLMatch) {
+    const agentId = decodeURIComponent(agentACLMatch[1])
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        subjectType?: string
+        subjectUserID?: string
+        subjectOrgID?: string
+        role?: string
+        metadata?: Record<string, unknown>
+      }
+      const now = currentSimulatorTimestamp()
+      const grant: SimulatorResourceACL = {
+        id: simulatorId("sim-acl"),
+        resourceType: "agent",
+        resourceID: agentId,
+        subjectType: body.subjectType ?? "user",
+        subjectUserID: body.subjectUserID ?? "",
+        subjectOrgID: body.subjectOrgID ?? "",
+        subjectAgentUUID: "",
+        role: body.role ?? "participant",
+        status: "active",
+        grantedByUserID: SIMULATOR_USER_ID,
+        expiresAt: "",
+        metadata: body.metadata ?? { source: "simulator" },
+        createdAt: now,
+        updatedAt: now,
+      }
+      simulatorResourceACLs = [grant, ...simulatorResourceACLs]
+      return { handled: true, status: 201, body: grant }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        items: simulatorResourceACLs.filter(
+          (acl) => acl.resourceType === "agent" && acl.resourceID === agentId
+        ),
+      },
+    }
+  }
+
+  const agentACLItemMatch = pathname.match(
+    /^\/api\/v5\/agents\/([^/]+)\/acl\/([^/]+)$/
+  )
+  if (agentACLItemMatch) {
+    const agentId = decodeURIComponent(agentACLItemMatch[1])
+    const aclId = decodeURIComponent(agentACLItemMatch[2])
+    const grant = simulatorResourceACLs.find(
+      (acl) =>
+        acl.resourceType === "agent" &&
+        acl.resourceID === agentId &&
+        acl.id === aclId
+    )
+    if (!grant) {
+      return { handled: true, status: 404, body: { error: "grant not found" } }
+    }
+
+    if (method === "DELETE") {
+      simulatorResourceACLs = simulatorResourceACLs.filter(
+        (acl) => acl.id !== aclId
+      )
+      return { handled: true, status: 204 }
+    }
+
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as {
+        role?: string
+        metadata?: Record<string, unknown>
+      }
+      const updated = {
+        ...grant,
+        role: body.role ?? grant.role,
+        metadata: body.metadata ?? grant.metadata,
+        updatedAt: currentSimulatorTimestamp(),
+      }
+      simulatorResourceACLs = simulatorResourceACLs.map((acl) =>
+        acl.id === updated.id ? updated : acl
+      )
+      return { handled: true, status: 200, body: updated }
+    }
+
+    return { handled: true, status: 200, body: grant }
+  }
+
+  const agentResourcesMatch = pathname.match(
+    /^\/api\/v5\/agents\/([^/]+)\/resources$/
+  )
+  if (agentResourcesMatch) {
+    const agentId = decodeURIComponent(agentResourcesMatch[1])
+    const agent = simulatorCollaborationAgents.find(
+      (item) => item.id === agentId
+    )
+    if (!agent) {
+      return { handled: true, status: 404, body: { error: "agent not found" } }
+    }
+
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        resourceType?: string
+        resourceID?: string
+        role?: string
+        metadata?: Record<string, unknown>
+      }
+      const now = currentSimulatorTimestamp()
+      const grant: SimulatorResourceACL = {
+        id: simulatorId("sim-resource"),
+        resourceType: body.resourceType ?? "project",
+        resourceID: body.resourceID ?? "",
+        subjectType: "agent",
+        subjectUserID: "",
+        subjectOrgID: "",
+        subjectAgentUUID: agent.uuid,
+        role: body.role ?? "runner",
+        status: "active",
+        grantedByUserID: SIMULATOR_USER_ID,
+        expiresAt: "",
+        metadata: body.metadata ?? { source: "simulator" },
+        createdAt: now,
+        updatedAt: now,
+      }
+      simulatorResourceACLs = [grant, ...simulatorResourceACLs]
+      return { handled: true, status: 201, body: grant }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        items: simulatorResourceACLs.filter(
+          (acl) =>
+            acl.subjectType === "agent" &&
+            acl.subjectAgentUUID === agent.uuid &&
+            acl.resourceType === "project"
+        ),
+      },
+    }
+  }
+
+  const agentResourceItemMatch = pathname.match(
+    /^\/api\/v5\/agents\/([^/]+)\/resources\/([^/]+)$/
+  )
+  if (agentResourceItemMatch) {
+    const agentId = decodeURIComponent(agentResourceItemMatch[1])
+    const aclId = decodeURIComponent(agentResourceItemMatch[2])
+    const agent = simulatorCollaborationAgents.find(
+      (item) => item.id === agentId
+    )
+    const grant = simulatorResourceACLs.find(
+      (acl) =>
+        acl.id === aclId &&
+        acl.subjectType === "agent" &&
+        acl.subjectAgentUUID === agent?.uuid
+    )
+    if (!grant) {
+      return { handled: true, status: 404, body: { error: "grant not found" } }
+    }
+
+    if (method === "DELETE") {
+      simulatorResourceACLs = simulatorResourceACLs.filter(
+        (acl) => acl.id !== aclId
+      )
+      return { handled: true, status: 204 }
+    }
+
+    return { handled: true, status: 200, body: grant }
   }
 
   if (/^\/api\/v5\/memories\/[^?]+/.test(path)) {

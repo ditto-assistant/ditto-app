@@ -1,6 +1,12 @@
 import { createMemo, createSignal } from "solid-js"
 
-export type MainSurface = "new-chat" | "chat" | "files" | "settings" | "subject"
+export type MainSurface =
+  | "new-chat"
+  | "chat"
+  | "files"
+  | "projects"
+  | "settings"
+  | "subject"
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
 const isHomeVisible = createMemo(() => mainSurface() === "new-chat")
@@ -8,6 +14,7 @@ const isHomeVisible = createMemo(() => mainSurface() === "new-chat")
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFiles = () => setMainSurface("files")
+const requestProjects = () => setMainSurface("projects")
 const requestSettings = () => setMainSurface("settings")
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
@@ -83,6 +90,7 @@ export {
   requestHome,
   requestMainAgent,
   requestNewChat,
+  requestProjects,
   requestSettings,
   requestSubjectView,
   requestThreadView,

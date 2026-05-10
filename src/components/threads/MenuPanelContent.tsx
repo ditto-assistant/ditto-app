@@ -2,6 +2,7 @@ import {
   ArrowLeft,
   Brain,
   Briefcase,
+  FolderKanban,
   LucideIcon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -29,6 +30,7 @@ import {
   requestFiles,
   requestMainAgent,
   requestNewChat,
+  requestProjects,
   requestSettings,
   requestSubjectView,
   setSettingsSurfaceTab,
@@ -118,6 +120,15 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
+  const openProjects = () => {
+    if (isSurfaceSwitchDisabled("projects")) return
+    track("projects", { action: "view", entry: "sidebar_nav" })
+    setActiveThreadId(null, { invalidateConversations: false })
+    setRightSidebarOpen(false)
+    requestProjects()
+    if (!props.persistent) props.onClose()
+  }
+
   const openSubjects = () => {
     if (isSurfaceSwitchDisabled("subject")) return
     track("subjects", { action: "view", entry: "sidebar_nav" })
@@ -141,6 +152,14 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       onClick: openArtifacts,
       selected: mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
+      disabledReason: streamLockReason,
+    },
+    {
+      label: "Projects",
+      icon: FolderKanban,
+      onClick: openProjects,
+      selected: mainSurface() === "projects",
+      disabled: isSurfaceSwitchDisabled("projects"),
       disabledReason: streamLockReason,
     },
     {
