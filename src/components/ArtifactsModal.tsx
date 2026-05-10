@@ -6,7 +6,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Clock,
   Copy,
   Download,
   ExternalLink,
@@ -15,12 +14,12 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Globe,
   Loader2,
   Pause,
   Play,
   Plus,
   RefreshCw,
-  Save,
   Search,
   SplitSquareHorizontal,
   Trash2,
@@ -33,6 +32,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   Match,
   on,
   onCleanup,
@@ -47,9 +47,14 @@ import type {
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import {
   type AgentArtifactListFilters,
   useAgentArtifactRead,
@@ -254,6 +259,9 @@ const shouldShowDocumentChrome = (artifact: AgentArtifact) =>
 const canCopyArtifactValue = (artifact: AgentArtifact) =>
   isMarkdownArtifact(artifact)
 
+const canDownloadMarkdownArtifact = (artifact: AgentArtifact) =>
+  isMarkdownArtifact(artifact)
+
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
     return BookmarkCheck
@@ -403,6 +411,31 @@ const buildArtifactTree = (
   return root.children
 }
 
+const ArtifactHeaderAction: Component<{
+  label: string
+  children: JSX.Element
+  onClick?: JSX.EventHandlerUnion<HTMLButtonElement, MouseEvent>
+  disabled?: boolean
+  variant?: "ghost" | "destructive"
+  class?: string
+}> = (props) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <Button
+        size="icon"
+        variant={props.variant ?? "ghost"}
+        class={cn("h-8 w-8", props.class)}
+        onClick={props.onClick}
+        disabled={props.disabled}
+        aria-label={props.label}
+      >
+        {props.children}
+      </Button>
+    </TooltipTrigger>
+    <TooltipContent side="bottom">{props.label}</TooltipContent>
+  </Tooltip>
+)
+
 export const ArtifactsWorkspace: Component<{
   context?: "modal" | "sidebar"
   variant?: "workspace" | "reader"
@@ -499,6 +532,7 @@ export const ArtifactsWorkspace: Component<{
   const [downloadMenuArtifactId, setDownloadMenuArtifactId] = createSignal<
     string | null
   >(null)
+  const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
   const [isWideViewport, setIsWideViewport] = createSignal(
     typeof window === "undefined"
       ? true
@@ -512,6 +546,8 @@ export const ArtifactsWorkspace: Component<{
   >({})
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let listScrollRef: HTMLDivElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let artifactPathInputRef: HTMLInputElement | undefined
 
   const usesTreeView = () => !flatArtifactFilters.has(filter())
   const artifactListFilters = (): AgentArtifactListFilters => {
@@ -628,6 +664,11 @@ export const ArtifactsWorkspace: Component<{
 
   const selectSavedItem = (item: SavedItem, shouldTrack = true) => {
     selectArtifact(item.artifact, shouldTrack)
+  }
+
+  const displayArtifactPath = () => {
+    const artifact = selectedArtifact()
+    return draftPath() || artifact?.path || artifact?.title || "Untitled"
   }
 
   const artifactMatchesFilter = (artifact: AgentArtifact) => {
@@ -776,6 +817,22 @@ export const ArtifactsWorkspace: Component<{
     }
 
     setFilter("all")
+  })
+
+  createEffect(
+    on(
+      () => selectedArtifactId(),
+      () => setEditingArtifactPath(false)
+    )
+  )
+
+  createEffect(() => {
+    if (!editingArtifactPath() || typeof window === "undefined") return
+    const frame = window.requestAnimationFrame(() => {
+      artifactPathInputRef?.focus()
+      artifactPathInputRef?.select()
+    })
+    onCleanup(() => window.cancelAnimationFrame(frame))
   })
 
   createEffect(() => {
@@ -1146,6 +1203,14 @@ export const ArtifactsWorkspace: Component<{
     void viewMemoryBySourcePairID(artifact.sourcePairID)
   }
 
+  const handlePublishUnavailable = (artifact: AgentArtifact) => {
+    track("artifacts", {
+      action: "publish_unavailable",
+      type: artifact.artifactType,
+    })
+    toast.info("Publishing files is not available yet")
+  }
+
   const browserPane = (className = "") => (
     <aside
       class={cn(
@@ -1416,10 +1481,9 @@ export const ArtifactsWorkspace: Component<{
                           <span>Back</span>
                         </Button>
                       </Show>
-                      <ArtifactIcon class="h-4 w-4 text-primary" />
-                      <span>{getArtifactKindLabel(artifact)}</span>
-                      <Show when={isMarkdownArtifact(artifact)}>
-                        <span>rev {artifact.revision}</span>
+                      <Show when={!shouldShowDocumentChrome(artifact)}>
+                        <ArtifactIcon class="h-4 w-4 text-primary" />
+                        <span>{getArtifactKindLabel(artifact)}</span>
                       </Show>
                     </div>
                     <Show
@@ -1441,16 +1505,43 @@ export const ArtifactsWorkspace: Component<{
                           }
                         >
                           <div class="mt-2">
-                            <Input
-                              value={draftPath()}
-                              onInput={(event) => {
-                                const nextPath = event.currentTarget.value
-                                setDraftPath(nextPath)
-                                setDraftTitle(titleFromPath(nextPath))
-                              }}
-                              class="h-9 font-mono text-sm"
-                              aria-label="Artifact path"
-                            />
+                            <Show
+                              when={editingArtifactPath()}
+                              fallback={
+                                <button
+                                  type="button"
+                                  class="min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  onClick={() => setEditingArtifactPath(true)}
+                                  aria-label="Rename file"
+                                >
+                                  <span class="block truncate">
+                                    {displayArtifactPath()}
+                                  </span>
+                                </button>
+                              }
+                            >
+                              <Input
+                                ref={artifactPathInputRef}
+                                value={draftPath()}
+                                onInput={(event) => {
+                                  const nextPath = event.currentTarget.value
+                                  setDraftPath(nextPath)
+                                  setDraftTitle(titleFromPath(nextPath))
+                                }}
+                                onBlur={() => setEditingArtifactPath(false)}
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter") {
+                                    event.currentTarget.blur()
+                                  } else if (event.key === "Escape") {
+                                    setDraftPath(artifact.path)
+                                    setDraftTitle(titleFromPath(artifact.path))
+                                    event.currentTarget.blur()
+                                  }
+                                }}
+                                class="h-9 font-mono text-sm"
+                                aria-label="Artifact path"
+                              />
+                            </Show>
                           </div>
                         </Show>
                       }
@@ -1461,212 +1552,204 @@ export const ArtifactsWorkspace: Component<{
                     </Show>
                   </div>
 
-                  <div class="flex flex-wrap items-center gap-2">
-                    <Show when={artifact.editable && !isReaderMode()}>
-                      <div class="inline-flex items-center gap-1 rounded-none border-b border-border/50 pb-1">
-                        <button
-                          type="button"
-                          onClick={() => setViewMode("preview")}
-                          class={cn(
-                            "px-3 py-1 text-xs font-bold transition-all border-b-2",
-                            viewMode() === "preview"
-                              ? "border-primary text-foreground brightness-110"
-                              : "border-transparent text-muted-foreground hover:text-foreground hover:brightness-105"
-                          )}
-                        >
-                          PREVIEW
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setViewMode("edit")}
-                          class={cn(
-                            "px-3 py-1 text-xs font-bold transition-all border-b-2",
-                            viewMode() === "edit"
-                              ? "border-primary text-foreground brightness-110"
-                              : "border-transparent text-muted-foreground hover:text-foreground hover:brightness-105"
-                          )}
-                        >
-                          EDIT
-                        </button>
-                      </div>
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          void handleSave()
-                        }}
-                        disabled={
-                          !isDirty() || isSaving() || selectedIsTruncated()
-                        }
-                      >
-                        <Show
-                          when={isSaving()}
-                          fallback={<Save class="h-4 w-4" />}
-                        >
-                          <Loader2 class="h-4 w-4 animate-spin" />
+                  <Show
+                    when={shouldShowDocumentChrome(artifact)}
+                    fallback={
+                      <div class="flex flex-wrap items-center gap-2">
+                        <Show when={getArtifactOpenURL(artifact)}>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            class="h-8 shrink-0"
+                            onClick={() => openDownload(artifact)}
+                          >
+                            <ExternalLink class="h-4 w-4" />
+                            <span>Open</span>
+                          </Button>
                         </Show>
-                        Save
-                      </Button>
-                    </Show>
-                    <Show when={canCopyArtifactValue(artifact)}>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        class="h-8 w-8"
-                        onClick={() => handleCopy(draftContent(), "Markdown")}
-                        disabled={readQuery.isLoading && !draftContent()}
-                        aria-label="Copy markdown text"
-                      >
-                        <Copy class="h-4 w-4" />
-                      </Button>
-                    </Show>
-                    <Show when={artifact.editable && !isReaderMode()}>
-                      <div class="relative">
-                        <button
-                          type="button"
-                          class={cn(
-                            buttonVariants({
-                              size: "icon",
-                              variant: "ghost",
-                            }),
-                            "h-8 w-8"
-                          )}
-                          disabled={
-                            readQuery.isLoading || selectedIsTruncated()
-                          }
-                          aria-label="Download artifact"
-                          aria-expanded={
-                            downloadMenuArtifactId() === artifact.id
-                          }
-                          onClick={() => {
-                            setDownloadMenuArtifactId((current) =>
-                              current === artifact.id ? null : artifact.id
-                            )
-                          }}
-                        >
-                          <Download class="h-4 w-4" />
-                        </button>
-                        <Show when={downloadMenuArtifactId() === artifact.id}>
-                          <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-                            <button
-                              type="button"
-                              class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                              onClick={() => {
-                                handleDownloadMarkdown(artifact)
-                                setDownloadMenuArtifactId(null)
-                              }}
+                        <Show when={canOpenSourceMemory(artifact)}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            class="h-8 shrink-0"
+                            onClick={() => openSourceMemory(artifact)}
+                            disabled={isSourcePairLoading(
+                              artifact.sourcePairID
+                            )}
+                          >
+                            <Show
+                              when={isSourcePairLoading(artifact.sourcePairID)}
+                              fallback={<FileText class="h-4 w-4" />}
                             >
-                              <FileText class="h-4 w-4 text-muted-foreground" />
-                              <span>Markdown</span>
-                            </button>
-                            <button
-                              type="button"
-                              class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                              onClick={() => {
-                                handleDownloadPdf(artifact)
-                                setDownloadMenuArtifactId(null)
-                              }}
+                              <Loader2 class="h-4 w-4 animate-spin" />
+                            </Show>
+                            <span>Source</span>
+                          </Button>
+                        </Show>
+                        <Show when={!isReaderMode()}>
+                          <Button
+                            size="sm"
+                            variant={
+                              confirmDeleteId() === artifact.id
+                                ? "destructive"
+                                : "ghost"
+                            }
+                            class="h-8"
+                            onClick={() => handleDelete(artifact)}
+                            disabled={deleteArtifact.isPending}
+                          >
+                            <Trash2 class="h-4 w-4" />
+                            <span>
+                              {confirmDeleteId() === artifact.id
+                                ? "Confirm"
+                                : "Delete"}
+                            </span>
+                          </Button>
+                          <Show when={confirmDeleteId() === artifact.id}>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              class="h-8 w-8"
+                              onClick={() => setConfirmDeleteId(null)}
+                              aria-label="Cancel delete"
                             >
-                              <File class="h-4 w-4 text-muted-foreground" />
-                              <span>PDF</span>
-                            </button>
-                          </div>
+                              <X class="h-4 w-4" />
+                            </Button>
+                          </Show>
+                        </Show>
+                        <Show when={props.onOpenWorkspace && isReaderMode()}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            class="h-8 shrink-0"
+                            onClick={props.onOpenWorkspace}
+                          >
+                            <FolderOpen class="h-4 w-4" />
+                            Workspace
+                          </Button>
                         </Show>
                       </div>
-                    </Show>
-                    <Show when={getArtifactOpenURL(artifact)}>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        class="h-8 shrink-0"
-                        onClick={() => openDownload(artifact)}
-                      >
-                        <ExternalLink class="h-4 w-4" />
-                        <span>Open</span>
-                      </Button>
-                    </Show>
-                    <Show when={canOpenSourceMemory(artifact)}>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        class="h-8 shrink-0"
-                        onClick={() => openSourceMemory(artifact)}
-                        disabled={isSourcePairLoading(artifact.sourcePairID)}
-                      >
-                        <Show
-                          when={isSourcePairLoading(artifact.sourcePairID)}
-                          fallback={<FileText class="h-4 w-4" />}
+                    }
+                  >
+                    <div class="relative flex items-center gap-1 rounded-md border border-border bg-muted/20 p-1">
+                      <Show when={canCopyArtifactValue(artifact)}>
+                        <ArtifactHeaderAction
+                          label="Copy markdown"
+                          onClick={() => handleCopy(draftContent(), "Markdown")}
+                          disabled={readQuery.isLoading && !draftContent()}
                         >
-                          <Loader2 class="h-4 w-4 animate-spin" />
-                        </Show>
-                        <span>Source</span>
-                      </Button>
-                    </Show>
-                    <Show when={!isReaderMode()}>
-                      <Button
-                        size="sm"
-                        variant={
-                          confirmDeleteId() === artifact.id
-                            ? "destructive"
-                            : "ghost"
-                        }
-                        class="h-8"
-                        onClick={() => handleDelete(artifact)}
-                        disabled={deleteArtifact.isPending}
-                      >
-                        <Trash2 class="h-4 w-4" />
-                        <span>
-                          {confirmDeleteId() === artifact.id
-                            ? "Confirm"
-                            : "Delete"}
-                        </span>
-                      </Button>
-                      <Show when={confirmDeleteId() === artifact.id}>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          class="h-8 w-8"
-                          onClick={() => setConfirmDeleteId(null)}
-                          aria-label="Cancel delete"
-                        >
-                          <X class="h-4 w-4" />
-                        </Button>
+                          <Copy class="h-4 w-4" />
+                        </ArtifactHeaderAction>
                       </Show>
-                    </Show>
-                    <Show when={props.onOpenWorkspace && isReaderMode()}>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        class="h-8 shrink-0"
-                        onClick={props.onOpenWorkspace}
+                      <Show when={canDownloadMarkdownArtifact(artifact)}>
+                        <div class="relative">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                class="h-8 w-8"
+                                disabled={
+                                  readQuery.isLoading || selectedIsTruncated()
+                                }
+                                aria-label="Download file"
+                                aria-expanded={
+                                  downloadMenuArtifactId() === artifact.id
+                                }
+                                onClick={() => {
+                                  setDownloadMenuArtifactId((current) =>
+                                    current === artifact.id ? null : artifact.id
+                                  )
+                                }}
+                              >
+                                <Download class="h-4 w-4" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom">
+                              Download file
+                            </TooltipContent>
+                          </Tooltip>
+                          <Show when={downloadMenuArtifactId() === artifact.id}>
+                            <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+                              <button
+                                type="button"
+                                class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                onClick={() => {
+                                  handleDownloadMarkdown(artifact)
+                                  setDownloadMenuArtifactId(null)
+                                }}
+                              >
+                                <FileText class="h-4 w-4 text-muted-foreground" />
+                                <span>Markdown</span>
+                              </button>
+                              <button
+                                type="button"
+                                class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                onClick={() => {
+                                  handleDownloadPdf(artifact)
+                                  setDownloadMenuArtifactId(null)
+                                }}
+                              >
+                                <File class="h-4 w-4 text-muted-foreground" />
+                                <span>PDF</span>
+                              </button>
+                            </div>
+                          </Show>
+                        </div>
+                      </Show>
+                      <ArtifactHeaderAction
+                        label="Publish file"
+                        onClick={() => handlePublishUnavailable(artifact)}
                       >
-                        <FolderOpen class="h-4 w-4" />
-                        Workspace
-                      </Button>
-                    </Show>
-                  </div>
+                        <Globe class="h-4 w-4" />
+                      </ArtifactHeaderAction>
+                      <Show when={!isReaderMode()}>
+                        <ArtifactHeaderAction
+                          label={
+                            confirmDeleteId() === artifact.id
+                              ? "Confirm delete"
+                              : "Delete file"
+                          }
+                          variant={
+                            confirmDeleteId() === artifact.id
+                              ? "destructive"
+                              : "ghost"
+                          }
+                          onClick={() => handleDelete(artifact)}
+                          disabled={deleteArtifact.isPending}
+                        >
+                          <Trash2 class="h-4 w-4" />
+                        </ArtifactHeaderAction>
+                        <Show when={confirmDeleteId() === artifact.id}>
+                          <ArtifactHeaderAction
+                            label="Cancel delete"
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            <X class="h-4 w-4" />
+                          </ArtifactHeaderAction>
+                        </Show>
+                      </Show>
+                      <Show when={props.onOpenWorkspace && isReaderMode()}>
+                        <ArtifactHeaderAction
+                          label="Open workspace"
+                          onClick={props.onOpenWorkspace}
+                        >
+                          <FolderOpen class="h-4 w-4" />
+                        </ArtifactHeaderAction>
+                      </Show>
+                    </div>
+                  </Show>
                 </div>
 
-                <Show when={shouldShowDocumentChrome(artifact)}>
-                  <div
+                <Show when={shouldShowDocumentChrome(artifact) && isDirty()}>
+                  <p
                     class={cn(
-                      "mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground",
+                      "mt-2 text-xs text-primary",
                       isReaderMode() && "sr-only"
                     )}
                   >
-                    <span class="inline-flex items-center gap-1">
-                      <Clock class="h-3.5 w-3.5" />
-                      Updated {formatTimestamp(artifact.updatedAt)}
-                    </span>
-                    <Show when={shouldShowLineCount(artifact)}>
-                      <span>{artifact.totalLines} lines</span>
-                    </Show>
-                    <Show when={artifact.messageRole}>
-                      <span>{artifact.messageRole} message artifact</span>
-                    </Show>
-                    <Show when={isDirty()}>
-                      <span class="text-primary">Unsaved changes</span>
-                    </Show>
-                  </div>
+                    Unsaved changes
+                  </p>
                 </Show>
               </div>
 
@@ -1682,7 +1765,9 @@ export const ArtifactsWorkspace: Component<{
                   artifact={artifact}
                   readLoading={readQuery.isLoading || readQuery.isFetching}
                   readError={readQuery.error}
-                  viewMode={isReaderMode() ? "preview" : viewMode()}
+                  viewMode={
+                    artifact.editable && !isReaderMode() ? "edit" : viewMode()
+                  }
                   content={draftContent()}
                   attachment={selectedRead()?.attachment}
                   setContent={setDraftContent}
@@ -2320,7 +2405,7 @@ const ArtifactBody: Component<{
         }
       >
         <Show
-          when={props.viewMode === "edit"}
+          when={props.viewMode === "edit" && props.canEdit}
           fallback={
             <div
               class={cn(
@@ -2348,18 +2433,13 @@ const ArtifactBody: Component<{
           }
         >
           <div
-            class={cn(
-              "grid h-full min-h-0 grid-rows-[minmax(0,1fr)]",
-              props.twoPane &&
-                "lg:grid-cols-[minmax(0,1fr)_minmax(360px,0.9fr)] lg:grid-rows-[minmax(0,1fr)]"
-            )}
+            class="h-full min-h-0 overflow-auto bg-muted/10 p-3 sm:p-5"
+            style={{
+              "touch-action": "pan-y",
+              "-webkit-overflow-scrolling": "touch",
+            }}
           >
-            <div
-              class={cn(
-                "min-h-0 border-b border-border bg-card",
-                props.twoPane && "lg:border-b-0 lg:border-r"
-              )}
-            >
+            <div class="mx-auto h-full max-w-3xl rounded-md border border-border bg-card shadow-sm lg:max-w-none">
               <Textarea
                 value={props.content}
                 onInput={(event) => props.setContent(event.currentTarget.value)}
@@ -2375,18 +2455,9 @@ const ArtifactBody: Component<{
                 disabled={!props.canEdit}
                 spellcheck={true}
                 aria-label="Markdown artifact content"
-                class="h-full min-h-[320px] resize-none rounded-none border-0 bg-card p-4 font-mono text-sm leading-6 shadow-none focus-visible:ring-0"
+                class="h-full min-h-[420px] resize-none rounded-md border-0 bg-card p-5 font-mono text-sm leading-6 shadow-none focus-visible:ring-0"
               />
             </div>
-            <Show when={props.twoPane}>
-              <div class="hidden min-h-0 overflow-auto bg-muted/10 p-5 lg:block">
-                <div class="mx-auto max-w-3xl rounded-md border border-border bg-card p-5 lg:max-w-none">
-                  <MarkdownRenderer class="artifact-markdown-preview">
-                    {props.content}
-                  </MarkdownRenderer>
-                </div>
-              </div>
-            </Show>
           </div>
         </Show>
       </Match>
