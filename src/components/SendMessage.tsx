@@ -697,6 +697,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     setIsWaitingForResponse(true)
     setIsLocalStreamActive(true)
+    blurTextareaOnMobile()
     const messageText = message()
     const pendingThreadId = beforeSubmit()
     const targetThreadId =
@@ -1348,6 +1349,14 @@ export default function SendMessage(props: SendMessageProps) {
       }, delay)
       pendingFocusTimeouts.add(timeoutId)
     }
+  }
+
+  // On mobile, dismiss the soft keyboard so the streaming response has room
+  // to breathe. Desktop keeps focus on the textarea so the user can type their
+  // next message without re-clicking.
+  const blurTextareaOnMobile = () => {
+    if (!isMobile || !textAreaRef) return
+    textAreaRef.blur()
   }
 
   // Auto-focus textarea on desktop for mount, reload, BFCache restore, and tab/app foregrounding.
