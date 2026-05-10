@@ -165,35 +165,33 @@ const TopBar: Component = () => {
                   >
                     <div class="relative inline-flex items-center">
                       {/* Back to home — absolute, anchored to the badge */}
-                      <Show when={!isWidescreen()}>
-                        <button
-                          onClick={() => {
-                            if (
-                              navigationLocked() &&
-                              mainSurface() !== "new-chat"
-                            )
-                              return
-                            requestNewChat()
-                          }}
-                          disabled={
-                            navigationLocked() && mainSurface() !== "new-chat"
-                          }
-                          class={cn(
-                            "absolute right-[calc(100%+0.5rem)] p-1.5 rounded-full transition-colors",
-                            navigationLocked() && mainSurface() !== "new-chat"
-                              ? "cursor-not-allowed opacity-45 grayscale"
-                              : "hover:bg-muted"
-                          )}
-                          aria-label="New chat"
-                          title={
-                            navigationLocked() && mainSurface() !== "new-chat"
-                              ? streamLockReason
-                              : "New chat"
-                          }
-                        >
-                          <ArrowLeft class="h-3.5 w-3.5 text-primary" />
-                        </button>
-                      </Show>
+                      <button
+                        onClick={() => {
+                          if (
+                            navigationLocked() &&
+                            mainSurface() !== "new-chat"
+                          )
+                            return
+                          requestNewChat()
+                        }}
+                        disabled={
+                          navigationLocked() && mainSurface() !== "new-chat"
+                        }
+                        class={cn(
+                          "absolute right-[calc(100%+0.5rem)] p-1.5 rounded-full transition-colors",
+                          navigationLocked() && mainSurface() !== "new-chat"
+                            ? "cursor-not-allowed opacity-45 grayscale"
+                            : "hover:bg-muted"
+                        )}
+                        aria-label="Back to new chat"
+                        title={
+                          navigationLocked() && mainSurface() !== "new-chat"
+                            ? streamLockReason
+                            : "Back to new chat"
+                        }
+                      >
+                        <ArrowLeft class="h-3.5 w-3.5 text-primary" />
+                      </button>
                       <span class="text-sm font-medium text-foreground">
                         Main Agent
                       </span>
