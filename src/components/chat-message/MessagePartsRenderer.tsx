@@ -274,7 +274,12 @@ type DisplayItem =
       index: number
     }
 
-const ACTIVITY_PART_TYPES = new Set(["reasoning", "tool_call", "tool_result"])
+const ACTIVITY_PART_TYPES = new Set([
+  "seed_memories",
+  "reasoning",
+  "tool_call",
+  "tool_result",
+])
 
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
@@ -292,6 +297,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   )
 
   const isActivityPart = (part: ContentV2) => ACTIVITY_PART_TYPES.has(part.type)
+
+  const getSeedMemoryCount = (part: ContentV2) => {
+    if (part.type !== "seed_memories") return 0
+    const parsed = parseRecord(part.content)
+    const memories = parsed?.memories
+    return Array.isArray(memories) ? memories.length : 0
+  }
 
   const displayItems = createMemo<DisplayItem[]>(() => {
     const items: DisplayItem[] = []
@@ -1380,19 +1392,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       collapsedStates()[groupProps.groupKey] ?? false
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
+      let seedMemoryCount = 0
       let toolCallCount = 0
       let toolResultCount = 0
       let activeTool: ActivityPartItem | undefined
       let latestTool: ActivityPartItem | undefined
       let hasStreamingReasoning = false
+      const toolNames: string[] = []
 
       for (const item of groupProps.items) {
-        if (item.part.type === "reasoning") {
+        if (item.part.type === "seed_memories") {
+          seedMemoryCount += getSeedMemoryCount(item.part)
+        } else if (item.part.type === "reasoning") {
           reasoningCount += 1
           hasStreamingReasoning ||= !!item.part.isStreaming
         } else if (item.part.type === "tool_call") {
           toolCallCount += 1
           latestTool = item
+          if (item.part.toolCall?.name) {
+            toolNames.push(item.part.toolCall.name)
+          }
           if (isToolCallStreaming(item.part)) {
             activeTool = item
           }
@@ -1402,6 +1421,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
 
       const isActive = !!activeTool || hasStreamingReasoning
+      const actionCount = Math.max(toolCallCount, toolResultCount)
+      const actionDetail =
+        actionCount > 0 &&
+        toolNames.length > 0 &&
+        toolNames.every((name) => name === "artifacts")
+          ? "artifact work"
+          : actionCount
+            ? `${actionCount} ${actionCount === 1 ? "action" : "actions"}`
+            : ""
       const title = isActive ? "Working" : "Worked"
       const label = activeTool?.part.toolCall
         ? getToolCallLabel(activeTool.part)
@@ -1411,16 +1439,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             ? getToolCallLabel(latestTool.part)
             : reasoningCount
               ? "Thought process"
-              : "Complete"
+              : seedMemoryCount
+                ? "Recalled memories"
+                : "Complete"
 
       const details = [
+        seedMemoryCount
+          ? `${seedMemoryCount} ${seedMemoryCount === 1 ? "memory" : "memories"}`
+          : "",
         reasoningCount ? "reasoning" : "",
-        toolCallCount
-          ? `${toolCallCount} ${toolCallCount === 1 ? "tool call" : "tool calls"}`
-          : "",
-        toolResultCount
-          ? `${toolResultCount} ${toolResultCount === 1 ? "response" : "responses"}`
-          : "",
+        actionDetail,
       ].filter(Boolean)
 
       return {
