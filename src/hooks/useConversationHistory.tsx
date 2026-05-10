@@ -245,6 +245,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     placeholderData: (previousData) => previousData,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
+    // Prevent refetch when SSE stream closes (browser fires reconnect event)
+    refetchOnReconnect: false,
   }))
 
   // Progressive reveal: track how many pages to display (start with 1 = newest page only)
@@ -536,7 +538,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
-    // Capture scroll position BEFORE the DOM swap.
+    // Capture scroll state BEFORE the DOM swap.
     // When we update the cache and clear streaming state, SolidJS For replaces
     // the message node (pendingId → finalizedPairId) and the Show swaps from
     // streaming ChatMessage to finalized ChatMessage. During this swap,
@@ -545,6 +547,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ".messages-scroll-view"
     ) as HTMLElement | null
     const scrollBefore = scrollEl?.scrollTop ?? 0
+    // Check if user was near the bottom (following the stream)
+    const wasAtBottom = scrollEl
+      ? scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 80
+      : true
 
     // Update the pending message in-place: change ID to final pairId and set output
     queryClient.setQueryData(
@@ -621,18 +627,24 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
 
     // Restore scroll position after the DOM swap.
-    // Both queueMicrotask (before paint) and rAF (after layout) as safety net.
+    // The streaming→finalized swap causes <For> to destroy/recreate the last
+    // message row (ID changes from pending to final). With overflow-anchor:none,
+    // the browser can clamp scrollTop during this swap. Solid Query's store
+    // reconciliation may also defer, so we need multiple restore attempts.
     const restore = () => {
-      if (
-        scrollEl &&
-        scrollBefore > 0 &&
-        scrollEl.scrollTop < scrollBefore - 20
-      ) {
+      if (!scrollEl) return
+      if (wasAtBottom) {
+        // User was following the stream — keep them at the bottom
+        scrollEl.scrollTop = scrollEl.scrollHeight
+      } else if (scrollBefore > 0 && scrollEl.scrollTop < scrollBefore - 20) {
+        // User was scrolled up — restore their position
         scrollEl.scrollTop = scrollBefore
       }
     }
     queueMicrotask(restore)
     requestAnimationFrame(restore)
+    // Third attempt after Solid Query's deferred store reconciliation settles
+    requestAnimationFrame(() => requestAnimationFrame(restore))
   }
 
   // Image generation progressive updates (partial frames)
