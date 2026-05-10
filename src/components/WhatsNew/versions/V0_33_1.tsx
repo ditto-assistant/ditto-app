@@ -18,9 +18,9 @@ const sections: Section[] = [
     features: [
       {
         type: "new",
-        title: "Dedicated File Browser",
+        title: "Memories Browser",
         description:
-          "Files have their own workspace so you can browse documents, attachments, images, and bookmarks across your agents without sidetracking your chat.",
+          "Use Memories in the sidebar to browse all subjects, filter the list, and jump into details—plus see linked memories and open a conversation pair when you need the full context. Quick Search also surfaces matching subjects with memory counts so you can hop in faster.",
       },
       {
         type: "new",
