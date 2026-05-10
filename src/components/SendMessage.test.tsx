@@ -77,6 +77,15 @@ const mockUserData = {
   planTier: 1,
   preferences: { enterKeyBehavior: "send" as EnterKeyBehavior },
 }
+const mockModelPreferences = {
+  mainModel: "claude-sonnet-4-20250514",
+}
+let mockModelDetailsData:
+  | { displayName: string; provider?: string }
+  | undefined = {
+  displayName: "Claude Sonnet 4",
+  provider: "anthropic",
+}
 const mockPlatformInfo = {
   isMobile: false,
   isTablet: false,
@@ -207,13 +216,13 @@ vi.mock("@/hooks/useUser", () => ({
 
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
-    preferences: { mainModel: "claude-sonnet-4-20250514" },
+    preferences: mockModelPreferences,
   }),
 }))
 
 vi.mock("@/hooks/useModelDetails", () => ({
   useLLMModelDetails: () => ({
-    data: { displayName: "Claude Sonnet 4" },
+    data: mockModelDetailsData,
   }),
 }))
 
@@ -600,6 +609,11 @@ beforeEach(() => {
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
+  mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
+  mockModelDetailsData = {
+    displayName: "Claude Sonnet 4",
+    provider: "anthropic",
+  }
   Object.assign(mockPlatformInfo, {
     isMobile: false,
     isTablet: false,
@@ -675,6 +689,17 @@ describe("SendMessage", () => {
       expect(modelBtn).toHaveTextContent("Claude Sonnet 4")
     })
 
+    it("uses bundled default model metadata before model details load", () => {
+      mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
+      mockModelDetailsData = undefined
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Switch model: Gemini 3.1 Lite")
+      expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Gemini 3.1 Lite")
+    })
+
     it("renders hidden file inputs for image, documents, and audio", () => {
       const { container } = renderSendMessage()
       expect(
@@ -700,11 +725,11 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
     })
 
-    it("shows 'Signing in...' when auth is loading", () => {
+    it("keeps the composer prompt visible when auth is loading", () => {
       mockIsAuthLoading[1](true)
       renderSendMessage()
       const textarea = screen.getByTestId("message-textarea")
-      expect(textarea).toHaveAttribute("placeholder", "Signing in...")
+      expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
     it("shows 'Message Ditto' in normal state", () => {

@@ -79,6 +79,7 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
 import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
+import { getBundledLLMModelDetails } from "@/lib/default-model"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
@@ -100,7 +101,7 @@ import {
   hasErrorStatus,
   isPaymentRequiredError,
 } from "@/types/errors"
-import type { Model } from "@/types/llm"
+import type { Model, Vendor } from "@/types/llm"
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
 function formatBytes(bytes: number): string {
@@ -302,8 +303,12 @@ export default function SendMessage(props: SendMessageProps) {
   const currentModelQuery = useLLMModelDetails(
     () => currentModelName() as Model | undefined
   )
+  const currentModelDetails = createMemo(
+    () =>
+      currentModelQuery.data ?? getBundledLLMModelDetails(currentModelName())
+  )
   const currentModelLabel = createMemo(
-    () => currentModelQuery.data?.displayName ?? currentModelName() ?? "Model"
+    () => currentModelDetails()?.displayName ?? currentModelName() ?? "Model"
   )
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
@@ -1537,9 +1542,7 @@ export default function SendMessage(props: SendMessageProps) {
                   placeholder={
                     isWaitingForResponse()
                       ? "Ditto is typing..."
-                      : isAuthLoading()
-                        ? "Signing in..."
-                        : "Message Ditto"
+                      : "Message Ditto"
                   }
                   disabled={isUploading()}
                   class={textareaClass()}
@@ -1689,7 +1692,9 @@ export default function SendMessage(props: SendMessageProps) {
                         >
                           {getModelIcon(
                             currentModelLabel(),
-                            undefined,
+                            currentModelDetails()?.provider as
+                              | Vendor
+                              | undefined,
                             "h-5 w-5"
                           ) ?? <Bot class="h-5 w-5" />}
                           <span class="min-w-0 truncate">
