@@ -42,6 +42,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
   )
   const [open, setOpen] = createSignal(false)
   let hideTimer: ReturnType<typeof setTimeout> | null = null
+  let pendingOpenFrame: number | null = null
 
   const showConfirmationDialog = (newConfig: ConfirmationDialogConfig) => {
     // Clear any pending hide timer to prevent stale config clearing
@@ -49,11 +50,29 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
       clearTimeout(hideTimer)
       hideTimer = null
     }
+    if (pendingOpenFrame !== null) {
+      cancelAnimationFrame(pendingOpenFrame)
+    }
     setConfig(newConfig)
-    setOpen(true)
+    // Defer open until after the current event finishes propagating. Without
+    // this, opening the dialog from inside a dismissable overlay's onSelect
+    // (Kobalte DropdownMenu/Popover) races with the overlay's pointer-dismiss
+    // and focus-restore cleanup. The race is especially visible for the user
+    // message Delete action — the dropdown's pointer events from the same
+    // tap can land on the freshly-mounted dialog overlay and immediately
+    // dismiss it. See PR #1145 for the same fix applied to the feedback
+    // comment dialog.
+    pendingOpenFrame = requestAnimationFrame(() => {
+      pendingOpenFrame = null
+      setOpen(true)
+    })
   }
 
   const hideConfirmationDialog = () => {
+    if (pendingOpenFrame !== null) {
+      cancelAnimationFrame(pendingOpenFrame)
+      pendingOpenFrame = null
+    }
     setOpen(false)
     // Clear config after dialog animation finishes
     hideTimer = setTimeout(() => {
