@@ -30,6 +30,7 @@ import {
   requestMainAgent,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
+import SubjectSurface from "@/components/SubjectSurface"
 import { LazyShow } from "@/lib/LazyShow"
 import {
   generateStarterPrompts,
@@ -203,6 +204,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
+  const showSubject = createMemo(() => mainSurface() === "subject")
 
   // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
@@ -314,6 +316,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
         <Match when={showSettings()}>
           <SettingsSurface />
+        </Match>
+
+        <Match when={showSubject()}>
+          <SubjectSurface />
         </Match>
 
         <Match when={true}>
