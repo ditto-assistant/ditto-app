@@ -142,6 +142,7 @@ export async function prompt(opts: {
   personalitySummary?: string
   memoryStats?: string
   sessionId?: string | null
+  agentId?: string | null
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     opts.onOpen?.()
@@ -180,6 +181,9 @@ export async function prompt(opts: {
     }
     if (opts.sessionId) {
       body.sessionID = opts.sessionId
+    }
+    if (opts.agentId) {
+      body.agentID = opts.agentId
     }
 
     await fetchEventSource(routes.promptV2, {

@@ -6,12 +6,15 @@ import {
   KeyRound,
   Link2,
   Loader2,
+  MessageSquare,
   Plus,
   RefreshCw,
   Save,
   Shield,
   Trash2,
+  UserCheck,
   UserPlus,
+  UserRound,
   Users,
 } from "lucide-solid"
 import {
@@ -32,6 +35,7 @@ import type {
   Project,
   ResourceACL,
 } from "@/api/collaboration"
+import type { Friendship, FriendUserSummary } from "@/api/friends"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -39,9 +43,11 @@ import { Textarea } from "@/components/ui/textarea"
 import {
   useAgentACL,
   useAgentResources,
+  useAgentThreads,
   useCollaborationAgents,
   useCollaborationOrgs,
   useCollaborationProjects,
+  useCreateAgentThread,
   useCreateCollaborationAgent,
   useCreateOrg,
   useCreateOrgMember,
@@ -63,11 +69,18 @@ import {
   useUpdateProject,
   useUpdateProjectACL,
 } from "@/hooks/useCollaboration"
+import {
+  useFriendRequests,
+  useFriends,
+  useRemoveFriend,
+  useSendFriendRequest,
+  useUpdateFriendship,
+} from "@/hooks/useFriends"
 import { useThreads } from "@/hooks/useThreads"
 import { requestThreadView } from "@/hooks/useHomeScreen"
 import { cn } from "@/lib/utils"
 
-type CollaborationTab = "projects" | "agents" | "orgs"
+type CollaborationTab = "projects" | "agents" | "people" | "teams"
 
 const tabs: Array<{
   id: CollaborationTab
@@ -76,14 +89,47 @@ const tabs: Array<{
 }> = [
   { id: "projects", label: "Projects", icon: FolderKanban },
   { id: "agents", label: "Agents", icon: Bot },
-  { id: "orgs", label: "Orgs", icon: Building2 },
+  { id: "people", label: "People", icon: UserRound },
+  { id: "teams", label: "Teams", icon: Building2 },
 ]
 
 const projectRoles = ["viewer", "commenter", "editor", "admin", "owner"]
 const agentRoles = ["viewer", "participant", "editor", "admin", "owner"]
 const orgRoles = ["viewer", "member", "admin", "owner"]
 const agentResourceRoles = ["runner", "viewer", "editor", "admin", "owner"]
-const subjectTypes = ["user", "org", "agent"] as const
+type ProjectShareTarget = "friend" | "team" | "agent"
+type AgentShareTarget = "friend" | "team"
+
+const projectRoleLabels: Record<string, string> = {
+  viewer: "Can view",
+  commenter: "Can comment",
+  editor: "Can edit",
+  admin: "Can manage",
+  owner: "Owner",
+}
+
+const agentRoleLabels: Record<string, string> = {
+  viewer: "Can view",
+  participant: "Can chat",
+  editor: "Can edit",
+  admin: "Can manage",
+  owner: "Owner",
+}
+
+const teamRoleLabels: Record<string, string> = {
+  viewer: "Can view",
+  member: "Member",
+  admin: "Admin",
+  owner: "Owner",
+}
+
+const agentResourceRoleLabels: Record<string, string> = {
+  runner: "Can use project",
+  viewer: "Can view",
+  editor: "Can edit",
+  admin: "Can manage",
+  owner: "Owner",
+}
 
 const slugify = (value: string) =>
   value
@@ -104,14 +150,37 @@ const formatTimestamp = (value: string) => {
   }).format(date)
 }
 
+const friendDisplayName = (friend: FriendUserSummary | null | undefined) => {
+  if (!friend) return ""
+  const name = [friend.firstName, friend.lastName].filter(Boolean).join(" ")
+  if (name) return name
+  if (friend.username) return `@${friend.username}`
+  return friend.uid
+}
+
+const friendshipLabel = (friendship: Friendship) =>
+  friendDisplayName(friendship.friend ?? friendship.recipient) ||
+  friendship.friendEmail ||
+  "Friend"
+
+const friendByUid = (friends: Friendship[], uid: string) =>
+  friends.find((friendship) => friendship.friend?.uid === uid)?.friend ?? null
+
 const subjectLabel = (
   acl: ResourceACL,
   orgs: Org[],
-  agents: CollaborationAgent[]
+  agents: CollaborationAgent[],
+  friends: Friendship[] = []
 ) => {
-  if (acl.subjectType === "user") return acl.subjectUserID || "User"
+  if (acl.subjectType === "user") {
+    return (
+      friendDisplayName(friendByUid(friends, acl.subjectUserID)) ||
+      acl.subjectUserID ||
+      "Friend"
+    )
+  }
   if (acl.subjectType === "org") {
-    return orgs.find((org) => org.id === acl.subjectOrgID)?.name || "Org"
+    return orgs.find((org) => org.id === acl.subjectOrgID)?.name || "Team"
   }
   if (acl.subjectType === "agent") {
     return (
@@ -128,12 +197,20 @@ const projectLabel = (acl: ResourceACL, projects: Project[]) =>
 
 const ownerLabel = (project: Project, orgs: Org[]) => {
   if (project.ownerType === "org") {
-    return orgs.find((org) => org.id === project.orgID)?.name || "Org"
+    return orgs.find((org) => org.id === project.orgID)?.name || "Team"
   }
   return "Personal"
 }
 
-const emptyText = (value: string, fallback = "None") => value.trim() || fallback
+const roleLabel = (role: string, labels: Record<string, string>) =>
+  labels[role] ?? role
+
+const subjectTypeLabel = (type: string) => {
+  if (type === "user") return "Friend"
+  if (type === "org") return "Team"
+  if (type === "agent") return "Agent"
+  return "Shared"
+}
 
 const selectClass =
   "h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-primary/35"
@@ -151,10 +228,14 @@ export default function CollaborationSurface() {
   const projectsQuery = useCollaborationProjects()
   const agentsQuery = useCollaborationAgents()
   const orgsQuery = useCollaborationOrgs()
+  const friendsQuery = useFriends()
+  const friendRequestsQuery = useFriendRequests()
 
   const projects = createMemo(() => projectsQuery.data?.items ?? [])
   const agents = createMemo(() => agentsQuery.data?.items ?? [])
   const orgs = createMemo(() => orgsQuery.data?.items ?? [])
+  const friends = createMemo(() => friendsQuery.data ?? [])
+  const friendRequests = createMemo(() => friendRequestsQuery.data ?? [])
 
   createEffect(() => {
     const projectItems = projects()
@@ -210,11 +291,17 @@ export default function CollaborationSurface() {
     void projectsQuery.refetch()
     void agentsQuery.refetch()
     void orgsQuery.refetch()
+    void friendsQuery.refetch()
+    void friendRequestsQuery.refetch()
   }
 
   const isLoading = createMemo(
     () =>
-      projectsQuery.isLoading || agentsQuery.isLoading || orgsQuery.isLoading
+      projectsQuery.isLoading ||
+      agentsQuery.isLoading ||
+      orgsQuery.isLoading ||
+      friendsQuery.isLoading ||
+      friendRequestsQuery.isLoading
   )
 
   return (
@@ -228,10 +315,10 @@ export default function CollaborationSurface() {
           <FolderKanban class="h-5 w-5 text-primary" />
           <div class="min-w-0">
             <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Workspaces
+              Shared work
             </p>
             <h1 class="truncate font-serif text-xl font-bold text-foreground">
-              Projects
+              Collaborate
             </h1>
           </div>
         </div>
@@ -250,7 +337,7 @@ export default function CollaborationSurface() {
       <div class="main-surface-body overflow-hidden">
         <div class="flex h-full min-h-0 flex-col bg-background md:flex-row">
           <aside class="shrink-0 border-b border-border bg-muted/15 md:w-72 md:border-b-0 md:border-r">
-            <div class="grid grid-cols-3 gap-1 p-2 md:grid-cols-1">
+            <div class="grid grid-cols-4 gap-1 p-2 md:grid-cols-1">
               <For each={tabs}>
                 {(tab) => {
                   const Icon = tab.icon
@@ -299,8 +386,8 @@ export default function CollaborationSurface() {
                 <EntityList
                   loading={agentsQuery.isLoading}
                   isEmpty={agents().length === 0}
-                  emptyTitle="No v5 agents yet"
-                  emptyBody="New shared agents appear here as the backend migrates."
+                  emptyTitle="No agents yet"
+                  emptyBody="Create an agent before sharing it with friends."
                 >
                   <For each={agents()}>
                     {(agent) => (
@@ -315,12 +402,34 @@ export default function CollaborationSurface() {
                 </EntityList>
               </Match>
 
-              <Match when={activeTab() === "orgs"}>
+              <Match when={activeTab() === "people"}>
+                <EntityList
+                  loading={
+                    friendsQuery.isLoading || friendRequestsQuery.isLoading
+                  }
+                  isEmpty={
+                    friends().length === 0 && friendRequests().length === 0
+                  }
+                  emptyTitle="No friends yet"
+                  emptyBody="Add friends by username or email, then share projects and agents with them."
+                >
+                  <For each={friends()}>
+                    {(friendship) => <FriendListItem friendship={friendship} />}
+                  </For>
+                  <For each={friendRequests()}>
+                    {(friendship) => (
+                      <FriendListItem friendship={friendship} compactStatus />
+                    )}
+                  </For>
+                </EntityList>
+              </Match>
+
+              <Match when={activeTab() === "teams"}>
                 <EntityList
                   loading={orgsQuery.isLoading}
                   isEmpty={orgs().length === 0}
-                  emptyTitle="No orgs yet"
-                  emptyBody="Create an org before adding org-owned projects or agents."
+                  emptyTitle="No teams yet"
+                  emptyBody="Create a team to group friends, projects, and shared agents."
                 >
                   <For each={orgs()}>
                     {(org) => (
@@ -341,7 +450,7 @@ export default function CollaborationSurface() {
                           </span>
                         </div>
                         <p class="mt-0.5 truncate pl-6 text-xs text-muted-foreground">
-                          {org.slug}
+                          Team
                         </p>
                       </button>
                     )}
@@ -359,6 +468,7 @@ export default function CollaborationSurface() {
                   selectedProjectId={selectedProjectId}
                   orgs={orgs()}
                   agents={agents()}
+                  friends={friends()}
                 />
               </Match>
               <Match when={activeTab() === "agents"}>
@@ -367,12 +477,23 @@ export default function CollaborationSurface() {
                   selectedAgentId={selectedAgentId}
                   orgs={orgs()}
                   projects={projects()}
+                  friends={friends()}
                 />
               </Match>
-              <Match when={activeTab() === "orgs"}>
-                <OrgsPanel
+              <Match when={activeTab() === "people"}>
+                <PeoplePanel
+                  friends={friends()}
+                  requests={friendRequests()}
+                  loading={
+                    friendsQuery.isLoading || friendRequestsQuery.isLoading
+                  }
+                />
+              </Match>
+              <Match when={activeTab() === "teams"}>
+                <TeamsPanel
                   selectedOrg={selectedOrg()}
                   selectedOrgId={selectedOrgId}
+                  friends={friends()}
                 />
               </Match>
             </Switch>
@@ -461,7 +582,7 @@ function AgentListItem(props: {
   onClick: () => void
 }) {
   const orgName = () =>
-    props.orgs.find((org) => org.id === props.agent.ownerOrgID)?.name || "Org"
+    props.orgs.find((org) => org.id === props.agent.ownerOrgID)?.name || "Team"
 
   return (
     <button
@@ -488,11 +609,36 @@ function AgentListItem(props: {
   )
 }
 
+function FriendListItem(props: {
+  friendship: Friendship
+  compactStatus?: boolean
+}) {
+  const person = () => props.friendship.friend ?? props.friendship.recipient
+  return (
+    <div class="w-full rounded-md px-3 py-2">
+      <div class="flex items-center gap-2">
+        <FriendAvatar friend={person()} />
+        <span class="min-w-0 truncate text-sm font-medium text-foreground">
+          {friendshipLabel(props.friendship)}
+        </span>
+      </div>
+      <p class="mt-1 truncate pl-8 text-xs text-muted-foreground">
+        <Show when={props.compactStatus} fallback="Friend">
+          {props.friendship.direction === "incoming"
+            ? "Wants to connect"
+            : "Pending"}
+        </Show>
+      </p>
+    </div>
+  )
+}
+
 function ProjectsPanel(props: {
   selectedProject: Project | null
   selectedProjectId: () => string | null
   orgs: Org[]
   agents: CollaborationAgent[]
+  friends: Friendship[]
 }) {
   return (
     <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
@@ -504,7 +650,7 @@ function ProjectsPanel(props: {
             <EmptyDetail
               icon={FolderKanban}
               title="Select a project"
-              body="Project details, direct grants, and default agents appear here."
+              body="Project details, default agent, and sharing controls appear here."
             />
           }
         >
@@ -522,6 +668,7 @@ function ProjectsPanel(props: {
         projectId={props.selectedProjectId}
         orgs={props.orgs}
         agents={props.agents}
+        friends={props.friends}
       />
     </div>
   )
@@ -609,17 +756,17 @@ function CreateProjectPanel(props: {
             }
           >
             <option value="user">Personal</option>
-            <option value="org">Org</option>
+            <option value="org">Team</option>
           </select>
         </Field>
         <Show when={ownerType() === "org"}>
-          <Field label="Org">
+          <Field label="Team">
             <select
               class={selectClass}
               value={orgId()}
               onChange={(event) => setOrgId(event.currentTarget.value)}
             >
-              <option value="">Choose org</option>
+              <option value="">Choose team</option>
               <For each={props.orgs}>
                 {(org) => <option value={org.id}>{org.name}</option>}
               </For>
@@ -637,8 +784,8 @@ function CreateProjectPanel(props: {
             }
           >
             <option value="private">Private</option>
-            <option value="shared">Shared by ACL</option>
-            <option value="org">Visible to org</option>
+            <option value="shared">Shared with people</option>
+            <option value="org">Visible to team</option>
           </select>
         </Field>
         <Field label="Default agent">
@@ -774,8 +921,8 @@ function ProjectDetail(props: {
             onChange={(event) => setVisibility(event.currentTarget.value)}
           >
             <option value="private">Private</option>
-            <option value="shared">Shared by ACL</option>
-            <option value="org">Visible to org</option>
+            <option value="shared">Shared with people</option>
+            <option value="org">Visible to team</option>
           </select>
         </Field>
         <Field label="Default agent">
@@ -832,23 +979,29 @@ function ProjectAccessPanel(props: {
   projectId: () => string | null
   orgs: Org[]
   agents: CollaborationAgent[]
+  friends: Friendship[]
 }) {
   const projectACLQuery = useProjectACL(props.projectId)
   const grantProjectACLMutation = useGrantProjectACL()
   const updateProjectACLMutation = useUpdateProjectACL()
   const revokeProjectACLMutation = useRevokeProjectACL()
-  const [subjectType, setSubjectType] =
-    createSignal<(typeof subjectTypes)[number]>("user")
-  const [subjectUserID, setSubjectUserID] = createSignal("")
-  const [subjectOrgID, setSubjectOrgID] = createSignal("")
-  const [subjectAgentID, setSubjectAgentID] = createSignal("")
+  const [target, setTarget] = createSignal<ProjectShareTarget>("friend")
+  const [friendUid, setFriendUid] = createSignal("")
+  const [teamId, setTeamId] = createSignal("")
+  const [agentId, setAgentId] = createSignal("")
   const [role, setRole] = createSignal("viewer")
+
+  createEffect(() => {
+    if (!friendUid()) setFriendUid(props.friends[0]?.friend?.uid ?? "")
+    if (!teamId()) setTeamId(props.orgs[0]?.id ?? "")
+    if (!agentId()) setAgentId(props.agents[0]?.id ?? "")
+  })
 
   const canGrant = createMemo(() => {
     if (!props.project) return false
-    if (subjectType() === "user") return subjectUserID().trim().length > 0
-    if (subjectType() === "org") return subjectOrgID().trim().length > 0
-    return subjectAgentID().trim().length > 0
+    if (target() === "friend") return friendUid().trim().length > 0
+    if (target() === "team") return teamId().trim().length > 0
+    return agentId().trim().length > 0
   })
 
   const grant = async () => {
@@ -856,85 +1009,98 @@ function ProjectAccessPanel(props: {
     if (!project || !canGrant()) return
     await grantProjectACLMutation.mutateAsync({
       projectId: project.id,
-      subjectType: subjectType(),
-      subjectUserID: subjectType() === "user" ? subjectUserID().trim() : "",
-      subjectOrgID: subjectType() === "org" ? subjectOrgID() : "",
-      subjectAgentID: subjectType() === "agent" ? subjectAgentID() : "",
+      subjectType:
+        target() === "friend" ? "user" : target() === "team" ? "org" : "agent",
+      subjectUserID: target() === "friend" ? friendUid().trim() : "",
+      subjectOrgID: target() === "team" ? teamId() : "",
+      subjectAgentID: target() === "agent" ? agentId() : "",
       role: role(),
     })
-    setSubjectUserID("")
-    setSubjectOrgID("")
-    setSubjectAgentID("")
+    setFriendUid("")
+    setTeamId("")
+    setAgentId("")
   }
 
   return (
     <section class="rounded-md border border-border bg-card p-4 shadow-paper">
       <div class="flex items-center gap-2">
         <Shield class="h-4 w-4 text-primary" />
-        <h2 class="text-sm font-semibold text-foreground">Project access</h2>
+        <h2 class="text-sm font-semibold text-foreground">Share project</h2>
       </div>
       <Show
         when={props.project}
         fallback={
           <p class="mt-3 text-sm leading-6 text-muted-foreground">
-            Select a project to view direct ACL grants.
+            Select a project to choose who can work with it.
           </p>
         }
       >
         <div class="mt-4 space-y-3">
           <div class="grid gap-2">
-            <Field label="Subject type">
+            <Field label="Share with">
               <select
                 class={selectClass}
-                value={subjectType()}
+                value={target()}
                 onChange={(event) =>
-                  setSubjectType(
-                    event.currentTarget.value as "user" | "org" | "agent"
-                  )
+                  setTarget(event.currentTarget.value as ProjectShareTarget)
                 }
               >
-                <For each={subjectTypes}>
-                  {(type) => <option value={type}>{type}</option>}
-                </For>
+                <option value="friend">Friend</option>
+                <option value="team">Team</option>
+                <option value="agent">Agent</option>
               </select>
             </Field>
 
             <Switch>
-              <Match when={subjectType() === "user"}>
-                <Field label="User ID">
-                  <Input
-                    value={subjectUserID()}
-                    onInput={(event) =>
-                      setSubjectUserID(event.currentTarget.value)
-                    }
-                    placeholder="firebase_uid"
-                  />
-                </Field>
-              </Match>
-              <Match when={subjectType() === "org"}>
-                <Field label="Org">
+              <Match when={target() === "friend"}>
+                <Field label="Friend">
                   <select
                     class={selectClass}
-                    value={subjectOrgID()}
+                    value={friendUid()}
                     onChange={(event) =>
-                      setSubjectOrgID(event.currentTarget.value)
+                      setFriendUid(event.currentTarget.value)
                     }
                   >
-                    <option value="">Choose org</option>
+                    <option value="">Choose friend</option>
+                    <For each={props.friends}>
+                      {(friendship) => (
+                        <Show when={friendship.friend}>
+                          {(friend) => (
+                            <option value={friend().uid}>
+                              {friendshipLabel(friendship)}
+                            </option>
+                          )}
+                        </Show>
+                      )}
+                    </For>
+                  </select>
+                </Field>
+                <Show when={props.friends.length === 0}>
+                  <p class="text-xs leading-5 text-muted-foreground">
+                    Add friends in People before sharing a project.
+                  </p>
+                </Show>
+              </Match>
+              <Match when={target() === "team"}>
+                <Field label="Team">
+                  <select
+                    class={selectClass}
+                    value={teamId()}
+                    onChange={(event) => setTeamId(event.currentTarget.value)}
+                  >
+                    <option value="">Choose team</option>
                     <For each={props.orgs}>
                       {(org) => <option value={org.id}>{org.name}</option>}
                     </For>
                   </select>
                 </Field>
               </Match>
-              <Match when={subjectType() === "agent"}>
+              <Match when={target() === "agent"}>
                 <Field label="Agent">
                   <select
                     class={selectClass}
-                    value={subjectAgentID()}
-                    onChange={(event) =>
-                      setSubjectAgentID(event.currentTarget.value)
-                    }
+                    value={agentId()}
+                    onChange={(event) => setAgentId(event.currentTarget.value)}
                   >
                     <option value="">Choose agent</option>
                     <For each={props.agents}>
@@ -954,7 +1120,11 @@ function ProjectAccessPanel(props: {
                 onChange={(event) => setRole(event.currentTarget.value)}
               >
                 <For each={projectRoles}>
-                  {(item) => <option value={item}>{item}</option>}
+                  {(item) => (
+                    <option value={item}>
+                      {roleLabel(item, projectRoleLabels)}
+                    </option>
+                  )}
                 </For>
               </select>
             </Field>
@@ -965,16 +1135,19 @@ function ProjectAccessPanel(props: {
               disabled={!canGrant() || grantProjectACLMutation.isPending}
             >
               <UserPlus class="h-4 w-4" />
-              Grant access
+              Share project
             </Button>
           </div>
 
           <ACLList
             items={projectACLQuery.data?.items ?? []}
             loading={projectACLQuery.isLoading}
-            emptyLabel="No direct grants"
-            labelFor={(acl) => subjectLabel(acl, props.orgs, props.agents)}
+            emptyLabel="Only you have direct access"
+            labelFor={(acl) =>
+              subjectLabel(acl, props.orgs, props.agents, props.friends)
+            }
             roles={projectRoles}
+            roleLabels={projectRoleLabels}
             onUpdateRole={(acl, nextRole) =>
               updateProjectACLMutation.mutate({
                 projectId: props.project?.id ?? "",
@@ -1000,6 +1173,7 @@ function AgentsPanel(props: {
   selectedAgentId: () => string | null
   orgs: Org[]
   projects: Project[]
+  friends: Friendship[]
 }) {
   return (
     <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
@@ -1011,7 +1185,7 @@ function AgentsPanel(props: {
             <EmptyDetail
               icon={Bot}
               title="Select an agent"
-              body="Agent sharing and project runner grants appear here."
+              body="Open conversations, share with friends, and link projects from here."
             />
           }
         >
@@ -1023,6 +1197,7 @@ function AgentsPanel(props: {
         agentId={props.selectedAgentId}
         orgs={props.orgs}
         projects={props.projects}
+        friends={props.friends}
       />
     </div>
   )
@@ -1074,17 +1249,17 @@ function CreateAgentPanel(props: { orgs: Org[] }) {
             }
           >
             <option value="user">Personal</option>
-            <option value="org">Org</option>
+            <option value="org">Team</option>
           </select>
         </Field>
         <Show when={ownerType() === "org"}>
-          <Field label="Org" class="sm:col-span-2">
+          <Field label="Team" class="sm:col-span-2">
             <select
               class={selectClass}
               value={orgId()}
               onChange={(event) => setOrgId(event.currentTarget.value)}
             >
-              <option value="">Choose org</option>
+              <option value="">Choose team</option>
               <For each={props.orgs}>
                 {(org) => <option value={org.id}>{org.name}</option>}
               </For>
@@ -1114,10 +1289,12 @@ function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
   createEffect(() => setTitle(props.agent.title))
 
   const orgName = () =>
-    props.orgs.find((org) => org.id === props.agent.ownerOrgID)?.name || "Org"
+    props.orgs.find((org) => org.id === props.agent.ownerOrgID)?.name || "Team"
 
   const openAgent = () => {
-    setActiveThreadId(props.agent.mainThreadID || props.agent.id)
+    setActiveThreadId(props.agent.mainThreadID || props.agent.id, {
+      agentId: props.agent.id,
+    })
     requestThreadView()
   }
 
@@ -1136,8 +1313,7 @@ function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
               </Badge>
             </div>
             <p class="mt-1 truncate text-xs text-muted-foreground">
-              UUID {emptyText(props.agent.uuid, "pending")} · Updated{" "}
-              {formatTimestamp(props.agent.updatedAt)}
+              Updated {formatTimestamp(props.agent.updatedAt)}
             </p>
           </div>
         </div>
@@ -1172,7 +1348,105 @@ function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
           </Button>
         </div>
       </div>
+
+      <AgentThreadsPanel agent={props.agent} />
     </section>
+  )
+}
+
+function AgentThreadsPanel(props: { agent: CollaborationAgent }) {
+  const threadsQuery = useAgentThreads(() => props.agent.id)
+  const createThreadMutation = useCreateAgentThread()
+  const { setActiveThreadId } = useThreads()
+  const [title, setTitle] = createSignal("")
+
+  createEffect((previousId: string | undefined) => {
+    const nextId = props.agent.id
+    if (previousId !== undefined && previousId !== nextId) setTitle("")
+    return nextId
+  })
+
+  const openThread = (threadId: string) => {
+    setActiveThreadId(threadId, { agentId: props.agent.id })
+    requestThreadView()
+  }
+
+  const createThread = async () => {
+    const thread = await createThreadMutation.mutateAsync({
+      agentId: props.agent.id,
+      title: title().trim() || "New conversation",
+    })
+    setTitle("")
+    openThread(thread.id)
+  }
+
+  return (
+    <div class="mt-4 border-t border-border pt-4">
+      <div class="flex items-center gap-2">
+        <MessageSquare class="h-4 w-4 text-primary" />
+        <h3 class="text-sm font-semibold text-foreground">Conversations</h3>
+      </div>
+      <div class="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
+        <Input
+          value={title()}
+          onInput={(event) => setTitle(event.currentTarget.value)}
+          placeholder="New conversation title"
+        />
+        <Button
+          size="sm"
+          onClick={createThread}
+          disabled={createThreadMutation.isPending}
+        >
+          <Show
+            when={createThreadMutation.isPending}
+            fallback={<Plus class="h-4 w-4" />}
+          >
+            <Loader2 class="h-4 w-4 animate-spin" />
+          </Show>
+          New chat
+        </Button>
+      </div>
+      <Show
+        when={!threadsQuery.isLoading}
+        fallback={
+          <div class="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 class="h-4 w-4 animate-spin" />
+            Loading conversations
+          </div>
+        }
+      >
+        <div class="mt-3 space-y-2">
+          <For
+            each={threadsQuery.data?.items ?? []}
+            fallback={
+              <p class="text-sm leading-6 text-muted-foreground">
+                This agent has no conversations yet.
+              </p>
+            }
+          >
+            {(thread) => (
+              <div class="flex items-center justify-between gap-3 rounded-md border border-border bg-background p-2">
+                <div class="min-w-0">
+                  <p class="truncate text-sm font-medium text-foreground">
+                    {thread.title || "Untitled conversation"}
+                  </p>
+                  <p class="text-xs text-muted-foreground">
+                    Updated {formatTimestamp(thread.updatedAt)}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openThread(thread.id)}
+                >
+                  Open
+                </Button>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+    </div>
   )
 }
 
@@ -1181,6 +1455,7 @@ function AgentAccessPanel(props: {
   agentId: () => string | null
   orgs: Org[]
   projects: Project[]
+  friends: Friendship[]
 }) {
   const agentACLQuery = useAgentACL(props.agentId)
   const agentResourcesQuery = useAgentResources(props.agentId)
@@ -1189,26 +1464,31 @@ function AgentAccessPanel(props: {
   const revokeAgentACLMutation = useRevokeAgentACL()
   const grantAgentResourceMutation = useGrantAgentResource()
   const revokeAgentResourceMutation = useRevokeAgentResource()
-  const [subjectType, setSubjectType] =
-    createSignal<(typeof subjectTypes)[number]>("user")
-  const [subjectUserID, setSubjectUserID] = createSignal("")
-  const [subjectOrgID, setSubjectOrgID] = createSignal("")
+  const [target, setTarget] = createSignal<AgentShareTarget>("friend")
+  const [friendUid, setFriendUid] = createSignal("")
+  const [teamId, setTeamId] = createSignal("")
   const [role, setRole] = createSignal("participant")
   const [projectId, setProjectId] = createSignal("")
   const [projectRole, setProjectRole] = createSignal("runner")
+
+  createEffect(() => {
+    if (!friendUid()) setFriendUid(props.friends[0]?.friend?.uid ?? "")
+    if (!teamId()) setTeamId(props.orgs[0]?.id ?? "")
+    if (!projectId()) setProjectId(props.projects[0]?.id ?? "")
+  })
 
   const grantAgentAccess = async () => {
     const agent = props.agent
     if (!agent) return
     await grantAgentACLMutation.mutateAsync({
       agentId: agent.id,
-      subjectType: subjectType(),
-      subjectUserID: subjectType() === "user" ? subjectUserID().trim() : "",
-      subjectOrgID: subjectType() === "org" ? subjectOrgID() : "",
+      subjectType: target() === "friend" ? "user" : "org",
+      subjectUserID: target() === "friend" ? friendUid().trim() : "",
+      subjectOrgID: target() === "team" ? teamId() : "",
       role: role(),
     })
-    setSubjectUserID("")
-    setSubjectOrgID("")
+    setFriendUid("")
+    setTeamId("")
   }
 
   const grantProject = async () => {
@@ -1228,64 +1508,78 @@ function AgentAccessPanel(props: {
     <section class="rounded-md border border-border bg-card p-4 shadow-paper">
       <div class="flex items-center gap-2">
         <KeyRound class="h-4 w-4 text-primary" />
-        <h2 class="text-sm font-semibold text-foreground">Agent access</h2>
+        <h2 class="text-sm font-semibold text-foreground">Share agent</h2>
       </div>
       <Show
         when={props.agent}
         fallback={
           <p class="mt-3 text-sm leading-6 text-muted-foreground">
-            Select an agent to manage sharing and project grants.
+            Select an agent to choose who can chat with it.
           </p>
         }
       >
         <div class="mt-4 space-y-5">
           <div class="space-y-2">
             <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Share agent
+              People and teams
             </p>
-            <Field label="Subject type">
+            <Field label="Share with">
               <select
                 class={selectClass}
-                value={subjectType()}
+                value={target()}
                 onChange={(event) =>
-                  setSubjectType(
-                    event.currentTarget.value as "user" | "org" | "agent"
-                  )
+                  setTarget(event.currentTarget.value as AgentShareTarget)
                 }
               >
-                <option value="user">user</option>
-                <option value="org">org</option>
+                <option value="friend">Friend</option>
+                <option value="team">Team</option>
               </select>
             </Field>
-            <Show
-              when={subjectType() === "org"}
-              fallback={
-                <Field label="User ID">
-                  <Input
-                    value={subjectUserID()}
-                    onInput={(event) =>
-                      setSubjectUserID(event.currentTarget.value)
+            <Switch>
+              <Match when={target() === "friend"}>
+                <Field label="Friend">
+                  <select
+                    class={selectClass}
+                    value={friendUid()}
+                    onChange={(event) =>
+                      setFriendUid(event.currentTarget.value)
                     }
-                    placeholder="firebase_uid"
-                  />
+                  >
+                    <option value="">Choose friend</option>
+                    <For each={props.friends}>
+                      {(friendship) => (
+                        <Show when={friendship.friend}>
+                          {(friend) => (
+                            <option value={friend().uid}>
+                              {friendshipLabel(friendship)}
+                            </option>
+                          )}
+                        </Show>
+                      )}
+                    </For>
+                  </select>
                 </Field>
-              }
-            >
-              <Field label="Org">
-                <select
-                  class={selectClass}
-                  value={subjectOrgID()}
-                  onChange={(event) =>
-                    setSubjectOrgID(event.currentTarget.value)
-                  }
-                >
-                  <option value="">Choose org</option>
-                  <For each={props.orgs}>
-                    {(org) => <option value={org.id}>{org.name}</option>}
-                  </For>
-                </select>
-              </Field>
-            </Show>
+                <Show when={props.friends.length === 0}>
+                  <p class="text-xs leading-5 text-muted-foreground">
+                    Add friends in People before sharing an agent.
+                  </p>
+                </Show>
+              </Match>
+              <Match when={target() === "team"}>
+                <Field label="Team">
+                  <select
+                    class={selectClass}
+                    value={teamId()}
+                    onChange={(event) => setTeamId(event.currentTarget.value)}
+                  >
+                    <option value="">Choose team</option>
+                    <For each={props.orgs}>
+                      {(org) => <option value={org.id}>{org.name}</option>}
+                    </For>
+                  </select>
+                </Field>
+              </Match>
+            </Switch>
             <Field label="Role">
               <select
                 class={selectClass}
@@ -1293,7 +1587,11 @@ function AgentAccessPanel(props: {
                 onChange={(event) => setRole(event.currentTarget.value)}
               >
                 <For each={agentRoles}>
-                  {(item) => <option value={item}>{item}</option>}
+                  {(item) => (
+                    <option value={item}>
+                      {roleLabel(item, agentRoleLabels)}
+                    </option>
+                  )}
                 </For>
               </select>
             </Field>
@@ -1302,8 +1600,8 @@ function AgentAccessPanel(props: {
               onClick={grantAgentAccess}
               disabled={
                 grantAgentACLMutation.isPending ||
-                (subjectType() === "user" && !subjectUserID().trim()) ||
-                (subjectType() === "org" && !subjectOrgID())
+                (target() === "friend" && !friendUid().trim()) ||
+                (target() === "team" && !teamId())
               }
             >
               <UserPlus class="h-4 w-4" />
@@ -1314,9 +1612,10 @@ function AgentAccessPanel(props: {
           <ACLList
             items={agentACLQuery.data?.items ?? []}
             loading={agentACLQuery.isLoading}
-            emptyLabel="No direct agent grants"
-            labelFor={(acl) => subjectLabel(acl, props.orgs, [])}
+            emptyLabel="Only you can chat with this agent"
+            labelFor={(acl) => subjectLabel(acl, props.orgs, [], props.friends)}
             roles={agentRoles}
+            roleLabels={agentRoleLabels}
             onUpdateRole={(acl, nextRole) => {
               const agent = props.agent
               if (!agent) return
@@ -1338,7 +1637,7 @@ function AgentAccessPanel(props: {
 
           <div class="border-t border-border pt-4">
             <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Project grants
+              Projects this agent can use
             </p>
             <div class="mt-2 grid gap-2">
               <Field label="Project">
@@ -1364,7 +1663,11 @@ function AgentAccessPanel(props: {
                   }
                 >
                   <For each={agentResourceRoles}>
-                    {(item) => <option value={item}>{item}</option>}
+                    {(item) => (
+                      <option value={item}>
+                        {roleLabel(item, agentResourceRoleLabels)}
+                      </option>
+                    )}
                   </For>
                 </select>
               </Field>
@@ -1383,6 +1686,7 @@ function AgentAccessPanel(props: {
               emptyLabel="No linked projects"
               labelFor={(acl) => projectLabel(acl, props.projects)}
               roles={agentResourceRoles}
+              roleLabels={agentResourceRoleLabels}
               onRevoke={(acl) => {
                 const agent = props.agent
                 if (!agent) return
@@ -1400,9 +1704,240 @@ function AgentAccessPanel(props: {
   )
 }
 
-function OrgsPanel(props: {
+function PeoplePanel(props: {
+  friends: Friendship[]
+  requests: Friendship[]
+  loading: boolean
+}) {
+  const sendFriendRequestMutation = useSendFriendRequest()
+  const updateFriendshipMutation = useUpdateFriendship()
+  const removeFriendMutation = useRemoveFriend()
+  const [target, setTarget] = createSignal("")
+
+  const incomingRequests = createMemo(() =>
+    props.requests.filter((request) => request.direction === "incoming")
+  )
+  const outgoingRequests = createMemo(() =>
+    props.requests.filter((request) => request.direction === "outgoing")
+  )
+
+  const sendRequest = async () => {
+    const value = target().trim()
+    if (!value) return
+    await sendFriendRequestMutation.mutateAsync(
+      value.includes("@")
+        ? { email: value.toLowerCase() }
+        : { username: value.replace(/^@/, "").toLowerCase() }
+    )
+    setTarget("")
+  }
+
+  return (
+    <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div class="space-y-4">
+        <section class="rounded-md border border-border bg-card p-4 shadow-paper">
+          <div class="flex items-center gap-2">
+            <UserPlus class="h-4 w-4 text-primary" />
+            <h2 class="text-sm font-semibold text-foreground">Add friend</h2>
+          </div>
+          <div class="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
+            <Field label="Username or email">
+              <Input
+                value={target()}
+                onInput={(event) => setTarget(event.currentTarget.value)}
+                placeholder="@teammate or name@example.com"
+              />
+            </Field>
+            <div class="flex items-end">
+              <Button
+                size="sm"
+                onClick={sendRequest}
+                disabled={
+                  !target().trim() || sendFriendRequestMutation.isPending
+                }
+              >
+                <Show
+                  when={sendFriendRequestMutation.isPending}
+                  fallback={<UserPlus class="h-4 w-4" />}
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+                Send
+              </Button>
+            </div>
+          </div>
+        </section>
+
+        <section class="rounded-md border border-border bg-card p-4 shadow-paper">
+          <div class="flex items-center gap-2">
+            <UserCheck class="h-4 w-4 text-primary" />
+            <h2 class="text-sm font-semibold text-foreground">Friends</h2>
+          </div>
+          <Show
+            when={!props.loading}
+            fallback={
+              <div class="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 class="h-4 w-4 animate-spin" />
+                Loading friends
+              </div>
+            }
+          >
+            <div class="mt-3 space-y-2">
+              <For
+                each={props.friends}
+                fallback={
+                  <p class="text-sm leading-6 text-muted-foreground">
+                    Friends you add here become available in project, agent, and
+                    team sharing controls.
+                  </p>
+                }
+              >
+                {(friendship) => (
+                  <FriendRow
+                    friendship={friendship}
+                    onRemove={() => removeFriendMutation.mutate(friendship.id)}
+                  />
+                )}
+              </For>
+            </div>
+          </Show>
+        </section>
+      </div>
+
+      <section class="rounded-md border border-border bg-card p-4 shadow-paper">
+        <div class="flex items-center gap-2">
+          <Users class="h-4 w-4 text-primary" />
+          <h2 class="text-sm font-semibold text-foreground">Requests</h2>
+        </div>
+        <div class="mt-4 space-y-4">
+          <RequestGroup
+            title="Incoming"
+            empty="No incoming requests"
+            requests={incomingRequests()}
+            actionLabel="Accept"
+            actionIcon={UserCheck}
+            onAction={(request) =>
+              updateFriendshipMutation.mutate({
+                friendshipId: request.id,
+                status: "accepted",
+              })
+            }
+            onRemove={(request) => removeFriendMutation.mutate(request.id)}
+          />
+          <RequestGroup
+            title="Outgoing"
+            empty="No pending invites"
+            requests={outgoingRequests()}
+            actionLabel="Cancel"
+            actionIcon={Trash2}
+            onAction={(request) => removeFriendMutation.mutate(request.id)}
+            onRemove={(request) => removeFriendMutation.mutate(request.id)}
+            hideRemove
+          />
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function FriendRow(props: { friendship: Friendship; onRemove: () => void }) {
+  const person = () => props.friendship.friend ?? props.friendship.recipient
+  return (
+    <div class="rounded-md border border-border bg-background p-2">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex min-w-0 items-center gap-2">
+          <FriendAvatar friend={person()} />
+          <div class="min-w-0">
+            <p class="truncate text-sm font-medium text-foreground">
+              {friendshipLabel(props.friendship)}
+            </p>
+            <p class="truncate text-xs text-muted-foreground">
+              {person()?.username ? `@${person()?.username}` : "Friend"}
+            </p>
+          </div>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          class="h-7 w-7 text-destructive hover:text-destructive"
+          onClick={props.onRemove}
+          aria-label={`Remove ${friendshipLabel(props.friendship)}`}
+        >
+          <Trash2 class="h-3.5 w-3.5" />
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function RequestGroup(props: {
+  title: string
+  empty: string
+  requests: Friendship[]
+  actionLabel: string
+  actionIcon: Component<{ class?: string }>
+  onAction: (request: Friendship) => void
+  onRemove: (request: Friendship) => void
+  hideRemove?: boolean
+}) {
+  const Icon = props.actionIcon
+  return (
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {props.title}
+      </p>
+      <div class="mt-2 space-y-2">
+        <For
+          each={props.requests}
+          fallback={<p class="text-sm text-muted-foreground">{props.empty}</p>}
+        >
+          {(request) => (
+            <div class="rounded-md border border-border bg-background p-2">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="truncate text-sm font-medium text-foreground">
+                    {friendshipLabel(request)}
+                  </p>
+                  <p class="text-xs text-muted-foreground">
+                    {request.direction === "incoming"
+                      ? "Invited you"
+                      : "Waiting"}
+                  </p>
+                </div>
+                <div class="flex shrink-0 items-center gap-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => props.onAction(request)}
+                  >
+                    <Icon class="h-3.5 w-3.5" />
+                    {props.actionLabel}
+                  </Button>
+                  <Show when={!props.hideRemove}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="h-8 w-8 text-destructive hover:text-destructive"
+                      onClick={() => props.onRemove(request)}
+                      aria-label={`Remove ${friendshipLabel(request)}`}
+                    >
+                      <Trash2 class="h-3.5 w-3.5" />
+                    </Button>
+                  </Show>
+                </div>
+              </div>
+            </div>
+          )}
+        </For>
+      </div>
+    </div>
+  )
+}
+
+function TeamsPanel(props: {
   selectedOrg: Org | null
   selectedOrgId: () => string | null
+  friends: Friendship[]
 }) {
   return (
     <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
@@ -1413,15 +1948,19 @@ function OrgsPanel(props: {
           fallback={
             <EmptyDetail
               icon={Building2}
-              title="Select an org"
-              body="Org details and member roles appear here."
+              title="Select a team"
+              body="Team details and member roles appear here."
             />
           }
         >
           {(org) => <OrgDetail org={org()} />}
         </Show>
       </div>
-      <OrgMembersPanel org={props.selectedOrg} orgId={props.selectedOrgId} />
+      <OrgMembersPanel
+        org={props.selectedOrg}
+        orgId={props.selectedOrgId}
+        friends={props.friends}
+      />
     </div>
   )
 }
@@ -1450,7 +1989,7 @@ function CreateOrgPanel() {
     <section class="rounded-md border border-border bg-card p-4 shadow-paper">
       <div class="flex items-center gap-2">
         <Building2 class="h-4 w-4 text-primary" />
-        <h2 class="text-sm font-semibold text-foreground">New org</h2>
+        <h2 class="text-sm font-semibold text-foreground">New team</h2>
       </div>
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
         <Field label="Name">
@@ -1491,7 +2030,7 @@ function CreateOrgPanel() {
           }
         >
           <Plus class="h-4 w-4" />
-          Create org
+          Create team
         </Button>
       </div>
     </section>
@@ -1559,7 +2098,7 @@ function OrgDetail(props: { org: Org }) {
           }
         >
           <Save class="h-4 w-4" />
-          Save org
+          Save team
         </Button>
       </div>
     </section>
@@ -1569,23 +2108,28 @@ function OrgDetail(props: { org: Org }) {
 function OrgMembersPanel(props: {
   org: Org | null
   orgId: () => string | null
+  friends: Friendship[]
 }) {
   const membersQuery = useOrgMembers(props.orgId)
   const createOrgMemberMutation = useCreateOrgMember()
   const updateOrgMemberMutation = useUpdateOrgMember()
   const deleteOrgMemberMutation = useDeleteOrgMember()
-  const [userID, setUserID] = createSignal("")
+  const [friendUid, setFriendUid] = createSignal("")
   const [role, setRole] = createSignal("member")
+
+  createEffect(() => {
+    if (!friendUid()) setFriendUid(props.friends[0]?.friend?.uid ?? "")
+  })
 
   const addMember = async () => {
     const org = props.org
-    if (!org || !userID().trim()) return
+    if (!org || !friendUid().trim()) return
     await createOrgMemberMutation.mutateAsync({
       orgId: org.id,
-      userID: userID().trim(),
+      userID: friendUid().trim(),
       role: role(),
     })
-    setUserID("")
+    setFriendUid("")
     setRole("member")
   }
 
@@ -1599,19 +2143,37 @@ function OrgMembersPanel(props: {
         when={props.org}
         fallback={
           <p class="mt-3 text-sm leading-6 text-muted-foreground">
-            Select an org to manage membership.
+            Select a team to manage membership.
           </p>
         }
       >
         <div class="mt-4 space-y-4">
           <div class="grid gap-2">
-            <Field label="User ID">
-              <Input
-                value={userID()}
-                onInput={(event) => setUserID(event.currentTarget.value)}
-                placeholder="firebase_uid"
-              />
+            <Field label="Friend">
+              <select
+                class={selectClass}
+                value={friendUid()}
+                onChange={(event) => setFriendUid(event.currentTarget.value)}
+              >
+                <option value="">Choose friend</option>
+                <For each={props.friends}>
+                  {(friendship) => (
+                    <Show when={friendship.friend}>
+                      {(friend) => (
+                        <option value={friend().uid}>
+                          {friendshipLabel(friendship)}
+                        </option>
+                      )}
+                    </Show>
+                  )}
+                </For>
+              </select>
             </Field>
+            <Show when={props.friends.length === 0}>
+              <p class="text-xs leading-5 text-muted-foreground">
+                Add friends in People before adding team members.
+              </p>
+            </Show>
             <Field label="Role">
               <select
                 class={selectClass}
@@ -1619,14 +2181,20 @@ function OrgMembersPanel(props: {
                 onChange={(event) => setRole(event.currentTarget.value)}
               >
                 <For each={orgRoles}>
-                  {(item) => <option value={item}>{item}</option>}
+                  {(item) => (
+                    <option value={item}>
+                      {roleLabel(item, teamRoleLabels)}
+                    </option>
+                  )}
                 </For>
               </select>
             </Field>
             <Button
               size="sm"
               onClick={addMember}
-              disabled={!userID().trim() || createOrgMemberMutation.isPending}
+              disabled={
+                !friendUid().trim() || createOrgMemberMutation.isPending
+              }
             >
               <UserPlus class="h-4 w-4" />
               Add member
@@ -1652,6 +2220,9 @@ function OrgMembersPanel(props: {
                 {(member) => (
                   <OrgMemberRow
                     member={member}
+                    label={friendDisplayName(
+                      friendByUid(props.friends, member.userID)
+                    )}
                     onRole={(nextRole) =>
                       updateOrgMemberMutation.mutate({
                         orgId: member.orgID,
@@ -1678,6 +2249,7 @@ function OrgMembersPanel(props: {
 
 function OrgMemberRow(props: {
   member: OrgMembership
+  label: string
   onRole: (role: string) => void
   onRemove: () => void
 }) {
@@ -1686,7 +2258,7 @@ function OrgMemberRow(props: {
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <p class="truncate text-sm font-medium text-foreground">
-            {props.member.userID}
+            {props.label || "Team member"}
           </p>
           <p class="text-xs text-muted-foreground">{props.member.status}</p>
         </div>
@@ -1706,7 +2278,9 @@ function OrgMemberRow(props: {
         onChange={(event) => props.onRole(event.currentTarget.value)}
       >
         <For each={orgRoles}>
-          {(role) => <option value={role}>{role}</option>}
+          {(role) => (
+            <option value={role}>{roleLabel(role, teamRoleLabels)}</option>
+          )}
         </For>
       </select>
     </div>
@@ -1718,6 +2292,7 @@ function ACLList(props: {
   loading: boolean
   emptyLabel: string
   roles: string[]
+  roleLabels?: Record<string, string>
   labelFor: (acl: ResourceACL) => string
   onUpdateRole?: (acl: ResourceACL, role: string) => void
   onRevoke: (acl: ResourceACL) => void
@@ -1748,7 +2323,7 @@ function ACLList(props: {
                     {props.labelFor(acl)}
                   </p>
                   <p class="text-xs text-muted-foreground">
-                    {acl.subjectType} · {acl.status}
+                    {subjectTypeLabel(acl.subjectType)} · {acl.status}
                   </p>
                 </div>
                 <Button
@@ -1765,7 +2340,7 @@ function ACLList(props: {
                 when={!props.hideRoleEditor && props.onUpdateRole}
                 fallback={
                   <Badge variant="outline" class="mt-2">
-                    {acl.role}
+                    {roleLabel(acl.role, props.roleLabels ?? {})}
                   </Badge>
                 }
               >
@@ -1777,7 +2352,11 @@ function ACLList(props: {
                   }
                 >
                   <For each={props.roles}>
-                    {(role) => <option value={role}>{role}</option>}
+                    {(role) => (
+                      <option value={role}>
+                        {roleLabel(role, props.roleLabels ?? {})}
+                      </option>
+                    )}
                   </For>
                 </select>
               </Show>
@@ -1811,6 +2390,27 @@ function AgentAvatar(props: { agent: CollaborationAgent; size: "sm" | "lg" }) {
           class="h-full w-full object-cover"
         />
       </Show>
+    </div>
+  )
+}
+
+function FriendAvatar(props: { friend: FriendUserSummary | null | undefined }) {
+  const initials = () => {
+    const name = friendDisplayName(props.friend)
+    return (
+      name
+        .replace(/^@/, "")
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((part) => part[0]?.toUpperCase())
+        .join("") || "F"
+    )
+  }
+
+  return (
+    <div class="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary/10 text-[10px] font-semibold text-primary ring-1 ring-border">
+      {initials()}
     </div>
   )
 }

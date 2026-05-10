@@ -324,7 +324,7 @@ export default function SendMessage(props: SendMessageProps) {
     setReasoningComplete,
     addSeedMemories,
   } = useConversationHistory()
-  const { activeThreadId, setActiveThreadId } = useThreads()
+  const { activeAgentId, activeThreadId, setActiveThreadId } = useThreads()
   const { viewArtifact } = useArtifactViewer()
   const {
     message,
@@ -818,6 +818,7 @@ export default function SendMessage(props: SendMessageProps) {
       await prompt({
         input,
         sessionId: targetThreadId,
+        agentId: activeAgentId(),
         textCallback: updateOptimisticResponse,
         onPairID: (id) => {
           finalizeOptimisticMessage(id)

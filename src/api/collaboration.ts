@@ -49,6 +49,11 @@ export const CreateAgentResponseSchema = z.object({
   mainThread: CollaborationThreadSchema,
 })
 
+export const AgentThreadListSchema = z.object({
+  items: z.array(CollaborationThreadSchema),
+  nextCursor: z.string().optional().default(""),
+})
+
 export const OrgSchema = z.object({
   id: z.string(),
   slug: z.string(),
@@ -131,6 +136,7 @@ export type CollaborationAgentList = z.infer<
   typeof CollaborationAgentListSchema
 >
 export type CollaborationThread = z.infer<typeof CollaborationThreadSchema>
+export type AgentThreadList = z.infer<typeof AgentThreadListSchema>
 export type CreateAgentResponse = z.infer<typeof CreateAgentResponseSchema>
 export type Org = z.infer<typeof OrgSchema>
 export type OrgMembership = z.infer<typeof OrgMembershipSchema>
@@ -146,6 +152,12 @@ export type CreateAgentInput = {
 }
 
 export type UpdateAgentInput = {
+  agentId: string
+  title?: string
+  metadata?: Record<string, unknown>
+}
+
+export type CreateAgentThreadInput = {
   agentId: string
   title?: string
   metadata?: Record<string, unknown>
@@ -280,6 +292,29 @@ export function updateCollaborationAgent(input: UpdateAgentInput) {
     () => `/api/v5/agents/${encodeURIComponent(input.agentId)}`,
     CollaborationAgentSchema,
     { method: "PATCH", body }
+  )
+}
+
+export function listAgentThreads(agentId: string, cursor?: string) {
+  const params = new URLSearchParams({ status: "active", limit: "100" })
+  if (cursor) params.set("cursor", cursor)
+  return fetchDittoAPIOrThrow(
+    () => `/api/v5/agents/${encodeURIComponent(agentId)}/threads?${params}`,
+    AgentThreadListSchema
+  )
+}
+
+export function createAgentThread(input: CreateAgentThreadInput) {
+  return fetchDittoAPIOrThrow(
+    () => `/api/v5/agents/${encodeURIComponent(input.agentId)}/threads`,
+    CollaborationThreadSchema,
+    {
+      method: "POST",
+      body: {
+        title: input.title ?? "",
+        metadata: input.metadata ?? {},
+      },
+    }
   )
 }
 

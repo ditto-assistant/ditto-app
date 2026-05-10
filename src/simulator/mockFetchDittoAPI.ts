@@ -79,6 +79,39 @@ type SimulatorCollaborationAgent = {
   updatedAt: string
 }
 
+type SimulatorCollaborationThread = {
+  id: string
+  agentID: string
+  ownerType: "user" | "org"
+  ownerOrgID: string
+  type: string
+  schemaVersion: string
+  title: string
+  status: string
+  metadata: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+}
+
+type SimulatorFriendUserSummary = {
+  uid: string
+  username: string
+  firstName: string
+  lastName: string
+}
+
+type SimulatorFriendship = {
+  id: number
+  status: string
+  direction?: "incoming" | "outgoing"
+  requester: SimulatorFriendUserSummary
+  recipient?: SimulatorFriendUserSummary | null
+  friend?: SimulatorFriendUserSummary | null
+  friendEmail?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 type SimulatorOrg = {
   id: string
   slug: string
@@ -306,6 +339,9 @@ const simulatorOrgID = "11111111-1111-4111-8111-111111111111"
 const simulatorAgentUUID = "22222222-2222-4222-8222-222222222222"
 const simulatorResearchAgentUUID = "33333333-3333-4333-8333-333333333333"
 const simulatorProjectID = "44444444-4444-4444-8444-444444444444"
+const simulatorFriendUID = "sim-friend-morgan"
+const simulatorIncomingFriendUID = "sim-friend-riley"
+const simulatorOutgoingFriendUID = "sim-friend-casey"
 
 const simulatorId = (prefix: string) =>
   `${prefix}-${globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)}`
@@ -334,6 +370,16 @@ let simulatorOrgMemberships: SimulatorOrgMembership[] = [
     orgID: simulatorOrgID,
     userID: SIMULATOR_USER_ID,
     role: "owner",
+    status: "active",
+    invitedByUserID: SIMULATOR_USER_ID,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+  {
+    id: "sim-membership-morgan",
+    orgID: simulatorOrgID,
+    userID: simulatorFriendUID,
+    role: "member",
     status: "active",
     invitedByUserID: SIMULATOR_USER_ID,
     createdAt: simulatorTimestamp,
@@ -384,6 +430,48 @@ let simulatorCollaborationAgents: SimulatorCollaborationAgent[] = [
   },
 ]
 
+let simulatorAgentThreads: SimulatorCollaborationThread[] = [
+  {
+    id: "main",
+    agentID: "main",
+    ownerType: "user",
+    ownerOrgID: "",
+    type: "chat",
+    schemaVersion: "v5",
+    title: "Main Agent",
+    status: "active",
+    metadata: { source: "simulator" },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+  {
+    id: "sim-research-agent",
+    agentID: "sim-research-agent",
+    ownerType: "org",
+    ownerOrgID: simulatorOrgID,
+    type: "chat",
+    schemaVersion: "v5",
+    title: "Research Agent",
+    status: "active",
+    metadata: { source: "simulator" },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+  {
+    id: "sim-research-brief",
+    agentID: "sim-research-agent",
+    ownerType: "org",
+    ownerOrgID: simulatorOrgID,
+    type: "chat",
+    schemaVersion: "v5",
+    title: "Market brief",
+    status: "active",
+    metadata: { source: "simulator" },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+]
+
 let simulatorProjects: SimulatorProject[] = [
   {
     id: simulatorProjectID,
@@ -411,7 +499,7 @@ let simulatorResourceACLs: SimulatorResourceACL[] = [
     resourceType: "project",
     resourceID: simulatorProjectID,
     subjectType: "user",
-    subjectUserID: "teammate_uid",
+    subjectUserID: simulatorFriendUID,
     subjectOrgID: "",
     subjectAgentUUID: "",
     role: "viewer",
@@ -451,6 +539,75 @@ let simulatorResourceACLs: SimulatorResourceACL[] = [
     grantedByUserID: SIMULATOR_USER_ID,
     expiresAt: "",
     metadata: { source: "simulator" },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+]
+
+const simulatorCurrentUser: SimulatorFriendUserSummary = {
+  uid: SIMULATOR_USER_ID,
+  username: "peyton",
+  firstName: "Peyton",
+  lastName: "",
+}
+
+let simulatorFriendships: SimulatorFriendship[] = [
+  {
+    id: 1,
+    status: "accepted",
+    requester: simulatorCurrentUser,
+    recipient: {
+      uid: simulatorFriendUID,
+      username: "morgan",
+      firstName: "Morgan",
+      lastName: "Lee",
+    },
+    friend: {
+      uid: simulatorFriendUID,
+      username: "morgan",
+      firstName: "Morgan",
+      lastName: "Lee",
+    },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+  {
+    id: 2,
+    status: "pending",
+    direction: "incoming",
+    requester: {
+      uid: simulatorIncomingFriendUID,
+      username: "riley",
+      firstName: "Riley",
+      lastName: "Chen",
+    },
+    recipient: simulatorCurrentUser,
+    friend: {
+      uid: simulatorIncomingFriendUID,
+      username: "riley",
+      firstName: "Riley",
+      lastName: "Chen",
+    },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+  {
+    id: 3,
+    status: "pending",
+    direction: "outgoing",
+    requester: simulatorCurrentUser,
+    recipient: {
+      uid: simulatorOutgoingFriendUID,
+      username: "casey",
+      firstName: "Casey",
+      lastName: "Park",
+    },
+    friend: {
+      uid: simulatorOutgoingFriendUID,
+      username: "casey",
+      firstName: "Casey",
+      lastName: "Park",
+    },
     createdAt: simulatorTimestamp,
     updatedAt: simulatorTimestamp,
   },
@@ -796,6 +953,122 @@ const handleSimulatorRequest = (
         source: "global",
       },
     }
+  }
+
+  const friendsMatch = pathname.match(/^\/api\/v4\/users\/[^/]+\/friends$/)
+  if (friendsMatch) {
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        username?: string
+        email?: string
+      }
+      const now = currentSimulatorTimestamp()
+      const username = body.username?.replace(/^@/, "") || ""
+      const recipient = username
+        ? {
+            uid: `sim-friend-${username}`,
+            username,
+            firstName: username.charAt(0).toUpperCase() + username.slice(1),
+            lastName: "",
+          }
+        : null
+      const friendship: SimulatorFriendship = {
+        id: Date.now(),
+        status: "pending",
+        direction: "outgoing",
+        requester: simulatorCurrentUser,
+        recipient,
+        friend: recipient,
+        friendEmail: body.email || null,
+        createdAt: now,
+        updatedAt: now,
+      }
+      simulatorFriendships = [friendship, ...simulatorFriendships]
+      return { handled: true, status: 201, body: friendship }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorFriendships.filter(
+        (friendship) => friendship.status === "accepted"
+      ),
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/friends\/requests$/.test(pathname)) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const direction = params.get("direction") || "all"
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorFriendships.filter(
+        (friendship) =>
+          friendship.status === "pending" &&
+          (direction === "all" || friendship.direction === direction)
+      ),
+    }
+  }
+
+  const friendshipMatch = pathname.match(
+    /^\/api\/v4\/users\/[^/]+\/friends\/([^/]+)$/
+  )
+  if (friendshipMatch) {
+    const friendshipId = Number(decodeURIComponent(friendshipMatch[1]))
+    if (method === "DELETE") {
+      simulatorFriendships = simulatorFriendships.filter(
+        (friendship) => friendship.id !== friendshipId
+      )
+      return { handled: true, status: 204 }
+    }
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as { status?: string }
+      simulatorFriendships = simulatorFriendships.map((friendship) =>
+        friendship.id === friendshipId
+          ? {
+              ...friendship,
+              status: body.status ?? friendship.status,
+              direction: undefined,
+              updatedAt: currentSimulatorTimestamp(),
+            }
+          : friendship
+      )
+      return { handled: true, status: 204 }
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/memory-sharing$/.test(pathname)) {
+    if (method === "POST") {
+      const now = currentSimulatorTimestamp()
+      const body = (options.body ?? {}) as {
+        friendUid?: string
+        scope?: string
+        threadId?: string
+      }
+      return {
+        handled: true,
+        status: 201,
+        body: {
+          id: simulatorId("sim-memory-share"),
+          requesterUid: SIMULATOR_USER_ID,
+          targetUid: body.friendUid ?? simulatorFriendUID,
+          friendshipId: 1,
+          status: "pending",
+          scope: body.scope ?? "thread",
+          threadId: body.threadId || null,
+          createdAt: now,
+          updatedAt: now,
+          requesterUsername: simulatorCurrentUser.username,
+          requesterFirstName: simulatorCurrentUser.firstName,
+          requesterLastName: simulatorCurrentUser.lastName,
+          targetUsername: "morgan",
+          targetFirstName: "Morgan",
+          targetLastName: "Lee",
+        },
+      }
+    }
+
+    return { handled: true, status: 200, body: [] }
   }
 
   if (/^\/api\/v4\/users\/[^/]+\/memories\/top-subjects(?:\?|$)/.test(path)) {
@@ -1274,25 +1547,27 @@ const handleSimulatorRequest = (
         createdAt: now,
         updatedAt: now,
       }
+      const mainThread: SimulatorCollaborationThread = {
+        id: agent.mainThreadID,
+        agentID: agent.id,
+        ownerType: agent.ownerType,
+        ownerOrgID: agent.ownerOrgID,
+        type: "chat",
+        schemaVersion: "v5",
+        title: agent.title,
+        status: "active",
+        metadata: { source: "simulator" },
+        createdAt: now,
+        updatedAt: now,
+      }
       simulatorCollaborationAgents = [agent, ...simulatorCollaborationAgents]
+      simulatorAgentThreads = [mainThread, ...simulatorAgentThreads]
       return {
         handled: true,
         status: 201,
         body: {
           agent,
-          mainThread: {
-            id: agent.mainThreadID,
-            agentID: agent.id,
-            ownerType: agent.ownerType,
-            ownerOrgID: agent.ownerOrgID,
-            type: "chat",
-            schemaVersion: "v5",
-            title: agent.title,
-            status: "active",
-            metadata: { source: "simulator" },
-            createdAt: now,
-            updatedAt: now,
-          },
+          mainThread,
         },
       }
     }
@@ -1303,6 +1578,53 @@ const handleSimulatorRequest = (
       body: {
         items: simulatorCollaborationAgents.filter(
           (agent) => agent.lifecycleStatus === "active"
+        ),
+        nextCursor: "",
+      },
+    }
+  }
+
+  const agentThreadsMatch = pathname.match(
+    /^\/api\/v5\/agents\/([^/]+)\/threads$/
+  )
+  if (agentThreadsMatch) {
+    const agentId = decodeURIComponent(agentThreadsMatch[1])
+    const agent = simulatorCollaborationAgents.find(
+      (item) => item.id === agentId
+    )
+    if (!agent) {
+      return { handled: true, status: 404, body: { error: "agent not found" } }
+    }
+
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        title?: string
+        metadata?: Record<string, unknown>
+      }
+      const now = currentSimulatorTimestamp()
+      const thread: SimulatorCollaborationThread = {
+        id: simulatorId("sim-agent-thread"),
+        agentID: agent.id,
+        ownerType: agent.ownerType,
+        ownerOrgID: agent.ownerOrgID,
+        type: "chat",
+        schemaVersion: "v5",
+        title: body.title || "New conversation",
+        status: "active",
+        metadata: body.metadata ?? { source: "simulator" },
+        createdAt: now,
+        updatedAt: now,
+      }
+      simulatorAgentThreads = [thread, ...simulatorAgentThreads]
+      return { handled: true, status: 201, body: thread }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        items: simulatorAgentThreads.filter(
+          (thread) => thread.agentID === agentId && thread.status === "active"
         ),
         nextCursor: "",
       },

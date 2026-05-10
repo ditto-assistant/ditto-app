@@ -3,6 +3,8 @@ import type { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   type CreateAgentInput,
+  createAgentThread,
+  type CreateAgentThreadInput,
   createCollaborationAgent,
   createOrg,
   type CreateOrgInput,
@@ -20,6 +22,7 @@ import {
   type GrantProjectACLInput,
   listAgentACL,
   listAgentResources,
+  listAgentThreads,
   listCollaborationAgents,
   listOrgMembers,
   listOrgs,
@@ -54,6 +57,14 @@ export const collaborationKeys = {
       "agents",
       agentId ?? "",
       "resources",
+      userId ?? "",
+    ] as const,
+  agentThreads: (agentId: string | null | undefined, userId?: string) =>
+    [
+      "collaboration",
+      "agents",
+      agentId ?? "",
+      "threads",
       userId ?? "",
     ] as const,
   orgs: (userId?: string) => ["collaboration", "orgs", userId ?? ""] as const,
@@ -166,6 +177,20 @@ export function useAgentResources(agentId: Accessor<string | null>) {
   })
 }
 
+export function useAgentThreads(agentId: Accessor<string | null>) {
+  const { user } = useAuth()
+  return useQuery(() => {
+    const userId = user()?.uid
+    const currentAgentId = agentId()
+    return {
+      queryKey: collaborationKeys.agentThreads(currentAgentId, userId),
+      queryFn: () => listAgentThreads(currentAgentId ?? ""),
+      enabled: !!userId && !!currentAgentId,
+      staleTime: 15 * 1000,
+    }
+  })
+}
+
 export function useCreateCollaborationAgent() {
   const queryClient = useQueryClient()
   return createMutation(() => ({
@@ -196,17 +221,34 @@ export function useUpdateCollaborationAgent() {
   }))
 }
 
+export function useCreateAgentThread() {
+  const queryClient = useQueryClient()
+  return createMutation(() => ({
+    mutationFn: (input: CreateAgentThreadInput) => createAgentThread(input),
+    onSuccess: (_thread, input) => {
+      queryClient.invalidateQueries({
+        queryKey: ["collaboration", "agents", input.agentId, "threads"],
+      })
+      toast.success("Conversation created")
+    },
+    onError: (error) => {
+      console.error("Failed to create agent conversation:", error)
+      toast.error("Failed to create conversation")
+    },
+  }))
+}
+
 export function useCreateOrg() {
   const queryClient = useQueryClient()
   return createMutation(() => ({
     mutationFn: (input: CreateOrgInput) => createOrg(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["collaboration", "orgs"] })
-      toast.success("Org created")
+      toast.success("Team created")
     },
     onError: (error) => {
-      console.error("Failed to create org:", error)
-      toast.error("Failed to create org")
+      console.error("Failed to create team:", error)
+      toast.error("Failed to create team")
     },
   }))
 }
@@ -217,11 +259,11 @@ export function useUpdateOrg() {
     mutationFn: (input: UpdateOrgInput) => updateOrg(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["collaboration", "orgs"] })
-      toast.success("Org updated")
+      toast.success("Team updated")
     },
     onError: (error) => {
-      console.error("Failed to update org:", error)
-      toast.error("Failed to update org")
+      console.error("Failed to update team:", error)
+      toast.error("Failed to update team")
     },
   }))
 }
@@ -237,7 +279,7 @@ export function useCreateOrgMember() {
       toast.success("Member added")
     },
     onError: (error) => {
-      console.error("Failed to add org member:", error)
+      console.error("Failed to add team member:", error)
       toast.error("Failed to add member")
     },
   }))
@@ -254,7 +296,7 @@ export function useUpdateOrgMember() {
       toast.success("Member updated")
     },
     onError: (error) => {
-      console.error("Failed to update org member:", error)
+      console.error("Failed to update team member:", error)
       toast.error("Failed to update member")
     },
   }))
@@ -272,7 +314,7 @@ export function useDeleteOrgMember() {
       toast.success("Member removed")
     },
     onError: (error) => {
-      console.error("Failed to remove org member:", error)
+      console.error("Failed to remove team member:", error)
       toast.error("Failed to remove member")
     },
   }))

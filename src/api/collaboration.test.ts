@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   ACLListSchema,
+  AgentThreadListSchema,
   CollaborationAgentListSchema,
   CreateAgentResponseSchema,
   OrgListSchema,
@@ -112,5 +113,27 @@ describe("collaboration schemas", () => {
     expect(agents.nextCursor).toBe("")
     expect(projects.items[0].archivedAt).toBe("")
     expect(acl.items[0].subjectUserID).toBe("")
+  })
+
+  it("parses an agent thread list", () => {
+    const parsed = AgentThreadListSchema.parse({
+      items: [
+        {
+          id: "thread-2",
+          agentID: "agent-1",
+          ownerType: "user",
+          type: "chat",
+          schemaVersion: "v5",
+          title: "Follow-up",
+          status: "active",
+          metadata: {},
+          createdAt: "2026-05-10T12:00:00Z",
+          updatedAt: "2026-05-10T12:00:00Z",
+        },
+      ],
+    })
+
+    expect(parsed.items[0].agentID).toBe("agent-1")
+    expect(parsed.nextCursor).toBe("")
   })
 })
