@@ -317,6 +317,13 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
     staleTime: FIVE_MINUTES_MS,
   }))
 
+  // Guard .data access with .isLoading to prevent Suspense from
+  // blocking the entire layout (data-guard-suspense)
+  const memories = createMemo((): SubjectMemoryItem[] => {
+    if (memoriesQuery.isLoading) return []
+    return memoriesQuery.data ?? []
+  })
+
   return (
     <div class="px-6 py-5">
       <div class="flex items-start gap-2 mb-1">
@@ -333,9 +340,9 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
 
       <div class="mb-3 mt-4 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         Memories
-        <Show when={memoriesQuery.data?.length}>
+        <Show when={!memoriesQuery.isLoading && memories().length > 0}>
           {" "}
-          ({memoriesQuery.data!.length})
+          ({memories().length})
         </Show>
       </div>
 
@@ -349,7 +356,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
         }
       >
         <Show
-          when={memoriesQuery.data && memoriesQuery.data.length > 0}
+          when={memories().length > 0}
           fallback={
             <Show
               when={!memoriesQuery.error}
@@ -366,7 +373,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
           }
         >
           <ul class="space-y-2" role="list">
-            <For each={memoriesQuery.data}>
+            <For each={memories()}>
               {(memory) => (
                 <li>
                   <button
