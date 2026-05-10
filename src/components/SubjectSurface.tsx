@@ -1,16 +1,24 @@
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   ArrowLeft,
   Brain,
+  Check,
   Hash,
   Loader2,
   MessageSquare,
+  Pencil,
   Search,
+  X,
 } from "lucide-solid"
+import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { getComprehensivePairDetails, getPairIdsBySubjectId } from "@/api/kg"
+import {
+  getComprehensivePairDetails,
+  getPairIdsBySubjectId,
+  patchSubject,
+} from "@/api/kg"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
@@ -284,6 +292,66 @@ const SubjectList: Component = () => {
 const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
+  const queryClient = useQueryClient()
+
+  // Inline editing state
+  const [editingName, setEditingName] = createSignal(false)
+  const [editingDesc, setEditingDesc] = createSignal(false)
+  const [nameValue, setNameValue] = createSignal("")
+  const [descValue, setDescValue] = createSignal("")
+  const [isSaving, setIsSaving] = createSignal(false)
+
+  const startEditName = () => {
+    setNameValue(props.subject.name)
+    setEditingName(true)
+  }
+
+  const startEditDesc = () => {
+    setDescValue(props.subject.description ?? "")
+    setEditingDesc(true)
+  }
+
+  const saveField = async (field: "subjectText" | "description") => {
+    const value =
+      field === "subjectText" ? nameValue().trim() : descValue().trim()
+    if (!value) {
+      toast.error(
+        field === "subjectText"
+          ? "Subject name cannot be empty"
+          : "Description cannot be empty"
+      )
+      return
+    }
+
+    setIsSaving(true)
+    try {
+      const result = await patchSubject({
+        subjectId: props.subject.id,
+        updates: { [field]: value },
+      })
+      if (result.err) {
+        toast.error(`Failed to update: ${result.err.message}`)
+        return
+      }
+      // Update the active subject data so the UI reflects changes
+      const updated = result.ok.subject
+      requestSubjectView({
+        id: updated.id,
+        name: updated.subjectText,
+        description: updated.description,
+        pairCount: props.subject.pairCount,
+      })
+      // Invalidate top-subjects cache so the sidebar list updates
+      queryClient.invalidateQueries({ queryKey: ["top-subjects"] })
+      toast.success("Subject updated")
+    } catch (e) {
+      toast.error(`Failed to update: ${e}`)
+    } finally {
+      setIsSaving(false)
+      setEditingName(false)
+      setEditingDesc(false)
+    }
+  }
 
   const memoriesQuery = useQuery<SubjectMemoryItem[]>(() => ({
     queryKey: ["subject-memories", user()?.uid ?? "anon", props.subject.id],
@@ -327,15 +395,148 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
 
   return (
     <div class="px-6 py-5">
-      <div class="flex items-start gap-2 mb-1">
+      {/* Editable subject name */}
+      <div class="flex items-start gap-2 mb-1 group">
         <Hash class="mt-0.5 h-4 w-4 shrink-0 text-primary/80" />
-        <h2 class="font-serif text-xl font-semibold leading-tight text-foreground">
-          {props.subject.name}
-        </h2>
+        <Show
+          when={editingName()}
+          fallback={
+            <div class="flex items-center gap-2 min-w-0">
+              <h2 class="font-serif text-xl font-semibold leading-tight text-foreground">
+                {props.subject.name}
+              </h2>
+              <button
+                type="button"
+                onClick={startEditName}
+                class="opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
+                aria-label="Edit subject name"
+              >
+                <Pencil class="h-3.5 w-3.5" />
+              </button>
+            </div>
+          }
+        >
+          <div class="flex items-center gap-1.5 flex-1 min-w-0">
+            <input
+              type="text"
+              value={nameValue()}
+              onInput={(e) => setNameValue(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") saveField("subjectText")
+                if (e.key === "Escape") setEditingName(false)
+              }}
+              disabled={isSaving()}
+              class={cn(
+                "flex-1 min-w-0 rounded-md border border-border bg-background px-2 py-1",
+                "font-serif text-xl font-semibold text-foreground",
+                "focus:outline-none focus:ring-2 focus:ring-primary/35"
+              )}
+              ref={(el) => requestAnimationFrame(() => el.focus())}
+              aria-label="Subject name"
+            />
+            <button
+              type="button"
+              onClick={() => saveField("subjectText")}
+              disabled={isSaving()}
+              class="p-1 rounded-md text-primary hover:bg-muted transition-colors disabled:opacity-50"
+              aria-label="Save name"
+            >
+              <Check class="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingName(false)}
+              disabled={isSaving()}
+              class="p-1 rounded-md text-muted-foreground hover:bg-muted transition-colors disabled:opacity-50"
+              aria-label="Cancel editing"
+            >
+              <X class="h-4 w-4" />
+            </button>
+          </div>
+        </Show>
       </div>
-      <Show when={props.subject.description}>
-        <div class="mt-2 mb-4 text-sm leading-relaxed text-foreground/80">
-          <MarkdownRenderer>{props.subject.description!}</MarkdownRenderer>
+
+      {/* Editable description */}
+      <Show
+        when={editingDesc()}
+        fallback={
+          <div class="group mt-2 mb-4">
+            <Show
+              when={props.subject.description}
+              fallback={
+                <button
+                  type="button"
+                  onClick={startEditDesc}
+                  class="text-sm italic text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  Add a description…
+                </button>
+              }
+            >
+              <div class="flex items-start gap-2">
+                <div class="flex-1 text-sm leading-relaxed text-foreground/80">
+                  <MarkdownRenderer>
+                    {props.subject.description!}
+                  </MarkdownRenderer>
+                </div>
+                <button
+                  type="button"
+                  onClick={startEditDesc}
+                  class="opacity-0 group-hover:opacity-100 mt-0.5 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all shrink-0"
+                  aria-label="Edit description"
+                >
+                  <Pencil class="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </Show>
+          </div>
+        }
+      >
+        <div class="mt-2 mb-4">
+          <textarea
+            value={descValue()}
+            onInput={(e) => setDescValue(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey))
+                saveField("description")
+              if (e.key === "Escape") setEditingDesc(false)
+            }}
+            disabled={isSaving()}
+            rows={3}
+            class={cn(
+              "w-full rounded-md border border-border bg-background px-3 py-2",
+              "text-sm text-foreground resize-y",
+              "focus:outline-none focus:ring-2 focus:ring-primary/35"
+            )}
+            ref={(el) => requestAnimationFrame(() => el.focus())}
+            aria-label="Subject description"
+          />
+          <div class="flex items-center gap-1.5 mt-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => saveField("description")}
+              disabled={isSaving()}
+              class="text-xs h-7"
+            >
+              <Show when={isSaving()} fallback="Save">
+                <Loader2 class="h-3 w-3 animate-spin mr-1" />
+                Saving…
+              </Show>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setEditingDesc(false)}
+              disabled={isSaving()}
+              class="text-xs h-7 text-muted-foreground"
+            >
+              Cancel
+            </Button>
+            <span class="text-[10px] text-muted-foreground ml-auto">
+              {navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}+Enter to save
+            </span>
+          </div>
         </div>
       </Show>
 
