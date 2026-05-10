@@ -955,12 +955,23 @@ const MessageRow: Component<MessageRowProps> = (props) => {
 const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // With normal column flow, content grows downward (away from scroll origin)
   // No spacer or ResizeObserver needed - scroll position is structurally stable
+  //
+  // Keep row identity tied to message IDs, not Memory object references.
+  // Background refetches parse fresh Memory objects from the conversations API;
+  // Solid's <For> keys by item identity, so using objects here remounts every
+  // row and can clamp scrollTop while the DOM list is replaced.
+  const messageIds = createMemo(() =>
+    props.messages.map((message) => message.id)
+  )
+  const messagesById = createMemo(
+    () => new Map(props.messages.map((message) => [message.id, message]))
+  )
 
   return (
-    <For each={props.messages}>
-      {(message) => (
+    <For each={messageIds()}>
+      {(messageId) => (
         <MessageRow
-          message={message}
+          message={messagesById().get(messageId)!}
           streamingAssistant={props.streamingAssistant}
         />
       )}
