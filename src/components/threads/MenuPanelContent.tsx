@@ -144,7 +144,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       disabledReason: streamLockReason,
     },
     {
-      label: "Subjects",
+      label: "Memories",
       icon: Hash,
       onClick: openSubjects,
       selected: mainSurface() === "subject",
