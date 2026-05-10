@@ -9,6 +9,7 @@ import {
   Search,
 } from "lucide-solid"
 import { Button } from "@/components/ui/button"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { getComprehensivePairDetails, getPairIdsBySubjectId } from "@/api/kg"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
@@ -333,9 +334,9 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
         </h2>
       </div>
       <Show when={props.subject.description}>
-        <p class="mt-2 mb-4 whitespace-pre-wrap text-sm leading-relaxed text-foreground/80">
-          {props.subject.description}
-        </p>
+        <div class="mt-2 mb-4 text-sm leading-relaxed text-foreground/80">
+          <MarkdownRenderer>{props.subject.description!}</MarkdownRenderer>
+        </div>
       </Show>
 
       <div class="mb-3 mt-4 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -401,9 +402,11 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                       </span>
                     </div>
                     <Show when={memory.description}>
-                      <p class="line-clamp-2 pl-5.5 text-xs text-muted-foreground">
-                        {memory.description}
-                      </p>
+                      <div class="line-clamp-2 pl-5.5 text-xs text-muted-foreground">
+                        <MarkdownRenderer>
+                          {memory.description}
+                        </MarkdownRenderer>
+                      </div>
                     </Show>
                     <Show when={memory.timestampFormatted}>
                       <span class="pl-5.5 text-[10px] text-muted-foreground/80">
