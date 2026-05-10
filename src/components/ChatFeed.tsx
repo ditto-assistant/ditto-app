@@ -196,7 +196,26 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     () =>
       isAuthLoading() || conversationHistory.isLoading() || switchingThread()
   )
-  const hasContent = createMemo(() => messages().length > 0)
+  const hasContentRaw = createMemo(() => messages().length > 0)
+
+  // One-way latch: once content appears for a thread, hasContent stays true
+  // until the thread changes. Prevents transient query.isLoading flickers
+  // (e.g., Solid Query reconcile, token refresh, refetch race) from
+  // unmounting the entire message list via <Switch><Match> and resetting
+  // scrollTop to 0.
+  const [hasContentLatch, setHasContentLatch] = createSignal(false)
+  createEffect(
+    on(
+      () => activeThreadId() ?? "main",
+      () => setHasContentLatch(false)
+    )
+  )
+  createEffect(() => {
+    if (hasContentRaw() && !isLoading()) {
+      setHasContentLatch(true)
+    }
+  })
+  const hasContent = () => hasContentLatch() || hasContentRaw()
 
   // Main surfaces are first-class views, not side effects of the chat feed.
   const showHome = createMemo(
