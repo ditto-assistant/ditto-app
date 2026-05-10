@@ -1,0 +1,147 @@
+/// <reference lib="dom" />
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import type { JSX } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const mockCreateOpenHandler = vi.fn(() => mockOpenNewThread)
+const mockOpenNewThread = vi.fn()
+const mockSetEditingSession = vi.fn()
+const mockSetActiveThreadId = vi.fn()
+const mockDeleteThread = vi.fn()
+const mockTrack = vi.fn()
+
+const threadState = {
+  activeThreadId: null as string | null,
+  sessions: [] as Array<{ id: string; title: string; type?: string }>,
+  isPending: false,
+  isLoading: false,
+  isFetching: false,
+  streamingAssistant: false,
+  mainSurface: "chat" as "chat" | "settings" | "new-chat" | "files",
+}
+
+vi.mock("lucide-solid", () => {
+  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  )
+  return {
+    Bot: Icon,
+    Home: Icon,
+    LoaderCircle: Icon,
+    Pencil: Icon,
+    Plug2: Icon,
+    Plus: Icon,
+    Trash2: Icon,
+  }
+})
+
+vi.mock("sonner-solid", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}))
+
+vi.mock("@/components/ui/tooltip", () => ({
+  Tooltip: (props: { children: JSX.Element }) => <>{props.children}</>,
+  TooltipTrigger: (props: { children: JSX.Element }) => <>{props.children}</>,
+  TooltipContent: (props: { children: JSX.Element }) => (
+    <div role="tooltip">{props.children}</div>
+  ),
+}))
+
+vi.mock("@/components/ui/skeleton", () => ({
+  Skeleton: () => <div data-testid="skeleton" />,
+}))
+
+vi.mock("@/hooks/useConversationHistory", () => ({
+  useConversationHistory: () => ({
+    streamingAssistant: () => threadState.streamingAssistant,
+  }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: () => threadState.activeThreadId,
+    setActiveThreadId: mockSetActiveThreadId,
+    setEditingSession: mockSetEditingSession,
+    sessions: () => threadState.sessions,
+    isPending: () => threadState.isPending,
+    isLoading: () => threadState.isLoading,
+    isFetching: () => threadState.isFetching,
+    deleteThread: mockDeleteThread,
+  }),
+}))
+
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => threadState.mainSurface,
+  requestMainAgent: vi.fn(),
+  setMainSurface: vi.fn(),
+}))
+
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: "newThread" },
+  useModal: () => ({
+    createOpenHandler: mockCreateOpenHandler,
+  }),
+}))
+
+vi.mock("@/lib/analytics", () => ({
+  track: (...args: Parameters<typeof mockTrack>) => mockTrack(...args),
+}))
+
+import { ThreadSidebarContent } from "@/components/threads/ThreadSidebarContent"
+
+describe("ThreadSidebarContent", () => {
+  beforeEach(() => {
+    threadState.activeThreadId = null
+    threadState.sessions = []
+    threadState.isPending = false
+    threadState.isLoading = false
+    threadState.isFetching = false
+    threadState.streamingAssistant = false
+    threadState.mainSurface = "chat"
+    mockCreateOpenHandler.mockClear()
+    mockOpenNewThread.mockClear()
+    mockSetEditingSession.mockClear()
+    mockSetActiveThreadId.mockClear()
+    mockDeleteThread.mockClear()
+    mockTrack.mockClear()
+  })
+
+  it("keeps the full empty-state guidance in expanded mode", () => {
+    render(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("No agents yet")).toBeInTheDocument()
+    expect(
+      screen.getByText("Create an agent to organize conversations by topic")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "New Agent" })
+    ).toBeInTheDocument()
+  })
+
+  it("uses a compact icon action instead of cramped empty-state copy", () => {
+    render(() => <ThreadSidebarContent compact={true} persistent={true} />)
+
+    expect(screen.queryByText("No agents yet")).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Create an agent to organize conversations by topic")
+    ).not.toBeInTheDocument()
+
+    const createButton = screen.getByRole("button", {
+      name: "Create your first agent",
+    })
+    fireEvent.click(createButton)
+
+    expect(mockSetEditingSession).toHaveBeenCalledWith(null)
+    expect(mockCreateOpenHandler).toHaveBeenCalledWith("newThread")
+    expect(mockOpenNewThread).toHaveBeenCalledOnce()
+  })
+})
