@@ -9,7 +9,7 @@
 import "./simulator-global.css"
 import { MemoryRouter, Route } from "@solidjs/router"
 import { Settings as SettingsIcon, UserCheck } from "lucide-solid"
-import { Component, lazy, Suspense } from "solid-js"
+import { Component, lazy, onMount, Suspense } from "solid-js"
 import { Toaster } from "sonner-solid"
 import { Portal } from "solid-js/web"
 import ComposeModal from "@/components/modals/ComposeModal"
@@ -45,6 +45,7 @@ import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client
 import { persistOptions, queryClient } from "@/lib/queryClient"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { SimulatorGateProvider } from "./SimulatorGateDialog"
+import { installSimulatorScrollProbe } from "./simulatorScrollProbe"
 
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 
@@ -133,6 +134,10 @@ interface SimulatorEntryProps {
 }
 
 const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
+  onMount(() => {
+    installSimulatorScrollProbe()
+  })
+
   return (
     <div class={props.class ?? "w-full h-full"}>
       <MemoryRouter>
