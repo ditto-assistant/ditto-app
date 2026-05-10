@@ -418,16 +418,15 @@ function DefaultSidebarNav(props: {
                 "focus:outline-none focus:text-foreground",
                 "transition-colors"
               )}
-              aria-label="Search everything"
+              aria-label="Search"
             >
               <Search class="h-4 w-4 shrink-0" />
-              <span>Search everything...</span>
             </button>
           }
         >
           <SidebarIconButton
             icon={Search}
-            label={`Search everything (${modKey}K)`}
+            label={`Search (${modKey}K)`}
             onClick={props.onOpenQuickSearch}
             buttonRef={props.quickSearchButtonRef}
           />
