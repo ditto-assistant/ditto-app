@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   Briefcase,
+  Hash,
   LucideIcon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -29,6 +30,7 @@ import {
   requestMainAgent,
   requestNewChat,
   requestSettings,
+  requestSubjectView,
   setSettingsSurfaceTab,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
@@ -116,6 +118,14 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
+  const openSubjects = () => {
+    if (isSurfaceSwitchDisabled("subject")) return
+    track("subjects", { action: "view", entry: "sidebar_nav" })
+    setActiveThreadId(null, { invalidateConversations: false })
+    requestSubjectView({ id: "", name: "" })
+    if (!props.persistent) props.onClose()
+  }
+
   const primaryActions = (): SidebarAction[] => [
     {
       label: "New chat",
@@ -131,6 +141,14 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       onClick: openArtifacts,
       selected: mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
+      disabledReason: streamLockReason,
+    },
+    {
+      label: "Subjects",
+      icon: Hash,
+      onClick: openSubjects,
+      selected: mainSurface() === "subject",
+      disabled: isSurfaceSwitchDisabled("subject"),
       disabledReason: streamLockReason,
     },
   ]
