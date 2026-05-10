@@ -1,7 +1,7 @@
 import {
   ArrowLeft,
-  Briefcase,
   Brain,
+  Briefcase,
   LucideIcon,
   PanelLeftClose,
   PanelLeftOpen,
