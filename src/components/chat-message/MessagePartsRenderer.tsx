@@ -1375,38 +1375,48 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     groupKey: string
     items: ActivityPartItem[]
   }> = (groupProps) => {
+    const [hasOpened, setHasOpened] = createSignal(false)
     const getActivityOpen = () =>
       collapsedStates()[groupProps.groupKey] ?? false
     const activitySummary = createMemo(() => {
-      const reasoningCount = groupProps.items.filter(
-        (item) => item.part.type === "reasoning"
-      ).length
-      const toolCalls = groupProps.items.filter(
-        (item) => item.part.type === "tool_call"
-      )
-      const toolResultCount = groupProps.items.filter(
-        (item) => item.part.type === "tool_result"
-      ).length
-      const activeTool = [...toolCalls]
-        .reverse()
-        .find((item) => isToolCallStreaming(item.part))
-      const latestTool = [...toolCalls].reverse()[0]
-      const hasStreamingReasoning = groupProps.items.some(
-        (item) => item.part.type === "reasoning" && item.part.isStreaming
-      )
+      let reasoningCount = 0
+      let toolCallCount = 0
+      let toolResultCount = 0
+      let activeTool: ActivityPartItem | undefined
+      let latestTool: ActivityPartItem | undefined
+      let hasStreamingReasoning = false
+
+      for (const item of groupProps.items) {
+        if (item.part.type === "reasoning") {
+          reasoningCount += 1
+          hasStreamingReasoning ||= !!item.part.isStreaming
+        } else if (item.part.type === "tool_call") {
+          toolCallCount += 1
+          latestTool = item
+          if (isToolCallStreaming(item.part)) {
+            activeTool = item
+          }
+        } else if (item.part.type === "tool_result") {
+          toolResultCount += 1
+        }
+      }
+
       const isActive = !!activeTool || hasStreamingReasoning
+      const title = isActive ? "Working" : "Worked"
       const label = activeTool?.part.toolCall
         ? getToolCallLabel(activeTool.part)
         : hasStreamingReasoning
           ? "Thinking..."
           : latestTool?.part.toolCall
             ? getToolCallLabel(latestTool.part)
-            : "Activity complete"
+            : reasoningCount
+              ? "Thought process"
+              : "Complete"
 
       const details = [
         reasoningCount ? "reasoning" : "",
-        toolCalls.length
-          ? `${toolCalls.length} ${toolCalls.length === 1 ? "tool call" : "tool calls"}`
+        toolCallCount
+          ? `${toolCallCount} ${toolCallCount === 1 ? "tool call" : "tool calls"}`
           : "",
         toolResultCount
           ? `${toolResultCount} ${toolResultCount === 1 ? "response" : "responses"}`
@@ -1419,6 +1429,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           `${groupProps.items.length} ${groupProps.items.length === 1 ? "event" : "events"}`,
         isActive,
         label,
+        title,
       }
     })
     const timelineItems = createMemo(() => groupProps.items.slice(-8))
@@ -1435,11 +1446,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             ? "bg-muted-foreground/50"
             : "bg-muted-foreground/30"
       )
+    const handleActivityOpenChange = (isOpen: boolean) => {
+      if (isOpen) setHasOpened(true)
+      setOpenState(groupProps.groupKey, isOpen)
+    }
 
     return (
       <Collapsible
+        forceMount={hasOpened()}
         open={getActivityOpen()}
-        onOpenChange={(isOpen) => setOpenState(groupProps.groupKey, isOpen)}
+        onOpenChange={handleActivityOpenChange}
       >
         <div class="overflow-hidden rounded-md border border-border bg-muted/20">
           <CollapsibleTrigger
@@ -1457,7 +1473,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <div class="min-w-0 flex-1">
                 <div class="flex min-w-0 items-center gap-2">
                   <span class="shrink-0 text-xs font-medium text-foreground">
-                    Activity
+                    {activitySummary().title}
                   </span>
                   <span class="truncate text-xs text-muted-foreground">
                     {activitySummary().label}
@@ -1495,11 +1511,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </Show>
             </div>
           </CollapsibleTrigger>
-          <CollapsibleContent class="border-t border-border/70 px-2 py-2 data-[expanded]:animate-in data-[closed]:animate-out data-[expanded]:fade-in-0 data-[closed]:fade-out-0 data-[expanded]:slide-in-from-top-1 data-[closed]:slide-out-to-top-1 duration-150">
-            <div class="space-y-1.5">
-              <For each={groupProps.items}>
-                {(item) => renderPart(item.part, item.index)}
-              </For>
+          <CollapsibleContent
+            aria-hidden={!getActivityOpen()}
+            inert={!getActivityOpen()}
+            class="grid overflow-hidden border-t border-border/70 opacity-100 transition-[grid-template-rows,opacity,border-color] duration-150 [grid-template-rows:1fr] data-[closed]:border-transparent data-[closed]:opacity-0 data-[closed]:[grid-template-rows:0fr]"
+          >
+            <div class="min-h-0 overflow-hidden">
+              <div class="space-y-1.5 px-2 py-2">
+                <For each={groupProps.items}>
+                  {(item) => renderPart(item.part, item.index)}
+                </For>
+              </div>
             </div>
           </CollapsibleContent>
         </div>

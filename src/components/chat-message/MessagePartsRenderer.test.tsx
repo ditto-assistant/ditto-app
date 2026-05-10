@@ -48,7 +48,9 @@ const artifactResult = (
 })
 
 const openActivity = () => {
-  const activityToggle = screen.getByRole("button", { name: /Activity/i })
+  const activityToggle = screen.getByRole("button", {
+    name: /Working|Worked/i,
+  })
   expect(activityToggle).toHaveAttribute("aria-expanded", "false")
   fireEvent.click(activityToggle)
   expect(activityToggle).toHaveAttribute("aria-expanded", "true")
@@ -90,7 +92,8 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer parts={parts} keyPrefix="activity-group" />
     ))
 
-    const activityToggle = screen.getByRole("button", { name: /Activity/i })
+    const activityToggle = screen.getByRole("button", { name: /Worked/i })
+    expect(screen.getByText("Worked")).toBeInTheDocument()
     expect(activityToggle).toHaveAttribute("aria-expanded", "false")
     expect(
       screen.getByText("reasoning + 1 tool call + 1 response")
@@ -102,6 +105,34 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(activityToggle).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Thought process")).toBeInTheDocument()
     expect(screen.getAllByText("Searched the web").length).toBeGreaterThan(0)
+
+    fireEvent.click(activityToggle)
+
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByText("Thought process")).toBeInTheDocument()
+  })
+
+  it("labels pending activity as Working", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-search",
+          name: "search_web",
+          args: `{"query":"ditto"}`,
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="working-activity" />
+    ))
+
+    const activityToggle = screen.getByRole("button", { name: /Working/i })
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByText("Searching the web...")).toBeInTheDocument()
+    expect(screen.getByText("1 tool call")).toBeInTheDocument()
   })
 })
 
