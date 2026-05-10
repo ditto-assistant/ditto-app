@@ -39,9 +39,9 @@ import { track } from "@/lib/analytics"
 import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
+import HomeScreen from "@/components/HomeScreen"
 
 const Login = lazy(() => import("@/components/Login"))
-const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))

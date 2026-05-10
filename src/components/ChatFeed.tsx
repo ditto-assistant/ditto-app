@@ -192,9 +192,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
   const displayMessages = createMemo(() => messages().slice().reverse())
 
+  const isNewChatSurface = createMemo(
+    () => mainSurface() === "new-chat" && !activeThreadId()
+  )
   const isLoading = createMemo(
     () =>
-      isAuthLoading() || conversationHistory.isLoading() || switchingThread()
+      switchingThread() ||
+      (conversationHistory.isLoading() && !isNewChatSurface()) ||
+      (isAuthLoading() && !isNewChatSurface())
   )
   const hasContentRaw = createMemo(() => messages().length > 0)
 
@@ -218,9 +223,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const hasContent = () => hasContentLatch() || hasContentRaw()
 
   // Main surfaces are first-class views, not side effects of the chat feed.
-  const showHome = createMemo(
-    () => mainSurface() === "new-chat" && !activeThreadId() && !isLoading()
-  )
+  const showHome = createMemo(() => isNewChatSurface() && !isLoading())
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showSubject = createMemo(() => mainSurface() === "subject")

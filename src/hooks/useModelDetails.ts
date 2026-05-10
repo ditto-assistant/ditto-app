@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
 import { getLLMModel } from "@/api/modelServices"
+import { getBundledLLMModelDetails } from "@/lib/default-model"
 import { useAuth } from "@/hooks/useAuth"
 import { Model } from "@/types/llm"
 
@@ -19,6 +20,7 @@ export function useLLMModelDetails(modelId: Accessor<Model | undefined>) {
       }
       return await getLLMModel(id)
     },
+    placeholderData: () => getBundledLLMModelDetails(modelId()),
     enabled: !!modelId() && !!user(),
   }))
 }
