@@ -17,6 +17,18 @@ vi.mock("@/hooks/useImageViewerHandler", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({
+    viewMemory: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useSubjectViewer", () => ({
+  useSubjectViewer: () => ({
+    viewSubjectById: vi.fn(),
+  }),
+}))
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
@@ -33,6 +45,95 @@ const artifactResult = (
     id,
     output: JSON.stringify(operation ? { operation, artifact } : { artifact }),
   },
+})
+
+const openActivity = () => {
+  const activityToggle = screen.getByRole("button", {
+    name: /Working|Worked/i,
+  })
+  expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+  fireEvent.click(activityToggle)
+  expect(activityToggle).toHaveAttribute("aria-expanded", "true")
+  return activityToggle
+}
+
+describe("MessagePartsRenderer activity grouping", () => {
+  it("collapses reasoning, tool calls, and tool responses into one activity row", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "reasoning",
+        content: "Checking recent memory and web context.",
+        isStreaming: false,
+      },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-search",
+          name: "search_web",
+          args: `{"query":"ditto"}`,
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-search",
+          output: JSON.stringify({ results: [] }),
+        },
+      },
+      {
+        type: "text",
+        content: "Answer stays visible.",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="activity-group" />
+    ))
+
+    const activityToggle = screen.getByRole("button", { name: /Worked/i })
+    expect(screen.getByText("Worked")).toBeInTheDocument()
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.getByText("reasoning + 1 tool call + 1 response")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Answer stays visible.")).toBeInTheDocument()
+
+    fireEvent.click(activityToggle)
+
+    expect(activityToggle).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("Thought process")).toBeInTheDocument()
+    expect(screen.getAllByText("Searched the web").length).toBeGreaterThan(0)
+
+    fireEvent.click(activityToggle)
+
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByText("Thought process")).toBeInTheDocument()
+  })
+
+  it("labels pending activity as Working", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-search",
+          name: "search_web",
+          args: `{"query":"ditto"}`,
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="working-activity" />
+    ))
+
+    const activityToggle = screen.getByRole("button", { name: /Working/i })
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByText("Searching the web...")).toBeInTheDocument()
+    expect(screen.getByText("1 tool call")).toBeInTheDocument()
+  })
 })
 
 describe("MessagePartsRenderer artifact tool labels", () => {
@@ -74,8 +175,10 @@ describe("MessagePartsRenderer artifact tool labels", () => {
       <MessagePartsRenderer parts={parts} keyPrefix="artifact-tools" />
     ))
 
+    openActivity()
+
     expect(screen.getByText("Created artifact")).toBeInTheDocument()
-    expect(screen.getByText("Presented artifact")).toBeInTheDocument()
+    expect(screen.getAllByText("Presented artifact").length).toBeGreaterThan(0)
     expect(screen.queryByText("Updated artifacts")).not.toBeInTheDocument()
   })
 
@@ -106,6 +209,8 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     render(() => (
       <MessagePartsRenderer parts={parts} keyPrefix="artifact-present" />
     ))
+
+    openActivity()
 
     expect(screen.getAllByText("Presented artifact").length).toBeGreaterThan(0)
     fireEvent.click(screen.getByText("Open"))
@@ -138,6 +243,8 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     render(() => (
       <MessagePartsRenderer parts={parts} keyPrefix="artifact-error" />
     ))
+
+    openActivity()
 
     expect(screen.getByText("Artifact error")).toBeInTheDocument()
     expect(
