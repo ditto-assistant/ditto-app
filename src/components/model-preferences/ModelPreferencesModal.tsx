@@ -1,4 +1,6 @@
+import { CircleAlert, RefreshCw } from "lucide-solid"
 import { Component, Show } from "solid-js"
+import { Button } from "@/components/ui/button"
 import { useAllServices } from "@/hooks/useAllServices"
 import { cn } from "@/lib/utils"
 import { ModelFilters } from "./ModelFilters"
@@ -12,6 +14,8 @@ export const ModelPreferencesModal: Component = () => {
     groupedPromptModels,
     filteredPromptModels,
     isLoadingPromptModels,
+    isErrorPromptModels,
+    refetchPromptModels,
     promptFilters,
     setPromptFilters,
   } = useAllServices()
@@ -58,21 +62,44 @@ export const ModelPreferencesModal: Component = () => {
                 </div>
               }
             >
-              <ModelList
-                models={filteredPromptModels()}
-                activeTab="main"
-                groupedModels={groupedPromptModels()}
-                viewMode="grid"
-                onResetFilters={() =>
-                  setPromptFilters({
-                    speed: null,
-                    pricing: null,
-                    imageSupport: false,
-                    vendor: null,
-                    modelFamily: null,
-                  })
+              <Show
+                when={!isErrorPromptModels()}
+                fallback={
+                  <div
+                    class="flex flex-col items-center justify-center gap-3 h-full px-6 text-center"
+                    role="alert"
+                  >
+                    <CircleAlert class="h-6 w-6 text-muted-foreground" />
+                    <p class="text-sm text-muted-foreground">
+                      Couldn't load models. Check your connection and try again.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => refetchPromptModels()}
+                    >
+                      <RefreshCw class="h-3.5 w-3.5 mr-1.5" />
+                      Retry
+                    </Button>
+                  </div>
                 }
-              />
+              >
+                <ModelList
+                  models={filteredPromptModels()}
+                  activeTab="main"
+                  groupedModels={groupedPromptModels()}
+                  viewMode="grid"
+                  onResetFilters={() =>
+                    setPromptFilters({
+                      speed: null,
+                      pricing: null,
+                      imageSupport: false,
+                      vendor: null,
+                      modelFamily: null,
+                    })
+                  }
+                />
+              </Show>
             </Show>
           </div>
         </div>
