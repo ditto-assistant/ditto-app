@@ -62,16 +62,28 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         "Yes. The artifact browser should keep a simple recent list first.",
         "2026-04-30T00:20:00.000Z"
       ),
+      makeSimulatorMemory(
+        "sim-main-3",
+        "Describe a stressful UI regression scenario for scroll.",
+        "User scrolls up to read history while the assistant streams. They open the Files sidebar to inspect an artifact, then close it. The chat feed must not jump to the newest or oldest message unless they chose that action. Sidebar width changes reflow message text and must preserve scroll intent.",
+        "2026-04-30T00:25:00.000Z"
+      ),
+      makeSimulatorMemory(
+        "sim-main-4",
+        "What is the difference between scroll ratio and stick-to-bottom?",
+        "Stick-to-bottom keeps the viewport pinned when you were already at the bottom. Scroll ratio preserves how far you were between top and bottom when the layout height changes, which matters when the right sidebar opens and message bubbles reflow.",
+        "2026-04-30T00:30:00.000Z"
+      ),
     ],
   ],
   [
     "sim-history-long",
-    Array.from({ length: 14 }, (_, index) => {
+    Array.from({ length: 40 }, (_, index) => {
       const n = index + 1
       return makeSimulatorMemory(
         `sim-long-${n}`,
         `Long scroll fixture prompt ${n}`,
-        `Long scroll fixture response ${n}. This message is intentionally verbose enough to create a real scrollable chat feed in simulator mode. It gives the browser run enough vertical height to catch regressions when switching into a new thread and sending a first message.`,
+        `Long scroll fixture response ${n}. This message is intentionally verbose enough to create a real scrollable chat feed in simulator mode. It gives the browser run enough vertical height to catch regressions when switching into a new thread, streaming a long reply, and toggling the artifacts sidebar. Extra padding: ${"Lorem ipsum dolor ".repeat(6)}`,
         `2026-04-29T18:${String(n).padStart(2, "0")}:00.000Z`
       )
     }).reverse(),
