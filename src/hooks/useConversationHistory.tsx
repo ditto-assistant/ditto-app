@@ -305,12 +305,35 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (checkHasUnrevealedPages()) {
       // Reveal one more cached page
       setVisiblePageCount((prev) => prev + 1)
-    } else if (query.hasNextPage) {
-      // Fetch from server AND increment visiblePageCount so new page is shown
-      // (slice handles visiblePageCount > pages.length gracefully)
-      setVisiblePageCount((prev) => prev + 1)
-      query.fetchNextPage()
+      return
     }
+    if (!query.hasNextPage) return
+
+    // If every cached page is empty (user deleted all visible messages), the
+    // stored cursors anchor on now-deleted records, so `fetchNextPage` would
+    // reuse a stale cursor and return nothing. Reset the cache so the next
+    // fetch starts from the initial cursor and pulls whatever the server
+    // actually has left.
+    const data = query.data
+    const allEmpty =
+      !!data &&
+      data.pages.length > 0 &&
+      data.pages.every((page) => page.items.length === 0)
+    if (allEmpty) {
+      setVisiblePageCount(1)
+      void queryClient.resetQueries({
+        queryKey: conversationKeys.list(
+          user()?.uid ?? "",
+          activeThreadId() ?? "main"
+        ),
+      })
+      return
+    }
+
+    // Fetch from server AND increment visiblePageCount so new page is shown
+    // (slice handles visiblePageCount > pages.length gracefully)
+    setVisiblePageCount((prev) => prev + 1)
+    query.fetchNextPage()
   }
 
   // Listen for memory updates (deletions) — optimistically remove from cache
