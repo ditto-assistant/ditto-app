@@ -8,6 +8,7 @@ const mockSetActiveThreadId = vi.fn()
 const mockFocusMainInput = vi.fn()
 const mockTrack = vi.fn()
 const mockSetPendingMemory = vi.fn()
+const mockRequestThreadView = vi.hoisted(() => vi.fn())
 
 const mockUnifiedSearchState = {
   subjects: [],
@@ -123,6 +124,11 @@ vi.mock("@/hooks/useMemoryNodeViewer", () => ({
     mockSetPendingMemory(...args),
 }))
 
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSubjectView: vi.fn(),
+  requestThreadView: mockRequestThreadView,
+}))
+
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => null,
@@ -144,6 +150,7 @@ describe("QuickSearch keyboard navigation", () => {
     mockFocusMainInput.mockReset()
     mockTrack.mockReset()
     mockSetPendingMemory.mockReset()
+    mockRequestThreadView.mockReset()
     mockUnifiedSearchState.search.mockClear()
     mockUnifiedSearchState.clear.mockClear()
 
@@ -163,6 +170,7 @@ describe("QuickSearch keyboard navigation", () => {
     fireEvent.keyDown(input, { key: "Enter" })
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
+    expect(mockRequestThreadView).toHaveBeenCalledOnce()
     expect(mockOnClose).toHaveBeenCalledOnce()
     expect(mockFocusMainInput).toHaveBeenCalledOnce()
   })
@@ -177,6 +185,7 @@ describe("QuickSearch keyboard navigation", () => {
     fireEvent.keyDown(input, { key: "Enter" })
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
+    expect(mockRequestThreadView).toHaveBeenCalledOnce()
     expect(mockFocusMainInput).toHaveBeenCalledOnce()
   })
 
