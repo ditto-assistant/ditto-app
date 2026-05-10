@@ -29,10 +29,11 @@ function flushOneRAF(): boolean {
 
 /**
  * Flush the requestAnimationFrame chain used by withScrollPreservation:
- * 1) deferred capture + action + queue restore chain
- * 2–4) three nested RAFs that apply restoration
+ * 1–2) double-deferred capture before reading scroll metrics + action + queue restore
+ * 3–5) three nested RAFs that apply restoration
  */
 function flushScrollPreservationRAFs() {
+  flushOneRAF()
   flushOneRAF()
   flushOneRAF()
   flushOneRAF()
@@ -117,12 +118,15 @@ describe("scroll-preservation", () => {
       withScrollPreservation(action)
       expect(action).not.toHaveBeenCalled()
       flushOneRAF()
+      expect(action).not.toHaveBeenCalled()
+      flushOneRAF()
       expect(action).toHaveBeenCalledOnce()
     })
 
     it("should execute the action even when no scroll container exists", () => {
       const action = vi.fn()
       withScrollPreservation(action)
+      flushOneRAF()
       flushOneRAF()
       expect(action).toHaveBeenCalledOnce()
     })
@@ -132,6 +136,8 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {})
       expect(querySpy).not.toHaveBeenCalled()
       flushOneRAF()
+      expect(querySpy).not.toHaveBeenCalled()
+      flushOneRAF()
       expect(querySpy).toHaveBeenCalledWith(".messages-scroll-view")
       querySpy.mockRestore()
     })
@@ -139,6 +145,7 @@ describe("scroll-preservation", () => {
     it("should accept a custom scroll selector", () => {
       const querySpy = vi.spyOn(document, "querySelector")
       withScrollPreservation(() => {}, "#my-scroll-container")
+      flushOneRAF()
       flushOneRAF()
       expect(querySpy).toHaveBeenCalledWith("#my-scroll-container")
       querySpy.mockRestore()
@@ -372,10 +379,8 @@ describe("scroll-preservation", () => {
       })
       flushScrollPreservationRAFs()
 
-      // newMaxScroll = 300 - 400 = -100, wasAtBottom = true
-      // container.scrollTop = -100 (browsers clamp this to 0)
-      // We just verify it was set (browsers would clamp it)
-      expect(state.scrollTop).toBe(-100) // set directly; browsers would clamp
+      // wasAtBottom = true; newMaxScroll = max(0, 300 - 400) = 0 → bottom is 0
+      expect(state.scrollTop).toBe(0)
     })
 
     it("should handle small fractional scroll ratios", () => {
@@ -625,7 +630,7 @@ describe("scroll-preservation", () => {
       expect(state.scrollTop).toBe(600) // Still unchanged
     })
 
-    it("should not restore scroll after only three RAFs", () => {
+    it("should not restore scroll after only four RAFs", () => {
       const { state } = createScrollContainer(".messages-scroll-view", {
         scrollTop: 600,
         scrollHeight: 1000,
@@ -636,13 +641,14 @@ describe("scroll-preservation", () => {
         setScrollHeight(".messages-scroll-view", 1200)
       })
 
-      flushOneRAF() // Deferred: capture + action
-      flushOneRAF() // Restore step 1
-      flushOneRAF() // Restore step 2
+      flushOneRAF() // Defer outer
+      flushOneRAF() // Capture + action + restore chain start
+      flushOneRAF() // Restore RAF 1
+      flushOneRAF() // Restore RAF 2
       expect(state.scrollTop).toBe(600) // Still unchanged
     })
 
-    it("should restore scroll after all four RAFs", () => {
+    it("should restore scroll after all five RAFs", () => {
       const { state } = createScrollContainer(".messages-scroll-view", {
         scrollTop: 600,
         scrollHeight: 1000,
@@ -666,7 +672,10 @@ describe("scroll-preservation", () => {
 
       expect(rafCallbacks.length).toBe(0)
       withScrollPreservation(() => {})
-      expect(rafCallbacks.length).toBe(1) // Deferred capture + action RAF queued
+      expect(rafCallbacks.length).toBe(1) // Deferred capture RAF queued
+
+      flushOneRAF()
+      expect(rafCallbacks.length).toBe(1) // Second defer + capture RAF
 
       flushOneRAF()
       expect(rafCallbacks.length).toBe(1) // Restore step 1 queued

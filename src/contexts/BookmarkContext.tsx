@@ -6,10 +6,16 @@ import {
   useCreateAgentArtifact,
   useDeleteAgentArtifact,
 } from "@/hooks/useAgentArtifacts"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import {
+  requestArtifactWorkspaceMode,
+  setRightSidebarOpen,
+} from "@/hooks/useArtifactViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { withScrollPreservation } from "@/lib/scroll-preservation"
 
 interface BookmarkContextType {
   /** Check if a conversation pair is bookmarked (reactive, guarded by isLoading) */
@@ -36,6 +42,18 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   const createArtifact = useCreateAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
   const modal = useModal()
+  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+
+  const openBookmarksLibrary = () => {
+    if (isWidescreen()) {
+      requestArtifactWorkspaceMode("bookmarks")
+      withScrollPreservation(() => {
+        setRightSidebarOpen(true)
+      })
+      return
+    }
+    modal.createOpenHandler(ModalId.artifacts, "bookmarks")()
+  }
 
   const bookmarkArtifacts = () =>
     (artifactsQuery.data?.pages.flatMap((page) => page.items) ?? []).filter(
@@ -111,8 +129,7 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
               toast.success("Saved to artifacts", {
                 action: {
                   label: "View Library",
-                  onClick: () =>
-                    modal.createOpenHandler(ModalId.artifacts, "bookmarks")(),
+                  onClick: openBookmarksLibrary,
                 },
               })
             },
