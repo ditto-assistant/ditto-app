@@ -80,12 +80,16 @@ const mockUserData = {
 const mockModelPreferences = {
   mainModel: "claude-sonnet-4-20250514",
 }
+let mockModelPreferencesIsLoading = false
+let mockModelPreferencesIsError = false
 let mockModelDetailsData:
   | { displayName: string; provider?: string }
   | undefined = {
   displayName: "Claude Sonnet 4",
   provider: "anthropic",
 }
+let mockModelDetailsIsLoading = false
+let mockModelDetailsIsError = false
 const mockPlatformInfo = {
   isMobile: false,
   isTablet: false,
@@ -217,12 +221,16 @@ vi.mock("@/hooks/useUser", () => ({
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
     preferences: mockModelPreferences,
+    isLoading: mockModelPreferencesIsLoading,
+    isError: mockModelPreferencesIsError,
   }),
 }))
 
 vi.mock("@/hooks/useModelDetails", () => ({
   useLLMModelDetails: () => ({
     data: mockModelDetailsData,
+    isLoading: mockModelDetailsIsLoading,
+    isError: mockModelDetailsIsError,
   }),
 }))
 
@@ -520,6 +528,7 @@ vi.mock("@/components/ui/tooltip", () => ({
 
 // Mock lucide-solid icons as simple spans
 vi.mock("lucide-solid", () => ({
+  AlertTriangle: () => <span data-testid="icon-alert-triangle" />,
   AudioLines: () => <span data-testid="icon-audio" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
@@ -610,10 +619,14 @@ beforeEach(() => {
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
   mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
+  mockModelPreferencesIsLoading = false
+  mockModelPreferencesIsError = false
   mockModelDetailsData = {
     displayName: "Claude Sonnet 4",
     provider: "anthropic",
   }
+  mockModelDetailsIsLoading = false
+  mockModelDetailsIsError = false
   Object.assign(mockPlatformInfo, {
     isMobile: false,
     isTablet: false,
@@ -689,15 +702,29 @@ describe("SendMessage", () => {
       expect(modelBtn).toHaveTextContent("Claude Sonnet 4")
     })
 
-    it("uses bundled default model metadata before model details load", () => {
+    it("shows model loading while preferences load without blocking prompt send", () => {
+      mockModelPreferencesIsLoading = true
       mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
       mockModelDetailsData = undefined
 
       renderSendMessage()
 
-      const modelBtn = screen.getByLabelText("Switch model: Gemini 3.1 Lite")
+      const modelBtn = screen.getByLabelText("Loading selected model")
       expect(modelBtn).toBeInTheDocument()
-      expect(modelBtn).toHaveTextContent("Gemini 3.1 Lite")
+      expect(modelBtn).toHaveTextContent("Loading model")
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
+    it("shows a failed selected-model state after model details fail", () => {
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Selected model failed to load")
+      expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Model failed to load")
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
     })
 
     it("renders hidden file inputs for image, documents, and audio", () => {

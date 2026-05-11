@@ -148,6 +148,12 @@ export function useModelPreferences() {
     get isLoading() {
       return userQuery.isLoading // Only depends on userQuery now
     },
+    get isError() {
+      return userQuery.isError
+    },
+    get error() {
+      return userQuery.error
+    },
     get isPending() {
       return mutation.isPending
     },
