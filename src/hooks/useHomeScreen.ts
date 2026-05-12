@@ -1,14 +1,24 @@
 import { createMemo, createSignal } from "solid-js"
 
 export type MainSurface = "new-chat" | "chat" | "files" | "settings" | "subject"
+type SettingsReturnSurface = Exclude<MainSurface, "settings">
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
+const [settingsReturnSurface, setSettingsReturnSurface] =
+  createSignal<SettingsReturnSurface>("new-chat")
 const isHomeVisible = createMemo(() => mainSurface() === "new-chat")
 
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFiles = () => setMainSurface("files")
-const requestSettings = () => setMainSurface("settings")
+const requestSettings = () => {
+  const currentSurface = mainSurface()
+  if (currentSurface !== "settings") {
+    setSettingsReturnSurface(currentSurface)
+  }
+  setMainSurface("settings")
+}
+const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
@@ -86,6 +96,7 @@ export {
   requestSettings,
   requestSubjectView,
   requestThreadView,
+  returnFromSettings,
   settingsSurfaceTab,
   setSettingsSurfaceTab,
   setMainSurface,
