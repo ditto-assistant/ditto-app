@@ -584,7 +584,11 @@ const markdownTableToEditableHtml = (rows: string[]) => {
   return `<div class="table-wrapper"><table class="markdown-table"><thead class="markdown-table-head"><tr class="markdown-table-row">${header}</tr></thead><tbody class="markdown-table-body">${body}</tbody></table></div>`
 }
 
+const emptyEditableParagraphHtml = "<p>" + "<br>" + "</p>"
+
 const markdownToEditableHtml = (markdown: string) => {
+  if (markdown.trim() === "") return emptyEditableParagraphHtml
+
   const lines = markdown.replace(/\r\n/g, "\n").split("\n")
   const html: string[] = []
 
@@ -658,7 +662,7 @@ const markdownToEditableHtml = (markdown: string) => {
     }
 
     if (line.trim() === "") {
-      html.push("<p></p>")
+      html.push(emptyEditableParagraphHtml)
       continue
     }
 
@@ -789,6 +793,10 @@ const makeEmptyEditableElement = (tagName: string) => {
 
 const editableElementToMarkdown = (root: HTMLElement) => {
   const blocks: string[] = []
+
+  if (root.children.length === 0) {
+    return markdownTextFromElement(root)
+  }
 
   for (const child of Array.from(root.children)) {
     const tagName = child.tagName.toLowerCase()
@@ -1437,11 +1445,12 @@ export const ArtifactsWorkspace: Component<{
 
   const completeNewDocumentPath = () => {
     const suggestions = pathSuggestions()
-    if (suggestions.length === 0) return
+    if (suggestions.length === 0) return false
     const selected =
       suggestions[selectedPathSuggestionIndex()] ?? suggestions[0]
     setNewDocumentPath(`${selected.path}/`)
     setSelectedPathSuggestionIndex(0)
+    return true
   }
 
   const createDocumentFromPrompt = async () => {
@@ -2357,6 +2366,10 @@ export const ArtifactsWorkspace: Component<{
               }
               if (event.key === "Enter") {
                 event.preventDefault()
+                if (pathSuggestions().length > 0) {
+                  completeNewDocumentPath()
+                  return
+                }
                 void createDocumentFromPrompt()
                 return
               }

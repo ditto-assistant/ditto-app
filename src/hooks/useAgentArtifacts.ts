@@ -1,5 +1,7 @@
 import {
   createMutation,
+  type InfiniteData,
+  type QueryClient,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -20,6 +22,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
+  type AgentArtifact,
   type AgentArtifactListResult,
   type AgentArtifactReadResult,
   AgentArtifactReadResultSchema,
@@ -49,6 +52,82 @@ export const agentArtifactKeys = {
 }
 
 const normalizedAgentId = (agentId: string) => agentId.trim() || "main"
+
+const agentArtifactDetailQueryKey = (
+  agentId: string,
+  artifactId: string,
+  userId: string | undefined
+) => [...agentArtifactKeys.detail(agentId, artifactId), userId] as const
+
+const countMarkdownLines = (content: string) => {
+  if (content.trim() === "") return 0
+  return content.replace(/\r\n/g, "\n").split("\n").length
+}
+
+const countContentBytes = (content: string) =>
+  new TextEncoder().encode(content).length
+
+const artifactWithContentStats = (
+  artifact: AgentArtifact,
+  content: string
+): AgentArtifact => ({
+  ...artifact,
+  totalLines: countMarkdownLines(content),
+  sizeBytes: countContentBytes(content),
+})
+
+const readResultFromArtifact = (
+  artifact: AgentArtifact,
+  content = artifact.content
+): AgentArtifactReadResult => ({
+  artifact,
+  startLine: content ? 1 : 0,
+  endLine: artifact.totalLines,
+  totalLines: artifact.totalLines,
+  totalBytes: artifact.sizeBytes,
+  revision: artifact.revision,
+  truncated: false,
+  logicalLineWrapping: false,
+  maxDisplayLineBytes: 0,
+  content,
+  hint: "",
+})
+
+const replaceArtifactInPage = (
+  page: AgentArtifactListResult,
+  artifact: AgentArtifact
+) => {
+  let changed = false
+  const items = page.items.map((item) => {
+    if (item.id !== artifact.id) return item
+    changed = true
+    return { ...item, ...artifact }
+  })
+  return changed ? { ...page, items } : page
+}
+
+const updateArtifactListCaches = (
+  queryClient: QueryClient,
+  artifact: AgentArtifact
+) => {
+  queryClient.setQueriesData<
+    AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
+  >(
+    { queryKey: agentArtifactKeys.list(artifact.agentId), exact: false },
+    (current) => {
+      if (!current) return current
+      if ("pages" in current) {
+        return {
+          ...current,
+          pages: current.pages.map((page) =>
+            replaceArtifactInPage(page, artifact)
+          ),
+        }
+      }
+      return replaceArtifactInPage(current, artifact)
+    }
+  )
+}
 
 export type AgentArtifactListFilters = Pick<
   ListAgentArtifactsOptions,
@@ -160,16 +239,30 @@ export function useAgentArtifactRead(
       )}/artifacts/${encodeURIComponent(artifactId() ?? "")}`,
     schema: AgentArtifactReadResultSchema,
     enabled: () => enabled() && !!artifactId(),
-    staleTime: 15 * 1000,
+    headers: {
+      "Cache-Control": "no-cache",
+      Pragma: "no-cache",
+    },
+    staleTime: 0,
+    refetchOnMount: "always",
   })
 }
 
 export function useCreateAgentArtifact() {
   const queryClient = useQueryClient()
+  const { user: authUser } = useAuth()
 
   return createMutation(() => ({
     mutationFn: (input: CreateAgentArtifactInput) => createAgentArtifact(input),
     onSuccess: (artifact) => {
+      queryClient.setQueryData(
+        agentArtifactDetailQueryKey(
+          artifact.agentId,
+          artifact.id,
+          authUser()?.uid
+        ),
+        readResultFromArtifact(artifact)
+      )
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.list(artifact.agentId),
       })
@@ -184,34 +277,67 @@ export function useCreateAgentArtifact() {
 
 export function useUpdateAgentArtifactContent() {
   const queryClient = useQueryClient()
+  const { user: authUser } = useAuth()
 
   return createMutation(() => ({
     mutationFn: (input: UpdateAgentArtifactContentInput) =>
       updateAgentArtifactContent(input),
     onSuccess: (artifact, input) => {
+      const artifactForContent = artifactWithContentStats(
+        artifact,
+        input.content
+      )
+
       if (input.silent) {
         queryClient.setQueryData<AgentArtifactReadResult>(
-          agentArtifactKeys.detail(artifact.agentId, artifact.id),
+          agentArtifactDetailQueryKey(
+            artifactForContent.agentId,
+            artifactForContent.id,
+            authUser()?.uid
+          ),
           (current) =>
             current
               ? {
                   ...current,
-                  artifact: { ...current.artifact, ...artifact },
+                  artifact: { ...current.artifact, ...artifactForContent },
                   content: input.content,
-                  revision: artifact.revision,
-                  totalBytes: artifact.sizeBytes,
-                  totalLines: artifact.totalLines,
+                  revision: artifactForContent.revision,
+                  totalBytes: artifactForContent.sizeBytes,
+                  totalLines: artifactForContent.totalLines,
                 }
-              : current
+              : readResultFromArtifact(artifactForContent, input.content)
         )
+        updateArtifactListCaches(queryClient, artifactForContent)
         return
       }
 
+      queryClient.setQueryData<AgentArtifactReadResult>(
+        agentArtifactDetailQueryKey(
+          artifactForContent.agentId,
+          artifactForContent.id,
+          authUser()?.uid
+        ),
+        (current) =>
+          current
+            ? {
+                ...current,
+                artifact: { ...current.artifact, ...artifactForContent },
+                content: input.content,
+                revision: artifactForContent.revision,
+                totalBytes: artifactForContent.sizeBytes,
+                totalLines: artifactForContent.totalLines,
+              }
+            : readResultFromArtifact(artifactForContent, input.content)
+      )
+      updateArtifactListCaches(queryClient, artifactForContent)
       queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.list(artifact.agentId),
+        queryKey: agentArtifactKeys.list(artifactForContent.agentId),
       })
       queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
+        queryKey: agentArtifactKeys.detail(
+          artifactForContent.agentId,
+          artifactForContent.id
+        ),
       })
       if (!input.silent) {
         toast.success("Artifact saved")
@@ -228,13 +354,18 @@ export function useUpdateAgentArtifactContent() {
 
 export function useRenameAgentArtifact() {
   const queryClient = useQueryClient()
+  const { user: authUser } = useAuth()
 
   return createMutation(() => ({
     mutationFn: (input: RenameAgentArtifactInput) => renameAgentArtifact(input),
     onSuccess: (artifact, input) => {
       if (input.silent) {
         queryClient.setQueryData<AgentArtifactReadResult>(
-          agentArtifactKeys.detail(artifact.agentId, artifact.id),
+          agentArtifactDetailQueryKey(
+            artifact.agentId,
+            artifact.id,
+            authUser()?.uid
+          ),
           (current) =>
             current
               ? {
@@ -244,11 +375,30 @@ export function useRenameAgentArtifact() {
                   totalBytes: artifact.sizeBytes,
                   totalLines: artifact.totalLines,
                 }
-              : current
+              : readResultFromArtifact(artifact)
         )
+        updateArtifactListCaches(queryClient, artifact)
         return
       }
 
+      queryClient.setQueryData<AgentArtifactReadResult>(
+        agentArtifactDetailQueryKey(
+          artifact.agentId,
+          artifact.id,
+          authUser()?.uid
+        ),
+        (current) =>
+          current
+            ? {
+                ...current,
+                artifact: { ...current.artifact, ...artifact },
+                revision: artifact.revision,
+                totalBytes: artifact.sizeBytes,
+                totalLines: artifact.totalLines,
+              }
+            : readResultFromArtifact(artifact)
+      )
+      updateArtifactListCaches(queryClient, artifact)
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.list(artifact.agentId),
       })
