@@ -262,7 +262,6 @@ export function useCreateAgentArtifact() {
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.list(artifact.agentId),
       })
-      toast.success("Artifact created")
     },
     onError: (error) => {
       console.error("Failed to create artifact:", error)
