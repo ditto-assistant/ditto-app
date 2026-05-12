@@ -703,6 +703,18 @@ const markdownTextFromNode = (node: Node): string => {
 const markdownTextFromElement = (element: Element) =>
   markdownTextFromNode(element).trimEnd()
 
+const isEditableMarkdownBlockElement = (element: HTMLElement) => {
+  const tagName = element.tagName.toLowerCase()
+  return (
+    tagName === "p" ||
+    tagName === "li" ||
+    tagName === "blockquote" ||
+    tagName === "pre" ||
+    tagName === "code" ||
+    /^h[1-6]$/.test(tagName)
+  )
+}
+
 const getEditableMarkdownBlock = (root: HTMLElement) => {
   if (typeof window === "undefined") return null
   const selection = window.getSelection()
@@ -713,14 +725,7 @@ const getEditableMarkdownBlock = (root: HTMLElement) => {
 
   while (node && node !== root) {
     if (node instanceof HTMLElement) {
-      const tagName = node.tagName.toLowerCase()
-      if (
-        tagName === "p" ||
-        tagName === "li" ||
-        tagName === "blockquote" ||
-        tagName === "pre" ||
-        /^h[1-6]$/.test(tagName)
-      ) {
+      if (isEditableMarkdownBlockElement(node)) {
         return node
       }
     }
@@ -762,10 +767,20 @@ const textAfterCaretIn = (element: HTMLElement) => {
 
 const setCaretAtEnd = (element: HTMLElement) => {
   if (typeof window === "undefined") return
+  const target =
+    element.isContentEditable && !isEditableMarkdownBlockElement(element)
+      ? Array.from(element.children)
+          .reverse()
+          .find(
+            (child): child is HTMLElement =>
+              child instanceof HTMLElement &&
+              isEditableMarkdownBlockElement(child)
+          )
+      : element
   element.focus()
   const selection = window.getSelection()
   const range = document.createRange()
-  range.selectNodeContents(element)
+  range.selectNodeContents(target ?? element)
   range.collapse(false)
   selection?.removeAllRanges()
   selection?.addRange(range)
@@ -973,6 +988,58 @@ const MarkdownWysiwygEditor: Component<{
     return false
   }
 
+  const applyMarkdownInputShortcut = () => {
+    if (!editorRef) return false
+    const block = getEditableMarkdownBlock(editorRef)
+    if (!block) return false
+    const tagName = block.tagName.toLowerCase()
+    if (tagName !== "p" && tagName !== "blockquote") return false
+
+    const text = markdownTextFromElement(block)
+    const heading = /^(#{1,6})\s$/.exec(text)
+    if (heading) {
+      replaceBlock(block, makeEmptyEditableElement(`h${heading[1].length}`))
+      return true
+    }
+
+    if (text === "- " || text === "* ") {
+      const list = document.createElement("ul")
+      const item = makeEmptyEditableElement("li")
+      list.append(item)
+      block.replaceWith(list)
+      setCaretAtEnd(item)
+      syncFromEditor()
+      return true
+    }
+
+    if (/^\d+\.\s$/.test(text)) {
+      const list = document.createElement("ol")
+      const item = makeEmptyEditableElement("li")
+      list.append(item)
+      block.replaceWith(list)
+      setCaretAtEnd(item)
+      syncFromEditor()
+      return true
+    }
+
+    if (text === "> ") {
+      replaceBlock(block, makeEmptyEditableElement("blockquote"))
+      return true
+    }
+
+    if (text === "``` ") {
+      const pre = document.createElement("pre")
+      const code = makeEmptyEditableElement("code")
+      pre.append(code)
+      block.replaceWith(pre)
+      setCaretAtEnd(code)
+      syncFromEditor()
+      return true
+    }
+
+    return false
+  }
+
   const applyInlineMarkdownShortcut = () => {
     if (!editorRef) return false
     const block = getEditableMarkdownBlock(editorRef)
@@ -1041,7 +1108,13 @@ const MarkdownWysiwygEditor: Component<{
 
   createEffect(() => {
     const shouldRestore = props.restoreToken !== appliedRestoreToken
-    if (!editorRef || (props.content === renderedMarkdown() && !shouldRestore))
+    const focusToken = props.focusToken ?? 0
+    const shouldFocus = props.canEdit && focusToken !== appliedFocusToken
+    const editorIsEmpty = editorRef?.childNodes.length === 0
+    if (
+      !editorRef ||
+      (!editorIsEmpty && props.content === renderedMarkdown() && !shouldRestore)
+    )
       return
     if (typeof document === "undefined") return
     if (editorHasFocus() && !shouldRestore) {
@@ -1051,7 +1124,8 @@ const MarkdownWysiwygEditor: Component<{
     editorRef.innerHTML = markdownToEditableHtml(props.content)
     setRenderedMarkdown(props.content)
     appliedRestoreToken = props.restoreToken
-    if (shouldRestore) {
+    if (shouldRestore || shouldFocus) {
+      appliedFocusToken = focusToken
       setCaretAtEnd(editorRef)
     }
   })
@@ -1083,6 +1157,7 @@ const MarkdownWysiwygEditor: Component<{
           aria-multiline="true"
           spellcheck={true}
           onInput={() => {
+            if (applyMarkdownInputShortcut()) return
             if (applyInlineMarkdownShortcut()) return
             syncFromEditor()
           }}
@@ -1301,6 +1376,13 @@ export const ArtifactsWorkspace: Component<{
     const read = selectedRead()
     return read?.artifact.id === selectedArtifactId() ? read.artifact : null
   })
+  const selectedArtifactMountAnchor = createMemo<AgentArtifact | null>(
+    (previous) => {
+      const artifact = selectedArtifact()
+      if (!artifact) return null
+      return previous?.id === artifact.id ? previous : artifact
+    }
+  )
   const hasSelectedItem = createMemo(() => !!selectedArtifactId())
   const isReaderMode = () => props.variant === "reader"
   const usesSinglePaneFlow = () =>
@@ -2482,7 +2564,7 @@ export const ArtifactsWorkspace: Component<{
     >
       <Show
         keyed
-        when={selectedArtifact()}
+        when={selectedArtifactMountAnchor()}
         fallback={
           <Show
             when={selectedArtifactId()}
