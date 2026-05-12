@@ -11,6 +11,7 @@ import {
   ExternalLink,
   File,
   FileImage,
+  FilePlus2,
   FileText,
   Folder,
   FolderOpen,
@@ -18,7 +19,6 @@ import {
   Loader2,
   Pause,
   Play,
-  Plus,
   Redo2,
   RefreshCw,
   Search,
@@ -51,7 +51,6 @@ import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
 import {
   Tooltip,
   TooltipContent,
@@ -110,6 +109,10 @@ import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
+type NewDocumentPathSuggestion = {
+  path: string
+  label: string
+}
 type ArtifactTreeNode =
   | {
       type: "folder"
@@ -332,11 +335,12 @@ const getBookmarkPreview = (artifact: AgentArtifact) =>
     180
   )
 
-const safePathForCreate = (path: string) => {
-  const trimmed = path.trim()
-  if (!trimmed) return ""
-  return trimmed.toLowerCase().endsWith(".md") ? trimmed : `${trimmed}.md`
-}
+const joinArtifactPath = (...parts: string[]) =>
+  parts
+    .flatMap((part) => part.split("/"))
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join("/")
 
 const titleFromPath = (path: string, fallback = "") => {
   const trimmed = path.trim()
@@ -872,10 +876,12 @@ const MarkdownWysiwygEditor: Component<{
   setContent: (value: string) => void
   onSave: () => void | Promise<void>
   restoreToken: number
+  focusToken?: number
   canEdit: boolean
 }> = (props) => {
   const [renderedMarkdown, setRenderedMarkdown] = createSignal("")
   let appliedRestoreToken = props.restoreToken
+  let appliedFocusToken = 0
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let editorRef: HTMLDivElement | undefined
 
@@ -1042,6 +1048,15 @@ const MarkdownWysiwygEditor: Component<{
     }
   })
 
+  createEffect(() => {
+    const focusToken = props.focusToken ?? 0
+    if (!editorRef || !props.canEdit || focusToken === appliedFocusToken) return
+    appliedFocusToken = focusToken
+    if (typeof window === "undefined") return
+    const frame = window.requestAnimationFrame(() => setCaretAtEnd(editorRef))
+    onCleanup(() => window.cancelAnimationFrame(frame))
+  })
+
   const syncFromEditor = () => {
     if (!editorRef) return
     const nextContent = editableElementToMarkdown(editorRef)
@@ -1184,10 +1199,6 @@ export const ArtifactsWorkspace: Component<{
       current[key] === value ? current : { ...current, [key]: value }
     )
   }
-  const [showCreateForm, setShowCreateForm] = createSignal(false)
-  const [createPath, setCreatePath] = createSignal("")
-  const [createTitle, setCreateTitle] = createSignal("")
-  const [createContent, setCreateContent] = createSignal("")
   const [draftTitle, setDraftTitle] = createSignal("")
   const [draftPath, setDraftPath] = createSignal("")
   const [draftContent, setDraftContent] = createSignal("")
@@ -1207,6 +1218,11 @@ export const ArtifactsWorkspace: Component<{
     string | null
   >(null)
   const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
+  const [newDocumentPromptOpen, setNewDocumentPromptOpen] = createSignal(false)
+  const [newDocumentPath, setNewDocumentPath] = createSignal("new-document.md")
+  const [selectedPathSuggestionIndex, setSelectedPathSuggestionIndex] =
+    createSignal(0)
+  const [editorFocusToken, setEditorFocusToken] = createSignal(0)
   const [isWideViewport, setIsWideViewport] = createSignal(
     typeof window === "undefined"
       ? true
@@ -1222,6 +1238,8 @@ export const ArtifactsWorkspace: Component<{
   let listScrollRef: HTMLDivElement | undefined
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let artifactPathInputRef: HTMLInputElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let newDocumentPathInputRef: HTMLInputElement | undefined
   let historyCommitTimeout: number | undefined
   let isApplyingEditHistory = false
 
@@ -1329,6 +1347,7 @@ export const ArtifactsWorkspace: Component<{
         track("artifacts", { action: "select", type: artifact.artifactType })
         clearArtifactViewerRequest()
       }
+      setNewDocumentPromptOpen(false)
       setSelectedArtifactId(artifact.id)
       setConfirmDeleteId(null)
       setViewMode("preview")
@@ -1345,6 +1364,128 @@ export const ArtifactsWorkspace: Component<{
   const displayArtifactPath = () => {
     const artifact = selectedArtifact()
     return draftPath() || artifact?.path || artifact?.title || "Untitled"
+  }
+
+  const pathExists = (path: string) =>
+    loadedArtifacts().some(
+      (artifact) => artifact.path.toLowerCase() === path.toLowerCase()
+    )
+
+  const promptPathFromArtifactPath = (path: string) =>
+    path.startsWith("docs/") ? path.slice("docs/".length) : path
+
+  const artifactPathFromPromptPath = (path: string) => {
+    const normalized = path
+      .trim()
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "")
+      .replace(/\/{2,}/g, "/")
+    if (!normalized) return ""
+    const markdownPath = normalized.toLowerCase().endsWith(".md")
+      ? normalized
+      : `${normalized}.md`
+    return markdownPath.startsWith("docs/")
+      ? markdownPath
+      : joinArtifactPath("docs", markdownPath)
+  }
+
+  const existingPromptFolderPaths = createMemo(() => {
+    const folders = new Set<string>()
+    for (const artifact of loadedArtifacts()) {
+      if (artifact.fileType !== "markdown") continue
+      const promptPath = promptPathFromArtifactPath(artifact.path)
+      const parts = promptPath.split("/").filter(Boolean)
+      for (let index = 1; index < parts.length; index += 1) {
+        folders.add(parts.slice(0, index).join("/"))
+      }
+    }
+    return [...folders].sort((a, b) => a.localeCompare(b))
+  })
+
+  const newDocumentPathPrefix = () => {
+    const value = newDocumentPath().replace(/\\/g, "/")
+    const slashIndex = value.lastIndexOf("/")
+    if (slashIndex < 0) return { folder: "", segment: value }
+    return {
+      folder: value.slice(0, slashIndex),
+      segment: value.slice(slashIndex + 1),
+    }
+  }
+
+  const pathSuggestions = createMemo<NewDocumentPathSuggestion[]>(() => {
+    const { folder, segment } = newDocumentPathPrefix()
+    const normalizedSegment = segment.toLowerCase()
+    return existingPromptFolderPaths()
+      .filter((path) => {
+        const parent = path.split("/").slice(0, -1).join("/")
+        const label = path.split("/").at(-1) ?? path
+        return (
+          parent === folder && label.toLowerCase().startsWith(normalizedSegment)
+        )
+      })
+      .slice(0, 8)
+      .map((path) => ({ path, label: path.split("/").at(-1) ?? path }))
+  })
+
+  const openNewDocumentPrompt = (folderPath = "") => {
+    const promptFolder = promptPathFromArtifactPath(folderPath)
+    setFilter("markdown")
+    setSelectedPathSuggestionIndex(0)
+    setNewDocumentPath(joinArtifactPath(promptFolder, "new-document.md"))
+    setNewDocumentPromptOpen(true)
+  }
+
+  const completeNewDocumentPath = () => {
+    const suggestions = pathSuggestions()
+    if (suggestions.length === 0) return
+    const selected =
+      suggestions[selectedPathSuggestionIndex()] ?? suggestions[0]
+    setNewDocumentPath(`${selected.path}/`)
+    setSelectedPathSuggestionIndex(0)
+  }
+
+  const createDocumentFromPrompt = async () => {
+    if (createArtifact.isPending) return
+    const path = artifactPathFromPromptPath(newDocumentPath())
+    if (!path) {
+      toast.error("Add a document path first")
+      return
+    }
+    if (pathExists(path)) {
+      toast.error("A document already exists at that path")
+      return
+    }
+
+    const artifact = await createArtifact.mutateAsync({
+      agentId: agentId(),
+      path,
+      title: titleFromPath(path),
+      content: "",
+      metadata: { source: "ditto-app", placeholder: true },
+    })
+
+    const promptFolder = promptPathFromArtifactPath(path)
+      .split("/")
+      .slice(0, -1)
+      .join("/")
+    if (promptFolder) {
+      const parts = promptFolder.split("/")
+      setExpandedFolders((current) => {
+        const next = { ...current }
+        for (let index = 1; index <= parts.length; index += 1) {
+          next[parts.slice(0, index).join("/")] = true
+        }
+        return next
+      })
+    }
+    track("artifacts", { action: "create" })
+    setFilter("markdown")
+    setNewDocumentPromptOpen(false)
+    setSelectedArtifactId(artifact.id)
+    setConfirmDeleteId(null)
+    setViewMode("edit")
+    setWorkspaceScreen("viewer")
+    setEditorFocusToken((token) => token + 1)
   }
 
   const currentEditSnapshot = (): ArtifactEditSnapshot | null => {
@@ -1630,6 +1771,21 @@ export const ArtifactsWorkspace: Component<{
   })
 
   createEffect(() => {
+    if (!newDocumentPromptOpen() || typeof window === "undefined") return
+    const frame = window.requestAnimationFrame(() => {
+      newDocumentPathInputRef?.focus()
+      newDocumentPathInputRef?.select()
+    })
+    onCleanup(() => window.cancelAnimationFrame(frame))
+  })
+
+  createEffect(() => {
+    const suggestions = pathSuggestions()
+    if (selectedPathSuggestionIndex() < suggestions.length) return
+    setSelectedPathSuggestionIndex(0)
+  })
+
+  createEffect(() => {
     const requestedMode = selectedArtifactWorkspaceMode()
     if (requestedMode) {
       setFilter(requestedMode === "bookmarks" ? "bookmark" : "all")
@@ -1700,6 +1856,29 @@ export const ArtifactsWorkspace: Component<{
     }
 
     selectSavedItem(items[0], false)
+  })
+
+  createEffect(() => {
+    if (typeof window === "undefined") return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target
+      const targetElement = target instanceof HTMLElement ? target : null
+      if (
+        targetElement instanceof HTMLElement &&
+        (targetElement.isContentEditable ||
+          ["textarea", "select"].includes(targetElement.tagName.toLowerCase()))
+      ) {
+        return
+      }
+
+      const modifier = event.metaKey || event.ctrlKey
+      if (!modifier || event.altKey || event.key.toLowerCase() !== "n") return
+      event.preventDefault()
+      openNewDocumentPrompt()
+    }
+
+    window.addEventListener("keydown", handleKeyDown)
+    onCleanup(() => window.removeEventListener("keydown", handleKeyDown))
   })
 
   createEffect(() => {
@@ -1872,30 +2051,6 @@ export const ArtifactsWorkspace: Component<{
     track("artifacts", { action: "download_pdf", type: artifact.artifactType })
   }
 
-  const handleCreateArtifact = async () => {
-    const path = safePathForCreate(createPath())
-    if (!path) {
-      toast.error("Add a markdown path first")
-      return
-    }
-    const artifact = await createArtifact.mutateAsync({
-      agentId: agentId(),
-      path,
-      title: createTitle().trim(),
-      content: createContent(),
-      metadata: { source: "ditto-app" },
-    })
-    track("artifacts", { action: "create" })
-    setSelectedArtifactId(artifact.id)
-    setFilter("all")
-    setShowCreateForm(false)
-    setCreatePath("")
-    setCreateTitle("")
-    setCreateContent("")
-    setViewMode("edit")
-    setWorkspaceScreen("viewer")
-  }
-
   const handleSave = async (options?: { auto?: boolean }) => {
     const artifact = selectedArtifact()
     const read = selectedRead()
@@ -2048,7 +2203,7 @@ export const ArtifactsWorkspace: Component<{
   const browserPane = (className = "") => (
     <aside
       class={cn(
-        "flex min-h-0 flex-col overflow-hidden border-border",
+        "relative flex min-h-0 flex-col overflow-hidden border-border",
         className
       )}
     >
@@ -2064,14 +2219,17 @@ export const ArtifactsWorkspace: Component<{
               <p class="min-w-0 truncate text-base font-serif font-bold text-foreground">
                 {threadTitle()}
               </p>
-              <Button
-                size="sm"
-                onClick={() => setShowCreateForm((open) => !open)}
-                class="h-11 px-3 md:h-8 md:px-2.5"
-              >
-                <Plus class="h-4 w-4" />
-                <span>New</span>
-              </Button>
+              <div class="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => openNewDocumentPrompt()}
+                  class="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label="New doc"
+                  title="New doc (Cmd+N)"
+                >
+                  <FilePlus2 class="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             <Show when={!props.hideSearchInput}>
@@ -2111,51 +2269,6 @@ export const ArtifactsWorkspace: Component<{
               </For>
             </div>
           </div>
-
-          <Show when={showCreateForm()}>
-            <div class="space-y-2 border-b border-border bg-muted/20 p-3">
-              <Input
-                value={createPath()}
-                onInput={(event) => setCreatePath(event.currentTarget.value)}
-                placeholder="notes/project-plan.md"
-                class="h-8"
-              />
-              <Input
-                value={createTitle()}
-                onInput={(event) => setCreateTitle(event.currentTarget.value)}
-                placeholder="Optional title"
-                class="h-8"
-              />
-              <Textarea
-                value={createContent()}
-                onInput={(event) => setCreateContent(event.currentTarget.value)}
-                placeholder="# New artifact"
-                class="max-h-28 min-h-20 resize-none text-sm"
-              />
-              <div class="flex justify-end gap-2">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setShowCreateForm(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={handleCreateArtifact}
-                  disabled={createArtifact.isPending}
-                >
-                  <Show
-                    when={createArtifact.isPending}
-                    fallback={<Check class="h-4 w-4" />}
-                  >
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                  </Show>
-                  Create
-                </Button>
-              </div>
-            </div>
-          </Show>
 
           <div
             ref={(el) => {
@@ -2228,6 +2341,117 @@ export const ArtifactsWorkspace: Component<{
           </div>
         </div>
       </div>
+      <Show when={newDocumentPromptOpen()}>
+        <div class="absolute inset-0 z-[80] flex items-start justify-center bg-background/85 px-3 pt-14">
+          <form
+            class="w-full max-w-xl overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-paper"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void createDocumentFromPrompt()
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault()
+                setNewDocumentPromptOpen(false)
+                return
+              }
+              if (event.key === "Enter") {
+                event.preventDefault()
+                void createDocumentFromPrompt()
+                return
+              }
+              if (event.key === "Tab") {
+                event.preventDefault()
+                completeNewDocumentPath()
+                return
+              }
+              if (event.key === "ArrowDown") {
+                event.preventDefault()
+                const count = pathSuggestions().length
+                if (count > 0) {
+                  setSelectedPathSuggestionIndex(
+                    (selectedPathSuggestionIndex() + 1) % count
+                  )
+                }
+                return
+              }
+              if (event.key === "ArrowUp") {
+                event.preventDefault()
+                const count = pathSuggestions().length
+                if (count > 0) {
+                  setSelectedPathSuggestionIndex(
+                    (selectedPathSuggestionIndex() - 1 + count) % count
+                  )
+                }
+              }
+            }}
+          >
+            <div class="flex items-center gap-3 border-b border-border px-3 py-3">
+              <FilePlus2 class="h-4 w-4 shrink-0 text-primary" />
+              <Input
+                ref={newDocumentPathInputRef}
+                value={newDocumentPath()}
+                onInput={(event) => {
+                  setNewDocumentPath(event.currentTarget.value)
+                  setSelectedPathSuggestionIndex(0)
+                }}
+                placeholder="new-document.md"
+                class="h-10 flex-1 border-transparent bg-transparent px-0 font-mono text-base shadow-none focus-visible:ring-0"
+                aria-label="New document path"
+              />
+              <Button
+                type="button"
+                size="sm"
+                class="h-9 shrink-0"
+                disabled={createArtifact.isPending}
+                onClick={() => void createDocumentFromPrompt()}
+              >
+                <Show
+                  when={createArtifact.isPending}
+                  fallback={<span>Add</span>}
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+              </Button>
+            </div>
+            <Show when={pathSuggestions().length > 0}>
+              <div class="max-h-80 overflow-auto p-2">
+                <p class="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Folders
+                </p>
+                <For each={pathSuggestions()}>
+                  {(suggestion, index) => (
+                    <button
+                      type="button"
+                      class={cn(
+                        "flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm transition-colors",
+                        selectedPathSuggestionIndex() === index()
+                          ? "bg-accent text-accent-foreground"
+                          : "text-foreground hover:bg-accent hover:text-accent-foreground"
+                      )}
+                      onMouseEnter={() =>
+                        setSelectedPathSuggestionIndex(index())
+                      }
+                      onClick={() => {
+                        setNewDocumentPath(`${suggestion.path}/`)
+                        newDocumentPathInputRef?.focus()
+                      }}
+                    >
+                      <Folder class="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span class="min-w-0 flex-1 truncate">
+                        {suggestion.label}
+                      </span>
+                      <span class="min-w-0 truncate font-mono text-xs text-muted-foreground">
+                        {suggestion.path}/
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </form>
+        </div>
+      </Show>
     </aside>
   )
 
@@ -2654,6 +2878,7 @@ export const ArtifactsWorkspace: Component<{
                   setContent={updateDraftContent}
                   onSave={handleSave}
                   editorRestoreToken={editorRestoreToken()}
+                  editorFocusToken={editorFocusToken()}
                   canEdit={
                     artifact.editable &&
                     !selectedIsTruncated() &&
@@ -2854,36 +3079,40 @@ const ArtifactTreeList: Component<{
               const expanded = () => props.isExpanded(folder.path)
               return (
                 <div>
-                  <button
-                    type="button"
-                    class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted/50"
+                  <div
+                    class="group/folder flex w-full items-center gap-1 rounded-md text-sm font-medium text-foreground transition-colors hover:bg-muted/50"
                     style={{
                       "padding-left": `${0.5 + depth() * 0.75}rem`,
                     }}
-                    aria-expanded={expanded()}
-                    onClick={() => props.onToggle(folder.path)}
                   >
-                    <Show
-                      when={expanded()}
-                      fallback={
-                        <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
-                      }
+                    <button
+                      type="button"
+                      class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 pr-2 text-left"
+                      aria-expanded={expanded()}
+                      onClick={() => props.onToggle(folder.path)}
                     >
-                      <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
-                    </Show>
-                    <Show
-                      when={expanded()}
-                      fallback={
-                        <Folder class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
-                      }
-                    >
-                      <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
-                    </Show>
-                    <span class="min-w-0 flex-1 truncate">{folder.name}</span>
-                    <span class="text-xs font-normal text-muted-foreground">
-                      {folder.count}
-                    </span>
-                  </button>
+                      <Show
+                        when={expanded()}
+                        fallback={
+                          <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
+                        }
+                      >
+                        <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+                      </Show>
+                      <Show
+                        when={expanded()}
+                        fallback={
+                          <Folder class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
+                        }
+                      >
+                        <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
+                      </Show>
+                      <span class="min-w-0 flex-1 truncate">{folder.name}</span>
+                      <span class="text-xs font-normal text-muted-foreground">
+                        {folder.count}
+                      </span>
+                    </button>
+                  </div>
                   <Show when={expanded()}>
                     <ArtifactTreeList
                       nodes={folder.children}
@@ -3232,6 +3461,7 @@ const ArtifactBody: Component<{
   onSave: () => void | Promise<void>
   canEdit: boolean
   editorRestoreToken: number
+  editorFocusToken: number
   twoPane: boolean
   readerMode?: boolean
 }> = (props) => {
@@ -3325,6 +3555,7 @@ const ArtifactBody: Component<{
             setContent={props.setContent}
             onSave={props.onSave}
             restoreToken={props.editorRestoreToken}
+            focusToken={props.editorFocusToken}
             canEdit={props.canEdit}
           />
         </Show>
