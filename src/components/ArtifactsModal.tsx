@@ -418,23 +418,241 @@ const ArtifactHeaderAction: Component<{
   disabled?: boolean
   variant?: "ghost" | "destructive"
   class?: string
-}> = (props) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <Button
-        size="icon"
-        variant={props.variant ?? "ghost"}
-        class={cn("h-8 w-8", props.class)}
-        onClick={props.onClick}
-        disabled={props.disabled}
-        aria-label={props.label}
-      >
-        {props.children}
-      </Button>
-    </TooltipTrigger>
-    <TooltipContent side="bottom">{props.label}</TooltipContent>
-  </Tooltip>
-)
+}> = (props) => {
+  const button = (
+    <Button
+      size="icon"
+      variant={props.variant ?? "ghost"}
+      class={cn("h-8 w-8", props.class)}
+      onClick={props.onClick}
+      disabled={props.disabled}
+      aria-label={props.label}
+    >
+      {props.children}
+    </Button>
+  )
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Show when={props.disabled} fallback={button}>
+          <span class="inline-flex cursor-not-allowed">{button}</span>
+        </Show>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{props.label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+const escapeEditableHtml = (value: string) =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+
+const inlineMarkdownToEditableHtml = (value: string) =>
+  escapeEditableHtml(value)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+
+const markdownToEditableHtml = (markdown: string) => {
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n")
+  const html: string[] = []
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]
+    if (line.startsWith("```")) {
+      const codeLines: string[] = []
+      index += 1
+      while (index < lines.length && !lines[index].startsWith("```")) {
+        codeLines.push(lines[index])
+        index += 1
+      }
+      html.push(
+        `<pre><code>${escapeEditableHtml(codeLines.join("\n"))}</code></pre>`
+      )
+      continue
+    }
+
+    const heading = /^(#{1,6})\s+(.+)$/.exec(line)
+    if (heading) {
+      const level = heading[1].length
+      html.push(
+        `<h${level}>${inlineMarkdownToEditableHtml(heading[2])}</h${level}>`
+      )
+      continue
+    }
+
+    if (/^[-*]\s+/.test(line)) {
+      html.push("<ul>")
+      while (index < lines.length && /^[-*]\s+/.test(lines[index])) {
+        html.push(
+          `<li>${inlineMarkdownToEditableHtml(lines[index].replace(/^[-*]\s+/, ""))}</li>`
+        )
+        index += 1
+      }
+      index -= 1
+      html.push("</ul>")
+      continue
+    }
+
+    if (/^\d+\.\s+/.test(line)) {
+      html.push("<ol>")
+      while (index < lines.length && /^\d+\.\s+/.test(lines[index])) {
+        html.push(
+          `<li>${inlineMarkdownToEditableHtml(lines[index].replace(/^\d+\.\s+/, ""))}</li>`
+        )
+        index += 1
+      }
+      index -= 1
+      html.push("</ol>")
+      continue
+    }
+
+    if (/^>\s?/.test(line)) {
+      html.push(
+        `<blockquote>${inlineMarkdownToEditableHtml(line.replace(/^>\s?/, ""))}</blockquote>`
+      )
+      continue
+    }
+
+    if (line.trim() === "") {
+      html.push("<p></p>")
+      continue
+    }
+
+    html.push(`<p>${inlineMarkdownToEditableHtml(line)}</p>`)
+  }
+
+  return html.join("")
+}
+
+const textFromElement = (element: Element) =>
+  (element.textContent ?? "").replace(/\u00a0/g, " ").trimEnd()
+
+const markdownTextFromNode = (node: Node): string => {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return (node.textContent ?? "").replace(/\u00a0/g, " ")
+  }
+  if (!(node instanceof Element)) return ""
+
+  const childText = Array.from(node.childNodes)
+    .map(markdownTextFromNode)
+    .join("")
+  const tagName = node.tagName.toLowerCase()
+  if (tagName === "strong" || tagName === "b") return `**${childText}**`
+  if (tagName === "em" || tagName === "i") return `*${childText}*`
+  if (tagName === "code") return `\`${childText}\``
+  if (tagName === "br") return "\n"
+  return childText
+}
+
+const markdownTextFromElement = (element: Element) =>
+  markdownTextFromNode(element).trimEnd()
+
+const editableElementToMarkdown = (root: HTMLElement) => {
+  const blocks: string[] = []
+
+  for (const child of Array.from(root.children)) {
+    const tagName = child.tagName.toLowerCase()
+    if (/^h[1-6]$/.test(tagName)) {
+      const level = Math.min(Number(tagName.slice(1)), 6)
+      blocks.push(
+        `${"#".repeat(level)} ${markdownTextFromElement(child)}`.trimEnd()
+      )
+      continue
+    }
+
+    if (tagName === "ul" || tagName === "ol") {
+      const items = Array.from(child.children)
+        .filter((item) => item.tagName.toLowerCase() === "li")
+        .map((item, index) =>
+          tagName === "ol"
+            ? `${index + 1}. ${markdownTextFromElement(item)}`
+            : `- ${markdownTextFromElement(item)}`
+        )
+      blocks.push(items.join("\n"))
+      continue
+    }
+
+    if (tagName === "blockquote") {
+      blocks.push(`> ${markdownTextFromElement(child)}`.trimEnd())
+      continue
+    }
+
+    if (tagName === "pre") {
+      blocks.push(`\`\`\`\n${textFromElement(child)}\n\`\`\``)
+      continue
+    }
+
+    const text = markdownTextFromElement(child)
+    blocks.push(text)
+  }
+
+  return blocks.join("\n").replace(/\n{3,}/g, "\n\n")
+}
+
+const MarkdownWysiwygEditor: Component<{
+  content: string
+  setContent: (value: string) => void
+  onSave: () => void | Promise<void>
+  canEdit: boolean
+}> = (props) => {
+  const [renderedMarkdown, setRenderedMarkdown] = createSignal("")
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let editorRef: HTMLDivElement | undefined
+
+  createEffect(() => {
+    if (!editorRef || props.content === renderedMarkdown()) return
+    if (typeof document === "undefined") return
+    if (document.activeElement === editorRef) return
+    editorRef.innerHTML = markdownToEditableHtml(props.content)
+    setRenderedMarkdown(props.content)
+  })
+
+  const syncFromEditor = () => {
+    if (!editorRef) return
+    const nextContent = editableElementToMarkdown(editorRef)
+    setRenderedMarkdown(nextContent)
+    props.setContent(nextContent)
+  }
+
+  return (
+    <div class="h-full min-h-0 overflow-auto bg-muted/10 p-3 sm:p-5">
+      <div class="mx-auto min-h-full max-w-3xl rounded-md border border-border bg-card shadow-sm lg:max-w-none">
+        <div
+          ref={editorRef}
+          contentEditable={props.canEdit}
+          role="textbox"
+          aria-label="Markdown artifact content"
+          aria-multiline="true"
+          spellcheck={true}
+          onInput={syncFromEditor}
+          onBlur={syncFromEditor}
+          onKeyDown={(event) => {
+            if (
+              event.key.toLowerCase() === "s" &&
+              (event.metaKey || event.ctrlKey)
+            ) {
+              event.preventDefault()
+              syncFromEditor()
+              void props.onSave()
+            }
+          }}
+          class={cn(
+            "artifact-markdown-preview min-h-[520px] px-5 py-4 text-sm leading-7 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
+            "[&>h1]:mb-4 [&>h1]:mt-6 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-3 [&>h2]:mt-6 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-2 [&>h3]:mt-5 [&>h3]:text-base [&>h3]:font-semibold",
+            "[&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-3 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6"
+          )}
+        />
+      </div>
+    </div>
+  )
+}
 
 export const ArtifactsWorkspace: Component<{
   context?: "modal" | "sidebar"
@@ -1084,11 +1302,14 @@ export const ArtifactsWorkspace: Component<{
       let nextRevision = read.revision
       const nextPath = draftPath().trim()
       const nextTitle = titleFromPath(nextPath, draftTitle())
-      if (contentIsDirty()) {
+      const shouldSaveContent = contentIsDirty()
+      const shouldSaveMetadata = metadataIsDirty()
+      if (shouldSaveContent) {
         const updated = await updateContent.mutateAsync({
           agentId: agentId(),
           artifactId: artifact.id,
           content: draftContent(),
+          path: shouldSaveMetadata ? nextPath : undefined,
           title: nextTitle,
           baseRevision: nextRevision,
           silent: options?.auto,
@@ -1096,7 +1317,7 @@ export const ArtifactsWorkspace: Component<{
         nextRevision = updated.revision
       }
 
-      if (metadataIsDirty()) {
+      if (shouldSaveMetadata && !shouldSaveContent) {
         await renameArtifact.mutateAsync({
           agentId: agentId(),
           artifactId: artifact.id,
@@ -1201,14 +1422,6 @@ export const ArtifactsWorkspace: Component<{
       type: artifact.artifactType,
     })
     void viewMemoryBySourcePairID(artifact.sourcePairID)
-  }
-
-  const handlePublishUnavailable = (artifact: AgentArtifact) => {
-    track("artifacts", {
-      action: "publish_unavailable",
-      type: artifact.artifactType,
-    })
-    toast.info("Publishing files is not available yet")
   }
 
   const browserPane = (className = "") => (
@@ -1698,8 +1911,9 @@ export const ArtifactsWorkspace: Component<{
                         </div>
                       </Show>
                       <ArtifactHeaderAction
-                        label="Publish file"
-                        onClick={() => handlePublishUnavailable(artifact)}
+                        label="Coming soon"
+                        disabled
+                        class="opacity-45"
                       >
                         <Globe class="h-4 w-4" />
                       </ArtifactHeaderAction>
@@ -2432,33 +2646,12 @@ const ArtifactBody: Component<{
             </div>
           }
         >
-          <div
-            class="h-full min-h-0 overflow-auto bg-muted/10 p-3 sm:p-5"
-            style={{
-              "touch-action": "pan-y",
-              "-webkit-overflow-scrolling": "touch",
-            }}
-          >
-            <div class="mx-auto h-full max-w-3xl rounded-md border border-border bg-card shadow-sm lg:max-w-none">
-              <Textarea
-                value={props.content}
-                onInput={(event) => props.setContent(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (
-                    event.key.toLowerCase() === "s" &&
-                    (event.metaKey || event.ctrlKey)
-                  ) {
-                    event.preventDefault()
-                    void props.onSave()
-                  }
-                }}
-                disabled={!props.canEdit}
-                spellcheck={true}
-                aria-label="Markdown artifact content"
-                class="h-full min-h-[420px] resize-none rounded-md border-0 bg-card p-5 font-mono text-sm leading-6 shadow-none focus-visible:ring-0"
-              />
-            </div>
-          </div>
+          <MarkdownWysiwygEditor
+            content={props.content}
+            setContent={props.setContent}
+            onSave={props.onSave}
+            canEdit={props.canEdit}
+          />
         </Show>
       </Match>
       <Match when={isImageArtifact(props.artifact) && previewURL()}>

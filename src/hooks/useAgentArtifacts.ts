@@ -156,7 +156,7 @@ export function useAgentArtifactRead(
     url: () =>
       `/api/v5/agents/${encodeURIComponent(
         normalizedAgentId(agentId())
-      )}/artifacts/${encodeURIComponent(artifactId() ?? "")}?startLine=1&endLine=400`,
+      )}/artifacts/${encodeURIComponent(artifactId() ?? "")}`,
     schema: AgentArtifactReadResultSchema,
     enabled: () => enabled() && !!artifactId(),
     staleTime: 15 * 1000,

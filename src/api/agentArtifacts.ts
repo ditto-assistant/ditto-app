@@ -93,6 +93,7 @@ export interface UpdateAgentArtifactContentInput {
   agentId: string
   artifactId: string
   content: string
+  path?: string
   title?: string
   baseRevision: number
   silent?: boolean
@@ -174,8 +175,9 @@ export function updateAgentArtifactContent(
     {
       method: "PATCH",
       body: {
-        title: input.title ?? "",
         content: input.content,
+        ...(input.path ? { path: input.path } : {}),
+        title: input.title ?? "",
         baseRevision: input.baseRevision,
       },
     }
