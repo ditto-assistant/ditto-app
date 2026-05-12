@@ -1157,8 +1157,8 @@ const MarkdownWysiwygEditor: Component<{
   }
 
   return (
-    <div class="h-full min-h-0 overflow-auto bg-muted/10 p-3 sm:p-5">
-      <div class="mx-auto min-h-full max-w-3xl rounded-md border border-border bg-card shadow-sm lg:max-w-none">
+    <div class="flex h-full min-h-0 flex-col overflow-auto bg-muted/10 p-3 sm:p-5">
+      <div class="mx-auto flex min-h-full w-full max-w-3xl flex-1 flex-col rounded-md border border-border bg-card shadow-sm lg:max-w-none">
         <div
           ref={editorRef}
           contentEditable={props.canEdit}
@@ -1194,7 +1194,7 @@ const MarkdownWysiwygEditor: Component<{
             }
           }}
           class={cn(
-            "artifact-markdown-preview min-h-[520px] px-5 py-4 text-sm leading-7 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "artifact-markdown-preview min-h-[520px] flex-1 px-5 py-4 text-sm leading-7 outline-none focus-visible:ring-2 focus-visible:ring-ring",
             "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
             "[&>h1]:mb-4 [&>h1]:mt-6 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-3 [&>h2]:mt-6 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-2 [&>h3]:mt-5 [&>h3]:text-base [&>h3]:font-semibold",
             "[&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-3 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6",
