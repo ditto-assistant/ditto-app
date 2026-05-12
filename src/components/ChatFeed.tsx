@@ -12,6 +12,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import "./ChatFeed.css"
 import {
   ArrowLeft,
@@ -33,6 +34,7 @@ import {
   requestMainAgent,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
+import { ModalId, useModal } from "@/hooks/useModal"
 import SubjectSurface from "@/components/SubjectSurface"
 import { LazyShow } from "@/lib/LazyShow"
 import {
@@ -552,59 +554,82 @@ const WorkspaceButton: Component<{
   </button>
 )
 
-const SettingsSurface: Component = () => (
-  <section
-    class="main-surface-shell"
-    aria-label="Settings"
-    data-main-surface="settings"
-  >
-    <div class="main-surface-header">
-      <div class="flex items-center gap-3 min-w-0">
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-9 w-9 rounded-full md:hidden"
-          onClick={() => {
-            track("settings", {
-              action: "close",
-              context: "surface",
-              entry: "settings_header",
-            })
-            requestMainAgent()
-          }}
-          aria-label="Back to main agent"
-          title="Back to main agent"
-        >
-          <ArrowLeft class="h-4 w-4 text-primary" />
-        </Button>
-        <Settings class="h-5 w-5 text-primary" />
-        <div class="min-w-0">
-          <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Settings
-          </p>
-          <h1 class="truncate font-serif text-xl font-bold text-foreground">
-            Account controls
-          </h1>
+const SettingsSurface: Component = () => {
+  const modal = useModal()
+
+  const closeSettingsSurface = (entry: string) => {
+    track("settings", {
+      action: "close",
+      context: "surface",
+      entry,
+    })
+    requestMainAgent()
+  }
+
+  const hasOpenModal = () =>
+    Object.values(ModalId).some((id) => modal.getModalState(id))
+
+  createHotkey(
+    "Escape",
+    (event) => {
+      if (event.defaultPrevented || hasOpenModal()) return
+      event.preventDefault()
+      closeSettingsSurface("keyboard_escape")
+    },
+    {
+      ignoreInputs: false,
+      preventDefault: false,
+      stopPropagation: false,
+    }
+  )
+
+  return (
+    <section
+      class="main-surface-shell"
+      aria-label="Settings"
+      data-main-surface="settings"
+    >
+      <div class="main-surface-header">
+        <div class="flex items-center gap-3 min-w-0">
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-9 w-9 rounded-full md:hidden"
+            onClick={() => closeSettingsSurface("settings_header")}
+            aria-label="Back to main agent"
+            title="Back to main agent"
+          >
+            <ArrowLeft class="h-4 w-4 text-primary" />
+          </Button>
+          <Settings class="h-5 w-5 text-primary" />
+          <div class="min-w-0">
+            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Settings
+            </p>
+            <h1 class="truncate font-serif text-xl font-bold text-foreground">
+              Account controls
+            </h1>
+          </div>
         </div>
       </div>
-    </div>
-    <div class="main-surface-body">
-      <LazyShow
-        load={() =>
-          import("@/components/modals/Settings").then((mod) => ({
-            default: mod.SettingsSurfaceContent,
-          }))
-        }
-        cacheKey="settings-surface"
-        fallback={<SettingsSkeleton />}
-      >
-        {(SettingsSurfaceContent) => (
-          <SettingsSurfaceContent showDesktopSidebar={false} />
-        )}
-      </LazyShow>
-    </div>
-  </section>
-)
+      <div class="main-surface-body">
+        <LazyShow
+          load={() =>
+            import("@/components/modals/Settings").then((mod) => ({
+              default: mod.SettingsSurfaceContent,
+            }))
+          }
+          cacheKey="settings-surface"
+          fallback={<SettingsSkeleton />}
+        >
+          {(SettingsSurfaceContent) => (
+            <SettingsSurfaceContent showDesktopSidebar={false} />
+          )}
+        </LazyShow>
+      </div>
+    </section>
+  )
+}
 
 // ----------------------------------------------------------------------------
 // OnboardingEmptyState - Shown to new users with no conversation history
