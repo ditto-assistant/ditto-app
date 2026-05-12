@@ -98,6 +98,8 @@ import V0_33_1 from "./versions/V0_33_1"
 
 import V0_33_2 from "./versions/V0_33_2"
 
+import V0_33_3 from "./versions/V0_33_3"
+
 // Add imports for future versions here
 
 // Map versions to their components
@@ -171,6 +173,7 @@ const versionComponents: Record<string, Component> = {
   "0.33.0": V0_33_0,
   "0.33.1": V0_33_1,
   "0.33.2": V0_33_2,
+  "0.33.3": V0_33_3,
   // Add future versions here
 }
 
