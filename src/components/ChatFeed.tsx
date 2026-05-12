@@ -17,6 +17,7 @@ import {
   ArrowLeft,
   Briefcase,
   ChevronUp,
+  Folder,
   FolderOpen,
   Loader2,
   Settings,
@@ -442,33 +443,10 @@ const FilesSurface: Component<{
         <div class="main-surface-title flex items-center gap-2.5 min-w-0">
           <Briefcase class="h-4 w-4 shrink-0 text-primary" />
           <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Files
-            </p>
             <h1 class="truncate font-serif text-lg font-bold leading-tight text-foreground">
-              Workspaces
+              Files
             </h1>
           </div>
-        </div>
-        <div
-          class="main-surface-workspaces"
-          role="tablist"
-          aria-label="File workspaces"
-        >
-          <WorkspaceButton
-            label="Main Agent"
-            selected={selectedWorkspaceId() === null}
-            onClick={() => setSelectedWorkspaceId(null)}
-          />
-          <For each={props.sessions}>
-            {(session) => (
-              <WorkspaceButton
-                label={workspaceName(session.id)}
-                selected={selectedWorkspaceId() === session.id}
-                onClick={() => setSelectedWorkspaceId(session.id)}
-              />
-            )}
-          </For>
         </div>
       </div>
       <div class="main-surface-body">
@@ -477,11 +455,47 @@ const FilesSurface: Component<{
           variant="workspace"
           agentId={selectedWorkspaceId()}
           threadTitle={workspaceName(selectedWorkspaceId())}
+          workspaceColumn={
+            <WorkspaceColumn
+              sessions={props.sessions}
+              selectedWorkspaceId={selectedWorkspaceId()}
+              workspaceName={workspaceName}
+              onSelect={setSelectedWorkspaceId}
+            />
+          }
         />
       </div>
     </section>
   )
 }
+
+const WorkspaceColumn: Component<{
+  sessions: Session[]
+  selectedWorkspaceId: string | null
+  workspaceName: (threadId: string | null) => string
+  onSelect: (threadId: string | null) => void
+}> = (props) => (
+  <div
+    class="main-surface-workspace-column"
+    role="tablist"
+    aria-label="File workspaces"
+  >
+    <WorkspaceButton
+      label="All conversations"
+      selected={props.selectedWorkspaceId === null}
+      onClick={() => props.onSelect(null)}
+    />
+    <For each={props.sessions}>
+      {(session) => (
+        <WorkspaceButton
+          label={props.workspaceName(session.id)}
+          selected={props.selectedWorkspaceId === session.id}
+          onClick={() => props.onSelect(session.id)}
+        />
+      )}
+    </For>
+  </div>
+)
 
 const WorkspaceButton: Component<{
   label: string
@@ -494,13 +508,18 @@ const WorkspaceButton: Component<{
     aria-selected={props.selected}
     onClick={props.onClick}
     class={cn(
-      "inline-flex h-8 max-w-[12rem] shrink-0 items-center gap-2 rounded-md border px-2.5 text-xs font-medium transition-all",
+      "flex h-9 w-full min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-sm font-medium transition-colors",
       props.selected
-        ? "border-primary/60 bg-accent text-foreground shadow-sm"
-        : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+        ? "bg-accent text-foreground shadow-sm"
+        : "text-muted-foreground hover:bg-muted/45 hover:text-foreground"
     )}
   >
-    <FolderOpen class="h-3.5 w-3.5 shrink-0" />
+    <Show
+      when={props.selected}
+      fallback={<Folder class="h-4 w-4 shrink-0 text-muted-foreground" />}
+    >
+      <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
+    </Show>
     <span class="truncate">{props.label}</span>
   </button>
 )
