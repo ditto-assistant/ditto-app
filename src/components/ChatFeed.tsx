@@ -12,6 +12,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import "./ChatFeed.css"
 import {
   ArrowLeft,
@@ -568,19 +569,19 @@ const SettingsSurface: Component = () => {
   const hasOpenModal = () =>
     Object.values(ModalId).some((id) => modal.getModalState(id))
 
-  createEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.key !== "Escape" || hasOpenModal()) {
-        return
-      }
-
+  createHotkey(
+    "Escape",
+    (event) => {
+      if (event.defaultPrevented || hasOpenModal()) return
       event.preventDefault()
       closeSettingsSurface("keyboard_escape")
+    },
+    {
+      ignoreInputs: false,
+      preventDefault: false,
+      stopPropagation: false,
     }
-
-    window.addEventListener("keydown", handleKeyDown)
-    onCleanup(() => window.removeEventListener("keydown", handleKeyDown))
-  })
+  )
 
   return (
     <section
