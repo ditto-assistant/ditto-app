@@ -61,7 +61,7 @@
     "@tanstack/solid-query-persist-client": "5.99.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "firebase": "12.9.0",
+    "firebase": "12.13.0",
     "lucide-solid": "^0.564.0",
     "marked": "^18.0.0",
     "pdfjs-dist": "^5.7.284",
