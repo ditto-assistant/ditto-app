@@ -77,6 +77,7 @@ import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
+import { getPlatformInfo } from "@/lib/platform"
 import {
   downloadBlob,
   filenameWithExtension,
@@ -140,6 +141,15 @@ const flatArtifactFilters = new Set<ArtifactFilter>([
 
 const artifactAutosaveDelayMs = 900
 const artifactAutosaveIdleTimeoutMs = 500
+
+const shortcutLabels = () => {
+  const { isMac } = getPlatformInfo()
+  return {
+    newDoc: isMac ? "New doc ⌘N" : "New doc Ctrl+N",
+    undo: isMac ? "Undo ⌘Z" : "Undo Ctrl+Z",
+    redo: isMac ? "Redo ⇧⌘Z" : "Redo Ctrl+Y",
+  }
+}
 
 const formatTimestamp = (value: string | Date) => {
   if (!value) return "Unknown"
@@ -1211,6 +1221,7 @@ export const ArtifactsWorkspace: Component<{
   const { user: authUser } = useAuth()
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
+  const shortcuts = shortcutLabels()
   const agentId = () =>
     props.agentId === undefined
       ? (activeThreadId() ?? "main")
@@ -1642,6 +1653,7 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const updateDraftContent = (value: string) => {
+    if (value === draftContent()) return
     setDraftContent(value)
     noteDraftEdited()
   }
@@ -2017,15 +2029,27 @@ export const ArtifactsWorkspace: Component<{
         read.artifact.path,
         read.content
       )
+      const currentSignature = currentDraftSignature()
       const hasLocalDraftChanges =
         !artifactChanged &&
         !!draftSourceSignature() &&
-        currentDraftSignature() !== draftSourceSignature()
+        currentSignature !== draftSourceSignature()
       if (hasLocalDraftChanges) {
-        if (currentDraftSignature() !== nextSourceSignature) {
+        if (currentSignature !== nextSourceSignature) {
           return
         }
 
+        setDraftSourceArtifactId(artifact.id)
+        setDraftSourceSignature(nextSourceSignature)
+        setLastSavedDraftSignature(nextSourceSignature)
+        return
+      }
+
+      if (
+        !artifactChanged &&
+        editHistory()?.future.length &&
+        currentSignature === nextSourceSignature
+      ) {
         setDraftSourceArtifactId(artifact.id)
         setDraftSourceSignature(nextSourceSignature)
         setLastSavedDraftSignature(nextSourceSignature)
@@ -2320,7 +2344,7 @@ export const ArtifactsWorkspace: Component<{
                   onClick={() => openNewDocumentPrompt()}
                   class="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label="New doc"
-                  title="New doc (Cmd+N)"
+                  title={shortcuts.newDoc}
                 >
                   <FilePlus2 class="h-4 w-4" />
                 </button>
@@ -2832,14 +2856,14 @@ export const ArtifactsWorkspace: Component<{
                     <div class="relative flex items-center gap-1 rounded-md border border-border bg-muted/20 p-1">
                       <Show when={!isReaderMode() && artifact.editable}>
                         <ArtifactHeaderAction
-                          label="Undo (Cmd/Ctrl+Z)"
+                          label={shortcuts.undo}
                           onClick={undoDraft}
                           disabled={!canUndoDraft()}
                         >
                           <Undo2 class="h-4 w-4" />
                         </ArtifactHeaderAction>
                         <ArtifactHeaderAction
-                          label="Redo (Cmd/Ctrl+Shift+Z or Cmd/Ctrl+Y)"
+                          label={shortcuts.redo}
                           onClick={redoDraft}
                           disabled={!canRedoDraft()}
                         >
