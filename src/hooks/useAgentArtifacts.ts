@@ -239,10 +239,6 @@ export function useAgentArtifactRead(
       )}/artifacts/${encodeURIComponent(artifactId() ?? "")}`,
     schema: AgentArtifactReadResultSchema,
     enabled: () => enabled() && !!artifactId(),
-    headers: {
-      "Cache-Control": "no-cache",
-      Pragma: "no-cache",
-    },
     staleTime: 0,
     refetchOnMount: "always",
   })

@@ -47,9 +47,6 @@ interface DittoQueryOptions<
   /** HTTP method (default: "GET") */
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
 
-  /** Additional headers */
-  headers?: Record<string, string>
-
   /** Request body for non-GET requests */
   body?: unknown | (() => unknown)
 
@@ -158,7 +155,6 @@ export function useDittoQuery<
         try {
           const data = await fetchDittoAPIOrThrow(options.url, options.schema, {
             method: options.method,
-            headers: options.headers,
             body:
               typeof options.body === "function"
                 ? options.body()
