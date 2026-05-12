@@ -3,7 +3,7 @@ import { Section, VersionSection } from "./VersionTemplate"
 
 const sections: Section[] = [
   {
-    title: "Bug Fixes & Polish",
+    title: "File Editor Updates",
     features: [
       {
         type: "improved",
@@ -18,10 +18,10 @@ const sections: Section[] = [
           "Markdown shortcuts, autosave, and file renaming now stay out of your way.",
       },
       {
-        type: "fixed",
-        title: "More Reliable Undo and Redo",
+        type: "new",
+        title: "Undo and Redo for Documents",
         description:
-          "Undo and redo now keep working while you edit, save, and rename documents.",
+          "Undo and redo are now available while you write, save, and rename documents.",
       },
     ],
   },
