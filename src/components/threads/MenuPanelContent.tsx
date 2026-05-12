@@ -26,9 +26,9 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
   requestFiles,
-  requestMainAgent,
   requestNewChat,
   requestSettings,
+  returnFromSettings,
   setSettingsSurfaceTab,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
@@ -77,14 +77,13 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const handleSettings = () => {
     if (isSurfaceSwitchDisabled("settings")) return
     track("settings", { action: "view", entry: "drawer" })
-    setActiveThreadId(null, { invalidateConversations: false })
     requestSettings()
     if (!props.persistent) props.onClose()
   }
 
   const handleBackFromSettings = () => {
     track("settings", { action: "close", context: "sidebar_footer" })
-    requestMainAgent()
+    returnFromSettings()
     if (!props.persistent) props.onClose()
   }
 
@@ -259,8 +258,8 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                   ? "h-10 w-10 rounded-md"
                   : "h-10 w-full justify-start rounded-md px-3"
               )}
-              aria-label="Back to main agent"
-              title="Back to main agent"
+              aria-label="Back to previous screen"
+              title="Back to previous screen"
             >
               <ArrowLeft class="h-4 w-4" />
               <Show when={!props.compact}>

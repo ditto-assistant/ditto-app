@@ -101,7 +101,6 @@ const TopBar: Component = () => {
       if (navigationLocked() && mainSurface() !== "settings") return
       track("settings", { action: "view", entry: "keyboard_shortcut" })
       if (isWidescreen()) {
-        setActiveThreadId(null, { invalidateConversations: false })
         requestSettings()
         return
       }

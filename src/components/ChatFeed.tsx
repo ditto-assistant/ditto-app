@@ -31,7 +31,7 @@ import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
-  requestMainAgent,
+  returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -563,7 +563,7 @@ const SettingsSurface: Component = () => {
       context: "surface",
       entry,
     })
-    requestMainAgent()
+    returnFromSettings()
   }
 
   const hasOpenModal = () =>
@@ -596,8 +596,8 @@ const SettingsSurface: Component = () => {
             size="icon"
             class="h-9 w-9 rounded-full md:hidden"
             onClick={() => closeSettingsSurface("settings_header")}
-            aria-label="Back to main agent"
-            title="Back to main agent"
+            aria-label="Back to previous screen"
+            title="Back to previous screen"
           >
             <ArrowLeft class="h-4 w-4 text-primary" />
           </Button>
