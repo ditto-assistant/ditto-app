@@ -308,11 +308,18 @@ export default function SendMessage(props: SendMessageProps) {
   const currentModelQuery = useLLMModelDetails(
     () => currentModelName() as Model | undefined
   )
-  const currentModelDetails = createMemo(() => currentModelQuery.data)
+  const isCurrentModelLoading = createMemo(
+    () => currentModelQuery.isLoading || currentModelQuery.isPending
+  )
+  const currentModelDetails = createMemo(() => {
+    if (isCurrentModelLoading() || currentModelQuery.isError) return undefined
+    return currentModelQuery.data
+  })
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
     if (preferences.isLoading) return "loading"
     if (preferences.isError || !currentModelName()) return "error"
     if (currentModelQuery.isError) return "error"
+    if (isCurrentModelLoading()) return "loading"
     if (!currentModelDetails()) return "loading"
     return "ready"
   })

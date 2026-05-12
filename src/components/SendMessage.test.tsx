@@ -90,6 +90,7 @@ let mockModelDetailsData:
 }
 let mockModelDetailsIsLoading = false
 let mockModelDetailsIsError = false
+let mockModelDetailsSuspendsOnDataAccess = false
 const mockPlatformInfo = {
   isMobile: false,
   isTablet: false,
@@ -228,9 +229,15 @@ vi.mock("@/hooks/useModelPreferences", () => ({
 
 vi.mock("@/hooks/useModelDetails", () => ({
   useLLMModelDetails: () => ({
-    data: mockModelDetailsData,
+    get data() {
+      if (mockModelDetailsSuspendsOnDataAccess) {
+        throw new Promise(() => {})
+      }
+      return mockModelDetailsData
+    },
     isLoading: mockModelDetailsIsLoading,
     isError: mockModelDetailsIsError,
+    isPending: mockModelDetailsIsLoading,
   }),
 }))
 
@@ -627,6 +634,7 @@ beforeEach(() => {
   }
   mockModelDetailsIsLoading = false
   mockModelDetailsIsError = false
+  mockModelDetailsSuspendsOnDataAccess = false
   Object.assign(mockPlatformInfo, {
     isMobile: false,
     isTablet: false,
@@ -706,6 +714,20 @@ describe("SendMessage", () => {
       mockModelPreferencesIsLoading = true
       mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
       mockModelDetailsData = undefined
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Loading selected model")
+      expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Loading model")
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
+    it("shows model loading while model details load without suspending the page", () => {
+      mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsLoading = true
+      mockModelDetailsSuspendsOnDataAccess = true
 
       renderSendMessage()
 
