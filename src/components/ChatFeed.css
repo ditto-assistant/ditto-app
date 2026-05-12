@@ -203,16 +203,11 @@
   flex: 0 1 18rem;
 }
 
-.main-surface-workspaces {
+.main-surface-workspace-column {
   display: flex;
-  flex: 1 1 auto;
   min-width: 0;
-  max-width: none;
-  justify-content: flex-end;
-  gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: thin;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .main-surface-body {
@@ -229,9 +224,8 @@
     padding: 12px 14px;
   }
 
-  .main-surface-workspaces {
-    max-width: 100%;
-    justify-content: flex-start;
+  .main-surface-workspace-column {
+    min-width: 10rem;
   }
 }
 

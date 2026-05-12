@@ -1104,6 +1104,7 @@ export const ArtifactsWorkspace: Component<{
   onOpenWorkspace?: () => void
   agentId?: string | null
   threadTitle?: string
+  workspaceColumn?: JSX.Element
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
   const { user: authUser } = useAuth()
@@ -2043,175 +2044,179 @@ export const ArtifactsWorkspace: Component<{
         className
       )}
     >
-      <div class="space-y-3 border-b border-border p-3">
-        <div class="flex items-center justify-between gap-3">
-          <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Workspace
-            </p>
-            <p class="truncate text-base font-serif font-bold text-foreground">
-              {threadTitle()}
-            </p>
-          </div>
-          <Button
-            size="sm"
-            onClick={() => setShowCreateForm((open) => !open)}
-            class="h-8 px-2.5"
-          >
-            <Plus class="h-4 w-4" />
-            <span>New</span>
-          </Button>
-        </div>
-
-        <div class="relative">
-          <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground z-10" />
-          <Input
-            value={searchQuery()}
-            onInput={(event) => setSearchQuery(event.currentTarget.value)}
-            placeholder="Search files..."
-            class={cn(
-              "h-10 pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
-              "bg-muted border border-border shadow-inner",
-              "placeholder:text-muted-foreground/70",
-              "focus:outline-none focus:border-construction-gold focus:ring-0",
-              "transition-all"
-            )}
-          />
-        </div>
-
-        <div class="flex flex-wrap gap-1.5">
-          <For each={filterOptions}>
-            {(option) => (
-              <button
-                type="button"
-                onClick={() => setFilter(option.id)}
-                class={cn(
-                  "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
-                  filter() === option.id
-                    ? "bg-accent text-foreground border-construction-gold/50 shadow-sm"
-                    : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
-                )}
-              >
-                {option.label}
-              </button>
-            )}
-          </For>
-        </div>
-      </div>
-
-      <Show when={showCreateForm()}>
-        <div class="space-y-2 border-b border-border bg-muted/20 p-3">
-          <Input
-            value={createPath()}
-            onInput={(event) => setCreatePath(event.currentTarget.value)}
-            placeholder="notes/project-plan.md"
-            class="h-8"
-          />
-          <Input
-            value={createTitle()}
-            onInput={(event) => setCreateTitle(event.currentTarget.value)}
-            placeholder="Optional title"
-            class="h-8"
-          />
-          <Textarea
-            value={createContent()}
-            onInput={(event) => setCreateContent(event.currentTarget.value)}
-            placeholder="# New artifact"
-            class="max-h-28 min-h-20 resize-none text-sm"
-          />
-          <div class="flex justify-end gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setShowCreateForm(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              onClick={handleCreateArtifact}
-              disabled={createArtifact.isPending}
-            >
-              <Show
-                when={createArtifact.isPending}
-                fallback={<Check class="h-4 w-4" />}
-              >
-                <Loader2 class="h-4 w-4 animate-spin" />
-              </Show>
-              Create
-            </Button>
-          </div>
-        </div>
-      </Show>
-
-      <div
-        ref={(el) => {
-          listScrollRef = el
-          scheduleListScrollRestore()
-        }}
-        onScroll={handleListScroll}
-        class="min-h-0 flex-1 overflow-auto p-2"
-      >
-        <Show when={listHasError()}>
-          <div class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
-            <div class="flex items-center justify-between gap-2">
-              <span>Some saved items did not load.</span>
-              <button
-                type="button"
-                class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
-                onClick={() => {
-                  artifactsQuery.refetch()
-                }}
-              >
-                <RefreshCw class="h-3 w-3" />
-                Retry
-              </button>
-            </div>
+      <div class="flex min-h-0 flex-1 overflow-hidden">
+        <Show when={props.workspaceColumn}>
+          <div class="w-56 shrink-0 overflow-auto border-r border-border p-2">
+            {props.workspaceColumn}
           </div>
         </Show>
-        <Switch>
-          <Match when={listIsLoading()}>
-            <ArtifactListSkeleton />
-          </Match>
-          <Match when={filteredItems().length === 0}>
-            <div class="flex h-full flex-col items-center justify-center px-6 text-center">
-              <Briefcase class="h-10 w-10 text-muted-foreground/50" />
-              <p class="mt-3 text-sm font-medium">No saved items yet</p>
-              <p class="mt-1 text-xs text-muted-foreground">
-                Ask Ditto to create an artifact, upload Markdown, or bookmark a
-                useful exchange.
+        <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div class="space-y-3 border-b border-border p-3">
+            <div class="flex items-center justify-between gap-3">
+              <p class="min-w-0 truncate text-base font-serif font-bold text-foreground">
+                {threadTitle()}
               </p>
-            </div>
-          </Match>
-          <Match when={true}>
-            <>
-              <Show
-                when={usesTreeView()}
-                fallback={
-                  <SavedItemFlatList
-                    items={filteredItems()}
-                    selectedId={selectedArtifactId()}
-                    onSelect={selectSavedItem}
-                  />
-                }
+              <Button
+                size="sm"
+                onClick={() => setShowCreateForm((open) => !open)}
+                class="h-8 px-2.5"
               >
-                <ArtifactTreeList
-                  nodes={artifactTree()}
-                  selectedId={selectedArtifactId()}
-                  isExpanded={folderIsExpanded}
-                  onToggle={toggleFolder}
-                  onSelect={selectSavedItem}
-                />
-              </Show>
-              <Show when={listIsFetchingMore()}>
-                <div class="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
-                  <Loader2 class="h-4 w-4 animate-spin" />
-                  Loading more artifacts
+                <Plus class="h-4 w-4" />
+                <span>New</span>
+              </Button>
+            </div>
+
+            <div class="relative">
+              <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground z-10" />
+              <Input
+                value={searchQuery()}
+                onInput={(event) => setSearchQuery(event.currentTarget.value)}
+                placeholder="Search files..."
+                class={cn(
+                  "h-10 pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
+                  "bg-muted border border-border shadow-inner",
+                  "placeholder:text-muted-foreground/70",
+                  "focus:outline-none focus:border-construction-gold focus:ring-0",
+                  "transition-all"
+                )}
+              />
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              <For each={filterOptions}>
+                {(option) => (
+                  <button
+                    type="button"
+                    onClick={() => setFilter(option.id)}
+                    class={cn(
+                      "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                      filter() === option.id
+                        ? "bg-accent text-foreground border-construction-gold/50 shadow-sm"
+                        : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+
+          <Show when={showCreateForm()}>
+            <div class="space-y-2 border-b border-border bg-muted/20 p-3">
+              <Input
+                value={createPath()}
+                onInput={(event) => setCreatePath(event.currentTarget.value)}
+                placeholder="notes/project-plan.md"
+                class="h-8"
+              />
+              <Input
+                value={createTitle()}
+                onInput={(event) => setCreateTitle(event.currentTarget.value)}
+                placeholder="Optional title"
+                class="h-8"
+              />
+              <Textarea
+                value={createContent()}
+                onInput={(event) => setCreateContent(event.currentTarget.value)}
+                placeholder="# New artifact"
+                class="max-h-28 min-h-20 resize-none text-sm"
+              />
+              <div class="flex justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setShowCreateForm(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={handleCreateArtifact}
+                  disabled={createArtifact.isPending}
+                >
+                  <Show
+                    when={createArtifact.isPending}
+                    fallback={<Check class="h-4 w-4" />}
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </Show>
+                  Create
+                </Button>
+              </div>
+            </div>
+          </Show>
+
+          <div
+            ref={(el) => {
+              listScrollRef = el
+              scheduleListScrollRestore()
+            }}
+            onScroll={handleListScroll}
+            class="min-h-0 flex-1 overflow-auto p-2"
+          >
+            <Show when={listHasError()}>
+              <div class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
+                <div class="flex items-center justify-between gap-2">
+                  <span>Some saved items did not load.</span>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
+                    onClick={() => {
+                      artifactsQuery.refetch()
+                    }}
+                  >
+                    <RefreshCw class="h-3 w-3" />
+                    Retry
+                  </button>
                 </div>
-              </Show>
-            </>
-          </Match>
-        </Switch>
+              </div>
+            </Show>
+            <Switch>
+              <Match when={listIsLoading()}>
+                <ArtifactListSkeleton />
+              </Match>
+              <Match when={filteredItems().length === 0}>
+                <div class="flex h-full flex-col items-center justify-center px-6 text-center">
+                  <Briefcase class="h-10 w-10 text-muted-foreground/50" />
+                  <p class="mt-3 text-sm font-medium">No saved items yet</p>
+                  <p class="mt-1 text-xs text-muted-foreground">
+                    Ask Ditto to create an artifact, upload Markdown, or
+                    bookmark a useful exchange.
+                  </p>
+                </div>
+              </Match>
+              <Match when={true}>
+                <>
+                  <Show
+                    when={usesTreeView()}
+                    fallback={
+                      <SavedItemFlatList
+                        items={filteredItems()}
+                        selectedId={selectedArtifactId()}
+                        onSelect={selectSavedItem}
+                      />
+                    }
+                  >
+                    <ArtifactTreeList
+                      nodes={artifactTree()}
+                      selectedId={selectedArtifactId()}
+                      isExpanded={folderIsExpanded}
+                      onToggle={toggleFolder}
+                      onSelect={selectSavedItem}
+                    />
+                  </Show>
+                  <Show when={listIsFetchingMore()}>
+                    <div class="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                      Loading more artifacts
+                    </div>
+                  </Show>
+                </>
+              </Match>
+            </Switch>
+          </div>
+        </div>
       </div>
     </aside>
   )
@@ -2664,7 +2669,12 @@ export const ArtifactsWorkspace: Component<{
         fallback={
           <div class="flex h-full min-h-0 overflow-hidden bg-background">
             <Show when={!isReaderMode()}>
-              {browserPane("w-[340px] flex-none shrink-0 border-r")}
+              {browserPane(
+                cn(
+                  props.workspaceColumn ? "w-[560px]" : "w-[340px]",
+                  "flex-none shrink-0 border-r"
+                )
+              )}
             </Show>
             {viewerPane(
               !hasSelectedItem() && !isReaderMode() ? "hidden md:flex" : ""
