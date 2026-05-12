@@ -1569,6 +1569,11 @@ export const ArtifactsWorkspace: Component<{
     (contentIsDirty() || metadataIsDirty()) &&
     currentDraftSignature() !== lastSavedDraftSignature()
   const isSaving = () => updateContent.isPending || renameArtifact.isPending
+  const artifactSyncLabel = () => {
+    if (isSaving()) return "Saving changes"
+    if (isDirty()) return "Autosaving soon"
+    return "Saved"
+  }
   const selectedIsTruncated = () => selectedRead()?.truncated ?? false
 
   const handleCopy = async (value: string, label: string) => {
@@ -2053,46 +2058,79 @@ export const ArtifactsWorkspace: Component<{
                             </div>
                           }
                         >
-                          <div class="mt-2">
-                            <Show
-                              when={editingArtifactPath()}
-                              fallback={
-                                <button
-                                  type="button"
-                                  class="min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                  onClick={() => setEditingArtifactPath(true)}
-                                  aria-label="Rename file"
+                          <div class="mt-2 flex min-w-0 items-center gap-2">
+                            <div class="min-w-0 flex-1">
+                              <Show
+                                when={editingArtifactPath()}
+                                fallback={
+                                  <button
+                                    type="button"
+                                    class="min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    onClick={() => setEditingArtifactPath(true)}
+                                    aria-label="Rename file"
+                                  >
+                                    <span class="block truncate">
+                                      {displayArtifactPath()}
+                                    </span>
+                                  </button>
+                                }
+                              >
+                                <Input
+                                  ref={artifactPathInputRef}
+                                  value={draftPath()}
+                                  onInput={(event) => {
+                                    const nextPath = event.currentTarget.value
+                                    setDraftPath(nextPath)
+                                    setDraftTitle(titleFromPath(nextPath))
+                                  }}
+                                  onBlur={() => setEditingArtifactPath(false)}
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Enter") {
+                                      event.preventDefault()
+                                      event.currentTarget.blur()
+                                      void handleSave({ auto: true })
+                                    } else if (event.key === "Escape") {
+                                      setDraftPath(artifact.path)
+                                      setDraftTitle(
+                                        titleFromPath(artifact.path)
+                                      )
+                                      event.currentTarget.blur()
+                                    }
+                                  }}
+                                  class="h-9 font-mono text-sm"
+                                  aria-label="Artifact path"
+                                />
+                              </Show>
+                            </div>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span
+                                  role="status"
+                                  aria-label={artifactSyncLabel()}
+                                  class={cn(
+                                    "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-muted/50",
+                                    (isDirty() || isSaving()) && "text-primary"
+                                  )}
                                 >
-                                  <span class="block truncate">
-                                    {displayArtifactPath()}
-                                  </span>
-                                </button>
-                              }
-                            >
-                              <Input
-                                ref={artifactPathInputRef}
-                                value={draftPath()}
-                                onInput={(event) => {
-                                  const nextPath = event.currentTarget.value
-                                  setDraftPath(nextPath)
-                                  setDraftTitle(titleFromPath(nextPath))
-                                }}
-                                onBlur={() => setEditingArtifactPath(false)}
-                                onKeyDown={(event) => {
-                                  if (event.key === "Enter") {
-                                    event.preventDefault()
-                                    event.currentTarget.blur()
-                                    void handleSave({ auto: true })
-                                  } else if (event.key === "Escape") {
-                                    setDraftPath(artifact.path)
-                                    setDraftTitle(titleFromPath(artifact.path))
-                                    event.currentTarget.blur()
-                                  }
-                                }}
-                                class="h-9 font-mono text-sm"
-                                aria-label="Artifact path"
-                              />
-                            </Show>
+                                  <Show
+                                    when={isSaving()}
+                                    fallback={
+                                      <Show
+                                        when={isDirty()}
+                                        fallback={<Check class="h-4 w-4" />}
+                                      >
+                                        <RefreshCw class="h-4 w-4" />
+                                      </Show>
+                                    }
+                                  >
+                                    <Loader2 class="h-4 w-4 animate-spin" />
+                                  </Show>
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent side="bottom">
+                                {artifactSyncLabel()}
+                              </TooltipContent>
+                            </Tooltip>
                           </div>
                         </Show>
                       }
@@ -2292,23 +2330,6 @@ export const ArtifactsWorkspace: Component<{
                     </div>
                   </Show>
                 </div>
-
-                <Show
-                  when={
-                    shouldShowDocumentChrome(artifact) &&
-                    isDirty() &&
-                    !isSaving()
-                  }
-                >
-                  <p
-                    class={cn(
-                      "mt-2 text-xs text-primary",
-                      isReaderMode() && "sr-only"
-                    )}
-                  >
-                    Unsaved changes
-                  </p>
-                </Show>
               </div>
 
               <Show when={selectedIsTruncated()}>
