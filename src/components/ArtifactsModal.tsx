@@ -1939,10 +1939,14 @@ export const ArtifactsWorkspace: Component<{
         !artifactChanged &&
         !!draftSourceSignature() &&
         currentDraftSignature() !== draftSourceSignature()
-      if (
-        hasLocalDraftChanges &&
-        currentDraftSignature() !== nextSourceSignature
-      ) {
+      if (hasLocalDraftChanges) {
+        if (currentDraftSignature() !== nextSourceSignature) {
+          return
+        }
+
+        setDraftSourceArtifactId(artifact.id)
+        setDraftSourceSignature(nextSourceSignature)
+        setLastSavedDraftSignature(nextSourceSignature)
         return
       }
 
