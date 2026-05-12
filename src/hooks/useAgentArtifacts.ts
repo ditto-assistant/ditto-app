@@ -21,6 +21,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
   type AgentArtifactListResult,
+  type AgentArtifactReadResult,
   AgentArtifactReadResultSchema,
 } from "@/api/agentArtifacts"
 
@@ -188,6 +189,24 @@ export function useUpdateAgentArtifactContent() {
     mutationFn: (input: UpdateAgentArtifactContentInput) =>
       updateAgentArtifactContent(input),
     onSuccess: (artifact, input) => {
+      if (input.silent) {
+        queryClient.setQueryData<AgentArtifactReadResult>(
+          agentArtifactKeys.detail(artifact.agentId, artifact.id),
+          (current) =>
+            current
+              ? {
+                  ...current,
+                  artifact: { ...current.artifact, ...artifact },
+                  content: input.content,
+                  revision: artifact.revision,
+                  totalBytes: artifact.sizeBytes,
+                  totalLines: artifact.totalLines,
+                }
+              : current
+        )
+        return
+      }
+
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.list(artifact.agentId),
       })
@@ -211,6 +230,23 @@ export function useRenameAgentArtifact() {
   return createMutation(() => ({
     mutationFn: (input: RenameAgentArtifactInput) => renameAgentArtifact(input),
     onSuccess: (artifact, input) => {
+      if (input.silent) {
+        queryClient.setQueryData<AgentArtifactReadResult>(
+          agentArtifactKeys.detail(artifact.agentId, artifact.id),
+          (current) =>
+            current
+              ? {
+                  ...current,
+                  artifact: { ...current.artifact, ...artifact },
+                  revision: artifact.revision,
+                  totalBytes: artifact.sizeBytes,
+                  totalLines: artifact.totalLines,
+                }
+              : current
+        )
+        return
+      }
+
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.list(artifact.agentId),
       })

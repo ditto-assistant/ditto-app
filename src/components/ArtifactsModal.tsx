@@ -553,6 +553,74 @@ const markdownTextFromNode = (node: Node): string => {
 const markdownTextFromElement = (element: Element) =>
   markdownTextFromNode(element).trimEnd()
 
+const getEditableMarkdownBlock = (root: HTMLElement) => {
+  if (typeof window === "undefined") return null
+  const selection = window.getSelection()
+  if (!selection?.anchorNode || !root.contains(selection.anchorNode))
+    return null
+  let node: Node | null = selection.anchorNode
+  if (node.nodeType === Node.TEXT_NODE) node = node.parentElement
+
+  while (node && node !== root) {
+    if (node instanceof HTMLElement) {
+      const tagName = node.tagName.toLowerCase()
+      if (
+        tagName === "p" ||
+        tagName === "li" ||
+        tagName === "blockquote" ||
+        tagName === "pre" ||
+        /^h[1-6]$/.test(tagName)
+      ) {
+        return node
+      }
+    }
+    node = node.parentElement
+  }
+
+  return null
+}
+
+const textBeforeCaretIn = (element: HTMLElement) => {
+  if (typeof window === "undefined") return ""
+  const selection = window.getSelection()
+  if (!selection?.rangeCount) return ""
+  const range = selection.getRangeAt(0)
+  if (!range.collapsed || !element.contains(range.startContainer)) return ""
+  const before = range.cloneRange()
+  before.selectNodeContents(element)
+  before.setEnd(range.startContainer, range.startOffset)
+  return before.toString().replace(/\u00a0/g, " ")
+}
+
+const textAfterCaretIn = (element: HTMLElement) => {
+  if (typeof window === "undefined") return ""
+  const selection = window.getSelection()
+  if (!selection?.rangeCount) return ""
+  const range = selection.getRangeAt(0)
+  if (!range.collapsed || !element.contains(range.startContainer)) return ""
+  const after = range.cloneRange()
+  after.selectNodeContents(element)
+  after.setStart(range.startContainer, range.startOffset)
+  return after.toString().replace(/\u00a0/g, " ")
+}
+
+const setCaretAtEnd = (element: HTMLElement) => {
+  if (typeof window === "undefined") return
+  element.focus()
+  const selection = window.getSelection()
+  const range = document.createRange()
+  range.selectNodeContents(element)
+  range.collapse(false)
+  selection?.removeAllRanges()
+  selection?.addRange(range)
+}
+
+const makeEmptyEditableElement = (tagName: string) => {
+  const element = document.createElement(tagName)
+  element.append(document.createElement("br"))
+  return element
+}
+
 const editableElementToMarkdown = (root: HTMLElement) => {
   const blocks: string[] = []
 
@@ -605,10 +673,134 @@ const MarkdownWysiwygEditor: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let editorRef: HTMLDivElement | undefined
 
+  const editorHasFocus = () => {
+    if (
+      !editorRef ||
+      typeof document === "undefined" ||
+      typeof window === "undefined"
+    ) {
+      return false
+    }
+    const selection = window.getSelection()
+    return (
+      document.activeElement === editorRef ||
+      !!(selection?.anchorNode && editorRef.contains(selection.anchorNode))
+    )
+  }
+
+  const replaceBlock = (block: HTMLElement, replacement: HTMLElement) => {
+    block.replaceWith(replacement)
+    setCaretAtEnd(replacement)
+    syncFromEditor()
+  }
+
+  const applyMarkdownShortcut = (event: KeyboardEvent) => {
+    if (!editorRef || event.key !== " ") return false
+    const block = getEditableMarkdownBlock(editorRef)
+    if (!block) return false
+    const tagName = block.tagName.toLowerCase()
+    if (tagName !== "p" && tagName !== "blockquote") return false
+    const before = textBeforeCaretIn(block)
+    const after = textAfterCaretIn(block)
+    if (after.trim() !== "") return false
+
+    const heading = /^(#{1,6})$/.exec(before)
+    if (heading) {
+      event.preventDefault()
+      replaceBlock(block, makeEmptyEditableElement(`h${heading[1].length}`))
+      return true
+    }
+
+    if (before === "-" || before === "*") {
+      event.preventDefault()
+      const list = document.createElement("ul")
+      const item = makeEmptyEditableElement("li")
+      list.append(item)
+      block.replaceWith(list)
+      setCaretAtEnd(item)
+      syncFromEditor()
+      return true
+    }
+
+    if (/^\d+\.$/.test(before)) {
+      event.preventDefault()
+      const list = document.createElement("ol")
+      const item = makeEmptyEditableElement("li")
+      list.append(item)
+      block.replaceWith(list)
+      setCaretAtEnd(item)
+      syncFromEditor()
+      return true
+    }
+
+    if (before === ">") {
+      event.preventDefault()
+      replaceBlock(block, makeEmptyEditableElement("blockquote"))
+      return true
+    }
+
+    if (before === "```") {
+      event.preventDefault()
+      const pre = document.createElement("pre")
+      const code = makeEmptyEditableElement("code")
+      pre.append(code)
+      block.replaceWith(pre)
+      setCaretAtEnd(code)
+      syncFromEditor()
+      return true
+    }
+
+    return false
+  }
+
+  const exitStructuredBlock = (event: KeyboardEvent) => {
+    if (!editorRef || event.key !== "Enter") return false
+    const block = getEditableMarkdownBlock(editorRef)
+    if (!block) return false
+    const tagName = block.tagName.toLowerCase()
+    const before = textBeforeCaretIn(block)
+    const after = textAfterCaretIn(block)
+    if (after.trim() !== "") return false
+
+    if (/^h[1-6]$/.test(tagName)) {
+      event.preventDefault()
+      const paragraph = makeEmptyEditableElement("p")
+      block.after(paragraph)
+      setCaretAtEnd(paragraph)
+      syncFromEditor()
+      return true
+    }
+
+    if (
+      (tagName === "li" || tagName === "blockquote") &&
+      before.trim() === ""
+    ) {
+      event.preventDefault()
+      const paragraph = makeEmptyEditableElement("p")
+      const parent = block.parentElement
+      if (tagName === "li" && parent) {
+        parent.after(paragraph)
+        if (parent.children.length <= 1) parent.remove()
+        else block.remove()
+      } else {
+        block.after(paragraph)
+        block.remove()
+      }
+      setCaretAtEnd(paragraph)
+      syncFromEditor()
+      return true
+    }
+
+    return false
+  }
+
   createEffect(() => {
     if (!editorRef || props.content === renderedMarkdown()) return
     if (typeof document === "undefined") return
-    if (document.activeElement === editorRef) return
+    if (editorHasFocus()) {
+      setRenderedMarkdown(editableElementToMarkdown(editorRef))
+      return
+    }
     editorRef.innerHTML = markdownToEditableHtml(props.content)
     setRenderedMarkdown(props.content)
   })
@@ -633,6 +825,8 @@ const MarkdownWysiwygEditor: Component<{
           onInput={syncFromEditor}
           onBlur={syncFromEditor}
           onKeyDown={(event) => {
+            if (applyMarkdownShortcut(event)) return
+            if (exitStructuredBlock(event)) return
             if (
               event.key.toLowerCase() === "s" &&
               (event.metaKey || event.ctrlKey)

@@ -7,50 +7,15 @@ const sections: Section[] = [
     features: [
       {
         type: "improved",
-        title: "Cleaner Markdown Files",
+        title: "Simplified File Editor",
         description:
-          "Markdown files now open into a calmer writing view with the extra metadata tucked away, so the document is the focus.",
+          "Markdown files now open into a cleaner Notion-style editor, with headings, lists, quotes, and code blocks shown directly in the writing view.",
       },
       {
         type: "improved",
-        title: "Document-Style Editing",
+        title: "Autosave for File Renames",
         description:
-          "Headings, lists, quotes, and code blocks now feel more like a document editor while still saving back to Markdown.",
-      },
-      {
-        type: "fixed",
-        title: "Safer File Saves",
-        description:
-          "Renaming a file while editing its contents now saves together, reducing the chance of partial updates.",
-      },
-      {
-        type: "fixed",
-        title: "Full Documents Load",
-        description:
-          "Long Markdown files can now load completely in Files instead of stopping at the first chunk.",
-      },
-    ],
-  },
-  {
-    title: "Highlights from 0.33",
-    features: [
-      {
-        type: "new",
-        title: "Memories Browser",
-        description:
-          "Use Memories in the sidebar to browse subjects, filter the list, and jump into details when you need more context.",
-      },
-      {
-        type: "new",
-        title: "Dedicated File Browser",
-        description:
-          "Files have their own workspace for browsing documents, attachments, images, and bookmarks across agents.",
-      },
-      {
-        type: "improved",
-        title: "Easier Desktop Navigation",
-        description:
-          "The desktop layout keeps chat, files, dashboard, and settings within reach with a clearer sidebar and calmer spacing.",
+          "Renaming a file while editing its contents now autosaves together, so file titles and document changes stay in sync.",
       },
     ],
   },

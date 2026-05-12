@@ -15,7 +15,8 @@
     "solidjs-patterns": {
       "source": "omniaura/skills",
       "sourceType": "github",
-      "computedHash": "24761016bfa06a3cfbb541eac267a01e3a821e5444c72d7adace72339f5f86dd"
+      "skillPath": "solidjs-patterns/SKILL.md",
+      "computedHash": "b523a188beb2b0dc1cb9de76dd9f4cf01b210584040e171e7d45a53785682953"
     }
   }
 }
