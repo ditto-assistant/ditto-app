@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
+  AlertTriangle,
   AudioLines,
   Bot,
   Camera,
@@ -79,7 +80,6 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
 import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
-import { getBundledLLMModelDetails } from "@/lib/default-model"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
@@ -133,6 +133,8 @@ type UploadFailure = {
   label: string
   message: string
 }
+
+type ModelButtonState = "loading" | "error" | "ready"
 
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
 
@@ -299,17 +301,39 @@ export default function SendMessage(props: SendMessageProps) {
   const preferences = useModelPreferences()
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
-  const currentModelName = () => preferences.preferences?.mainModel
+  const currentModelName = () => {
+    if (preferences.isLoading || preferences.isError) return undefined
+    return preferences.preferences?.mainModel
+  }
   const currentModelQuery = useLLMModelDetails(
     () => currentModelName() as Model | undefined
   )
-  const currentModelDetails = createMemo(
-    () =>
-      currentModelQuery.data ?? getBundledLLMModelDetails(currentModelName())
-  )
-  const currentModelLabel = createMemo(
-    () => currentModelDetails()?.displayName ?? currentModelName() ?? "Model"
-  )
+  const currentModelDetails = createMemo(() => currentModelQuery.data)
+  const currentModelButtonState = createMemo<ModelButtonState>(() => {
+    if (preferences.isLoading) return "loading"
+    if (preferences.isError || !currentModelName()) return "error"
+    if (currentModelQuery.isError) return "error"
+    if (!currentModelDetails()) return "loading"
+    return "ready"
+  })
+  const currentModelLabel = createMemo(() => {
+    const state = currentModelButtonState()
+    if (state === "loading") return "Loading model"
+    if (state === "error") return "Model failed to load"
+    return currentModelDetails()?.displayName ?? "Model"
+  })
+  const currentModelAriaLabel = createMemo(() => {
+    const state = currentModelButtonState()
+    if (state === "loading") return "Loading selected model"
+    if (state === "error") return "Selected model failed to load"
+    return `Switch model: ${currentModelLabel()}`
+  })
+  const currentModelTooltip = createMemo(() => {
+    const state = currentModelButtonState()
+    if (state === "loading") return "Loading selected model"
+    if (state === "error") return "Model failed to load. Click to choose one"
+    return "Switch model"
+  })
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
   const { isMobile, isTablet, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
@@ -1686,24 +1710,50 @@ export default function SendMessage(props: SendMessageProps) {
                             setIsModelSwitchOpen(true)
                           }}
                           disabled={isUploading()}
-                          aria-label={`Switch model: ${currentModelLabel()}`}
-                          class="h-10 max-w-[14rem] rounded-full bg-card px-3 ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          aria-label={currentModelAriaLabel()}
+                          class={cn(
+                            "h-10 max-w-[14rem] rounded-full bg-card px-3 ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
+                            currentModelButtonState() === "loading" &&
+                              "text-muted-foreground",
+                            currentModelButtonState() === "error" &&
+                              "text-destructive ring-destructive/40 hover:ring-destructive/70"
+                          )}
                           onPointerDown={vibrateLight}
                         >
-                          {getModelIcon(
-                            currentModelLabel(),
-                            currentModelDetails()?.provider as
-                              | Vendor
-                              | undefined,
-                            "h-5 w-5"
-                          ) ?? <Bot class="h-5 w-5" />}
+                          <Switch>
+                            <Match
+                              when={currentModelButtonState() === "loading"}
+                            >
+                              <Loader2
+                                class="h-5 w-5 animate-spin"
+                                aria-hidden="true"
+                              />
+                            </Match>
+                            <Match when={currentModelButtonState() === "error"}>
+                              <AlertTriangle
+                                class="h-5 w-5"
+                                aria-hidden="true"
+                              />
+                            </Match>
+                            <Match when={currentModelButtonState() === "ready"}>
+                              {getModelIcon(
+                                currentModelLabel(),
+                                currentModelDetails()?.provider as
+                                  | Vendor
+                                  | undefined,
+                                "h-5 w-5"
+                              ) ?? <Bot class="h-5 w-5" />}
+                            </Match>
+                          </Switch>
                           <span class="min-w-0 truncate">
                             {currentModelLabel()}
                           </span>
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Switch model"}
+                        {isUploading()
+                          ? "Uploading files..."
+                          : currentModelTooltip()}
                       </TooltipContent>
                     </Tooltip>
                   </div>
