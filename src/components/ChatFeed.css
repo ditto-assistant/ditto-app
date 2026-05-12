@@ -217,6 +217,10 @@
 }
 
 @media (max-width: 767px) {
+  .main-surface-shell[data-main-surface="files"] {
+    background: var(--background);
+  }
+
   .main-surface-header {
     min-height: auto;
     flex-direction: column;
@@ -224,8 +228,76 @@
     padding: 12px 14px;
   }
 
+  .main-surface-header-files {
+    flex-direction: row;
+    align-items: center;
+    min-height: 48px;
+    padding: 8px 14px;
+  }
+
+  .main-surface-header-files .main-surface-title {
+    flex: 0 1 auto;
+  }
+
+  .artifact-browser-layout {
+    flex-direction: column;
+  }
+
+  .artifact-workspace-rail {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 8px;
+    scrollbar-width: none;
+  }
+
+  .artifact-workspace-rail::-webkit-scrollbar {
+    display: none;
+  }
+
   .main-surface-workspace-column {
-    min-width: 10rem;
+    min-width: max-content;
+    flex-direction: row;
+    gap: 6px;
+  }
+
+  .main-surface-workspace-column button {
+    width: auto;
+    min-width: max-content;
+    height: 40px;
+    padding-inline: 12px;
+  }
+
+  .artifact-file-column > .space-y-3 {
+    padding: 12px;
+  }
+
+  .artifact-file-column > .space-y-3 > .flex:first-child {
+    align-items: center;
+  }
+
+  .artifact-file-column > .space-y-3 > .flex:first-child p {
+    font-size: 1rem;
+  }
+
+  .artifact-file-column > .space-y-3 > .flex:first-child button {
+    min-height: 40px;
+  }
+
+  .artifact-file-column input {
+    min-height: 44px;
+  }
+
+  .artifact-file-column .flex.flex-wrap.gap-1\.5 {
+    gap: 6px;
+  }
+
+  .artifact-file-column .flex.flex-wrap.gap-1\.5 button {
+    min-height: 36px;
+    padding-inline: 12px;
   }
 }
 

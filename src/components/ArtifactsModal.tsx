@@ -2044,13 +2044,13 @@ export const ArtifactsWorkspace: Component<{
         className
       )}
     >
-      <div class="flex min-h-0 flex-1 overflow-hidden">
+      <div class="artifact-browser-layout flex min-h-0 flex-1 overflow-hidden">
         <Show when={props.workspaceColumn}>
-          <div class="w-56 shrink-0 overflow-auto border-r border-border p-2">
+          <div class="artifact-workspace-rail w-56 shrink-0 overflow-auto border-r border-border p-2">
             {props.workspaceColumn}
           </div>
         </Show>
-        <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div class="artifact-file-column flex min-w-0 flex-1 flex-col overflow-hidden">
           <div class="space-y-3 border-b border-border p-3">
             <div class="flex items-center justify-between gap-3">
               <p class="min-w-0 truncate text-base font-serif font-bold text-foreground">
