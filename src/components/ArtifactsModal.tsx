@@ -1105,6 +1105,9 @@ export const ArtifactsWorkspace: Component<{
   agentId?: string | null
   threadTitle?: string
   workspaceColumn?: JSX.Element
+  searchQuery?: string
+  onSearchQueryChange?: (value: string) => void
+  hideSearchInput?: boolean
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
   const { user: authUser } = useAuth()
@@ -1169,8 +1172,13 @@ export const ArtifactsWorkspace: Component<{
   const [searchQueries, setSearchQueries] = createSignal<
     Record<string, string>
   >({})
-  const searchQuery = () => searchQueries()[workspaceStateKey()] ?? ""
+  const searchQuery = () =>
+    props.searchQuery ?? searchQueries()[workspaceStateKey()] ?? ""
   const setSearchQuery = (value: string) => {
+    if (props.onSearchQueryChange) {
+      props.onSearchQueryChange(value)
+      return
+    }
     const key = workspaceStateKey()
     setSearchQueries((current) =>
       current[key] === value ? current : { ...current, [key]: value }
@@ -2059,37 +2067,39 @@ export const ArtifactsWorkspace: Component<{
               <Button
                 size="sm"
                 onClick={() => setShowCreateForm((open) => !open)}
-                class="h-8 px-2.5"
+                class="h-11 px-3 md:h-8 md:px-2.5"
               >
                 <Plus class="h-4 w-4" />
                 <span>New</span>
               </Button>
             </div>
 
-            <div class="relative">
-              <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground z-10" />
-              <Input
-                value={searchQuery()}
-                onInput={(event) => setSearchQuery(event.currentTarget.value)}
-                placeholder="Search files..."
-                class={cn(
-                  "h-10 pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
-                  "bg-muted border border-border shadow-inner",
-                  "placeholder:text-muted-foreground/70",
-                  "focus:outline-none focus:border-construction-gold focus:ring-0",
-                  "transition-all"
-                )}
-              />
-            </div>
+            <Show when={!props.hideSearchInput}>
+              <div class="relative">
+                <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground z-10" />
+                <Input
+                  value={searchQuery()}
+                  onInput={(event) => setSearchQuery(event.currentTarget.value)}
+                  placeholder="Search files..."
+                  class={cn(
+                    "h-10 pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
+                    "bg-muted border border-border shadow-inner",
+                    "placeholder:text-muted-foreground/70",
+                    "focus:outline-none focus:border-construction-gold focus:ring-0",
+                    "transition-all"
+                  )}
+                />
+              </div>
+            </Show>
 
-            <div class="flex flex-wrap gap-1.5">
+            <div class="artifact-filter-controls flex flex-wrap gap-1.5">
               <For each={filterOptions}>
                 {(option) => (
                   <button
                     type="button"
                     onClick={() => setFilter(option.id)}
                     class={cn(
-                      "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                      "h-11 min-w-[44px] rounded-md border px-3 py-1 text-xs font-medium transition-colors md:h-auto md:min-w-0 md:px-2.5",
                       filter() === option.id
                         ? "bg-accent text-foreground border-construction-gold/50 shadow-sm"
                         : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"

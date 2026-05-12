@@ -20,7 +20,9 @@ import {
   Folder,
   FolderOpen,
   Loader2,
+  Search,
   Settings,
+  X,
 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
@@ -53,6 +55,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { DITTO_AVATAR } from "@/constants"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -424,6 +427,7 @@ const FilesSurface: Component<{
   const [selectedWorkspaceId, setSelectedWorkspaceId] = createSignal<
     string | null
   >(props.initialWorkspaceId)
+  const [searchQuery, setSearchQuery] = createSignal("")
 
   const workspaceName = (threadId: string | null) => {
     if (!threadId) return "Main Agent"
@@ -448,6 +452,26 @@ const FilesSurface: Component<{
             </h1>
           </div>
         </div>
+        <div class="main-surface-files-search">
+          <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={searchQuery()}
+            onInput={(event) => setSearchQuery(event.currentTarget.value)}
+            placeholder="Search files..."
+            aria-label="Search files"
+            class="h-9 rounded-md border-border bg-muted/35 pl-9 pr-9 text-sm font-medium text-foreground shadow-inner placeholder:text-muted-foreground/70 focus:border-construction-gold focus:ring-0"
+          />
+          <Show when={searchQuery().trim()}>
+            <button
+              type="button"
+              class="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear files search"
+            >
+              <X class="h-3.5 w-3.5" />
+            </button>
+          </Show>
+        </div>
       </div>
       <div class="main-surface-body">
         <ArtifactsWorkspace
@@ -455,6 +479,9 @@ const FilesSurface: Component<{
           variant="workspace"
           agentId={selectedWorkspaceId()}
           threadTitle={workspaceName(selectedWorkspaceId())}
+          searchQuery={searchQuery()}
+          onSearchQueryChange={setSearchQuery}
+          hideSearchInput
           workspaceColumn={
             <WorkspaceColumn
               sessions={props.sessions}
@@ -480,6 +507,7 @@ const WorkspaceColumn: Component<{
     role="tablist"
     aria-label="File workspaces"
   >
+    <div class="main-surface-workspace-heading">Workspaces</div>
     <WorkspaceButton
       label="All conversations"
       selected={props.selectedWorkspaceId === null}
@@ -508,9 +536,9 @@ const WorkspaceButton: Component<{
     aria-selected={props.selected}
     onClick={props.onClick}
     class={cn(
-      "flex h-9 w-full min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-sm font-medium transition-colors",
+      "flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-transparent px-2 text-left text-[0.8125rem] font-medium transition-colors",
       props.selected
-        ? "bg-accent text-foreground shadow-sm"
+        ? "border-border bg-accent text-foreground shadow-sm"
         : "text-muted-foreground hover:bg-muted/45 hover:text-foreground"
     )}
   >
