@@ -21,6 +21,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
   type AgentArtifactListResult,
+  type AgentArtifactReadResult,
   AgentArtifactReadResultSchema,
 } from "@/api/agentArtifacts"
 
@@ -156,7 +157,7 @@ export function useAgentArtifactRead(
     url: () =>
       `/api/v5/agents/${encodeURIComponent(
         normalizedAgentId(agentId())
-      )}/artifacts/${encodeURIComponent(artifactId() ?? "")}?startLine=1&endLine=400`,
+      )}/artifacts/${encodeURIComponent(artifactId() ?? "")}`,
     schema: AgentArtifactReadResultSchema,
     enabled: () => enabled() && !!artifactId(),
     staleTime: 15 * 1000,
@@ -188,6 +189,24 @@ export function useUpdateAgentArtifactContent() {
     mutationFn: (input: UpdateAgentArtifactContentInput) =>
       updateAgentArtifactContent(input),
     onSuccess: (artifact, input) => {
+      if (input.silent) {
+        queryClient.setQueryData<AgentArtifactReadResult>(
+          agentArtifactKeys.detail(artifact.agentId, artifact.id),
+          (current) =>
+            current
+              ? {
+                  ...current,
+                  artifact: { ...current.artifact, ...artifact },
+                  content: input.content,
+                  revision: artifact.revision,
+                  totalBytes: artifact.sizeBytes,
+                  totalLines: artifact.totalLines,
+                }
+              : current
+        )
+        return
+      }
+
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.list(artifact.agentId),
       })
@@ -198,9 +217,11 @@ export function useUpdateAgentArtifactContent() {
         toast.success("Artifact saved")
       }
     },
-    onError: (error) => {
+    onError: (error, input) => {
       console.error("Failed to save artifact:", error)
-      toast.error("Failed to save artifact")
+      if (!input.silent) {
+        toast.error("Failed to save artifact")
+      }
     },
   }))
 }
@@ -211,6 +232,23 @@ export function useRenameAgentArtifact() {
   return createMutation(() => ({
     mutationFn: (input: RenameAgentArtifactInput) => renameAgentArtifact(input),
     onSuccess: (artifact, input) => {
+      if (input.silent) {
+        queryClient.setQueryData<AgentArtifactReadResult>(
+          agentArtifactKeys.detail(artifact.agentId, artifact.id),
+          (current) =>
+            current
+              ? {
+                  ...current,
+                  artifact: { ...current.artifact, ...artifact },
+                  revision: artifact.revision,
+                  totalBytes: artifact.sizeBytes,
+                  totalLines: artifact.totalLines,
+                }
+              : current
+        )
+        return
+      }
+
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.list(artifact.agentId),
       })
@@ -221,9 +259,11 @@ export function useRenameAgentArtifact() {
         toast.success("Artifact renamed")
       }
     },
-    onError: (error) => {
+    onError: (error, input) => {
       console.error("Failed to rename artifact:", error)
-      toast.error("Failed to rename artifact")
+      if (!input.silent) {
+        toast.error("Failed to rename artifact")
+      }
     },
   }))
 }
