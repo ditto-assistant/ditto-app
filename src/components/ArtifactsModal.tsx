@@ -122,6 +122,9 @@ const flatArtifactFilters = new Set<ArtifactFilter>([
   "image_generation",
 ])
 
+const artifactAutosaveDelayMs = 900
+const artifactAutosaveIdleTimeoutMs = 500
+
 const formatTimestamp = (value: string | Date) => {
   if (!value) return "Unknown"
   const date = value instanceof Date ? value : new Date(value)
@@ -153,7 +156,7 @@ const scheduleIdleTask = (callback: () => void) => {
 
   if (idleWindow.requestIdleCallback) {
     const handle = idleWindow.requestIdleCallback(() => callback(), {
-      timeout: 2000,
+      timeout: artifactAutosaveIdleTimeoutMs,
     })
     return () => idleWindow.cancelIdleCallback?.(handle)
   }
@@ -458,6 +461,81 @@ const inlineMarkdownToEditableHtml = (value: string) =>
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/\*([^*]+)\*/g, "<em>$1</em>")
 
+const markdownTaskToEditableHtml = (value: string) => {
+  const task = /^\[( |x|X)\](?:\s+|$)(.*)$/.exec(value)
+  if (!task) return inlineMarkdownToEditableHtml(value)
+
+  const checked = task[1].toLowerCase() === "x"
+  return `<input type="checkbox" data-markdown-task="true" contenteditable="false" aria-label="Toggle task" ${
+    checked ? "checked" : ""
+  }> ${inlineMarkdownToEditableHtml(task[2])}`
+}
+
+const splitMarkdownTableRow = (line: string) => {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "")
+  const cells: string[] = []
+  let cell = ""
+  let escaped = false
+
+  for (const character of trimmed) {
+    if (escaped) {
+      cell += character
+      escaped = false
+      continue
+    }
+
+    if (character === "\\") {
+      escaped = true
+      continue
+    }
+
+    if (character === "|") {
+      cells.push(cell.trim())
+      cell = ""
+      continue
+    }
+
+    cell += character
+  }
+
+  cells.push(cell.trim())
+  return cells
+}
+
+const isMarkdownTableSeparator = (line: string) => {
+  const cells = splitMarkdownTableRow(line)
+  return (
+    cells.length > 1 && cells.every((cell) => /^:?-{3,}:?$/.test(cell.trim()))
+  )
+}
+
+const isMarkdownTableStart = (lines: string[], index: number) =>
+  index + 1 < lines.length &&
+  lines[index].includes("|") &&
+  isMarkdownTableSeparator(lines[index + 1])
+
+const markdownTableToEditableHtml = (rows: string[]) => {
+  const headerCells = splitMarkdownTableRow(rows[0])
+  const bodyRows = rows.slice(2).map(splitMarkdownTableRow)
+  const header = headerCells
+    .map(
+      (cell) =>
+        `<th class="markdown-table-header">${inlineMarkdownToEditableHtml(cell)}</th>`
+    )
+    .join("")
+  const body = bodyRows
+    .map((row) => {
+      const cells = headerCells.map(
+        (_, index) =>
+          `<td class="markdown-table-cell">${inlineMarkdownToEditableHtml(row[index] ?? "")}</td>`
+      )
+      return `<tr class="markdown-table-row">${cells.join("")}</tr>`
+    })
+    .join("")
+
+  return `<div class="table-wrapper"><table class="markdown-table"><thead class="markdown-table-head"><tr class="markdown-table-row">${header}</tr></thead><tbody class="markdown-table-body">${body}</tbody></table></div>`
+}
+
 const markdownToEditableHtml = (markdown: string) => {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n")
   const html: string[] = []
@@ -477,6 +555,18 @@ const markdownToEditableHtml = (markdown: string) => {
       continue
     }
 
+    if (isMarkdownTableStart(lines, index)) {
+      const tableRows = [line, lines[index + 1]]
+      index += 2
+      while (index < lines.length && lines[index].includes("|")) {
+        tableRows.push(lines[index])
+        index += 1
+      }
+      index -= 1
+      html.push(markdownTableToEditableHtml(tableRows))
+      continue
+    }
+
     const heading = /^(#{1,6})\s+(.+)$/.exec(line)
     if (heading) {
       const level = heading[1].length
@@ -490,7 +580,7 @@ const markdownToEditableHtml = (markdown: string) => {
       html.push("<ul>")
       while (index < lines.length && /^[-*]\s+/.test(lines[index])) {
         html.push(
-          `<li>${inlineMarkdownToEditableHtml(lines[index].replace(/^[-*]\s+/, ""))}</li>`
+          `<li>${markdownTaskToEditableHtml(lines[index].replace(/^[-*]\s+/, ""))}</li>`
         )
         index += 1
       }
@@ -546,6 +636,7 @@ const markdownTextFromNode = (node: Node): string => {
   if (tagName === "strong" || tagName === "b") return `**${childText}**`
   if (tagName === "em" || tagName === "i") return `*${childText}*`
   if (tagName === "code") return `\`${childText}\``
+  if (tagName === "input") return ""
   if (tagName === "br") return "\n"
   return childText
 }
@@ -626,37 +717,79 @@ const editableElementToMarkdown = (root: HTMLElement) => {
 
   for (const child of Array.from(root.children)) {
     const tagName = child.tagName.toLowerCase()
-    if (/^h[1-6]$/.test(tagName)) {
-      const level = Math.min(Number(tagName.slice(1)), 6)
+    const tableElement =
+      tagName === "div" &&
+      child.classList.contains("table-wrapper") &&
+      child.querySelector("table")
+        ? child.querySelector("table")
+        : null
+    const markdownBlock = tableElement ?? child
+    const blockTagName = markdownBlock.tagName.toLowerCase()
+
+    if (/^h[1-6]$/.test(blockTagName)) {
+      const level = Math.min(Number(blockTagName.slice(1)), 6)
       blocks.push(
-        `${"#".repeat(level)} ${markdownTextFromElement(child)}`.trimEnd()
+        `${"#".repeat(level)} ${markdownTextFromElement(markdownBlock)}`.trimEnd()
       )
       continue
     }
 
-    if (tagName === "ul" || tagName === "ol") {
-      const items = Array.from(child.children)
+    if (blockTagName === "ul" || blockTagName === "ol") {
+      const items = Array.from(markdownBlock.children)
         .filter((item) => item.tagName.toLowerCase() === "li")
-        .map((item, index) =>
-          tagName === "ol"
-            ? `${index + 1}. ${markdownTextFromElement(item)}`
-            : `- ${markdownTextFromElement(item)}`
-        )
+        .map((item, index) => {
+          if (blockTagName === "ol") {
+            return `${index + 1}. ${markdownTextFromElement(item)}`
+          }
+
+          const taskInput = item.querySelector<HTMLInputElement>(
+            "input[data-markdown-task]"
+          )
+          if (taskInput) {
+            const marker = taskInput.checked ? "[x]" : "[ ]"
+            return `- ${marker} ${markdownTextFromElement(item)}`.trimEnd()
+          }
+
+          return `- ${markdownTextFromElement(item)}`
+        })
       blocks.push(items.join("\n"))
       continue
     }
 
-    if (tagName === "blockquote") {
-      blocks.push(`> ${markdownTextFromElement(child)}`.trimEnd())
+    if (blockTagName === "blockquote") {
+      blocks.push(`> ${markdownTextFromElement(markdownBlock)}`.trimEnd())
       continue
     }
 
-    if (tagName === "pre") {
-      blocks.push(`\`\`\`\n${textFromElement(child)}\n\`\`\``)
+    if (blockTagName === "pre") {
+      blocks.push(`\`\`\`\n${textFromElement(markdownBlock)}\n\`\`\``)
       continue
     }
 
-    const text = markdownTextFromElement(child)
+    if (blockTagName === "table") {
+      const headerCells = Array.from(
+        markdownBlock.querySelectorAll<HTMLTableCellElement>("thead th")
+      ).map(markdownTextFromElement)
+      const bodyRows = Array.from(
+        markdownBlock.querySelectorAll<HTMLTableRowElement>("tbody tr")
+      ).map((row) =>
+        Array.from(row.querySelectorAll<HTMLTableCellElement>("td")).map(
+          (cell) => markdownTextFromElement(cell).replace(/\|/g, "\\|")
+        )
+      )
+      if (headerCells.length === 0) continue
+
+      const header = `| ${headerCells.map((cell) => cell.replace(/\|/g, "\\|")).join(" | ")} |`
+      const separator = `| ${headerCells.map(() => "---").join(" | ")} |`
+      const rows = bodyRows.map(
+        (row) =>
+          `| ${headerCells.map((_, index) => row[index] ?? "").join(" | ")} |`
+      )
+      blocks.push([header, separator, ...rows].join("\n"))
+      continue
+    }
+
+    const text = markdownTextFromElement(markdownBlock)
     blocks.push(text)
   }
 
@@ -823,6 +956,15 @@ const MarkdownWysiwygEditor: Component<{
           aria-multiline="true"
           spellcheck={true}
           onInput={syncFromEditor}
+          onClick={(event) => {
+            const target = event.target
+            if (
+              target instanceof HTMLInputElement &&
+              target.matches("input[data-markdown-task]")
+            ) {
+              syncFromEditor()
+            }
+          }}
           onBlur={syncFromEditor}
           onKeyDown={(event) => {
             if (applyMarkdownShortcut(event)) return
@@ -840,7 +982,8 @@ const MarkdownWysiwygEditor: Component<{
             "artifact-markdown-preview min-h-[520px] px-5 py-4 text-sm leading-7 outline-none focus-visible:ring-2 focus-visible:ring-ring",
             "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
             "[&>h1]:mb-4 [&>h1]:mt-6 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-3 [&>h2]:mt-6 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-2 [&>h3]:mt-5 [&>h3]:text-base [&>h3]:font-semibold",
-            "[&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-3 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6"
+            "[&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-3 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6",
+            "[&_input[data-markdown-task]]:mr-2 [&_input[data-markdown-task]]:align-middle [&_li:has(input[data-markdown-task])]:list-none"
           )}
         />
       </div>
@@ -1411,7 +1554,10 @@ export const ArtifactsWorkspace: Component<{
     draftContent() !== selectedRead()!.content
 
   const metadataIsDirty = () => {
-    const artifact = selectedArtifact()
+    const read = selectedRead()
+    const selected = selectedArtifact()
+    const artifact =
+      read && read.artifact.id === selected?.id ? read.artifact : selected
     if (!artifact) return false
     return (
       draftTitle().trim() !== artifact.title ||
@@ -1486,14 +1632,14 @@ export const ArtifactsWorkspace: Component<{
     const artifact = selectedArtifact()
     const read = selectedRead()
     const signature = currentDraftSignature()
-    if (!artifact || !read || isSaving() || !isDirty()) return
-    if (contentIsDirty() && read.truncated) {
+    if (!artifact || isSaving() || !isDirty()) return
+    if (contentIsDirty() && read?.truncated) {
       toast.error("Cannot save a truncated artifact window")
       return
     }
 
     try {
-      let nextRevision = read.revision
+      let nextRevision = read?.revision ?? artifact.revision
       const nextPath = draftPath().trim()
       const nextTitle = titleFromPath(nextPath, draftTitle())
       const shouldSaveContent = contentIsDirty()
@@ -1550,7 +1696,7 @@ export const ArtifactsWorkspace: Component<{
       cancelIdleSave = scheduleIdleTask(() => {
         void handleSave({ auto: true })
       })
-    }, 3000)
+    }, artifactAutosaveDelayMs)
 
     onCleanup(() => {
       window.clearTimeout(timeout)
@@ -1938,7 +2084,9 @@ export const ArtifactsWorkspace: Component<{
                                 onBlur={() => setEditingArtifactPath(false)}
                                 onKeyDown={(event) => {
                                   if (event.key === "Enter") {
+                                    event.preventDefault()
                                     event.currentTarget.blur()
+                                    void handleSave({ auto: true })
                                   } else if (event.key === "Escape") {
                                     setDraftPath(artifact.path)
                                     setDraftTitle(titleFromPath(artifact.path))
@@ -2149,7 +2297,13 @@ export const ArtifactsWorkspace: Component<{
                   </Show>
                 </div>
 
-                <Show when={shouldShowDocumentChrome(artifact) && isDirty()}>
+                <Show
+                  when={
+                    shouldShowDocumentChrome(artifact) &&
+                    isDirty() &&
+                    !isSaving()
+                  }
+                >
                   <p
                     class={cn(
                       "mt-2 text-xs text-primary",
