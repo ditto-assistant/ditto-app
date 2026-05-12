@@ -95,7 +95,7 @@ export interface UpdateAgentArtifactContentInput {
   content: string
   path?: string
   title?: string
-  baseRevision: number
+  baseRevision?: number
   silent?: boolean
 }
 
@@ -104,7 +104,7 @@ export interface RenameAgentArtifactInput {
   artifactId: string
   path: string
   title?: string
-  baseRevision: number
+  baseRevision?: number
   silent?: boolean
 }
 
@@ -178,7 +178,9 @@ export function updateAgentArtifactContent(
         content: input.content,
         ...(input.path ? { path: input.path } : {}),
         title: input.title ?? "",
-        baseRevision: input.baseRevision,
+        ...(input.baseRevision !== undefined
+          ? { baseRevision: input.baseRevision }
+          : {}),
       },
     }
   )
@@ -193,7 +195,9 @@ export function renameAgentArtifact(input: RenameAgentArtifactInput) {
       body: {
         path: input.path,
         title: input.title ?? "",
-        baseRevision: input.baseRevision,
+        ...(input.baseRevision !== undefined
+          ? { baseRevision: input.baseRevision }
+          : {}),
       },
     }
   )

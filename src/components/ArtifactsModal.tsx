@@ -1639,22 +1639,19 @@ export const ArtifactsWorkspace: Component<{
     }
 
     try {
-      let nextRevision = read?.revision ?? artifact.revision
       const nextPath = draftPath().trim()
       const nextTitle = titleFromPath(nextPath, draftTitle())
       const shouldSaveContent = contentIsDirty()
       const shouldSaveMetadata = metadataIsDirty()
       if (shouldSaveContent) {
-        const updated = await updateContent.mutateAsync({
+        await updateContent.mutateAsync({
           agentId: agentId(),
           artifactId: artifact.id,
           content: draftContent(),
           path: shouldSaveMetadata ? nextPath : undefined,
           title: nextTitle,
-          baseRevision: nextRevision,
           silent: options?.auto,
         })
-        nextRevision = updated.revision
       }
 
       if (shouldSaveMetadata && !shouldSaveContent) {
@@ -1663,7 +1660,6 @@ export const ArtifactsWorkspace: Component<{
           artifactId: artifact.id,
           path: nextPath,
           title: nextTitle,
-          baseRevision: nextRevision,
           silent: options?.auto,
         })
       }

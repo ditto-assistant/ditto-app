@@ -217,9 +217,11 @@ export function useUpdateAgentArtifactContent() {
         toast.success("Artifact saved")
       }
     },
-    onError: (error) => {
+    onError: (error, input) => {
       console.error("Failed to save artifact:", error)
-      toast.error("Failed to save artifact")
+      if (!input.silent) {
+        toast.error("Failed to save artifact")
+      }
     },
   }))
 }
@@ -257,9 +259,11 @@ export function useRenameAgentArtifact() {
         toast.success("Artifact renamed")
       }
     },
-    onError: (error) => {
+    onError: (error, input) => {
       console.error("Failed to rename artifact:", error)
-      toast.error("Failed to rename artifact")
+      if (!input.silent) {
+        toast.error("Failed to rename artifact")
+      }
     },
   }))
 }
