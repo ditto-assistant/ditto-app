@@ -19,10 +19,12 @@ import {
   Pause,
   Play,
   Plus,
+  Redo2,
   RefreshCw,
   Search,
   SplitSquareHorizontal,
   Trash2,
+  Undo2,
   Volume2,
   X,
 } from "lucide-solid"
@@ -81,6 +83,17 @@ import {
   filenameWithExtension,
   markdownToPdfBlob,
 } from "@/lib/artifactDownloads"
+import {
+  type ArtifactEditHistory,
+  type ArtifactEditSnapshot,
+  canRedoArtifactEdit,
+  canUndoArtifactEdit,
+  clearArtifactEditRedo,
+  createArtifactEditHistory,
+  pushArtifactEditSnapshot,
+  redoArtifactEdit,
+  undoArtifactEdit,
+} from "@/lib/artifactEditHistory"
 import {
   type ArtifactWorkspaceFilter as ArtifactFilter,
   type ArtifactWorkspaceState,
@@ -455,11 +468,42 @@ const escapeEditableHtml = (value: string) =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;")
 
-const inlineMarkdownToEditableHtml = (value: string) =>
-  escapeEditableHtml(value)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+const underlineOpenTag = "<" + "u>"
+const underlineCloseTag = "<" + "/u>"
+const inlineCaretBoundaryText = "\u200b"
+
+const inlineMarkdownToEditableHtml = (value: string) => {
+  const protectedHtml: string[] = []
+  const protect = (html: string) => {
+    const token = `\uE000${protectedHtml.length}\uE001`
+    protectedHtml.push(html)
+    return token
+  }
+
+  const html = escapeEditableHtml(value)
+    .replace(/`([^`\n]+)`/g, (_, text: string) =>
+      protect(`<code>${text}</code>`)
+    )
+    .replace(/&lt;u&gt;([^<\n]+)&lt;\/u&gt;/gi, (_, text: string) =>
+      protect(`${underlineOpenTag}${text}${underlineCloseTag}`)
+    )
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+    .replace(/(^|[^_])_([^_\n]+)_/g, "$1<em>$2</em>")
+
+  return protectedHtml.reduce(
+    (nextHtml, replacement, index) =>
+      nextHtml.replace(`\uE000${index}\uE001`, replacement),
+    html
+  )
+}
+
+const trailingInlineMarkdownPattern = new RegExp(
+  "(?:\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|\\*[^*\\n]+\\*|_[^_\\n]+_|`[^`\\n]+`|" +
+    `${underlineOpenTag}[^<\\n]+${underlineCloseTag})$`,
+  "i"
+)
 
 const markdownTaskToEditableHtml = (value: string) => {
   const task = /^\[( |x|X)\](?:\s+|$)(.*)$/.exec(value)
@@ -621,11 +665,16 @@ const markdownToEditableHtml = (markdown: string) => {
 }
 
 const textFromElement = (element: Element) =>
-  (element.textContent ?? "").replace(/\u00a0/g, " ").trimEnd()
+  (element.textContent ?? "")
+    .replace(/\u00a0/g, " ")
+    .replaceAll(inlineCaretBoundaryText, "")
+    .trimEnd()
 
 const markdownTextFromNode = (node: Node): string => {
   if (node.nodeType === Node.TEXT_NODE) {
-    return (node.textContent ?? "").replace(/\u00a0/g, " ")
+    return (node.textContent ?? "")
+      .replace(/\u00a0/g, " ")
+      .replaceAll(inlineCaretBoundaryText, "")
   }
   if (!(node instanceof Element)) return ""
 
@@ -635,6 +684,8 @@ const markdownTextFromNode = (node: Node): string => {
   const tagName = node.tagName.toLowerCase()
   if (tagName === "strong" || tagName === "b") return `**${childText}**`
   if (tagName === "em" || tagName === "i") return `*${childText}*`
+  if (tagName === "u")
+    return `${underlineOpenTag}${childText}${underlineCloseTag}`
   if (tagName === "code") return `\`${childText}\``
   if (tagName === "input") return ""
   if (tagName === "br") return "\n"
@@ -680,7 +731,10 @@ const textBeforeCaretIn = (element: HTMLElement) => {
   const before = range.cloneRange()
   before.selectNodeContents(element)
   before.setEnd(range.startContainer, range.startOffset)
-  return before.toString().replace(/\u00a0/g, " ")
+  return before
+    .toString()
+    .replace(/\u00a0/g, " ")
+    .replaceAll(inlineCaretBoundaryText, "")
 }
 
 const textAfterCaretIn = (element: HTMLElement) => {
@@ -692,7 +746,10 @@ const textAfterCaretIn = (element: HTMLElement) => {
   const after = range.cloneRange()
   after.selectNodeContents(element)
   after.setStart(range.startContainer, range.startOffset)
-  return after.toString().replace(/\u00a0/g, " ")
+  return after
+    .toString()
+    .replace(/\u00a0/g, " ")
+    .replaceAll(inlineCaretBoundaryText, "")
 }
 
 const setCaretAtEnd = (element: HTMLElement) => {
@@ -702,6 +759,20 @@ const setCaretAtEnd = (element: HTMLElement) => {
   const range = document.createRange()
   range.selectNodeContents(element)
   range.collapse(false)
+  selection?.removeAllRanges()
+  selection?.addRange(range)
+}
+
+const setCaretAfterInlineBoundary = (element: HTMLElement) => {
+  if (typeof window === "undefined") return
+  element.focus()
+  const boundary = document.createTextNode(inlineCaretBoundaryText)
+  element.append(boundary)
+
+  const selection = window.getSelection()
+  const range = document.createRange()
+  range.setStart(boundary, inlineCaretBoundaryText.length)
+  range.collapse(true)
   selection?.removeAllRanges()
   selection?.addRange(range)
 }
@@ -800,9 +871,11 @@ const MarkdownWysiwygEditor: Component<{
   content: string
   setContent: (value: string) => void
   onSave: () => void | Promise<void>
+  restoreToken: number
   canEdit: boolean
 }> = (props) => {
   const [renderedMarkdown, setRenderedMarkdown] = createSignal("")
+  let appliedRestoreToken = props.restoreToken
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let editorRef: HTMLDivElement | undefined
 
@@ -886,6 +959,31 @@ const MarkdownWysiwygEditor: Component<{
     return false
   }
 
+  const applyInlineMarkdownShortcut = () => {
+    if (!editorRef) return false
+    const block = getEditableMarkdownBlock(editorRef)
+    if (!block || block.querySelector("input[data-markdown-task]")) return false
+
+    const tagName = block.tagName.toLowerCase()
+    if (tagName === "pre") return false
+
+    const before = textBeforeCaretIn(block)
+    const after = textAfterCaretIn(block)
+    if (after.trim() !== "" || !trailingInlineMarkdownPattern.test(before)) {
+      return false
+    }
+
+    const nextHtml = inlineMarkdownToEditableHtml(
+      markdownTextFromElement(block)
+    )
+    if (block.innerHTML === nextHtml) return false
+
+    block.innerHTML = nextHtml
+    setCaretAfterInlineBoundary(block)
+    syncFromEditor()
+    return true
+  }
+
   const exitStructuredBlock = (event: KeyboardEvent) => {
     if (!editorRef || event.key !== "Enter") return false
     const block = getEditableMarkdownBlock(editorRef)
@@ -928,14 +1026,20 @@ const MarkdownWysiwygEditor: Component<{
   }
 
   createEffect(() => {
-    if (!editorRef || props.content === renderedMarkdown()) return
+    const shouldRestore = props.restoreToken !== appliedRestoreToken
+    if (!editorRef || (props.content === renderedMarkdown() && !shouldRestore))
+      return
     if (typeof document === "undefined") return
-    if (editorHasFocus()) {
+    if (editorHasFocus() && !shouldRestore) {
       setRenderedMarkdown(editableElementToMarkdown(editorRef))
       return
     }
     editorRef.innerHTML = markdownToEditableHtml(props.content)
     setRenderedMarkdown(props.content)
+    appliedRestoreToken = props.restoreToken
+    if (shouldRestore) {
+      setCaretAtEnd(editorRef)
+    }
   })
 
   const syncFromEditor = () => {
@@ -955,7 +1059,10 @@ const MarkdownWysiwygEditor: Component<{
           aria-label="Markdown artifact content"
           aria-multiline="true"
           spellcheck={true}
-          onInput={syncFromEditor}
+          onInput={() => {
+            if (applyInlineMarkdownShortcut()) return
+            syncFromEditor()
+          }}
           onClick={(event) => {
             const target = event.target
             if (
@@ -1075,6 +1182,9 @@ export const ArtifactsWorkspace: Component<{
   const [draftTitle, setDraftTitle] = createSignal("")
   const [draftPath, setDraftPath] = createSignal("")
   const [draftContent, setDraftContent] = createSignal("")
+  const [editHistory, setEditHistory] =
+    createSignal<ArtifactEditHistory | null>(null)
+  const [editorRestoreToken, setEditorRestoreToken] = createSignal(0)
   const [confirmDeleteId, setConfirmDeleteId] = createSignal<string | null>(
     null
   )
@@ -1103,6 +1213,8 @@ export const ArtifactsWorkspace: Component<{
   let listScrollRef: HTMLDivElement | undefined
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let artifactPathInputRef: HTMLInputElement | undefined
+  let historyCommitTimeout: number | undefined
+  let isApplyingEditHistory = false
 
   const usesTreeView = () => !flatArtifactFilters.has(filter())
   const artifactListFilters = (): AgentArtifactListFilters => {
@@ -1225,6 +1337,124 @@ export const ArtifactsWorkspace: Component<{
     const artifact = selectedArtifact()
     return draftPath() || artifact?.path || artifact?.title || "Untitled"
   }
+
+  const currentEditSnapshot = (): ArtifactEditSnapshot | null => {
+    const artifact = selectedArtifact()
+    if (!artifact?.editable) return null
+    return {
+      artifactId: artifact.id,
+      title: draftTitle(),
+      path: draftPath(),
+      content: draftContent(),
+    }
+  }
+
+  const resetEditHistory = (snapshot: ArtifactEditSnapshot | null) => {
+    if (typeof window !== "undefined" && historyCommitTimeout !== undefined) {
+      window.clearTimeout(historyCommitTimeout)
+      historyCommitTimeout = undefined
+    }
+    setEditHistory(snapshot ? createArtifactEditHistory(snapshot) : null)
+  }
+
+  const commitEditHistorySnapshot = () => {
+    historyCommitTimeout = undefined
+    const snapshot = currentEditSnapshot()
+    if (!snapshot) return
+    setEditHistory((history) =>
+      history
+        ? pushArtifactEditSnapshot(history, snapshot)
+        : createArtifactEditHistory(snapshot)
+    )
+  }
+
+  const flushEditHistoryCommit = () => {
+    if (typeof window !== "undefined" && historyCommitTimeout !== undefined) {
+      window.clearTimeout(historyCommitTimeout)
+    }
+    commitEditHistorySnapshot()
+  }
+
+  const scheduleEditHistoryCommit = () => {
+    if (
+      isApplyingEditHistory ||
+      typeof window === "undefined" ||
+      !currentEditSnapshot()
+    ) {
+      return
+    }
+    if (historyCommitTimeout !== undefined) {
+      window.clearTimeout(historyCommitTimeout)
+    }
+    historyCommitTimeout = window.setTimeout(
+      commitEditHistorySnapshot,
+      artifactAutosaveDelayMs
+    )
+  }
+
+  const noteDraftEdited = () => {
+    if (isApplyingEditHistory) return
+    setEditHistory((history) =>
+      history ? clearArtifactEditRedo(history) : history
+    )
+    scheduleEditHistoryCommit()
+  }
+
+  const updateDraftContent = (value: string) => {
+    setDraftContent(value)
+    noteDraftEdited()
+  }
+
+  const updateDraftPath = (value: string) => {
+    setDraftPath(value)
+    setDraftTitle(titleFromPath(value))
+    noteDraftEdited()
+  }
+
+  const applyEditSnapshot = (snapshot: ArtifactEditSnapshot) => {
+    isApplyingEditHistory = true
+    setDraftTitle(snapshot.title)
+    setDraftPath(snapshot.path)
+    setDraftContent(snapshot.content)
+    setEditorRestoreToken((token) => token + 1)
+    isApplyingEditHistory = false
+  }
+
+  const canUndoDraft = () =>
+    canUndoArtifactEdit(editHistory(), currentEditSnapshot())
+
+  const canRedoDraft = () => canRedoArtifactEdit(editHistory())
+
+  const undoDraft = () => {
+    const history = editHistory()
+    if (!history) return
+    if (typeof window !== "undefined" && historyCommitTimeout !== undefined) {
+      window.clearTimeout(historyCommitTimeout)
+      historyCommitTimeout = undefined
+    }
+    const nextHistory = undoArtifactEdit(history, currentEditSnapshot())
+    if (nextHistory === history && !canUndoArtifactEdit(history)) return
+    setEditHistory(nextHistory)
+    applyEditSnapshot(nextHistory.current)
+  }
+
+  const redoDraft = () => {
+    const history = editHistory()
+    if (!history || !canRedoArtifactEdit(history)) return
+    if (typeof window !== "undefined" && historyCommitTimeout !== undefined) {
+      window.clearTimeout(historyCommitTimeout)
+      historyCommitTimeout = undefined
+    }
+    const nextHistory = redoArtifactEdit(history)
+    setEditHistory(nextHistory)
+    applyEditSnapshot(nextHistory.current)
+  }
+
+  onCleanup(() => {
+    if (typeof window !== "undefined" && historyCommitTimeout !== undefined) {
+      window.clearTimeout(historyCommitTimeout)
+    }
+  })
 
   const artifactMatchesFilter = (artifact: AgentArtifact) => {
     switch (filter()) {
@@ -1472,6 +1702,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(null)
       setDraftSourceSignature("")
       setLastSavedDraftSignature("")
+      resetEditHistory(null)
       return
     }
 
@@ -1489,6 +1720,12 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(artifact.id)
       setDraftSourceSignature(signature)
       setLastSavedDraftSignature(signature)
+      resetEditHistory({
+        artifactId: artifact.id,
+        title: artifact.title,
+        path: artifact.path,
+        content: "",
+      })
       setViewMode("preview")
       return
     }
@@ -1518,6 +1755,17 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(artifact.id)
       setDraftSourceSignature(nextSourceSignature)
       setLastSavedDraftSignature(nextSourceSignature)
+      if (
+        artifactChanged ||
+        editHistory()?.current.artifactId !== artifact.id
+      ) {
+        resetEditHistory({
+          artifactId: artifact.id,
+          title: read.artifact.title,
+          path: read.artifact.path,
+          content: read.content,
+        })
+      }
       return
     }
 
@@ -1534,6 +1782,12 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(artifact.id)
       setDraftSourceSignature(signature)
       setLastSavedDraftSignature(signature)
+      resetEditHistory({
+        artifactId: artifact.id,
+        title: artifact.title,
+        path: artifact.path,
+        content: "",
+      })
     }
   })
 
@@ -1765,6 +2019,23 @@ export const ArtifactsWorkspace: Component<{
     void viewMemoryBySourcePairID(artifact.sourcePairID)
   }
 
+  const handleEditorHistoryKeyDown: JSX.EventHandlerUnion<
+    HTMLElement,
+    KeyboardEvent
+  > = (event) => {
+    const modifier = event.metaKey || event.ctrlKey
+    if (!modifier || event.altKey || !selectedArtifact()?.editable) return
+
+    const key = event.key.toLowerCase()
+    const shouldUndo = key === "z" && !event.shiftKey
+    const shouldRedo = (key === "z" && event.shiftKey) || key === "y"
+    if (!shouldUndo && !shouldRedo) return
+
+    event.preventDefault()
+    if (shouldUndo) undoDraft()
+    else redoDraft()
+  }
+
   const browserPane = (className = "") => (
     <aside
       class={cn(
@@ -1951,6 +2222,7 @@ export const ArtifactsWorkspace: Component<{
         "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
         className
       )}
+      onKeyDown={handleEditorHistoryKeyDown}
     >
       <Show
         keyed
@@ -2079,14 +2351,13 @@ export const ArtifactsWorkspace: Component<{
                                   ref={artifactPathInputRef}
                                   value={draftPath()}
                                   onInput={(event) => {
-                                    const nextPath = event.currentTarget.value
-                                    setDraftPath(nextPath)
-                                    setDraftTitle(titleFromPath(nextPath))
+                                    updateDraftPath(event.currentTarget.value)
                                   }}
                                   onBlur={() => setEditingArtifactPath(false)}
                                   onKeyDown={(event) => {
                                     if (event.key === "Enter") {
                                       event.preventDefault()
+                                      flushEditHistoryCommit()
                                       event.currentTarget.blur()
                                       void handleSave({ auto: true })
                                     } else if (event.key === "Escape") {
@@ -2221,6 +2492,22 @@ export const ArtifactsWorkspace: Component<{
                     }
                   >
                     <div class="relative flex items-center gap-1 rounded-md border border-border bg-muted/20 p-1">
+                      <Show when={!isReaderMode() && artifact.editable}>
+                        <ArtifactHeaderAction
+                          label="Undo (Cmd/Ctrl+Z)"
+                          onClick={undoDraft}
+                          disabled={!canUndoDraft()}
+                        >
+                          <Undo2 class="h-4 w-4" />
+                        </ArtifactHeaderAction>
+                        <ArtifactHeaderAction
+                          label="Redo (Cmd/Ctrl+Shift+Z or Cmd/Ctrl+Y)"
+                          onClick={redoDraft}
+                          disabled={!canRedoDraft()}
+                        >
+                          <Redo2 class="h-4 w-4" />
+                        </ArtifactHeaderAction>
+                      </Show>
                       <Show when={canCopyArtifactValue(artifact)}>
                         <ArtifactHeaderAction
                           label="Copy markdown"
@@ -2349,8 +2636,9 @@ export const ArtifactsWorkspace: Component<{
                   }
                   content={draftContent()}
                   attachment={selectedRead()?.attachment}
-                  setContent={setDraftContent}
+                  setContent={updateDraftContent}
                   onSave={handleSave}
+                  editorRestoreToken={editorRestoreToken()}
                   canEdit={
                     artifact.editable &&
                     !selectedIsTruncated() &&
@@ -2923,6 +3211,7 @@ const ArtifactBody: Component<{
   setContent: (value: string) => void
   onSave: () => void | Promise<void>
   canEdit: boolean
+  editorRestoreToken: number
   twoPane: boolean
   readerMode?: boolean
 }> = (props) => {
@@ -3015,6 +3304,7 @@ const ArtifactBody: Component<{
             content={props.content}
             setContent={props.setContent}
             onSave={props.onSave}
+            restoreToken={props.editorRestoreToken}
             canEdit={props.canEdit}
           />
         </Show>

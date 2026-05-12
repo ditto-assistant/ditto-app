@@ -193,13 +193,22 @@
 }
 
 .main-surface-header-files {
-  align-items: flex-start;
+  min-height: 48px;
+  align-items: center;
+  padding: 8px 16px;
+  gap: 12px;
+}
+
+.main-surface-header-files .main-surface-title {
+  flex: 0 1 18rem;
 }
 
 .main-surface-workspaces {
   display: flex;
+  flex: 1 1 auto;
   min-width: 0;
-  max-width: min(62vw, 56rem);
+  max-width: none;
+  justify-content: flex-end;
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 2px;
@@ -222,6 +231,7 @@
 
   .main-surface-workspaces {
     max-width: 100%;
+    justify-content: flex-start;
   }
 }
 

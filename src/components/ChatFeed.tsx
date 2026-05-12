@@ -439,13 +439,13 @@ const FilesSurface: Component<{
       data-main-surface="files"
     >
       <div class="main-surface-header main-surface-header-files">
-        <div class="flex items-center gap-3 min-w-0">
-          <Briefcase class="h-5 w-5 text-primary" />
+        <div class="main-surface-title flex items-center gap-2.5 min-w-0">
+          <Briefcase class="h-4 w-4 shrink-0 text-primary" />
           <div class="min-w-0">
             <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
               Files
             </p>
-            <h1 class="truncate font-serif text-xl font-bold text-foreground">
+            <h1 class="truncate font-serif text-lg font-bold leading-tight text-foreground">
               Workspaces
             </h1>
           </div>
