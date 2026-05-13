@@ -33,6 +33,7 @@ const HERMES_BRAND: ConnectBrand = {
     `Are you sure you want to revoke "${keyName}"? Hermes will lose access to your Ditto memories immediately.`,
   installCli: INSTALL_CLI,
   installPrompt: INSTALL_PROMPT,
+  showMcpEndpoint: false,
   links: [
     {
       href: "https://github.com/ditto-assistant/ditto-hermes",
