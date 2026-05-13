@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "0.33.3",
+  "version": "0.34.0",
   "private": true,
   "type": "module",
   "module": "src/index.jsx",
