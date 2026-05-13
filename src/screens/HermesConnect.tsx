@@ -29,8 +29,8 @@ const HERMES_BRAND: ConnectBrand = {
     </>
   ),
   defaultKeyName: "Hermes",
-  revokeMessage:
-    "Are you sure you want to revoke this API key? Hermes will lose access to your Ditto memories immediately.",
+  revokeMessage: (keyName) =>
+    `Are you sure you want to revoke "${keyName}"? Hermes will lose access to your Ditto memories immediately.`,
   installCli: INSTALL_CLI,
   installPrompt: INSTALL_PROMPT,
   links: [

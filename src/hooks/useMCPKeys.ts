@@ -9,6 +9,15 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
+export interface RevokeMCPKeyInput {
+  id: number
+  name?: string
+}
+
+export function getMCPKeyDisplayName(name?: string): string {
+  return name?.trim() || "Unnamed key"
+}
+
 export function useMCPKeysList() {
   return useDittoQuery({
     queryKey: "mcpKeys",
@@ -45,20 +54,21 @@ export function useRevokeMCPKey() {
   const queryClient = useQueryClient()
 
   return useMutation(() => ({
-    mutationFn: async (keyId: number) => {
+    mutationFn: async ({ id }: RevokeMCPKeyInput) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await revokeMCPKey(keyId)
+      const result = await revokeMCPKey(id)
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to revoke API key")
       }
       return result.ok
     },
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ["mcpKeys"] })
-      toast.success("API key revoked")
+      toast.success(`${getMCPKeyDisplayName(variables.name)} revoked`)
     },
-    onError: (error: Error) => {
-      toast.error(error.message || "Failed to revoke API key")
+    onError: (error: Error, variables) => {
+      const keyName = getMCPKeyDisplayName(variables.name)
+      toast.error(error.message || `Failed to revoke ${keyName}`)
     },
   }))
 }

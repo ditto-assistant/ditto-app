@@ -20,6 +20,7 @@ import { DITTO_AVATAR } from "@/constants"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
+  getMCPKeyDisplayName,
   useCreateMCPKey,
   useMCPKeysList,
   useRevokeMCPKey,
@@ -53,7 +54,7 @@ export type ConnectBrand = {
   /** Default name for new keys when the user leaves the input blank. */
   defaultKeyName: string
   /** Revoke confirmation body — name the platform that loses access. */
-  revokeMessage: string
+  revokeMessage: (keyName: string) => string
   /** Command shown under the "CLI" tab. Multi-line strings render verbatim. */
   installCli: string
   /** Prompt shown under the "Prompt" tab — meant to paste back into the agent. */
@@ -72,7 +73,7 @@ function formatDate(date: Date): string {
 
 const KeyRow: Component<{
   keyItem: MCPAPIKeyListItem
-  onRevoke: (id: number) => void
+  onRevoke: (keyItem: MCPAPIKeyListItem) => void
 }> = (props) => (
   <div class="flex items-center justify-between py-3 px-4 rounded-lg border bg-card">
     <div class="flex flex-col gap-1 min-w-0">
@@ -90,7 +91,7 @@ const KeyRow: Component<{
       variant="ghost"
       size="sm"
       class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-      onClick={() => props.onRevoke(props.keyItem.id)}
+      onClick={() => props.onRevoke(props.keyItem)}
       aria-label={`Revoke key ${props.keyItem.name || "Unnamed Key"}`}
     >
       <Trash2 class="h-4 w-4" />
@@ -287,10 +288,11 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
     }
   }
 
-  const handleRevokeKey = (keyId: number) => {
+  const handleRevokeKey = (keyItem: MCPAPIKeyListItem) => {
+    const keyName = getMCPKeyDisplayName(keyItem.name)
     showConfirmationDialog({
       title: "Revoke API Key",
-      content: props.brand.revokeMessage,
+      content: props.brand.revokeMessage(keyName),
       confirmLabel: "Revoke",
       cancelLabel: "Cancel",
       onConfirm: () => {
@@ -298,7 +300,7 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
           action: "revoke",
           context: props.brand.trackContext,
         })
-        revokeKeyMutation.mutate(keyId)
+        revokeKeyMutation.mutate({ id: keyItem.id, name: keyItem.name })
       },
       variant: "destructive",
     })

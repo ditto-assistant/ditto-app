@@ -21,8 +21,8 @@ const OPENCLAW_BRAND: ConnectBrand = {
     </>
   ),
   defaultKeyName: "OpenClaw",
-  revokeMessage:
-    "Are you sure you want to revoke this API key? OpenClaw will lose access to your Ditto memories immediately.",
+  revokeMessage: (keyName) =>
+    `Are you sure you want to revoke "${keyName}"? OpenClaw will lose access to your Ditto memories immediately.`,
   installCli: "openclaw skills install ditto",
   installPrompt: INSTALL_PROMPT,
   links: [
