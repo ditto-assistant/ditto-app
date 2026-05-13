@@ -19,23 +19,6 @@ const sections: Section[] = [
       },
     ],
   },
-  {
-    title: "Major Improvements",
-    features: [
-      {
-        type: "improved",
-        title: "Stable Share Links",
-        description:
-          "Shared file links keep working when you rename a file or move it into another folder.",
-      },
-      {
-        type: "improved",
-        title: "Sharing Controls in Files",
-        description:
-          "Turn public sharing on or off from the globe button, then use the link button when you need to copy the live share URL.",
-      },
-    ],
-  },
 ]
 
 const V0_34_0 = () => (
