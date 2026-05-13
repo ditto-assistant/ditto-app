@@ -1,5 +1,12 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
-import { Check, ClipboardCopy, ExternalLink, Key, Trash2 } from "lucide-solid"
+import {
+  ArrowLeft,
+  Check,
+  ClipboardCopy,
+  ExternalLink,
+  Key,
+  Trash2,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -311,6 +318,23 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
   // standalone page has to be its own scroll container.
   return (
     <main class="flex-1 overflow-y-auto flex justify-center px-4 py-8 sm:py-12 bg-background">
+      <Button
+        as="a"
+        href="/"
+        variant="ghost"
+        size="sm"
+        class="fixed left-3 top-3 z-10 bg-background/80 text-muted-foreground backdrop-blur hover:text-foreground sm:left-4 sm:top-4"
+        onClick={() =>
+          track(props.brand.trackEvent, {
+            action: "navigate",
+            context: "back_to_ditto",
+          })
+        }
+      >
+        <ArrowLeft class="h-4 w-4" />
+        Back to Ditto
+      </Button>
+
       <div class="w-full max-w-lg space-y-6">
         {/* Header */}
         <header class="flex flex-col items-center text-center space-y-3">
