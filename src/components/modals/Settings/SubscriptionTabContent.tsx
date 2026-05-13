@@ -31,7 +31,7 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import { User } from "@/api/getUser"
-import { DittoUsernameForm } from "@/components/DittoUsernameForm"
+import { DittoHandleForm } from "@/components/DittoHandleForm"
 import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import { updateUserName } from "@/api/updateUserName"
 import { ModeToggle } from "@/components/mode-toggle"
@@ -540,20 +540,18 @@ const SubscriptionTabContent: Component = () => {
                     <div class="border-t border-border pt-4">
                       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <p class="text-sm font-medium">Ditto username</p>
+                          <p class="text-sm font-medium">Ditto handle</p>
                           <p class="text-xs text-muted-foreground">
-                            {userData()?.username
-                              ? `@${userData()!.username}`
+                            {userData()?.handle
+                              ? `@${userData()!.handle}`
                               : "Claim a public handle for shared files."}
                           </p>
                         </div>
                       </div>
-                      <DittoUsernameForm
-                        initialUsername={userData()?.username ?? ""}
+                      <DittoHandleForm
+                        initialHandle={userData()?.handle ?? ""}
                         submitLabel={
-                          userData()?.username
-                            ? "Change username"
-                            : "Claim username"
+                          userData()?.handle ? "Change handle" : "Claim handle"
                         }
                         class="max-w-sm"
                       />

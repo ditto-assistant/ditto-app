@@ -246,10 +246,10 @@ export function registerArtifactRoutes() {
           { status: 400 }
         )
       }
-      const username = scenario.user.username?.trim()
-      if (!username) {
+      const handle = scenario.user.username?.trim()
+      if (!handle) {
         return Response.json(
-          { status: 403, message: "username required for public sharing" },
+          { status: 403, message: "handle required for public sharing" },
           { status: 403 }
         )
       }
@@ -265,7 +265,7 @@ export function registerArtifactRoutes() {
         shareId,
         published: true,
         publicUrl: `https://share.heyditto.ai/s/${shareId}`,
-        username,
+        username: handle,
         title: artifact.title || artifact.path,
         contentType: artifact.contentType,
         createdAt: existing?.createdAt || timestamp,

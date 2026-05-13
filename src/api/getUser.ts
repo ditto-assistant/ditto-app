@@ -47,6 +47,7 @@ export const UserSchema = z.object({
   firstName: z.string().optional(),
   lastName: z.string().optional(),
   username: z.string().optional().default(""),
+  handle: z.string().optional().default(""),
   subscriptionStatus: z.enum([
     "free",
     "active",
@@ -69,6 +70,13 @@ export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
 export type User = z.infer<typeof UserSchema>
+
+export function normalizeUserHandle(user: User): User {
+  return {
+    ...user,
+    handle: user.handle?.trim() || user.username?.trim() || "",
+  }
+}
 
 export function getUser(): Promise<Result<User>> {
   return fetchDittoAPI((userId) => `/api/v2/users/${userId}`, UserSchema)

@@ -306,9 +306,9 @@ const getArtifactIdFromPath = (path: string) => {
   return match ? decodeURIComponent(match[1]) : ""
 }
 
-const usernamePattern = /^[a-zA-Z0-9_]{3,20}$/
+const handlePattern = /^[a-zA-Z0-9_]{3,20}$/
 
-const reservedSimulatorUsernames = new Set([
+const reservedSimulatorHandles = new Set([
   "admin",
   "api",
   "ditto",
@@ -595,14 +595,14 @@ const handleSimulatorRequest = (
     }
   }
 
-  const usernameAvailabilityMatch = path.match(
+  const handleAvailabilityMatch = path.match(
     /^\/api\/v4\/username\/([^/]+)\/available$/
   )
-  if (method === "GET" && usernameAvailabilityMatch) {
-    const username = decodeURIComponent(usernameAvailabilityMatch[1]).trim()
-    const normalized = username.toLowerCase()
-    const formatValid = usernamePattern.test(username)
-    const reserved = reservedSimulatorUsernames.has(normalized)
+  if (method === "GET" && handleAvailabilityMatch) {
+    const handle = decodeURIComponent(handleAvailabilityMatch[1]).trim()
+    const normalized = handle.toLowerCase()
+    const formatValid = handlePattern.test(handle)
+    const reserved = reservedSimulatorHandles.has(normalized)
     const taken =
       Boolean(simulatorUser.username) &&
       simulatorUser.username.toLowerCase() === normalized
@@ -610,7 +610,7 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        username,
+        username: handle,
         available: formatValid && !reserved && !taken,
       },
     }
@@ -620,20 +620,20 @@ const handleSimulatorRequest = (
     if (method !== "PUT") return { handled: true, status: 405 }
 
     const body = (options.body ?? {}) as { username?: string }
-    const username = String(body.username ?? "").trim()
-    const normalized = username.toLowerCase()
+    const handle = String(body.username ?? "").trim()
+    const normalized = handle.toLowerCase()
     if (
-      !usernamePattern.test(username) ||
-      reservedSimulatorUsernames.has(normalized)
+      !handlePattern.test(handle) ||
+      reservedSimulatorHandles.has(normalized)
     ) {
       return {
         handled: true,
         status: 400,
-        body: { error: "invalid username" },
+        body: { error: "invalid handle" },
       }
     }
 
-    simulatorUser.username = username
+    simulatorUser.username = handle
     return {
       handled: true,
       status: 200,
@@ -918,7 +918,7 @@ const handleSimulatorRequest = (
         return {
           handled: true,
           status: 403,
-          body: { error: "username required" },
+          body: { error: "handle required" },
         }
       }
 

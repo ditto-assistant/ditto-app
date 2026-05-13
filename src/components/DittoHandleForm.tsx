@@ -1,30 +1,30 @@
 import { Check, Loader2 } from "lucide-solid"
 import { createEffect, createMemo, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import { type UsernameResponse, validateDittoUsername } from "@/api/username"
+import { type HandleResponse, validateDittoHandle } from "@/api/handle"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useSetDittoUsername } from "@/hooks/useUser"
+import { useSetDittoHandle } from "@/hooks/useUser"
 import { getErrorMessage } from "@/types/errors"
 import { cn } from "@/lib/utils"
 
-export const DittoUsernameForm = (props: {
-  initialUsername?: string
+export const DittoHandleForm = (props: {
+  initialHandle?: string
   submitLabel?: string
   class?: string
-  onSaved?: (response: UsernameResponse) => void | Promise<void>
+  onSaved?: (response: HandleResponse) => void | Promise<void>
 }) => {
-  const [draft, setDraft] = createSignal(props.initialUsername ?? "")
-  const setUsername = useSetDittoUsername()
+  const [draft, setDraft] = createSignal(props.initialHandle ?? "")
+  const setHandle = useSetDittoHandle()
 
   createEffect(() => {
-    if (!draft() && props.initialUsername) {
-      setDraft(props.initialUsername)
+    if (!draft() && props.initialHandle) {
+      setDraft(props.initialHandle)
     }
   })
 
-  const validationMessage = createMemo(() => validateDittoUsername(draft()))
-  const canSubmit = () => !validationMessage() && !setUsername.isPending
+  const validationMessage = createMemo(() => validateDittoHandle(draft()))
+  const canSubmit = () => !validationMessage() && !setHandle.isPending
 
   const handleSubmit = async (event: Event) => {
     event.preventDefault()
@@ -34,12 +34,12 @@ export const DittoUsernameForm = (props: {
     }
 
     try {
-      if (draft().trim() === (props.initialUsername ?? "").trim()) {
-        toast.success("Username unchanged")
+      if (draft().trim() === (props.initialHandle ?? "").trim()) {
+        toast.success("Handle unchanged")
         return
       }
-      const response = await setUsername.mutateAsync(draft().trim())
-      toast.success(`@${response.username} claimed`)
+      const response = await setHandle.mutateAsync(draft().trim())
+      toast.success(`@${response.handle} claimed`)
       await props.onSaved?.(response)
     } catch (error) {
       toast.error(getErrorMessage(error))
@@ -60,7 +60,7 @@ export const DittoUsernameForm = (props: {
             autocapitalize="none"
             autocomplete="off"
             spellcheck={false}
-            aria-label="Ditto username"
+            aria-label="Ditto handle"
             placeholder="yourname"
           />
         </div>
@@ -70,11 +70,11 @@ export const DittoUsernameForm = (props: {
       </div>
       <Button type="submit" size="sm" class="w-full" disabled={!canSubmit()}>
         <Show
-          when={setUsername.isPending}
+          when={setHandle.isPending}
           fallback={
             <>
               <Check class="h-4 w-4" />
-              {props.submitLabel ?? "Save username"}
+              {props.submitLabel ?? "Save handle"}
             </>
           }
         >

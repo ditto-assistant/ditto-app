@@ -1,12 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
-import { User, UserSchema } from "@/api/getUser"
+import { normalizeUserHandle, User, UserSchema } from "@/api/getUser"
 import {
-  checkUsernameAvailability,
-  setDittoUsername,
-  type UsernameAvailable,
-  type UsernameResponse,
-} from "@/api/username"
+  checkHandleAvailability,
+  type HandleAvailable,
+  type HandleResponse,
+  setDittoHandle,
+} from "@/api/handle"
 import {
   updateUserPreferences,
   UserPreferencesUpdate,
@@ -23,6 +23,7 @@ export function useUser() {
     queryKey: "user",
     url: (userId) => `/api/v2/users/${userId}`,
     schema: UserSchema,
+    transform: normalizeUserHandle,
     staleTime: 30 * 1000, // 30 seconds - balance changes with every message
     refetchOnWindowFocus: true,
   })
@@ -41,7 +42,10 @@ export function useUserPreferences() {
     onSuccess: (updatedUser) => {
       toast.success("Preferences updated successfully")
       // Directly update user data in cache instead of invalidating
-      queryClient.setQueryData(["user", user()?.uid], updatedUser)
+      queryClient.setQueryData(
+        ["user", user()?.uid],
+        normalizeUserHandle(updatedUser)
+      )
     },
     onError: (error) => {
       if (isPaymentRequiredError(error)) {
@@ -55,17 +59,23 @@ export function useUserPreferences() {
   }))
 }
 
-export function useSetDittoUsername() {
+export function useSetDittoHandle() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
-  return useMutation<UsernameResponse, Error, string>(() => ({
-    mutationFn: setDittoUsername,
+  return useMutation<HandleResponse, Error, string>(() => ({
+    mutationFn: setDittoHandle,
     onSuccess: (response) => {
       const userId = user()?.uid
       if (userId) {
         queryClient.setQueryData<User>(["user", userId], (current) =>
-          current ? { ...current, username: response.username } : current
+          current
+            ? {
+                ...current,
+                username: response.handle,
+                handle: response.handle,
+              }
+            : current
         )
       }
       queryClient.invalidateQueries({ queryKey: ["user"] })
@@ -73,8 +83,8 @@ export function useSetDittoUsername() {
   }))
 }
 
-export function useUsernameAvailability() {
-  return useMutation<UsernameAvailable, Error, string>(() => ({
-    mutationFn: checkUsernameAvailability,
+export function useHandleAvailability() {
+  return useMutation<HandleAvailable, Error, string>(() => ({
+    mutationFn: checkHandleAvailability,
   }))
 }

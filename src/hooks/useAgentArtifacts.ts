@@ -514,6 +514,7 @@ export function useUnpublishAgentArtifactShare() {
           published: false,
           publicUrl: "",
           username: "",
+          handle: "",
           title: "",
           contentType: "",
           createdAt: "",

@@ -27,9 +27,9 @@ export function registerUserRoutes() {
 
   route(
     "GET",
-    "/api/v4/username/:username/available",
+    "/api/v4/username/:handle/available",
     (_req, _url, params, scenario) => {
-      const requested = params.username.toLowerCase()
+      const requested = params.handle.toLowerCase()
       const reserved = new Set([
         "admin",
         "api",
@@ -49,7 +49,7 @@ export function registerUserRoutes() {
       const current = scenario.user.username?.toLowerCase() ?? ""
       return Response.json({
         available: !reserved.has(requested) && requested !== current,
-        username: params.username,
+        username: params.handle,
       })
     }
   )
@@ -59,15 +59,15 @@ export function registerUserRoutes() {
     "/api/v4/users/:user_id/username",
     async (req, _url, _params, scenario) => {
       const body = await req.json().catch(() => ({}))
-      const username = String(body.username ?? "").trim()
-      if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+      const handle = String(body.username ?? "").trim()
+      if (!/^[a-zA-Z0-9_]{3,20}$/.test(handle)) {
         return Response.json(
-          { status: 400, message: "invalid username" },
+          { status: 400, message: "invalid handle" },
           { status: 400 }
         )
       }
-      scenario.user.username = username
-      return Response.json({ username })
+      scenario.user.username = handle
+      return Response.json({ username: handle })
     }
   )
 

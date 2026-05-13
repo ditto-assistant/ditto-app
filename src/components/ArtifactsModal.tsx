@@ -47,7 +47,7 @@ import type {
   AgentArtifact,
   AgentArtifactAttachment,
 } from "@/api/agentArtifacts"
-import { DittoUsernameForm } from "@/components/DittoUsernameForm"
+import { DittoHandleForm } from "@/components/DittoHandleForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
@@ -1322,7 +1322,7 @@ export const ArtifactsWorkspace: Component<{
   const [downloadMenuArtifactId, setDownloadMenuArtifactId] = createSignal<
     string | null
   >(null)
-  const [usernamePromptArtifactId, setUsernamePromptArtifactId] = createSignal<
+  const [handlePromptArtifactId, setHandlePromptArtifactId] = createSignal<
     string | null
   >(null)
   const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
@@ -2304,7 +2304,7 @@ export const ArtifactsWorkspace: Component<{
     scheduleListScrollRestore(scrollTop)
   }
 
-  const currentUsername = () => userQuery.data?.username?.trim() ?? ""
+  const currentHandle = () => userQuery.data?.handle?.trim() ?? ""
   const selectedShare = () => {
     const share = shareQuery.data
     const artifactId = selectedArtifactId()
@@ -2320,14 +2320,14 @@ export const ArtifactsWorkspace: Component<{
 
   const publishArtifact = async (
     artifact: AgentArtifact,
-    options: { skipUsernameCheck?: boolean } = {}
+    options: { skipHandleCheck?: boolean } = {}
   ) => {
     if (!canPublishArtifact(artifact)) {
       toast.error("Public publishing for this file type is not ready yet")
       return
     }
-    if (!options.skipUsernameCheck && !currentUsername()) {
-      setUsernamePromptArtifactId(artifact.id)
+    if (!options.skipHandleCheck && !currentHandle()) {
+      setHandlePromptArtifactId(artifact.id)
       return
     }
 
@@ -2336,7 +2336,7 @@ export const ArtifactsWorkspace: Component<{
         agentId: agentId(),
         artifactId: artifact.id,
       })
-      setUsernamePromptArtifactId(null)
+      setHandlePromptArtifactId(null)
       toast.success("File published")
       track("artifacts", {
         action: "publish",
@@ -2344,7 +2344,7 @@ export const ArtifactsWorkspace: Component<{
       })
     } catch (error) {
       if (hasErrorStatus(error, 403)) {
-        setUsernamePromptArtifactId(artifact.id)
+        setHandlePromptArtifactId(artifact.id)
         return
       }
       console.error("Failed to publish artifact:", error)
@@ -2358,7 +2358,7 @@ export const ArtifactsWorkspace: Component<{
         agentId: agentId(),
         artifactId: artifact.id,
       })
-      setUsernamePromptArtifactId(null)
+      setHandlePromptArtifactId(null)
       toast.success("Public link turned off")
       track("artifacts", {
         action: "unpublish",
@@ -2378,20 +2378,20 @@ export const ArtifactsWorkspace: Component<{
     await publishArtifact(artifact)
   }
 
-  const usernamePromptPopover = (artifact: AgentArtifact) => (
-    <Show when={usernamePromptArtifactId() === artifact.id}>
+  const handlePromptPopover = (artifact: AgentArtifact) => (
+    <Show when={handlePromptArtifactId() === artifact.id}>
       <div class="absolute right-0 top-full z-[90] mt-2 w-80 rounded-md border border-border bg-popover p-3 text-popover-foreground shadow-md">
         <div class="mb-3">
-          <p class="text-sm font-semibold">Claim your Ditto username</p>
+          <p class="text-sm font-semibold">Claim your Ditto handle</p>
           <p class="mt-1 text-xs text-muted-foreground">
             Your public files live under this handle.
           </p>
         </div>
-        <DittoUsernameForm
-          initialUsername={currentUsername()}
+        <DittoHandleForm
+          initialHandle={currentHandle()}
           submitLabel="Claim and publish"
           onSaved={async () => {
-            await publishArtifact(artifact, { skipUsernameCheck: true })
+            await publishArtifact(artifact, { skipHandleCheck: true })
           }}
         />
       </div>
@@ -2996,7 +2996,7 @@ export const ArtifactsWorkspace: Component<{
                             </Button>
                           </Show>
                         </Show>
-                        {usernamePromptPopover(artifact)}
+                        {handlePromptPopover(artifact)}
                         <Show when={props.onOpenWorkspace && isReaderMode()}>
                           <Button
                             size="sm"
@@ -3127,7 +3127,7 @@ export const ArtifactsWorkspace: Component<{
                           </ArtifactHeaderAction>
                         )}
                       </Show>
-                      {usernamePromptPopover(artifact)}
+                      {handlePromptPopover(artifact)}
                       <Show when={!isReaderMode()}>
                         <ArtifactHeaderAction
                           label={

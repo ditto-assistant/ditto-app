@@ -10,6 +10,7 @@ export const AgentArtifactShareStateSchema = z.object({
   published: z.boolean(),
   publicUrl: z.string().optional().default(""),
   username: z.string().optional().default(""),
+  handle: z.string().optional().default(""),
   title: z.string().optional().default(""),
   contentType: z.string().optional().default(""),
   createdAt: z.string().optional().default(""),
@@ -41,6 +42,7 @@ const unpublishedArtifactShare = (
   published: false,
   publicUrl: "",
   username: "",
+  handle: "",
   title: "",
   contentType: "",
   createdAt: "",
@@ -51,6 +53,7 @@ const normalizeShareState = (
   state: AgentArtifactShareState
 ): AgentArtifactShareState => ({
   ...state,
+  handle: state.handle?.trim() || state.username?.trim() || "",
   publicUrl: state.published
     ? resolveShareURL(state.publicUrl, state.shareId)
     : "",
