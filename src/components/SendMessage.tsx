@@ -1362,7 +1362,7 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const focusTextarea = () => {
-    if (isMobile || !textAreaRef || isUploading() || showSalesPitch()) return
+    if (!textAreaRef || isUploading() || showSalesPitch()) return
     if (document.visibilityState === "hidden") return
     textAreaRef.focus({ preventScroll: true })
   }
@@ -1375,7 +1375,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const scheduleTextareaFocus = () => {
-    if (isMobile || !textAreaRef) return
+    if (!textAreaRef) return
 
     requestAnimationFrame(focusTextarea)
     for (const delay of [0, 120, 320]) {
@@ -1395,9 +1395,10 @@ export default function SendMessage(props: SendMessageProps) {
     textAreaRef.blur()
   }
 
-  // Auto-focus textarea on desktop for mount, reload, BFCache restore, and tab/app foregrounding.
+  // Auto-focus textarea on launch and app foregrounding so a fresh chat opens
+  // directly into composition on mobile and desktop.
   onMount(() => {
-    if (isMobile || !textAreaRef) return
+    if (!textAreaRef) return
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
@@ -1576,6 +1577,7 @@ export default function SendMessage(props: SendMessageProps) {
                       : "Message Ditto"
                   }
                   disabled={isUploading()}
+                  autofocus
                   class={textareaClass()}
                   style={{
                     "background-color":

@@ -32,7 +32,7 @@ export default function MobileLayout(props: MobileLayoutProps) {
       modalElement: sidebarOverlayRef,
       onClose: () => setMobileDrawerOpen(false),
       returnFocusTo: document.querySelector<HTMLElement>(
-        "[data-mobile-sidebar-expand='true']"
+        "[data-mobile-sidebar-trigger='true']"
       ),
     })
 
@@ -50,15 +50,6 @@ export default function MobileLayout(props: MobileLayoutProps) {
       >
         Skip to main content
       </a>
-
-      <aside class="narrow-left-sidebar" aria-label="Ditto navigation">
-        <MenuPanelContent
-          onClose={() => setMobileDrawerOpen(false)}
-          persistent
-          compact
-          onToggleCompact={() => setMobileDrawerOpen(true)}
-        />
-      </aside>
 
       <Show when={mobileDrawerOpen()}>
         <div

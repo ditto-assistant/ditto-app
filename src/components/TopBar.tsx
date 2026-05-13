@@ -28,6 +28,7 @@ import {
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
+import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
@@ -37,6 +38,7 @@ import { cn } from "@/lib/utils"
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const { setMobileDrawerOpen } = useSettingsSidebar()
   const modal = useModal()
   const { streamingAssistant } = useConversationHistory()
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
@@ -117,6 +119,11 @@ const TopBar: Component = () => {
     { ignoreInputs: false }
   )
 
+  const openMobileMenu = () => {
+    track("navigation", { action: "open_mobile_menu", entry: "topbar" })
+    setMobileDrawerOpen(true)
+  }
+
   const hideDesktopTopBar = () => isWidescreen() && mainSurface() === "files"
 
   return (
@@ -135,8 +142,11 @@ const TopBar: Component = () => {
           aria-label="Main navigation"
           class="flex items-center justify-between w-full"
         >
-          {/* Left spacer: navigation lives in the unified sidebar rail. */}
-          <TopBarButtonGroup />
+          <TopBarButtonGroup>
+            <Show when={!isWidescreen()}>
+              <MobileMenuButton onClick={openMobileMenu} />
+            </Show>
+          </TopBarButtonGroup>
 
           {/* Center - Brand / agent indicator */}
           <div class="flex-1 flex items-center justify-center min-w-0 px-4">
@@ -350,6 +360,22 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
 
 const TopBarButtonGroup: Component<{ children?: JSX.Element }> = (props) => (
   <div class="flex items-center gap-1">{props.children}</div>
+)
+
+const MobileMenuButton: Component<{ onClick: () => void }> = (props) => (
+  <button
+    type="button"
+    class="group flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    onClick={props.onClick}
+    aria-label="Open menu"
+    data-mobile-sidebar-trigger="true"
+  >
+    <span class="flex h-5 w-5 flex-col justify-center gap-[5px]">
+      <span class="block h-[1.5px] w-5 rounded-full bg-current transition-colors" />
+      <span class="block h-[1.5px] w-5 rounded-full bg-current transition-colors" />
+      <span class="block h-[1.5px] w-3.5 rounded-full bg-current transition-colors" />
+    </span>
+  </button>
 )
 
 export default TopBar

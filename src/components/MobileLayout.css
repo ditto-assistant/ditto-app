@@ -1,33 +1,10 @@
 .mobile-layout-unified {
-  flex-direction: row;
-  background: var(--background);
-}
-
-.narrow-left-sidebar {
-  --left-sidebar-compact-width: 64px;
-  --left-sidebar-expanded-width: 286px;
-  --left-sidebar-motion-duration: 220ms;
-  --left-sidebar-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
-
-  z-index: 20;
-  display: flex;
-  width: var(--left-sidebar-compact-width);
-  min-width: var(--left-sidebar-compact-width);
-  height: 100%;
   flex-direction: column;
-  overflow: hidden;
-  border-right: 1px solid var(--border);
   background: var(--background);
-  padding-top: env(safe-area-inset-top, 0px);
 }
 
-.narrow-left-sidebar .sidebar-toggle-icon,
 .narrow-sidebar-overlay .sidebar-toggle-icon {
   transition: transform 180ms var(--left-sidebar-motion-ease);
-}
-
-.narrow-left-sidebar .sidebar-toggle-icon {
-  transform: rotate(180deg);
 }
 
 .narrow-sidebar-backdrop {
@@ -57,8 +34,6 @@
     color-mix(in oklch, var(--foreground) 18%, transparent);
 }
 
-.narrow-left-sidebar button,
-.narrow-left-sidebar [role="button"],
 .narrow-sidebar-overlay button,
 .narrow-sidebar-overlay [role="button"] {
   transition:
@@ -69,19 +44,12 @@
     transform 160ms var(--left-sidebar-motion-ease);
 }
 
-.narrow-left-sidebar button:active,
-.narrow-left-sidebar [role="button"]:active,
 .narrow-sidebar-overlay button:active,
 .narrow-sidebar-overlay [role="button"]:active {
   transform: scale(0.96);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .narrow-left-sidebar,
-  .narrow-left-sidebar [data-menu-panel],
-  .narrow-left-sidebar .sidebar-toggle-icon,
-  .narrow-left-sidebar button,
-  .narrow-left-sidebar [role="button"],
   .narrow-sidebar-overlay,
   .narrow-sidebar-overlay [data-menu-panel],
   .narrow-sidebar-overlay .sidebar-toggle-icon,
