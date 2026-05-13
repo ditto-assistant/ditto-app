@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
+  getMCPKeyDisplayName,
   useCreateMCPKey,
   useMCPKeysList,
   useRevokeMCPKey,
@@ -53,7 +54,7 @@ function formatRelativeDate(date: Date): string {
 
 const KeyRow: Component<{
   keyItem: MCPAPIKeyListItem
-  onRevoke: (id: number) => void
+  onRevoke: (keyItem: MCPAPIKeyListItem) => void
 }> = (props) => {
   const isRevoked = () => !!props.keyItem.revokedAt
 
@@ -88,7 +89,7 @@ const KeyRow: Component<{
           variant="ghost"
           size="sm"
           class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-          onClick={() => props.onRevoke(props.keyItem.id)}
+          onClick={() => props.onRevoke(props.keyItem)}
           aria-label={`Revoke key ${props.keyItem.name || "Unnamed Key"}`}
         >
           <Trash2 class="h-4 w-4" />
@@ -705,16 +706,16 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
     }
   }
 
-  const handleRevokeKey = (keyId: number) => {
+  const handleRevokeKey = (keyItem: MCPAPIKeyListItem) => {
+    const keyName = getMCPKeyDisplayName(keyItem.name)
     showConfirmationDialog({
       title: "Revoke API Key",
-      content:
-        "Are you sure you want to revoke this API key? Any MCP clients using it will lose access immediately.",
+      content: `Are you sure you want to revoke "${keyName}"? Any MCP clients using it will lose access immediately.`,
       confirmLabel: "Revoke",
       cancelLabel: "Cancel",
       onConfirm: () => {
         track("mcp_keys", { action: "revoke" })
-        revokeKeyMutation.mutate(keyId)
+        revokeKeyMutation.mutate({ id: keyItem.id, name: keyItem.name })
       },
       variant: "destructive",
     })

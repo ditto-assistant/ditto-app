@@ -6,6 +6,7 @@ import { For, JSX, Match, Show, Switch } from "solid-js"
 import { deleteUserAccount } from "@/api/userContent"
 // UI Components
 import Modal, { ModalTab } from "@/components/modals/Modal"
+import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
@@ -151,6 +152,8 @@ function useSettingsContent() {
         return generalTabContent
       case "apps":
         return <AppsTabContent />
+      case "agents":
+        return <AgentIntegrationsTabContent />
       case "models":
         return <ModelPreferencesModal />
       case "memory":
@@ -260,6 +263,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "apps"}>
               {content.tabContent("apps")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "agents"}>
+              {content.tabContent("agents")}
             </Match>
             <Match when={settingsSurfaceTab() === "models"}>
               {content.tabContent("models")}

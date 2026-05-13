@@ -1,11 +1,18 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
-import { Check, ClipboardCopy, ExternalLink, Key, Trash2 } from "lucide-solid"
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  ClipboardCopy,
+  ExternalLink,
+  Key,
+  Trash2,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
   createSignal,
   For,
-  JSX,
   Match,
   Show,
   Switch,
@@ -20,6 +27,7 @@ import { DITTO_AVATAR } from "@/constants"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
+  getMCPKeyDisplayName,
   useCreateMCPKey,
   useMCPKeysList,
   useRevokeMCPKey,
@@ -44,20 +52,16 @@ export type ConnectBrand = {
   routePath: string
   /** Hero title, e.g. "Ditto for OpenClaw". */
   heroTitle: string
-  /**
-   * Hero description renderer. A function (not a stored JSX.Element) so the DOM
-   * isn't created at module load — SolidJS JSX produces real nodes eagerly, and
-   * a stored node would move on every re-render.
-   */
-  heroDescription: () => JSX.Element
   /** Default name for new keys when the user leaves the input blank. */
   defaultKeyName: string
   /** Revoke confirmation body — name the platform that loses access. */
-  revokeMessage: string
+  revokeMessage: (keyName: string) => string
   /** Command shown under the "CLI" tab. Multi-line strings render verbatim. */
   installCli: string
   /** Prompt shown under the "Prompt" tab — meant to paste back into the agent. */
   installPrompt: string
+  /** Some integrations only need the API key and should not show MCP URL setup. */
+  showMcpEndpoint?: boolean
   /** Footer "Learn more" links. Match OpenClaw's count of 3 for consistent layout. */
   links: ReadonlyArray<ConnectFooterLink>
 }
@@ -72,7 +76,7 @@ function formatDate(date: Date): string {
 
 const KeyRow: Component<{
   keyItem: MCPAPIKeyListItem
-  onRevoke: (id: number) => void
+  onRevoke: (keyItem: MCPAPIKeyListItem) => void
 }> = (props) => (
   <div class="flex items-center justify-between py-3 px-4 rounded-lg border bg-card">
     <div class="flex flex-col gap-1 min-w-0">
@@ -90,7 +94,7 @@ const KeyRow: Component<{
       variant="ghost"
       size="sm"
       class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-      onClick={() => props.onRevoke(props.keyItem.id)}
+      onClick={() => props.onRevoke(props.keyItem)}
       aria-label={`Revoke key ${props.keyItem.name || "Unnamed Key"}`}
     >
       <Trash2 class="h-4 w-4" />
@@ -241,6 +245,7 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const [newKeyName, setNewKeyName] = createSignal("")
+  const [keysExpanded, setKeysExpanded] = createSignal(false)
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
   )
@@ -274,6 +279,8 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
     return (keysQuery.data?.keys ?? []).filter((k) => !k.revokedAt)
   }
 
+  const shouldShowMcpEndpoint = () => props.brand.showMcpEndpoint !== false
+
   const handleCreateKey = async (e: Event) => {
     e.preventDefault()
     const name = newKeyName().trim() || props.brand.defaultKeyName
@@ -287,10 +294,11 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
     }
   }
 
-  const handleRevokeKey = (keyId: number) => {
+  const handleRevokeKey = (keyItem: MCPAPIKeyListItem) => {
+    const keyName = getMCPKeyDisplayName(keyItem.name)
     showConfirmationDialog({
       title: "Revoke API Key",
-      content: props.brand.revokeMessage,
+      content: props.brand.revokeMessage(keyName),
       confirmLabel: "Revoke",
       cancelLabel: "Cancel",
       onConfirm: () => {
@@ -298,10 +306,27 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
           action: "revoke",
           context: props.brand.trackContext,
         })
-        revokeKeyMutation.mutate(keyId)
+        revokeKeyMutation.mutate({ id: keyItem.id, name: keyItem.name })
       },
       variant: "destructive",
     })
+  }
+
+  const handleKeysToggle = () => {
+    const expanded = !keysExpanded()
+    setKeysExpanded(expanded)
+    track(props.brand.trackEvent, {
+      action: "navigate",
+      context: expanded ? "keys_expand" : "keys_collapse",
+    })
+  }
+
+  const handleBackToDitto = () => {
+    track(props.brand.trackEvent, {
+      action: "navigate",
+      context: "back_to_ditto",
+    })
+    window.location.assign("/")
   }
 
   // `flex-1 overflow-y-auto` because global.css locks html/body/#root with
@@ -309,6 +334,16 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
   // standalone page has to be its own scroll container.
   return (
     <main class="flex-1 overflow-y-auto flex justify-center px-4 py-8 sm:py-12 bg-background">
+      <Button
+        variant="ghost"
+        size="sm"
+        class="fixed left-3 top-3 z-10 bg-background/80 text-muted-foreground backdrop-blur hover:text-foreground sm:left-4 sm:top-4"
+        onClick={handleBackToDitto}
+      >
+        <ArrowLeft class="h-4 w-4" />
+        Back to Ditto
+      </Button>
+
       <div class="w-full max-w-lg space-y-6">
         {/* Header */}
         <header class="flex flex-col items-center text-center space-y-3">
@@ -317,9 +352,6 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
             <h1 class="text-2xl font-bold tracking-tight">
               {props.brand.heroTitle}
             </h1>
-            <p class="text-sm text-muted-foreground">
-              {props.brand.heroDescription()}
-            </p>
           </div>
         </header>
 
@@ -336,15 +368,12 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
             </Card>
           </Match>
           <Match when={auth.user()}>
-            {/* Newly created key */}
-            <Show when={newlyCreatedKey()}>
-              {(key) => (
-                <NewKeyDisplay
-                  apiKey={key()}
-                  onDismiss={() => setNewlyCreatedKey(null)}
-                />
-              )}
-            </Show>
+            {/* Install the skill */}
+            <InstallCard
+              trackEvent={props.brand.trackEvent}
+              installCli={props.brand.installCli}
+              installPrompt={props.brand.installPrompt}
+            />
 
             {/* Create form (always visible, pre-focused) */}
             <Card>
@@ -377,46 +406,74 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
               </CardContent>
             </Card>
 
+            {/* Newly created key */}
+            <Show when={newlyCreatedKey()}>
+              {(key) => (
+                <NewKeyDisplay
+                  apiKey={key()}
+                  onDismiss={() => setNewlyCreatedKey(null)}
+                />
+              )}
+            </Show>
+
             {/* Existing keys (if any) */}
             <Show when={activeKeys().length > 0}>
               <Card>
-                <CardHeader>
-                  <CardTitle class="text-base">Your Keys</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div class="space-y-2">
-                    <For each={activeKeys()}>
-                      {(keyItem) => (
-                        <KeyRow keyItem={keyItem} onRevoke={handleRevokeKey} />
+                <CardHeader class="pb-0">
+                  <button
+                    type="button"
+                    class="flex w-full items-center justify-between gap-3 text-left"
+                    aria-expanded={keysExpanded()}
+                    onClick={handleKeysToggle}
+                  >
+                    <span class="flex min-w-0 items-baseline gap-2">
+                      <CardTitle class="text-base">Your Keys</CardTitle>
+                      <span class="text-xs text-muted-foreground">
+                        {activeKeys().length}
+                      </span>
+                    </span>
+                    <ChevronDown
+                      class={cn(
+                        "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+                        keysExpanded() && "rotate-180"
                       )}
-                    </For>
-                  </div>
-                </CardContent>
+                    />
+                  </button>
+                </CardHeader>
+                <Show when={keysExpanded()}>
+                  <CardContent class="pt-4">
+                    <div class="space-y-2">
+                      <For each={activeKeys()}>
+                        {(keyItem) => (
+                          <KeyRow
+                            keyItem={keyItem}
+                            onRevoke={handleRevokeKey}
+                          />
+                        )}
+                      </For>
+                    </div>
+                  </CardContent>
+                </Show>
               </Card>
             </Show>
 
-            {/* Install the skill */}
-            <InstallCard
-              trackEvent={props.brand.trackEvent}
-              installCli={props.brand.installCli}
-              installPrompt={props.brand.installPrompt}
-            />
-
             {/* MCP endpoint */}
-            <Card>
-              <CardHeader>
-                <CardTitle class="text-base">MCP Endpoint</CardTitle>
-              </CardHeader>
-              <CardContent class="space-y-2">
-                <p class="text-xs text-muted-foreground">
-                  Use this URL with your API key as a Bearer token.
-                </p>
-                <CopyableCode
-                  value={getCurrentMCPURL()}
-                  ariaLabel="Copy MCP endpoint URL"
-                />
-              </CardContent>
-            </Card>
+            <Show when={shouldShowMcpEndpoint()}>
+              <Card>
+                <CardHeader>
+                  <CardTitle class="text-base">MCP Endpoint</CardTitle>
+                </CardHeader>
+                <CardContent class="space-y-2">
+                  <p class="text-xs text-muted-foreground">
+                    Use this URL with your API key as a Bearer token.
+                  </p>
+                  <CopyableCode
+                    value={getCurrentMCPURL()}
+                    ariaLabel="Copy MCP endpoint URL"
+                  />
+                </CardContent>
+              </Card>
+            </Show>
 
             {/* Helpful links */}
             <Card>

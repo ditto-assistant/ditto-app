@@ -1,4 +1,5 @@
 import {
+  Bot,
   Crown,
   FlaskConical,
   KeyRound,
@@ -30,6 +31,11 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "apps",
     label: "Apps",
     icon: <LayoutGrid size={16} />,
+  },
+  {
+    id: "agents",
+    label: "Agents",
+    icon: <Bot size={16} />,
   },
   {
     id: "models",
