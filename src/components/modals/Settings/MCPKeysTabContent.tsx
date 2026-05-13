@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   Check,
   ClipboardCopy,
   ExternalLink,
@@ -9,6 +10,8 @@ import {
 import { Component, createSignal, For, Match, Show, Switch } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { MCPAPIKeyListItem } from "@/api/mcpKeys"
+import hermesAgentIcon from "@/assets/integrations/hermesagent.jpg"
+import openClawIcon from "@/assets/integrations/openclaw.svg"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -50,6 +53,59 @@ function formatRelativeDate(date: Date): string {
   if (diffHours < 24) return `${diffHours}h ago`
   if (diffDays < 7) return `${diffDays}d ago`
   return formatDate(date)
+}
+
+const AgentConnectLinks: Component = () => {
+  const links = [
+    {
+      href: "/connect/openclaw",
+      label: "OpenClaw",
+      description: "ClawHub skill",
+      icon: openClawIcon,
+      iconClass: "bg-background",
+    },
+    {
+      href: "/connect/hermes",
+      label: "Hermes Agent",
+      description: "Hermes skill tap",
+      icon: hermesAgentIcon,
+      iconClass: "bg-white",
+    },
+  ]
+
+  return (
+    <div class="mt-4 grid gap-2 sm:grid-cols-2">
+      <For each={links}>
+        {(link) => (
+          <a
+            href={link.href}
+            class="group flex items-center gap-3 rounded-md border bg-background/70 p-3 text-sm transition-colors hover:bg-muted"
+            onClick={() =>
+              track("mcp_keys", {
+                action: "navigate",
+                context: `connect_${link.label.toLowerCase().replace(/\s+/g, "_")}`,
+              })
+            }
+          >
+            <img
+              src={link.icon}
+              alt=""
+              class={cn("h-8 w-8 rounded-md object-cover p-1", link.iconClass)}
+            />
+            <span class="min-w-0 flex-1">
+              <span class="block font-medium text-foreground">
+                {link.label}
+              </span>
+              <span class="block text-xs text-muted-foreground">
+                {link.description}
+              </span>
+            </span>
+            <ArrowRight class="h-3.5 w-3.5 text-muted-foreground transition-colors group-hover:text-foreground" />
+          </a>
+        )}
+      </For>
+    </div>
+  )
 }
 
 const KeyRow: Component<{
@@ -752,6 +808,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                 other tools to access your Ditto memories. Each key provides
                 full read access to your memory network.
               </p>
+              <AgentConnectLinks />
             </CardContent>
           </Card>
 
