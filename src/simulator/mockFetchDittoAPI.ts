@@ -58,6 +58,19 @@ type SimulatorArtifact = {
   updatedAt: string
 }
 
+type SimulatorArtifactShare = {
+  artifactId: string
+  agentId: string
+  shareId: string
+  published: boolean
+  publicUrl: string
+  username: string
+  title: string
+  contentType: string
+  createdAt: string
+  updatedAt: string
+}
+
 type SimulatorResponse =
   | { handled: true; status: number; body?: unknown }
   | { handled: false }
@@ -196,6 +209,8 @@ let simulatorArtifacts = [
   ),
 ]
 
+let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
+
 let simulatorBookmarks = [
   {
     id: "sim-bookmark-1",
@@ -225,6 +240,7 @@ const simulatorUser = {
   email: "alex.demo@university.edu",
   firstName: "Alex",
   lastName: "Chen",
+  username: "",
   subscriptionStatus: "active",
   cancelAtPeriodEnd: false,
   planTier: 2,
@@ -286,8 +302,66 @@ const requestPathFor = (url: string | ((userId: string) => string)) => {
 }
 
 const getArtifactIdFromPath = (path: string) => {
-  const match = path.match(/^\/api\/v5\/agents\/[^/]+\/artifacts\/([^?]+)/)
+  const match = path.match(/^\/api\/v5\/agents\/[^/]+\/artifacts\/([^/?]+)/)
   return match ? decodeURIComponent(match[1]) : ""
+}
+
+const usernamePattern = /^[a-zA-Z0-9_]{3,20}$/
+
+const reservedSimulatorUsernames = new Set([
+  "admin",
+  "api",
+  "ditto",
+  "help",
+  "share",
+  "support",
+])
+
+const getSimulatorShareKey = (agentId: string, artifactId: string) =>
+  `${agentId}:${artifactId}`
+
+const getSimulatorShareId = (artifactId: string) =>
+  `sim-${artifactId.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "")}`
+
+const canPublishSimulatorArtifact = (artifact: SimulatorArtifact) =>
+  artifact.artifactType === "markdown" ||
+  artifact.contentType.startsWith("image/")
+
+const makeUnpublishedSimulatorShare = (
+  agentId: string,
+  artifact: SimulatorArtifact
+): SimulatorArtifactShare => ({
+  artifactId: artifact.id,
+  agentId,
+  shareId: "",
+  published: false,
+  publicUrl: "",
+  username: simulatorUser.username,
+  title: artifact.title,
+  contentType: artifact.contentType,
+  createdAt: "",
+  updatedAt: "",
+})
+
+const makePublishedSimulatorShare = (
+  agentId: string,
+  artifact: SimulatorArtifact,
+  existing?: SimulatorArtifactShare
+): SimulatorArtifactShare => {
+  const now = new Date().toISOString()
+  const shareId = existing?.shareId || getSimulatorShareId(artifact.id)
+  return {
+    artifactId: artifact.id,
+    agentId,
+    shareId,
+    published: true,
+    publicUrl: `https://share.heyditto.ai/s/${shareId}`,
+    username: simulatorUser.username,
+    title: artifact.title,
+    contentType: artifact.contentType,
+    createdAt: existing?.createdAt || now,
+    updatedAt: now,
+  }
 }
 
 const getSourcePairIdFromPath = (path: string) => {
@@ -518,6 +592,52 @@ const handleSimulatorRequest = (
         version: "simulator",
         published_at: simulatorTimestamp,
       },
+    }
+  }
+
+  const usernameAvailabilityMatch = path.match(
+    /^\/api\/v4\/username\/([^/]+)\/available$/
+  )
+  if (method === "GET" && usernameAvailabilityMatch) {
+    const username = decodeURIComponent(usernameAvailabilityMatch[1]).trim()
+    const normalized = username.toLowerCase()
+    const formatValid = usernamePattern.test(username)
+    const reserved = reservedSimulatorUsernames.has(normalized)
+    const taken =
+      Boolean(simulatorUser.username) &&
+      simulatorUser.username.toLowerCase() === normalized
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        username,
+        available: formatValid && !reserved && !taken,
+      },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/username$/.test(path)) {
+    if (method !== "PUT") return { handled: true, status: 405 }
+
+    const body = (options.body ?? {}) as { username?: string }
+    const username = String(body.username ?? "").trim()
+    const normalized = username.toLowerCase()
+    if (
+      !usernamePattern.test(username) ||
+      reservedSimulatorUsernames.has(normalized)
+    ) {
+      return {
+        handled: true,
+        status: 400,
+        body: { error: "invalid username" },
+      }
+    }
+
+    simulatorUser.username = username
+    return {
+      handled: true,
+      status: 200,
+      body: { username: simulatorUser.username },
     }
   }
 
@@ -763,6 +883,75 @@ const handleSimulatorRequest = (
         total: filteredArtifacts.length,
       },
     }
+  }
+
+  const artifactShareMatch = path.match(
+    /^\/api\/v5\/agents\/([^/]+)\/artifacts\/([^/?]+)\/share$/
+  )
+  if (artifactShareMatch) {
+    const agentId = decodeURIComponent(artifactShareMatch[1])
+    const artifactId = decodeURIComponent(artifactShareMatch[2])
+    const artifact = simulatorArtifacts.find(
+      (item) => item.id === artifactId && item.agentId === agentId
+    )
+    if (!artifact) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "artifact not found" },
+      }
+    }
+
+    const shareKey = getSimulatorShareKey(agentId, artifactId)
+    const existingShare = simulatorArtifactShares.get(shareKey)
+
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: existingShare ?? makeUnpublishedSimulatorShare(agentId, artifact),
+      }
+    }
+
+    if (method === "PUT") {
+      if (!simulatorUser.username) {
+        return {
+          handled: true,
+          status: 403,
+          body: { error: "username required" },
+        }
+      }
+
+      if (!canPublishSimulatorArtifact(artifact)) {
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "unsupported artifact type" },
+        }
+      }
+
+      const share = makePublishedSimulatorShare(
+        agentId,
+        artifact,
+        existingShare
+      )
+      simulatorArtifactShares.set(shareKey, share)
+      return { handled: true, status: 200, body: share }
+    }
+
+    if (method === "DELETE") {
+      if (existingShare) {
+        simulatorArtifactShares.set(shareKey, {
+          ...existingShare,
+          published: false,
+          publicUrl: "",
+          updatedAt: new Date().toISOString(),
+        })
+      }
+      return { handled: true, status: 204 }
+    }
+
+    return { handled: true, status: 405 }
   }
 
   if (/^\/api\/v5\/agents\/[^/]+\/artifacts\/[^?]+/.test(path)) {

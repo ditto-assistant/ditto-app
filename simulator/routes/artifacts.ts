@@ -21,6 +21,19 @@ interface Artifact {
   metadata?: Record<string, unknown>
 }
 
+interface ArtifactShare {
+  artifactId: string
+  agentId: string
+  shareId: string
+  published: boolean
+  publicUrl: string
+  username: string
+  title: string
+  contentType: string
+  createdAt: string
+  updatedAt: string
+}
+
 const now = "2026-04-29T18:45:00Z"
 
 const contents = new Map<string, string>([
@@ -103,6 +116,8 @@ const artifacts: Artifact[] = [
   },
 ]
 
+const shares = new Map<string, ArtifactShare>()
+
 const visibleArtifacts = (agentId: string) =>
   artifacts.filter((artifact) => artifact.agentId === (agentId || "main"))
 
@@ -135,6 +150,31 @@ function getArtifact(agentId: string, artifactId: string) {
     (artifact) => artifact.id === artifactId
   )
 }
+
+const shareKey = (agentId: string, artifactId: string) =>
+  `${agentId || "main"}:${artifactId}`
+
+const toUnpublishedShare = (
+  agentId: string,
+  artifactId: string
+): ArtifactShare => ({
+  artifactId,
+  agentId: agentId || "main",
+  shareId: "",
+  published: false,
+  publicUrl: "",
+  username: "",
+  title: "",
+  contentType: "",
+  createdAt: "",
+  updatedAt: "",
+})
+
+const canPublishArtifact = (artifact: Artifact) =>
+  artifact.fileType === "markdown" ||
+  artifact.artifactType === "markdown" ||
+  artifact.contentType.startsWith("image/") ||
+  artifact.artifactType === "image_generation"
 
 export function getSimulatorArtifactForPresentation(
   agentId: string,
@@ -174,6 +214,82 @@ export function registerArtifactRoutes() {
       artifacts.unshift(artifact)
       contents.set(artifact.id, content)
       return Response.json(artifact, { status: 201 })
+    }
+  )
+
+  route(
+    "GET",
+    "/api/v5/agents/:agent_id/artifacts/:artifact_id/share",
+    (_req, _url, params) => {
+      const artifact = getArtifact(params.agent_id, params.artifact_id)
+      if (!artifact) {
+        return Response.json({ error: "not found" }, { status: 404 })
+      }
+      return Response.json(
+        shares.get(shareKey(params.agent_id, params.artifact_id)) ??
+          toUnpublishedShare(params.agent_id, params.artifact_id)
+      )
+    }
+  )
+
+  route(
+    "PUT",
+    "/api/v5/agents/:agent_id/artifacts/:artifact_id/share",
+    (_req, _url, params, scenario) => {
+      const artifact = getArtifact(params.agent_id, params.artifact_id)
+      if (!artifact) {
+        return Response.json({ error: "not found" }, { status: 404 })
+      }
+      if (!canPublishArtifact(artifact)) {
+        return Response.json(
+          { status: 400, message: "unsupported artifact type" },
+          { status: 400 }
+        )
+      }
+      const username = scenario.user.username?.trim()
+      if (!username) {
+        return Response.json(
+          { status: 403, message: "username required for public sharing" },
+          { status: 403 }
+        )
+      }
+
+      const existing = shares.get(shareKey(params.agent_id, params.artifact_id))
+      const timestamp = new Date().toISOString()
+      const shareId =
+        existing?.shareId ||
+        `sim-${params.artifact_id.replace(/[^a-zA-Z0-9]/g, "-")}`
+      const share: ArtifactShare = {
+        artifactId: artifact.id,
+        agentId: params.agent_id || "main",
+        shareId,
+        published: true,
+        publicUrl: `https://share.heyditto.ai/s/${shareId}`,
+        username,
+        title: artifact.title || artifact.path,
+        contentType: artifact.contentType,
+        createdAt: existing?.createdAt || timestamp,
+        updatedAt: timestamp,
+      }
+      shares.set(shareKey(params.agent_id, params.artifact_id), share)
+      return Response.json(share)
+    }
+  )
+
+  route(
+    "DELETE",
+    "/api/v5/agents/:agent_id/artifacts/:artifact_id/share",
+    (_req, _url, params) => {
+      const existing = shares.get(shareKey(params.agent_id, params.artifact_id))
+      if (existing) {
+        shares.set(shareKey(params.agent_id, params.artifact_id), {
+          ...existing,
+          published: false,
+          publicUrl: "",
+          updatedAt: new Date().toISOString(),
+        })
+      }
+      return new Response(null, { status: 204 })
     }
   )
 

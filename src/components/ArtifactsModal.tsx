@@ -16,6 +16,7 @@ import {
   Folder,
   FolderOpen,
   Globe,
+  Link2,
   Loader2,
   Pause,
   Play,
@@ -46,6 +47,7 @@ import type {
   AgentArtifact,
   AgentArtifactAttachment,
 } from "@/api/agentArtifacts"
+import { DittoUsernameForm } from "@/components/DittoUsernameForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
@@ -59,10 +61,13 @@ import {
 import {
   type AgentArtifactListFilters,
   useAgentArtifactRead,
+  useAgentArtifactShare,
   useAgentArtifactsInfinite,
   useCreateAgentArtifact,
   useDeleteAgentArtifact,
+  usePublishAgentArtifactShare,
   useRenameAgentArtifact,
+  useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
 import {
@@ -76,6 +81,7 @@ import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
+import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { getPlatformInfo } from "@/lib/platform"
 import {
@@ -107,6 +113,7 @@ import {
   writeArtifactWorkspaceStates,
 } from "@/lib/artifactWorkspaceState"
 import { formatMediaTime } from "@/lib/time"
+import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 import { cn } from "@/lib/utils"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
@@ -290,6 +297,9 @@ const canCopyArtifactValue = (artifact: AgentArtifact) =>
 
 const canDownloadMarkdownArtifact = (artifact: AgentArtifact) =>
   isMarkdownArtifact(artifact)
+
+const canPublishArtifact = (artifact: AgentArtifact) =>
+  isMarkdownArtifact(artifact) || isImageArtifact(artifact)
 
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
@@ -1219,6 +1229,7 @@ export const ArtifactsWorkspace: Component<{
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
   const { user: authUser } = useAuth()
+  const userQuery = useUser()
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
   const shortcuts = shortcutLabels()
@@ -1309,6 +1320,9 @@ export const ArtifactsWorkspace: Component<{
   const [draftSourceSignature, setDraftSourceSignature] = createSignal("")
   const [lastSavedDraftSignature, setLastSavedDraftSignature] = createSignal("")
   const [downloadMenuArtifactId, setDownloadMenuArtifactId] = createSignal<
+    string | null
+  >(null)
+  const [usernamePromptArtifactId, setUsernamePromptArtifactId] = createSignal<
     string | null
   >(null)
   const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
@@ -1405,6 +1419,13 @@ export const ArtifactsWorkspace: Component<{
   const updateContent = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
+  const shareQuery = useAgentArtifactShare(
+    agentId,
+    selectedArtifactId,
+    () => !!selectedArtifactId()
+  )
+  const publishShare = usePublishAgentArtifactShare()
+  const unpublishShare = useUnpublishAgentArtifactShare()
 
   const listScrollKey = () =>
     `${agentId()}::${filter()}::${searchQuery().trim()}`
@@ -2283,6 +2304,100 @@ export const ArtifactsWorkspace: Component<{
     scheduleListScrollRestore(scrollTop)
   }
 
+  const currentUsername = () => userQuery.data?.username?.trim() ?? ""
+  const selectedShare = () => {
+    const share = shareQuery.data
+    const artifactId = selectedArtifactId()
+    if (!share || !artifactId || share.artifactId !== artifactId) return null
+    return share
+  }
+  const selectedPublicUrl = () => {
+    const share = selectedShare()
+    return share?.published ? share.publicUrl : ""
+  }
+  const shareIsBusy = () =>
+    shareQuery.isFetching || publishShare.isPending || unpublishShare.isPending
+
+  const publishArtifact = async (
+    artifact: AgentArtifact,
+    options: { skipUsernameCheck?: boolean } = {}
+  ) => {
+    if (!canPublishArtifact(artifact)) {
+      toast.error("Public publishing for this file type is not ready yet")
+      return
+    }
+    if (!options.skipUsernameCheck && !currentUsername()) {
+      setUsernamePromptArtifactId(artifact.id)
+      return
+    }
+
+    try {
+      await publishShare.mutateAsync({
+        agentId: agentId(),
+        artifactId: artifact.id,
+      })
+      setUsernamePromptArtifactId(null)
+      toast.success("File published")
+      track("artifacts", {
+        action: "publish",
+        type: artifact.artifactType,
+      })
+    } catch (error) {
+      if (hasErrorStatus(error, 403)) {
+        setUsernamePromptArtifactId(artifact.id)
+        return
+      }
+      console.error("Failed to publish artifact:", error)
+      toast.error(getErrorMessage(error))
+    }
+  }
+
+  const unpublishArtifact = async (artifact: AgentArtifact) => {
+    try {
+      await unpublishShare.mutateAsync({
+        agentId: agentId(),
+        artifactId: artifact.id,
+      })
+      setUsernamePromptArtifactId(null)
+      toast.success("Public link turned off")
+      track("artifacts", {
+        action: "unpublish",
+        type: artifact.artifactType,
+      })
+    } catch (error) {
+      console.error("Failed to unpublish artifact:", error)
+      toast.error(getErrorMessage(error))
+    }
+  }
+
+  const toggleArtifactShare = async (artifact: AgentArtifact) => {
+    if (selectedShare()?.published) {
+      await unpublishArtifact(artifact)
+      return
+    }
+    await publishArtifact(artifact)
+  }
+
+  const usernamePromptPopover = (artifact: AgentArtifact) => (
+    <Show when={usernamePromptArtifactId() === artifact.id}>
+      <div class="absolute right-0 top-full z-[90] mt-2 w-80 rounded-md border border-border bg-popover p-3 text-popover-foreground shadow-md">
+        <div class="mb-3">
+          <p class="text-sm font-semibold">Claim your Ditto username</p>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Your public files live under this handle.
+          </p>
+        </div>
+        <DittoUsernameForm
+          initialUsername={currentUsername()}
+          submitLabel="Claim and publish"
+          onSaved={async () => {
+            await publishArtifact(artifact, { skipUsernameCheck: true })
+          }}
+        />
+      </div>
+    </Show>
+  )
+
   const openDownload = (artifact: AgentArtifact) => {
     const url = getArtifactOpenURL(artifact)
     if (!url) return
@@ -2777,7 +2892,7 @@ export const ArtifactsWorkspace: Component<{
                   <Show
                     when={shouldShowDocumentChrome(artifact)}
                     fallback={
-                      <div class="flex flex-wrap items-center gap-2">
+                      <div class="relative flex flex-wrap items-center gap-2">
                         <Show when={getArtifactOpenURL(artifact)}>
                           <Button
                             size="sm"
@@ -2807,6 +2922,48 @@ export const ArtifactsWorkspace: Component<{
                             </Show>
                             <span>Source</span>
                           </Button>
+                        </Show>
+                        <Show when={canPublishArtifact(artifact)}>
+                          <Button
+                            size="sm"
+                            variant={
+                              selectedShare()?.published ? "outline" : "ghost"
+                            }
+                            class={cn(
+                              "h-8 shrink-0",
+                              selectedShare()?.published &&
+                                "border-primary/40 bg-primary/10 text-primary"
+                            )}
+                            onClick={() => void toggleArtifactShare(artifact)}
+                            disabled={shareIsBusy()}
+                          >
+                            <Show
+                              when={shareIsBusy()}
+                              fallback={<Globe class="h-4 w-4" />}
+                            >
+                              <Loader2 class="h-4 w-4 animate-spin" />
+                            </Show>
+                            <span>
+                              {selectedShare()?.published
+                                ? "Unpublish"
+                                : "Publish"}
+                            </span>
+                          </Button>
+                        </Show>
+                        <Show when={selectedPublicUrl()}>
+                          {(url) => (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              class="h-8 shrink-0 transition-all"
+                              onClick={() =>
+                                void handleCopy(url(), "Public link")
+                              }
+                            >
+                              <Link2 class="h-4 w-4" />
+                              <span>Copy link</span>
+                            </Button>
+                          )}
                         </Show>
                         <Show when={!isReaderMode()}>
                           <Button
@@ -2839,6 +2996,7 @@ export const ArtifactsWorkspace: Component<{
                             </Button>
                           </Show>
                         </Show>
+                        {usernamePromptPopover(artifact)}
                         <Show when={props.onOpenWorkspace && isReaderMode()}>
                           <Button
                             size="sm"
@@ -2936,12 +3094,40 @@ export const ArtifactsWorkspace: Component<{
                         </div>
                       </Show>
                       <ArtifactHeaderAction
-                        label="Coming soon"
-                        disabled
-                        class="opacity-45"
+                        label={
+                          selectedShare()?.published ? "Unpublish" : "Publish"
+                        }
+                        onClick={() => void toggleArtifactShare(artifact)}
+                        disabled={
+                          !canPublishArtifact(artifact) || shareIsBusy()
+                        }
+                        class={cn(
+                          !canPublishArtifact(artifact) && "opacity-45",
+                          selectedShare()?.published &&
+                            "bg-primary/10 text-primary hover:bg-primary/15"
+                        )}
                       >
-                        <Globe class="h-4 w-4" />
+                        <Show
+                          when={shareIsBusy()}
+                          fallback={<Globe class="h-4 w-4" />}
+                        >
+                          <Loader2 class="h-4 w-4 animate-spin" />
+                        </Show>
                       </ArtifactHeaderAction>
+                      <Show when={selectedPublicUrl()}>
+                        {(url) => (
+                          <ArtifactHeaderAction
+                            label="Copy public link"
+                            onClick={() =>
+                              void handleCopy(url(), "Public link")
+                            }
+                            class="transition-all"
+                          >
+                            <Link2 class="h-4 w-4" />
+                          </ArtifactHeaderAction>
+                        )}
+                      </Show>
+                      {usernamePromptPopover(artifact)}
                       <Show when={!isReaderMode()}>
                         <ArtifactHeaderAction
                           label={

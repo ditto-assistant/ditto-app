@@ -27,6 +27,52 @@ export function registerUserRoutes() {
 
   route(
     "GET",
+    "/api/v4/username/:username/available",
+    (_req, _url, params, scenario) => {
+      const requested = params.username.toLowerCase()
+      const reserved = new Set([
+        "admin",
+        "api",
+        "www",
+        "support",
+        "help",
+        "ditto",
+        "share",
+        "settings",
+        "login",
+        "signup",
+        "oauth",
+        "mcp",
+        "health",
+        "status",
+      ])
+      const current = scenario.user.username?.toLowerCase() ?? ""
+      return Response.json({
+        available: !reserved.has(requested) && requested !== current,
+        username: params.username,
+      })
+    }
+  )
+
+  route(
+    "PUT",
+    "/api/v4/users/:user_id/username",
+    async (req, _url, _params, scenario) => {
+      const body = await req.json().catch(() => ({}))
+      const username = String(body.username ?? "").trim()
+      if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
+        return Response.json(
+          { status: 400, message: "invalid username" },
+          { status: 400 }
+        )
+      }
+      scenario.user.username = username
+      return Response.json({ username })
+    }
+  )
+
+  route(
+    "GET",
     "/api/v2/users/:user_id/conversation-count",
     (_req, _url, _params, scenario) => {
       return Response.json({ count: scenario.conversations?.length ?? 0 })

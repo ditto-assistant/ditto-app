@@ -2,6 +2,12 @@ import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import { User, UserSchema } from "@/api/getUser"
 import {
+  checkUsernameAvailability,
+  setDittoUsername,
+  type UsernameAvailable,
+  type UsernameResponse,
+} from "@/api/username"
+import {
   updateUserPreferences,
   UserPreferencesUpdate,
 } from "@/api/userPreferences"
@@ -46,5 +52,29 @@ export function useUserPreferences() {
       // Generic error handling
       toast.error(error.message || "An unknown error occurred")
     },
+  }))
+}
+
+export function useSetDittoUsername() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  return useMutation<UsernameResponse, Error, string>(() => ({
+    mutationFn: setDittoUsername,
+    onSuccess: (response) => {
+      const userId = user()?.uid
+      if (userId) {
+        queryClient.setQueryData<User>(["user", userId], (current) =>
+          current ? { ...current, username: response.username } : current
+        )
+      }
+      queryClient.invalidateQueries({ queryKey: ["user"] })
+    },
+  }))
+}
+
+export function useUsernameAvailability() {
+  return useMutation<UsernameAvailable, Error, string>(() => ({
+    mutationFn: checkUsernameAvailability,
   }))
 }
