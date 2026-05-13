@@ -1199,7 +1199,7 @@ const MarkdownWysiwygEditor: Component<{
           }
         }}
         class={cn(
-          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 text-sm leading-7 outline-none focus-visible:ring-2 focus-visible:ring-ring lg:max-w-none",
+          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 text-sm leading-7 outline-none lg:max-w-none",
           "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
           "[&>h1]:mb-4 [&>h1]:mt-6 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-3 [&>h2]:mt-6 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-2 [&>h3]:mt-5 [&>h3]:text-base [&>h3]:font-semibold",
           "[&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-3 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6",
