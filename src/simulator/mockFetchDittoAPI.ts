@@ -101,7 +101,21 @@ This markdown file exists so the local simulator can exercise the artifacts work
 
 ## Final Notes
 
-If you can read this paragraph after scrolling, the preview region is correctly scrollable.`
+If you can read this paragraph after scrolling, the preview region is correctly scrollable.
+
+${Array.from({ length: 36 }, (_, index) => {
+  const section = index + 1
+  return `## Scroll QA Section ${section}
+
+This repeated section keeps the simulator document long enough to inspect the artifact viewer well below the first screen. The document surface should remain one continuous reader/editor surface with no inset card, clipped border, or mismatched background band.
+
+1. Section ${section} starts after a real vertical scroll.
+2. The heading, paragraph, and list should all share the same background.
+3. The artifact header should stay separate from the document content.
+4. Scrolling should never reveal an old input-card boundary.
+
+> Checkpoint ${section}: this callout should align with the surrounding markdown rhythm.`
+}).join("\n\n")}`
 
 const lineCount = (content: string) => content.split(/\r?\n/).length
 
