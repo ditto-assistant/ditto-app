@@ -4,9 +4,12 @@ import hermesAgentIcon from "@/assets/integrations/hermesagent.jpg"
 import openClawIcon from "@/assets/integrations/openclaw.svg"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
+  mainSurface,
+  returnFromSettings,
   setSettingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
@@ -67,14 +70,25 @@ const IntegrationIcon: Component<{ link: AgentIntegrationLink }> = (props) => (
 const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
   props
 ) => {
+  const modal = useModal()
+  const closeSettingsModal = modal.createCloseHandler(ModalId.settings)
+
   const handleClick = (event: MouseEvent) => {
     track("agent_integrations", {
       action: "navigate",
       context: props.link.context,
     })
-    if (!props.link.settingsTab) return
-    event.preventDefault()
-    setSettingsSurfaceTab(props.link.settingsTab)
+    if (props.link.settingsTab) {
+      event.preventDefault()
+      setSettingsSurfaceTab(props.link.settingsTab)
+      return
+    }
+    if (modal.getModalState(ModalId.settings)) {
+      closeSettingsModal()
+    }
+    if (mainSurface() === "settings") {
+      returnFromSettings()
+    }
   }
 
   return (
