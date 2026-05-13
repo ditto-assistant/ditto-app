@@ -1116,29 +1116,40 @@ const MarkdownWysiwygEditor: Component<{
     return false
   }
 
-  createEffect(() => {
-    const shouldRestore = props.restoreToken !== appliedRestoreToken
-    const focusToken = props.focusToken ?? 0
-    const shouldFocus = props.canEdit && focusToken !== appliedFocusToken
-    const editorIsEmpty = editorRef?.childNodes.length === 0
-    if (
-      !editorRef ||
-      (!editorIsEmpty && props.content === renderedMarkdown() && !shouldRestore)
+  createEffect(
+    on(
+      () =>
+        [
+          props.content,
+          props.restoreToken,
+          props.focusToken ?? 0,
+          props.canEdit,
+        ] as const,
+      ([content, restoreToken, focusToken, canEdit]) => {
+        const shouldRestore = restoreToken !== appliedRestoreToken
+        const shouldFocus = canEdit && focusToken !== appliedFocusToken
+        const editorIsEmpty = editorRef?.childNodes.length === 0
+        if (
+          !editorRef ||
+          (!editorIsEmpty && content === renderedMarkdown() && !shouldRestore)
+        ) {
+          return
+        }
+        if (typeof document === "undefined") return
+        if (editorHasFocus() && !shouldRestore) {
+          setRenderedMarkdown(editableElementToMarkdown(editorRef))
+          return
+        }
+        editorRef.innerHTML = markdownToEditableHtml(content)
+        setRenderedMarkdown(content)
+        appliedRestoreToken = restoreToken
+        if (shouldRestore || shouldFocus) {
+          appliedFocusToken = focusToken
+          setCaretAtEnd(editorRef)
+        }
+      }
     )
-      return
-    if (typeof document === "undefined") return
-    if (editorHasFocus() && !shouldRestore) {
-      setRenderedMarkdown(editableElementToMarkdown(editorRef))
-      return
-    }
-    editorRef.innerHTML = markdownToEditableHtml(props.content)
-    setRenderedMarkdown(props.content)
-    appliedRestoreToken = props.restoreToken
-    if (shouldRestore || shouldFocus) {
-      appliedFocusToken = focusToken
-      setCaretAtEnd(editorRef)
-    }
-  })
+  )
 
   createEffect(() => {
     const focusToken = props.focusToken ?? 0
@@ -1199,11 +1210,11 @@ const MarkdownWysiwygEditor: Component<{
           }
         }}
         class={cn(
-          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 text-sm leading-7 outline-none lg:max-w-none",
+          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-7 outline-none lg:max-w-none",
           "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
           "[&>h1]:mb-4 [&>h1]:mt-6 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-3 [&>h2]:mt-6 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-2 [&>h3]:mt-5 [&>h3]:text-base [&>h3]:font-semibold",
           "[&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-3 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6",
-          "[&_input[data-markdown-task]]:mr-2 [&_input[data-markdown-task]]:align-middle [&_li:has(input[data-markdown-task])]:list-none"
+          "[&_input[data-markdown-task]]:mr-2 [&_input[data-markdown-task]]:cursor-pointer [&_input[data-markdown-task]]:align-middle [&_li:has(input[data-markdown-task])]:list-none"
         )}
       />
     </div>
