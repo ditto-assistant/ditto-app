@@ -1116,29 +1116,40 @@ const MarkdownWysiwygEditor: Component<{
     return false
   }
 
-  createEffect(() => {
-    const shouldRestore = props.restoreToken !== appliedRestoreToken
-    const focusToken = props.focusToken ?? 0
-    const shouldFocus = props.canEdit && focusToken !== appliedFocusToken
-    const editorIsEmpty = editorRef?.childNodes.length === 0
-    if (
-      !editorRef ||
-      (!editorIsEmpty && props.content === renderedMarkdown() && !shouldRestore)
+  createEffect(
+    on(
+      () =>
+        [
+          props.content,
+          props.restoreToken,
+          props.focusToken ?? 0,
+          props.canEdit,
+        ] as const,
+      ([content, restoreToken, focusToken, canEdit]) => {
+        const shouldRestore = restoreToken !== appliedRestoreToken
+        const shouldFocus = canEdit && focusToken !== appliedFocusToken
+        const editorIsEmpty = editorRef?.childNodes.length === 0
+        if (
+          !editorRef ||
+          (!editorIsEmpty && content === renderedMarkdown() && !shouldRestore)
+        ) {
+          return
+        }
+        if (typeof document === "undefined") return
+        if (editorHasFocus() && !shouldRestore) {
+          setRenderedMarkdown(editableElementToMarkdown(editorRef))
+          return
+        }
+        editorRef.innerHTML = markdownToEditableHtml(content)
+        setRenderedMarkdown(content)
+        appliedRestoreToken = restoreToken
+        if (shouldRestore || shouldFocus) {
+          appliedFocusToken = focusToken
+          setCaretAtEnd(editorRef)
+        }
+      }
     )
-      return
-    if (typeof document === "undefined") return
-    if (editorHasFocus() && !shouldRestore) {
-      setRenderedMarkdown(editableElementToMarkdown(editorRef))
-      return
-    }
-    editorRef.innerHTML = markdownToEditableHtml(props.content)
-    setRenderedMarkdown(props.content)
-    appliedRestoreToken = props.restoreToken
-    if (shouldRestore || shouldFocus) {
-      appliedFocusToken = focusToken
-      setCaretAtEnd(editorRef)
-    }
-  })
+  )
 
   createEffect(() => {
     const focusToken = props.focusToken ?? 0
@@ -1157,51 +1168,55 @@ const MarkdownWysiwygEditor: Component<{
   }
 
   return (
-    <div class="flex h-full min-h-0 flex-col overflow-auto bg-muted/10 p-3 sm:p-5">
-      <div class="mx-auto flex min-h-full w-full max-w-3xl flex-1 flex-col rounded-md border border-border bg-card shadow-sm lg:max-w-none">
-        <div
-          ref={editorRef}
-          contentEditable={props.canEdit}
-          role="textbox"
-          aria-label="Markdown artifact content"
-          aria-multiline="true"
-          spellcheck={true}
-          onInput={() => {
-            if (applyMarkdownInputShortcut()) return
-            if (applyInlineMarkdownShortcut()) return
+    <div
+      class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 py-4 sm:px-8 sm:py-6"
+      style={{
+        "touch-action": "pan-y",
+        "-webkit-overflow-scrolling": "touch",
+      }}
+    >
+      <div
+        ref={editorRef}
+        contentEditable={props.canEdit}
+        role="textbox"
+        aria-label="Markdown artifact content"
+        aria-multiline="true"
+        spellcheck={true}
+        onInput={() => {
+          if (applyMarkdownInputShortcut()) return
+          if (applyInlineMarkdownShortcut()) return
+          syncFromEditor()
+        }}
+        onClick={(event) => {
+          const target = event.target
+          if (
+            target instanceof HTMLInputElement &&
+            target.matches("input[data-markdown-task]")
+          ) {
             syncFromEditor()
-          }}
-          onClick={(event) => {
-            const target = event.target
-            if (
-              target instanceof HTMLInputElement &&
-              target.matches("input[data-markdown-task]")
-            ) {
-              syncFromEditor()
-            }
-          }}
-          onBlur={syncFromEditor}
-          onKeyDown={(event) => {
-            if (applyMarkdownShortcut(event)) return
-            if (exitStructuredBlock(event)) return
-            if (
-              event.key.toLowerCase() === "s" &&
-              (event.metaKey || event.ctrlKey)
-            ) {
-              event.preventDefault()
-              syncFromEditor()
-              void props.onSave()
-            }
-          }}
-          class={cn(
-            "artifact-markdown-preview min-h-[520px] flex-1 px-5 py-4 text-sm leading-7 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
-            "[&>h1]:mb-4 [&>h1]:mt-6 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-3 [&>h2]:mt-6 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-2 [&>h3]:mt-5 [&>h3]:text-base [&>h3]:font-semibold",
-            "[&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-3 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6",
-            "[&_input[data-markdown-task]]:mr-2 [&_input[data-markdown-task]]:align-middle [&_li:has(input[data-markdown-task])]:list-none"
-          )}
-        />
-      </div>
+          }
+        }}
+        onBlur={syncFromEditor}
+        onKeyDown={(event) => {
+          if (applyMarkdownShortcut(event)) return
+          if (exitStructuredBlock(event)) return
+          if (
+            event.key.toLowerCase() === "s" &&
+            (event.metaKey || event.ctrlKey)
+          ) {
+            event.preventDefault()
+            syncFromEditor()
+            void props.onSave()
+          }
+        }}
+        class={cn(
+          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-7 outline-none lg:max-w-none",
+          "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
+          "[&>h1]:mb-4 [&>h1]:mt-6 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-3 [&>h2]:mt-6 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-2 [&>h3]:mt-5 [&>h3]:text-base [&>h3]:font-semibold",
+          "[&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-3 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6",
+          "[&_input[data-markdown-task]]:mr-2 [&_input[data-markdown-task]]:cursor-pointer [&_input[data-markdown-task]]:align-middle [&_li:has(input[data-markdown-task])]:list-none"
+        )}
+      />
     </div>
   )
 }
@@ -3650,8 +3665,8 @@ const ArtifactBody: Component<{
           fallback={
             <div
               class={cn(
-                "h-full min-h-0 overflow-auto overscroll-contain bg-muted/10",
-                props.readerMode ? "p-3" : "p-5"
+                "h-full min-h-0 overflow-auto overscroll-contain bg-background",
+                props.readerMode ? "p-3" : "px-5 py-4 sm:px-8 sm:py-6"
               )}
               style={{
                 "touch-action": "pan-y",
@@ -3660,10 +3675,8 @@ const ArtifactBody: Component<{
             >
               <div
                 class={cn(
-                  "mx-auto max-w-3xl",
-                  props.readerMode
-                    ? "px-1 pb-6 pt-1"
-                    : "rounded-md border border-border bg-card p-5 lg:max-w-none"
+                  "mx-auto w-full max-w-3xl",
+                  props.readerMode ? "px-1 pb-6 pt-1" : "lg:max-w-none"
                 )}
               >
                 <MarkdownRenderer class="artifact-markdown-preview">
