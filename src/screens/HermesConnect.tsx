@@ -21,13 +21,6 @@ const HERMES_BRAND: ConnectBrand = {
   trackContext: "connect_hermes",
   routePath: "/connect/hermes",
   heroTitle: "Ditto for Hermes Agent",
-  heroDescription: () => (
-    <>
-      Create an API key. Hermes prompts for it as{" "}
-      <code class="rounded bg-muted px-1 py-0.5 text-xs">DITTO_API_KEY</code> at
-      install time and injects it into every skill call.
-    </>
-  ),
   defaultKeyName: "Hermes",
   revokeMessage: (keyName) =>
     `Are you sure you want to revoke "${keyName}"? Hermes will lose access to your Ditto memories immediately.`,

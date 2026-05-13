@@ -14,12 +14,6 @@ const OPENCLAW_BRAND: ConnectBrand = {
   trackContext: "connect_openclaw",
   routePath: "/connect/openclaw",
   heroTitle: "Ditto for OpenClaw",
-  heroDescription: () => (
-    <>
-      Create an API key, paste it into OpenClaw as{" "}
-      <code class="rounded bg-muted px-1 py-0.5 text-xs">DITTO_API_KEY</code>.
-    </>
-  ),
   defaultKeyName: "OpenClaw",
   revokeMessage: (keyName) =>
     `Are you sure you want to revoke "${keyName}"? OpenClaw will lose access to your Ditto memories immediately.`,

@@ -13,7 +13,6 @@ import {
   createEffect,
   createSignal,
   For,
-  JSX,
   Match,
   Show,
   Switch,
@@ -53,12 +52,6 @@ export type ConnectBrand = {
   routePath: string
   /** Hero title, e.g. "Ditto for OpenClaw". */
   heroTitle: string
-  /**
-   * Hero description renderer. A function (not a stored JSX.Element) so the DOM
-   * isn't created at module load — SolidJS JSX produces real nodes eagerly, and
-   * a stored node would move on every re-render.
-   */
-  heroDescription: () => JSX.Element
   /** Default name for new keys when the user leaves the input blank. */
   defaultKeyName: string
   /** Revoke confirmation body — name the platform that loses access. */
@@ -328,23 +321,24 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
     })
   }
 
+  const handleBackToDitto = () => {
+    track(props.brand.trackEvent, {
+      action: "navigate",
+      context: "back_to_ditto",
+    })
+    window.location.assign("/")
+  }
+
   // `flex-1 overflow-y-auto` because global.css locks html/body/#root with
   // overflow:hidden — the chat app relies on internal scrollers, so this
   // standalone page has to be its own scroll container.
   return (
     <main class="flex-1 overflow-y-auto flex justify-center px-4 py-8 sm:py-12 bg-background">
       <Button
-        as="a"
-        href="/"
         variant="ghost"
         size="sm"
         class="fixed left-3 top-3 z-10 bg-background/80 text-muted-foreground backdrop-blur hover:text-foreground sm:left-4 sm:top-4"
-        onClick={() =>
-          track(props.brand.trackEvent, {
-            action: "navigate",
-            context: "back_to_ditto",
-          })
-        }
+        onClick={handleBackToDitto}
       >
         <ArrowLeft class="h-4 w-4" />
         Back to Ditto
@@ -358,9 +352,6 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
             <h1 class="text-2xl font-bold tracking-tight">
               {props.brand.heroTitle}
             </h1>
-            <p class="text-sm text-muted-foreground">
-              {props.brand.heroDescription()}
-            </p>
           </div>
         </header>
 
