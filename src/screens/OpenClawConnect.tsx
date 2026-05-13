@@ -25,6 +25,7 @@ const OPENCLAW_BRAND: ConnectBrand = {
     `Are you sure you want to revoke "${keyName}"? OpenClaw will lose access to your Ditto memories immediately.`,
   installCli: "openclaw skills install ditto",
   installPrompt: INSTALL_PROMPT,
+  showMcpEndpoint: false,
   links: [
     {
       href: "https://clawhub.ai/ditto/ditto",
