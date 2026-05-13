@@ -36,17 +36,6 @@ const sections: Section[] = [
       },
     ],
   },
-  {
-    title: "Bug Fixes & Polish",
-    features: [
-      {
-        type: "fixed",
-        title: "Smarter Staging Share Links",
-        description:
-          "Share links now follow the staging environment you are testing, so copied links open the matching share service.",
-      },
-    ],
-  },
 ]
 
 const V0_34_0 = () => (
