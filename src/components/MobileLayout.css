@@ -1,4 +1,5 @@
 .mobile-layout-unified {
+  flex-direction: row;
   background: var(--background);
 }
 
