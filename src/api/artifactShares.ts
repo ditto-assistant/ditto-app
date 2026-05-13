@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { resolveShareURL } from "@/lib/apiBase"
 import { hasErrorStatus } from "@/types/errors"
 
 export const AgentArtifactShareStateSchema = z.object({
@@ -46,26 +47,39 @@ const unpublishedArtifactShare = (
   updatedAt: "",
 })
 
+const normalizeShareState = (
+  state: AgentArtifactShareState
+): AgentArtifactShareState => ({
+  ...state,
+  publicUrl: state.published
+    ? resolveShareURL(state.publicUrl, state.shareId)
+    : "",
+})
+
 export async function getAgentArtifactShareState(
   input: AgentArtifactShareInput
 ) {
   try {
-    return await fetchDittoAPIOrThrow(
+    const state = await fetchDittoAPIOrThrow(
       artifactSharePath(input),
       AgentArtifactShareStateSchema
     )
+    return normalizeShareState(state)
   } catch (error) {
     if (hasErrorStatus(error, 404)) return unpublishedArtifactShare(input)
     throw error
   }
 }
 
-export function publishAgentArtifactShare(input: AgentArtifactShareInput) {
-  return fetchDittoAPIOrThrow(
+export async function publishAgentArtifactShare(
+  input: AgentArtifactShareInput
+) {
+  const state = await fetchDittoAPIOrThrow(
     artifactSharePath(input),
     AgentArtifactShareStateSchema,
     { method: "PUT" }
   )
+  return normalizeShareState(state)
 }
 
 export function unpublishAgentArtifactShare(input: AgentArtifactShareInput) {

@@ -12,9 +12,11 @@ export {
   getConfiguredDevAPIBaseURL,
   getDefaultAPIBaseURL,
   getDevAPIBaseOptionByURL,
+  getShareBaseURL,
   isDevAPIBaseSelectionEnabled,
   normalizeDevAPIBaseURL,
   readDevAPIBaseURLFromSearch,
+  resolveShareURL,
   setConfiguredDevAPIBaseURL,
 } from "@/lib/apiBase"
 

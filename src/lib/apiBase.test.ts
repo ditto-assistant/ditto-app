@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest"
 import {
   getDefaultAPIBaseURL,
+  getShareBaseURL,
   isDevAPIBaseSelectionEnabled,
   normalizeDevAPIBaseURL,
   readDevAPIBaseURLFromSearch,
+  resolveShareURL,
 } from "./apiBase"
 
 describe("apiBase", () => {
@@ -61,5 +63,47 @@ describe("apiBase", () => {
     expect(getDefaultAPIBaseURL("development", true)).toBe(
       "http://localhost:3400"
     )
+  })
+
+  it("maps API backend selections to matching share hosts", () => {
+    expect(getShareBaseURL("https://staging-api.heyditto.ai")).toBe(
+      "https://staging-share.heyditto.ai"
+    )
+    expect(getShareBaseURL("https://staging-api-2.heyditto.ai")).toBe(
+      "https://staging-share-2.heyditto.ai"
+    )
+    expect(getShareBaseURL("https://staging-api-3.heyditto.ai")).toBe(
+      "https://staging-share-3.heyditto.ai"
+    )
+    expect(getShareBaseURL("https://staging-api-4.heyditto.ai")).toBe(
+      "https://staging-share-4.heyditto.ai"
+    )
+    expect(getShareBaseURL("https://api.heyditto.ai")).toBe(
+      "https://share.heyditto.ai"
+    )
+  })
+
+  it("rewrites artifact share URLs to the selected share host", () => {
+    expect(
+      resolveShareURL(
+        "https://staging.heyditto.ai/s/share-123",
+        "",
+        "https://staging-api-3.heyditto.ai"
+      )
+    ).toBe("https://staging-share-3.heyditto.ai/s/share-123")
+    expect(
+      resolveShareURL(
+        "https://staging.heyditto.ai/s/ignored",
+        "share-456",
+        "https://staging-api-4.heyditto.ai"
+      )
+    ).toBe("https://staging-share-4.heyditto.ai/s/share-456")
+    expect(
+      resolveShareURL(
+        "https://staging.heyditto.ai/s/share-789",
+        "share-789",
+        "http://localhost:3400"
+      )
+    ).toBe("https://staging-share.heyditto.ai/s/share-789")
   })
 })
