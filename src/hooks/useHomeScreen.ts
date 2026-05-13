@@ -42,6 +42,7 @@ export { activeSubjectData }
 export type SettingsSurfaceTab =
   | "general"
   | "apps"
+  | "agents"
   | "models"
   | "memory"
   | "voice"
@@ -57,6 +58,7 @@ const readSettingsTab = (): SettingsSurfaceTab => {
     if (
       stored === "general" ||
       stored === "apps" ||
+      stored === "agents" ||
       stored === "models" ||
       stored === "memory" ||
       stored === "voice" ||
