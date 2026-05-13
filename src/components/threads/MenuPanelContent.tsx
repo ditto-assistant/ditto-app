@@ -43,6 +43,7 @@ interface MenuPanelContentProps {
   onClose: () => void
   compact?: boolean
   persistent?: boolean
+  overlay?: boolean
   onToggleCompact?: () => void
 }
 
@@ -58,8 +59,8 @@ interface SidebarAction {
 const { modKey } = getPlatformInfo()
 
 /**
- * Shared content for the left menu panel — used by both
- * the mobile ThreadDrawer and the desktop left sidebar.
+ * Shared content for the left menu panel — used by both the compact rail and
+ * the expanded desktop/narrow sidebar.
  */
 export function MenuPanelContent(props: MenuPanelContentProps) {
   const { streamingAssistant } = useConversationHistory()
@@ -73,18 +74,19 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const isSurfaceSwitchDisabled = (surface: ReturnType<typeof mainSurface>) =>
     navigationLocked() && mainSurface() !== surface
   const streamLockReason = "Wait for the current response to finish"
+  const shouldCloseAfterNavigation = () => !props.persistent || props.overlay
 
   const handleSettings = () => {
     if (isSurfaceSwitchDisabled("settings")) return
     track("settings", { action: "view", entry: "drawer" })
     requestSettings()
-    if (!props.persistent) props.onClose()
+    if (shouldCloseAfterNavigation()) props.onClose()
   }
 
   const handleBackFromSettings = () => {
     track("settings", { action: "close", context: "sidebar_footer" })
     returnFromSettings()
-    if (!props.persistent) props.onClose()
+    if (shouldCloseAfterNavigation()) props.onClose()
   }
 
   const openQuickSearch = () => {
@@ -95,7 +97,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
 
   const closeQuickSearch = () => {
     setQuickSearchOpen(false)
-    if (!props.persistent) props.onClose()
+    if (shouldCloseAfterNavigation()) props.onClose()
   }
 
   const openNewChat = () => {
@@ -103,7 +105,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     track("threads", { action: "new_chat", entry: "sidebar_nav" })
     setActiveThreadId(null)
     requestNewChat()
-    if (!props.persistent) props.onClose()
+    if (shouldCloseAfterNavigation()) props.onClose()
   }
 
   const openArtifacts = () => {
@@ -112,7 +114,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     setActiveThreadId(null, { invalidateConversations: false })
     setRightSidebarOpen(false)
     requestFiles()
-    if (!props.persistent) props.onClose()
+    if (shouldCloseAfterNavigation()) props.onClose()
   }
 
   const primaryActions = (): SidebarAction[] => [
@@ -163,6 +165,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
           <button
             onClick={closeControl}
             class="flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            data-mobile-sidebar-expand={props.compact ? "true" : undefined}
             aria-label={
               props.persistent
                 ? props.compact

@@ -4,7 +4,6 @@ import {
   ChevronLeft,
   ChevronRight,
   LucideIcon,
-  Menu,
   Pencil,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
@@ -29,7 +28,6 @@ import {
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
-import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
@@ -39,7 +37,6 @@ import { cn } from "@/lib/utils"
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
 const TopBar: Component = () => {
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
-  const { setMobileDrawerOpen } = useSettingsSidebar()
   const modal = useModal()
   const { streamingAssistant } = useConversationHistory()
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
@@ -120,12 +117,6 @@ const TopBar: Component = () => {
     { ignoreInputs: false }
   )
 
-  // Menu button handler: always open the overlay drawer (same on all screen sizes)
-  const handleSettingsClick = () => {
-    track("settings", { action: "view", entry: "nav" })
-    setMobileDrawerOpen(true)
-  }
-
   const hideDesktopTopBar = () => isWidescreen() && mainSurface() === "files"
 
   return (
@@ -144,19 +135,8 @@ const TopBar: Component = () => {
           aria-label="Main navigation"
           class="flex items-center justify-between w-full"
         >
-          {/* Left side - Menu + New Chat (New Chat hidden on narrow screens) */}
-          <TopBarButtonGroup>
-            <Show when={!isWidescreen()}>
-              <TopBarIconButton
-                icon={Menu}
-                tooltip="Open menu"
-                onClick={handleSettingsClick}
-                ariaLabel="Open menu"
-                data-modal-return-focus-default="true"
-                iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-              />
-            </Show>
-          </TopBarButtonGroup>
+          {/* Left spacer: navigation lives in the unified sidebar rail. */}
+          <TopBarButtonGroup />
 
           {/* Center - Brand / agent indicator */}
           <div class="flex-1 flex items-center justify-center min-w-0 px-4">
@@ -368,7 +348,7 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
   )
 }
 
-const TopBarButtonGroup: Component<{ children: JSX.Element }> = (props) => (
+const TopBarButtonGroup: Component<{ children?: JSX.Element }> = (props) => (
   <div class="flex items-center gap-1">{props.children}</div>
 )
 
