@@ -1169,7 +1169,7 @@ const MarkdownWysiwygEditor: Component<{
 
   return (
     <div
-      class="flex h-full min-h-0 flex-col overflow-auto overscroll-contain bg-background px-5 py-4 sm:px-8 sm:py-6"
+      class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 py-4 sm:px-8 sm:py-6"
       style={{
         "touch-action": "pan-y",
         "-webkit-overflow-scrolling": "touch",
