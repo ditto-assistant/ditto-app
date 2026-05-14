@@ -1,6 +1,8 @@
 import {
   ArrowLeft,
   Briefcase,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   File,
@@ -8,14 +10,21 @@ import {
   FileImage,
   FilePlus2,
   FileText,
+  FolderOpen,
   LucideIcon,
   Menu,
   Pencil,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   Tooltip,
   TooltipContent,
@@ -36,6 +45,8 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   filesSurfaceSelection,
   filesSurfaceSelectionTitle,
+  filesSurfaceWorkspaceId,
+  setFilesSurfaceWorkspaceId,
 } from "@/hooks/useFilesSurfaceSelection"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
@@ -64,6 +75,12 @@ const TopBar: Component = () => {
     return sessions().find((s) => s.id === id) ?? null
   })
   const activeThreadName = () => activeSession()?.title || "Agent"
+  const filesWorkspaceName = (threadId: string | null) => {
+    if (!threadId) return "All conversations"
+    return (
+      sessions().find((session) => session.id === threadId)?.title || "Agent"
+    )
+  }
   const navigationLocked = createMemo(() => !!streamingAssistant())
   const streamLockReason = "Wait for the current response to finish"
 
@@ -204,6 +221,69 @@ const TopBar: Component = () => {
               </div>
             </Show>
           </TopBarButtonGroup>
+
+          <Show
+            when={
+              !isWidescreen() &&
+              mainSurface() === "files" &&
+              !filesSurfaceSelectionTitle()
+            }
+          >
+            <div class="absolute left-1/2 top-1/2 z-10 min-w-0 -translate-x-1/2 -translate-y-1/2">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  class={cn(
+                    "flex h-8 min-w-0 max-w-[11rem] items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2",
+                    "text-xs font-semibold text-foreground transition-colors hover:bg-muted/45",
+                    "focus:outline-none focus:ring-2 focus:ring-primary/35"
+                  )}
+                  aria-label="Select file workspace"
+                >
+                  <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
+                  <span class="min-w-0 truncate">
+                    {filesWorkspaceName(filesSurfaceWorkspaceId())}
+                  </span>
+                  <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent class="w-60">
+                  <DropdownMenuItem
+                    onClick={() => setFilesSurfaceWorkspaceId(null)}
+                    class="flex cursor-pointer items-center justify-between gap-2"
+                  >
+                    <span class="min-w-0 truncate">All conversations</span>
+                    <Check
+                      class={cn(
+                        "h-4 w-4 shrink-0 text-primary",
+                        filesSurfaceWorkspaceId() === null
+                          ? "opacity-100"
+                          : "opacity-0"
+                      )}
+                    />
+                  </DropdownMenuItem>
+                  <For each={sessions()}>
+                    {(session) => (
+                      <DropdownMenuItem
+                        onClick={() => setFilesSurfaceWorkspaceId(session.id)}
+                        class="flex cursor-pointer items-center justify-between gap-2"
+                      >
+                        <span class="min-w-0 truncate">
+                          {filesWorkspaceName(session.id)}
+                        </span>
+                        <Check
+                          class={cn(
+                            "h-4 w-4 shrink-0 text-primary",
+                            filesSurfaceWorkspaceId() === session.id
+                              ? "opacity-100"
+                              : "opacity-0"
+                          )}
+                        />
+                      </DropdownMenuItem>
+                    )}
+                  </For>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </Show>
 
           {/* Center - Brand / agent indicator */}
           <div class="flex-1 flex items-center justify-center min-w-0 px-4">

@@ -9,6 +9,7 @@ import {
   Match,
   on,
   onCleanup,
+  onMount,
   Show,
   Switch,
 } from "solid-js"
@@ -33,6 +34,10 @@ import {
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
+import {
+  filesSurfaceWorkspaceId,
+  setFilesSurfaceWorkspaceId,
+} from "@/hooks/useFilesSurfaceSelection"
 import { ModalId, useModal } from "@/hooks/useModal"
 import SubjectSurface from "@/components/SubjectSurface"
 import { LazyShow } from "@/lib/LazyShow"
@@ -430,10 +435,8 @@ const FilesSurface: Component<{
   initialWorkspaceId: string | null
   sessions: Session[]
 }> = (props) => {
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = createSignal<
-    string | null
-  >(props.initialWorkspaceId)
   const [searchQuery, setSearchQuery] = createSignal("")
+  onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
 
   const workspaceName = (threadId: string | null) => {
     if (!threadId) return "All conversations"
@@ -468,27 +471,29 @@ const FilesSurface: Component<{
             >
               <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
               <span class="truncate">
-                {workspaceName(selectedWorkspaceId())}
+                {workspaceName(filesSurfaceWorkspaceId())}
               </span>
               <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
             </DropdownMenuTrigger>
             <DropdownMenuContent class="w-60">
               <DropdownMenuItem
-                onClick={() => setSelectedWorkspaceId(null)}
+                onClick={() => setFilesSurfaceWorkspaceId(null)}
                 class="flex cursor-pointer items-center justify-between gap-2"
               >
                 <span class="min-w-0 truncate">All conversations</span>
                 <Check
                   class={cn(
                     "h-4 w-4 shrink-0 text-primary",
-                    selectedWorkspaceId() === null ? "opacity-100" : "opacity-0"
+                    filesSurfaceWorkspaceId() === null
+                      ? "opacity-100"
+                      : "opacity-0"
                   )}
                 />
               </DropdownMenuItem>
               <For each={props.sessions}>
                 {(session) => (
                   <DropdownMenuItem
-                    onClick={() => setSelectedWorkspaceId(session.id)}
+                    onClick={() => setFilesSurfaceWorkspaceId(session.id)}
                     class="flex cursor-pointer items-center justify-between gap-2"
                   >
                     <span class="min-w-0 truncate">
@@ -497,7 +502,7 @@ const FilesSurface: Component<{
                     <Check
                       class={cn(
                         "h-4 w-4 shrink-0 text-primary",
-                        selectedWorkspaceId() === session.id
+                        filesSurfaceWorkspaceId() === session.id
                           ? "opacity-100"
                           : "opacity-0"
                       )}
@@ -513,8 +518,8 @@ const FilesSurface: Component<{
         <ArtifactsWorkspace
           context="modal"
           variant="workspace"
-          agentId={selectedWorkspaceId()}
-          threadTitle={workspaceName(selectedWorkspaceId())}
+          agentId={filesSurfaceWorkspaceId()}
+          threadTitle={workspaceName(filesSurfaceWorkspaceId())}
           searchQuery={searchQuery()}
           onSearchQueryChange={setSearchQuery}
           hideBrowserTitle

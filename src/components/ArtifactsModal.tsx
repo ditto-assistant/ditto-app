@@ -3440,6 +3440,62 @@ export const ArtifactsWorkspace: Component<{
                           </Button>
                         )}
                       </Show>
+                      <Show when={canDownloadMarkdownArtifact(artifact)}>
+                        <div class="relative md:hidden">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                class="h-8 min-w-0 shrink-0 px-1.5 text-xs"
+                                disabled={
+                                  readQuery.isLoading || selectedIsTruncated()
+                                }
+                                aria-label="Download file"
+                                aria-expanded={
+                                  downloadMenuArtifactId() === artifact.id
+                                }
+                                onClick={() => {
+                                  setDownloadMenuArtifactId((current) =>
+                                    current === artifact.id ? null : artifact.id
+                                  )
+                                }}
+                              >
+                                <Download class="h-4 w-4 text-primary" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom">
+                              Download file
+                            </TooltipContent>
+                          </Tooltip>
+                          <Show when={downloadMenuArtifactId() === artifact.id}>
+                            <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+                              <button
+                                type="button"
+                                class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                onClick={() => {
+                                  handleDownloadMarkdown(artifact)
+                                  setDownloadMenuArtifactId(null)
+                                }}
+                              >
+                                <FileText class="h-4 w-4 text-muted-foreground" />
+                                <span>Markdown</span>
+                              </button>
+                              <button
+                                type="button"
+                                class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                onClick={() => {
+                                  handleDownloadPdf(artifact)
+                                  setDownloadMenuArtifactId(null)
+                                }}
+                              >
+                                <File class="h-4 w-4 text-muted-foreground" />
+                                <span>PDF</span>
+                              </button>
+                            </div>
+                          </Show>
+                        </div>
+                      </Show>
                       {handlePromptPopover(artifact)}
                       <Show when={!isReaderMode()}>
                         <ArtifactHeaderAction
@@ -3489,32 +3545,6 @@ export const ArtifactsWorkspace: Component<{
                               >
                                 <Copy class="h-4 w-4" />
                                 Copy markdown
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={canDownloadMarkdownArtifact(artifact)}>
-                              <DropdownMenuItem
-                                disabled={
-                                  readQuery.isLoading || selectedIsTruncated()
-                                }
-                                onSelect={() => {
-                                  handleDownloadMarkdown(artifact)
-                                  setDownloadMenuArtifactId(null)
-                                }}
-                              >
-                                <FileText class="h-4 w-4" />
-                                Markdown
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
-                                disabled={
-                                  readQuery.isLoading || selectedIsTruncated()
-                                }
-                                onSelect={() => {
-                                  handleDownloadPdf(artifact)
-                                  setDownloadMenuArtifactId(null)
-                                }}
-                              >
-                                <File class="h-4 w-4" />
-                                PDF
                               </DropdownMenuItem>
                             </Show>
                             <Show when={selectedShare()?.published}>

@@ -7,6 +7,9 @@ export type FilesSurfaceSelection = {
 
 const [filesSurfaceSelection, setFilesSurfaceSelection] =
   createSignal<FilesSurfaceSelection>({ title: "", kind: "" })
+const [filesSurfaceWorkspaceId, setFilesSurfaceWorkspaceId] = createSignal<
+  string | null
+>(null)
 
 const filesSurfaceSelectionTitle = () => filesSurfaceSelection().title
 const setFilesSurfaceSelectionTitle = (title: string) =>
@@ -15,6 +18,8 @@ const setFilesSurfaceSelectionTitle = (title: string) =>
 export {
   filesSurfaceSelection,
   filesSurfaceSelectionTitle,
+  filesSurfaceWorkspaceId,
   setFilesSurfaceSelection,
   setFilesSurfaceSelectionTitle,
+  setFilesSurfaceWorkspaceId,
 }
