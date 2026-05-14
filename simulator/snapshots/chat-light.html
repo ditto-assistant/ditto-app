@@ -12896,142 +12896,864 @@
         -webkit-box-orient: vertical;
         overflow: hidden;
       }
+
+      .snapshot-root {
+        --snapshot-bg: var(--background);
+        --snapshot-fg: var(--foreground);
+        --snapshot-card: var(--card);
+        --snapshot-panel: var(--background-secondary);
+        --snapshot-soft: var(--text-secondary);
+        --snapshot-muted: var(--muted-foreground);
+        --snapshot-border: var(--border);
+        --snapshot-accent: var(--primary);
+        --snapshot-accent-soft: color-mix(
+          in oklch,
+          var(--primary) 15%,
+          transparent
+        );
+        --snapshot-green: var(--status-positive);
+        --snapshot-green-soft: color-mix(
+          in oklch,
+          var(--status-positive) 15%,
+          transparent
+        );
+        --snapshot-shadow: var(--shadow-paper);
+      }
+
+      .snapshot-app-shell {
+        width: 1120px;
+        height: 700px;
+        background: var(--background);
+        color: var(--foreground);
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr);
+        overflow: hidden;
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+          Arial, sans-serif;
+        transform: scale(calc(100vw / 1120px));
+        transform-origin: top left;
+      }
+
+      .snapshot-app-shell.snapshot-desktop:has(.snapshot-workspaces) {
+        grid-template-columns: 220px 180px minmax(0, 1fr);
+      }
+
+      .snapshot-sidebar,
+      .snapshot-workspaces,
+      .snapshot-right-panel {
+        background: var(--sidebar);
+        border-right: 1px solid var(--border);
+        min-width: 0;
+      }
+
+      .snapshot-sidebar {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .snapshot-search,
+      .snapshot-nav-item,
+      .snapshot-sidebar-section,
+      .snapshot-settings {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-height: 44px;
+        padding: 0 12px;
+        font-size: 13px;
+      }
+
+      .snapshot-search {
+        border-bottom: 1px solid var(--border);
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-sidebar-toggle {
+        margin-left: auto;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-nav-item {
+        margin: 6px;
+        min-height: 36px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+      }
+
+      .snapshot-nav-item.is-active,
+      .snapshot-workspace-row.is-active {
+        background: color-mix(in oklch, var(--primary) 13%, var(--card));
+        border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+        color: var(--foreground);
+      }
+
+      .snapshot-sidebar-section,
+      .snapshot-panel-header {
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--muted-foreground);
+        justify-content: space-between;
+      }
+
+      .snapshot-agent-list {
+        padding: 8px 10px;
+        display: grid;
+        gap: 4px;
+      }
+
+      .snapshot-agent-row {
+        display: grid;
+        grid-template-columns: 18px minmax(0, 1fr) auto;
+        gap: 8px;
+        align-items: center;
+        min-height: 52px;
+        border-bottom: 1px solid
+          color-mix(in oklch, var(--border) 75%, transparent);
+      }
+
+      .snapshot-agent-icon,
+      .snapshot-file-icon {
+        color: var(--muted-foreground);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .snapshot-agent-title {
+        font-size: 13px;
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .snapshot-agent-detail,
+      .snapshot-file-meta {
+        font-size: 11px;
+        color: var(--muted-foreground);
+        line-height: 1.25;
+      }
+
+      .snapshot-agent-actions {
+        display: flex;
+        gap: 8px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-settings {
+        margin-top: auto;
+        border-top: 1px solid var(--border);
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-workspaces {
+        padding-top: 54px;
+      }
+
+      .snapshot-workspace-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 7px 8px;
+        padding: 8px 9px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        font-size: 13px;
+      }
+
+      .snapshot-main {
+        background: var(--background);
+        min-width: 0;
+        overflow: hidden;
+        position: relative;
+      }
+
+      .snapshot-topbar,
+      .snapshot-files-topbar {
+        height: 55px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        padding: 0 16px;
+        gap: 12px;
+        background: var(--header-background, var(--background));
+      }
+
+      .snapshot-topbar-title,
+      .snapshot-files-topbar strong {
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 18px;
+        font-weight: 700;
+      }
+
+      .snapshot-home {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        padding: 40px;
+      }
+
+      .snapshot-avatar {
+        width: 58px;
+        height: 58px;
+        border-radius: 999px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow-paper);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+        color: var(--foreground);
+      }
+
+      .snapshot-home h2 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 28px;
+        line-height: 1.1;
+      }
+
+      .snapshot-composer {
+        width: min(750px, 92%);
+        display: grid;
+        gap: 8px;
+      }
+
+      .snapshot-send-pill {
+        justify-self: center;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 42px;
+        padding: 0 14px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--card);
+        box-shadow: var(--shadow-paper);
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-send-pill strong {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--foreground);
+        font-size: 13px;
+      }
+
+      .snapshot-textarea {
+        min-height: 70px;
+        padding: 16px;
+        border: 1.5px solid var(--primary);
+        border-radius: 9px;
+        background: var(--input);
+        color: var(--muted-foreground);
+        font-size: 14px;
+        box-shadow: 0 12px 32px -28px var(--primary);
+      }
+
+      .snapshot-composer-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .snapshot-composer-row button {
+        min-width: 40px;
+        min-height: 40px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--card);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 0 12px;
+        box-shadow: var(--shadow-paper);
+        color: var(--foreground);
+      }
+
+      .snapshot-model {
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .snapshot-spacer {
+        flex: 1;
+      }
+
+      .snapshot-files-topbar {
+        justify-content: space-between;
+      }
+
+      .snapshot-files-topbar > div {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+
+      .snapshot-files-search {
+        width: min(640px, 58%);
+        height: 36px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 0 12px;
+        background: var(--input);
+        color: var(--muted-foreground);
+        font-size: 14px;
+      }
+
+      .snapshot-files-body {
+        height: calc(100% - 55px);
+        display: grid;
+        grid-template-columns: minmax(310px, 336px) minmax(0, 1fr);
+      }
+
+      .snapshot-file-list-panel {
+        border-right: 1px solid var(--border);
+        overflow: hidden;
+      }
+
+      .snapshot-file-panel-title {
+        padding: 16px 13px 8px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 16px;
+        font-weight: 700;
+      }
+
+      .snapshot-filter-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 0 13px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .snapshot-filter-row span {
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 5px 9px;
+        font-size: 12px;
+        background: var(--card);
+      }
+
+      .snapshot-filter-row .is-active {
+        background: color-mix(in oklch, var(--primary) 12%, var(--card));
+        border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+      }
+
+      .snapshot-file-row {
+        display: grid;
+        grid-template-columns: 42px minmax(0, 1fr);
+        gap: 10px;
+        align-items: center;
+        min-height: 72px;
+        padding: 10px 22px;
+      }
+
+      .snapshot-file-icon {
+        width: 30px;
+        height: 30px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--card);
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-file-name {
+        font-size: 14px;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .snapshot-file-preview {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 40px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-file-preview h3 {
+        color: var(--foreground);
+        font-size: 14px;
+        margin: 12px 0 6px;
+      }
+
+      .snapshot-file-preview p {
+        max-width: 370px;
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .snapshot-empty-icon {
+        font-size: 34px;
+        font-weight: 800;
+        color: color-mix(in oklch, var(--muted-foreground) 45%, transparent);
+      }
+
+      .snapshot-chat {
+        height: 100%;
+        display: grid;
+        grid-template-rows: 58px 1fr auto;
+        overflow: hidden;
+      }
+
+      .snapshot-thread-header {
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 18px;
+        background: var(--header-background, var(--background));
+      }
+
+      .snapshot-thread-title {
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 17px;
+        font-weight: 700;
+      }
+
+      .snapshot-thread-meta {
+        color: var(--muted-foreground);
+        font-size: 11px;
+      }
+
+      .snapshot-thread-header button {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--card);
+        padding: 8px 10px;
+        font-size: 12px;
+      }
+
+      .snapshot-message-list {
+        overflow: hidden;
+        padding: 18px 22px;
+        display: grid;
+        align-content: end;
+        gap: 12px;
+      }
+
+      .snapshot-chat .snapshot-composer {
+        width: auto;
+        margin: 0 22px 18px;
+      }
+
+      .snapshot-message {
+        max-width: 72%;
+        padding: 11px 13px;
+        border-radius: 16px;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .snapshot-message.user {
+        justify-self: end;
+        background: oklch(58% 0.16 250);
+        color: white;
+        border-bottom-right-radius: 4px;
+      }
+
+      .snapshot-message.assistant {
+        justify-self: start;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-bottom-left-radius: 4px;
+        color: var(--foreground);
+      }
+
+      .snapshot-live {
+        height: 100%;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 280px;
+        background: var(--background);
+      }
+
+      .snapshot-live-stage {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        border-right: 1px solid var(--border);
+      }
+
+      .snapshot-live-orb {
+        width: 150px;
+        height: 150px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in oklch, var(--primary) 45%, var(--border));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 0 70px
+          color-mix(in oklch, var(--primary) 18%, transparent);
+      }
+
+      .snapshot-live-orb span {
+        width: 96px;
+        height: 96px;
+        border-radius: 999px;
+        background: var(--primary);
+        color: var(--primary-foreground);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 34px;
+        font-weight: 800;
+      }
+
+      .snapshot-live-stage h2 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 26px;
+      }
+
+      .snapshot-wave {
+        height: 44px;
+        display: flex;
+        align-items: end;
+        gap: 5px;
+      }
+
+      .snapshot-wave span {
+        width: 7px;
+        border-radius: 999px;
+        background: var(--primary);
+      }
+
+      .snapshot-live-notes {
+        background: var(--card);
+        padding: 16px;
+        border-left: 1px solid var(--border);
+        display: grid;
+        align-content: start;
+        gap: 10px;
+      }
+
+      .snapshot-note-card {
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 11px;
+        background: var(--background);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      .snapshot-note-card strong {
+        display: block;
+        font-size: 11px;
+        color: var(--muted-foreground);
+        margin-bottom: 4px;
+      }
+
+      .snapshot-mobile-shell {
+        width: 375px;
+        height: 728px;
+        margin: 0;
+        background: var(--background);
+        color: var(--foreground);
+        display: grid;
+        grid-template-rows: 34px 1fr 54px;
+        overflow: hidden;
+        transform: scale(calc(100vw / 375px));
+        transform-origin: top left;
+      }
+
+      .snapshot-mobile-status {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 0 18px;
+        font-size: 11px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-mobile-nav {
+        border-top: 1px solid var(--border);
+        background: var(--card);
+        display: flex;
+        align-items: center;
+        justify-content: space-around;
+        font-size: 11px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-mobile-nav .is-active {
+        color: var(--primary);
+        font-weight: 800;
+      }
     </style>
   </head>
   <body>
     <div
-      class="light"
+      class="light simulator-layout snapshot-root"
       style="
-        background: var(--snapshot-bg);
-        color: var(--snapshot-fg);
+        background: var(--background);
+        color: var(--foreground);
         min-height: 100vh;
       "
     >
-      <div
-        style="
-          min-height: 500px;
-          background: var(--snapshot-bg);
-          color: var(--snapshot-fg);
-          font-family:
-            -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto,
-            sans-serif;
-          display: flex;
-          flex-direction: column;
-          border-radius: 12px;
-          overflow: hidden;
-        "
-      >
-        <!-- Header bar -->
-        <div
-          style="
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 10px 16px;
-            background: var(--snapshot-panel);
-            border-bottom: 1px solid var(--snapshot-border);
-            gap: 8px;
-          "
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="var(--snapshot-muted)"
-            stroke-width="2"
-          >
-            <path d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
-          <span
-            style="
-              font-size: 13px;
-              color: var(--snapshot-soft);
-              font-weight: 500;
-            "
-            >Launch plan</span
-          >
-          <span style="font-size: 11px; color: var(--snapshot-muted)">+</span>
-        </div>
-
-        <!-- Messages -->
-        <div style="flex: 1; overflow: hidden; padding: 8px 0">
-          <!-- User message -->
-          <div
-            style="display: flex; justify-content: flex-end; padding: 8px 16px"
-          >
-            <div
-              style="
-                max-width: 75%;
-                display: flex;
-                flex-direction: column;
-                align-items: flex-end;
-              "
+      <div class="snapshot-app-shell snapshot-desktop">
+        <aside class="snapshot-sidebar">
+          <div class="snapshot-search">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
             >
-              <div
-                style="
-                  padding: 10px 14px;
-                  background: #3684c9;
-                  color: #fff;
-                  border-radius: 16px 16px 4px 16px;
-                  font-size: 14px;
-                  line-height: 1.5;
-                "
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.2-3.2" /></svg
+            ><span>Search</span
+            ><span class="snapshot-sidebar-toggle"
+              ><svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
               >
-                Turn the launch notes, customer calls, and roadmap into a
-                concrete owner-by-owner checklist for the enterprise pilot.
+                <rect x="4" y="4" width="16" height="16" rx="2" />
+                <path d="M14 4v16" /></svg
+            ></span>
+          </div>
+          <div class="snapshot-nav-item is-active">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg
+            ><span>New chat</span>
+          </div>
+          <div class="snapshot-nav-item">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M6 3h9l3 3v15H6z" />
+              <path d="M14 3v4h4" />
+              <path d="M9 13h6M9 17h4" /></svg
+            ><span>Files</span>
+          </div>
+          <div class="snapshot-sidebar-section">
+            <span>Agents</span
+            ><svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </div>
+          <div class="snapshot-agent-list">
+            <div class="snapshot-agent-row is-active">
+              <div class="snapshot-agent-icon">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="m3 11 9-8 9 8" />
+                  <path d="M5 10v10h14V10" />
+                  <path d="M10 20v-6h4v6" />
+                </svg>
               </div>
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  gap: 6px;
-                  margin-top: 4px;
-                  padding-right: 4px;
-                "
-              >
-                <span style="font-size: 10px; color: rgba(255, 255, 255, 0.3)"
-                  >Mar 20 10:30 AM</span
+              <div class="snapshot-agent-copy">
+                <div class="snapshot-agent-title">Main Agent</div>
+                <div class="snapshot-agent-detail">All conversations</div>
+              </div>
+            </div>
+            <div class="snapshot-agent-row">
+              <div class="snapshot-agent-icon">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
                 >
-                <div
-                  style="
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 50%;
-                    background: linear-gradient(135deg, #4f46e5, #7c3aed);
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                  "
+                  <path d="M10 6V5a2 2 0 0 1 2-2h0a2 2 0 0 1 2 2v1" />
+                  <rect x="3" y="6" width="18" height="14" rx="2" />
+                  <path d="M3 12h18" />
+                </svg>
+              </div>
+              <div class="snapshot-agent-copy">
+                <div class="snapshot-agent-title">Launch plan</div>
+                <div class="snapshot-agent-detail">Today</div>
+              </div>
+              <div class="snapshot-agent-actions">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
                 >
-                  <span style="font-size: 9px; color: #fff; font-weight: 700"
-                    >A</span
-                  >
-                </div>
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M3 6h18" />
+                  <path d="M8 6V4h8v2" />
+                  <path d="m9 11 .5 7M14.5 18l.5-7" />
+                  <path d="M6 6l1 15h10l1-15" />
+                </svg>
+              </div>
+            </div>
+            <div class="snapshot-agent-row">
+              <div class="snapshot-agent-icon">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M10 6V5a2 2 0 0 1 2-2h0a2 2 0 0 1 2 2v1" />
+                  <rect x="3" y="6" width="18" height="14" rx="2" />
+                  <path d="M3 12h18" />
+                </svg>
+              </div>
+              <div class="snapshot-agent-copy">
+                <div class="snapshot-agent-title">Long Scroll Fixture</div>
+                <div class="snapshot-agent-detail">4/29/2026</div>
+              </div>
+              <div class="snapshot-agent-actions">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M3 6h18" />
+                  <path d="M8 6V4h8v2" />
+                  <path d="m9 11 .5 7M14.5 18l.5-7" />
+                  <path d="M6 6l1 15h10l1-15" />
+                </svg>
               </div>
             </div>
           </div>
+          <div class="snapshot-settings">Settings</div>
+        </aside>
 
-          <!-- Assistant message -->
-          <div
-            style="
-              display: flex;
-              justify-content: flex-start;
-              padding: 8px 16px;
-            "
-          >
-            <div style="max-width: 80%; display: flex; flex-direction: column">
-              <div
-                style="
-                  padding: 12px 16px;
-                  background: var(--snapshot-card);
-                  border: 1px solid var(--snapshot-border);
-                  border-radius: 4px 16px 16px 16px;
-                  font-size: 14px;
-                  line-height: 1.6;
-                  color: var(--snapshot-soft);
-                "
-              >
+        <main class="snapshot-main">
+          <section class="snapshot-chat">
+            <div class="snapshot-thread-header">
+              <div>
+                <div class="snapshot-thread-title">Launch plan</div>
+                <div class="snapshot-thread-meta">
+                  Main Agent · 4 saved exchanges
+                </div>
+              </div>
+              <button>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M6 3h9l3 3v15H6z" />
+                  <path d="M14 3v4h4" />
+                  <path d="M9 13h6M9 17h4" />
+                </svg>
+                Files
+              </button>
+            </div>
+            <div class="snapshot-message-list">
+              <div class="snapshot-message user">
+                Turn the launch notes, customer calls, and roadmap into a
+                concrete owner-by-owner checklist for the enterprise pilot.
+              </div>
+
+              <!-- Assistant message -->
+              <div class="snapshot-message assistant">
                 <div class="snapshot-prose">
                   <p>
                     I pulled from <code>launch-plan.md</code>,
@@ -13058,182 +13780,54 @@
                     </li>
                   </ul>
                 </div>
-              </div>
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  gap: 8px;
-                  margin-top: 6px;
-                  padding-left: 4px;
-                  flex-wrap: wrap;
-                "
-              >
-                <!-- Ditto avatar -->
                 <div
                   style="
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 50%;
-                    background: linear-gradient(135deg, #059669, #10b981);
                     display: flex;
                     align-items: center;
-                    justify-content: center;
+                    gap: 8px;
+                    margin-top: 6px;
+                    padding-left: 4px;
+                    flex-wrap: wrap;
                   "
                 >
-                  <span style="font-size: 9px; color: #fff; font-weight: 700"
-                    >D</span
+                  <span style="font-size: 10px; color: var(--snapshot-muted)"
+                    >Mar 20 10:30 AM</span
                   >
-                </div>
-                <span style="font-size: 10px; color: var(--snapshot-muted)"
-                  >Mar 20 10:30 AM</span
-                >
-                <!-- Action icons -->
-                <svg
-                  style="opacity: 0.35"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--snapshot-muted)"
-                  stroke-width="2"
-                >
-                  <rect x="9" y="9" width="13" height="13" rx="2" />
-                  <path
-                    d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"
-                  />
-                </svg>
-                <svg
-                  style="opacity: 0.35"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--snapshot-muted)"
-                  stroke-width="2"
-                >
-                  <path
-                    d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14z"
-                  />
-                </svg>
-                <svg
-                  style="opacity: 0.35"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--snapshot-muted)"
-                  stroke-width="2"
-                >
-                  <path
-                    d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3H10z"
-                  />
-                </svg>
-                <div style="display: flex; gap: 4px; margin-left: 4px">
-                  <span
-                    style="
-                      display: inline-block;
-                      padding: 2px 8px;
-                      border-radius: 4px;
-                      background: rgba(217, 169, 56, 0.15);
-                      color: #d4a937;
-                      font-size: 10px;
-                      font-weight: 500;
-                    "
-                    >Machine Learning</span
-                  >
-                  <span
-                    style="
-                      display: inline-block;
-                      padding: 2px 8px;
-                      border-radius: 4px;
-                      background: rgba(217, 169, 56, 0.15);
-                      color: #d4a937;
-                      font-size: 10px;
-                      font-weight: 500;
-                    "
-                    >School Projects</span
-                  >
+                  <div style="display: flex; gap: 4px; margin-left: 4px">
+                    <span
+                      style="
+                        display: inline-block;
+                        padding: 2px 8px;
+                        border-radius: 4px;
+                        background: rgba(217, 169, 56, 0.15);
+                        color: #d4a937;
+                        font-size: 10px;
+                        font-weight: 500;
+                      "
+                      >Machine Learning</span
+                    >
+                    <span
+                      style="
+                        display: inline-block;
+                        padding: 2px 8px;
+                        border-radius: 4px;
+                        background: rgba(217, 169, 56, 0.15);
+                        color: #d4a937;
+                        font-size: 10px;
+                        font-weight: 500;
+                      "
+                      >School Projects</span
+                    >
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
-          <!-- User message -->
-          <div
-            style="display: flex; justify-content: flex-end; padding: 8px 16px"
-          >
-            <div
-              style="
-                max-width: 75%;
-                display: flex;
-                flex-direction: column;
-                align-items: flex-end;
-              "
-            >
-              <div
-                style="
-                  padding: 10px 14px;
-                  background: #3684c9;
-                  color: #fff;
-                  border-radius: 16px 16px 4px 16px;
-                  font-size: 14px;
-                  line-height: 1.5;
-                "
-              >
+              <div class="snapshot-message user">
                 What changed since the last customer call, and which files
                 should the Research agent read before tomorrow?
               </div>
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  gap: 6px;
-                  margin-top: 4px;
-                  padding-right: 4px;
-                "
-              >
-                <span style="font-size: 10px; color: rgba(255, 255, 255, 0.3)"
-                  >Mar 18 5:15 AM</span
-                >
-                <div
-                  style="
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 50%;
-                    background: linear-gradient(135deg, #4f46e5, #7c3aed);
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                  "
-                >
-                  <span style="font-size: 9px; color: #fff; font-weight: 700"
-                    >A</span
-                  >
-                </div>
-              </div>
-            </div>
-          </div>
 
-          <!-- Assistant message -->
-          <div
-            style="
-              display: flex;
-              justify-content: flex-start;
-              padding: 8px 16px;
-            "
-          >
-            <div style="max-width: 80%; display: flex; flex-direction: column">
-              <div
-                style="
-                  padding: 12px 16px;
-                  background: var(--snapshot-card);
-                  border: 1px solid var(--snapshot-border);
-                  border-radius: 4px 16px 16px 16px;
-                  font-size: 14px;
-                  line-height: 1.6;
-                  color: var(--snapshot-soft);
-                "
-              >
+              <!-- Assistant message -->
+              <div class="snapshot-message assistant">
                 <div class="snapshot-prose">
                   <p>
                     The main change is procurement: the customer now wants
@@ -13250,182 +13844,54 @@
                     logging, model routing, and data retention.
                   </p>
                 </div>
-              </div>
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  gap: 8px;
-                  margin-top: 6px;
-                  padding-left: 4px;
-                  flex-wrap: wrap;
-                "
-              >
-                <!-- Ditto avatar -->
                 <div
                   style="
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 50%;
-                    background: linear-gradient(135deg, #059669, #10b981);
                     display: flex;
                     align-items: center;
-                    justify-content: center;
+                    gap: 8px;
+                    margin-top: 6px;
+                    padding-left: 4px;
+                    flex-wrap: wrap;
                   "
                 >
-                  <span style="font-size: 9px; color: #fff; font-weight: 700"
-                    >D</span
+                  <span style="font-size: 10px; color: var(--snapshot-muted)"
+                    >Mar 18 5:15 AM</span
                   >
-                </div>
-                <span style="font-size: 10px; color: var(--snapshot-muted)"
-                  >Mar 18 5:15 AM</span
-                >
-                <!-- Action icons -->
-                <svg
-                  style="opacity: 0.35"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--snapshot-muted)"
-                  stroke-width="2"
-                >
-                  <rect x="9" y="9" width="13" height="13" rx="2" />
-                  <path
-                    d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"
-                  />
-                </svg>
-                <svg
-                  style="opacity: 0.35"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--snapshot-muted)"
-                  stroke-width="2"
-                >
-                  <path
-                    d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14z"
-                  />
-                </svg>
-                <svg
-                  style="opacity: 0.35"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--snapshot-muted)"
-                  stroke-width="2"
-                >
-                  <path
-                    d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3H10z"
-                  />
-                </svg>
-                <div style="display: flex; gap: 4px; margin-left: 4px">
-                  <span
-                    style="
-                      display: inline-block;
-                      padding: 2px 8px;
-                      border-radius: 4px;
-                      background: rgba(217, 169, 56, 0.15);
-                      color: #d4a937;
-                      font-size: 10px;
-                      font-weight: 500;
-                    "
-                    >School Projects</span
-                  >
-                  <span
-                    style="
-                      display: inline-block;
-                      padding: 2px 8px;
-                      border-radius: 4px;
-                      background: rgba(217, 169, 56, 0.15);
-                      color: #d4a937;
-                      font-size: 10px;
-                      font-weight: 500;
-                    "
-                    >Study Habits</span
-                  >
+                  <div style="display: flex; gap: 4px; margin-left: 4px">
+                    <span
+                      style="
+                        display: inline-block;
+                        padding: 2px 8px;
+                        border-radius: 4px;
+                        background: rgba(217, 169, 56, 0.15);
+                        color: #d4a937;
+                        font-size: 10px;
+                        font-weight: 500;
+                      "
+                      >School Projects</span
+                    >
+                    <span
+                      style="
+                        display: inline-block;
+                        padding: 2px 8px;
+                        border-radius: 4px;
+                        background: rgba(217, 169, 56, 0.15);
+                        color: #d4a937;
+                        font-size: 10px;
+                        font-weight: 500;
+                      "
+                      >Study Habits</span
+                    >
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
-          <!-- User message -->
-          <div
-            style="display: flex; justify-content: flex-end; padding: 8px 16px"
-          >
-            <div
-              style="
-                max-width: 75%;
-                display: flex;
-                flex-direction: column;
-                align-items: flex-end;
-              "
-            >
-              <div
-                style="
-                  padding: 10px 14px;
-                  background: #3684c9;
-                  color: #fff;
-                  border-radius: 16px 16px 4px 16px;
-                  font-size: 14px;
-                  line-height: 1.5;
-                "
-              >
+              <div class="snapshot-message user">
                 Start a live mode session and help me talk through the SOC2
                 response.
               </div>
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  gap: 6px;
-                  margin-top: 4px;
-                  padding-right: 4px;
-                "
-              >
-                <span style="font-size: 10px; color: rgba(255, 255, 255, 0.3)"
-                  >Mar 15 3:45 PM</span
-                >
-                <div
-                  style="
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 50%;
-                    background: linear-gradient(135deg, #4f46e5, #7c3aed);
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                  "
-                >
-                  <span style="font-size: 9px; color: #fff; font-weight: 700"
-                    >A</span
-                  >
-                </div>
-              </div>
-            </div>
-          </div>
 
-          <!-- Assistant message -->
-          <div
-            style="
-              display: flex;
-              justify-content: flex-start;
-              padding: 8px 16px;
-            "
-          >
-            <div style="max-width: 80%; display: flex; flex-direction: column">
-              <div
-                style="
-                  padding: 12px 16px;
-                  background: var(--snapshot-card);
-                  border: 1px solid var(--snapshot-border);
-                  border-radius: 4px 16px 16px 16px;
-                  font-size: 14px;
-                  line-height: 1.6;
-                  color: var(--snapshot-soft);
-                "
-              >
+              <!-- Assistant message -->
+              <div class="snapshot-message assistant">
                 <div class="snapshot-prose">
                   <p>
                     Live mode is ready. I have the security questionnaire and
@@ -13434,170 +13900,42 @@
                     summary back to this thread and create follow-up tasks.
                   </p>
                 </div>
-              </div>
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  gap: 8px;
-                  margin-top: 6px;
-                  padding-left: 4px;
-                  flex-wrap: wrap;
-                "
-              >
-                <!-- Ditto avatar -->
                 <div
                   style="
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 50%;
-                    background: linear-gradient(135deg, #059669, #10b981);
                     display: flex;
                     align-items: center;
-                    justify-content: center;
+                    gap: 8px;
+                    margin-top: 6px;
+                    padding-left: 4px;
+                    flex-wrap: wrap;
                   "
                 >
-                  <span style="font-size: 9px; color: #fff; font-weight: 700"
-                    >D</span
+                  <span style="font-size: 10px; color: var(--snapshot-muted)"
+                    >Mar 15 3:45 PM</span
                   >
-                </div>
-                <span style="font-size: 10px; color: var(--snapshot-muted)"
-                  >Mar 15 3:45 PM</span
-                >
-                <!-- Action icons -->
-                <svg
-                  style="opacity: 0.35"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--snapshot-muted)"
-                  stroke-width="2"
-                >
-                  <rect x="9" y="9" width="13" height="13" rx="2" />
-                  <path
-                    d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"
-                  />
-                </svg>
-                <svg
-                  style="opacity: 0.35"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--snapshot-muted)"
-                  stroke-width="2"
-                >
-                  <path
-                    d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14z"
-                  />
-                </svg>
-                <svg
-                  style="opacity: 0.35"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--snapshot-muted)"
-                  stroke-width="2"
-                >
-                  <path
-                    d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3H10z"
-                  />
-                </svg>
-                <div style="display: flex; gap: 4px; margin-left: 4px">
-                  <span
-                    style="
-                      display: inline-block;
-                      padding: 2px 8px;
-                      border-radius: 4px;
-                      background: rgba(217, 169, 56, 0.15);
-                      color: #d4a937;
-                      font-size: 10px;
-                      font-weight: 500;
-                    "
-                    >Cooking &amp; Recipes</span
-                  >
+                  <div style="display: flex; gap: 4px; margin-left: 4px">
+                    <span
+                      style="
+                        display: inline-block;
+                        padding: 2px 8px;
+                        border-radius: 4px;
+                        background: rgba(217, 169, 56, 0.15);
+                        color: #d4a937;
+                        font-size: 10px;
+                        font-weight: 500;
+                      "
+                      >Cooking &amp; Recipes</span
+                    >
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
-          <!-- User message -->
-          <div
-            style="display: flex; justify-content: flex-end; padding: 8px 16px"
-          >
-            <div
-              style="
-                max-width: 75%;
-                display: flex;
-                flex-direction: column;
-                align-items: flex-end;
-              "
-            >
-              <div
-                style="
-                  padding: 10px 14px;
-                  background: #3684c9;
-                  color: #fff;
-                  border-radius: 16px 16px 4px 16px;
-                  font-size: 14px;
-                  line-height: 1.5;
-                "
-              >
+              <div class="snapshot-message user">
                 I've been learning guitar for 3 months now. I can play basic
                 chords but my transitions are still slow. Any tips?
               </div>
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  gap: 6px;
-                  margin-top: 4px;
-                  padding-right: 4px;
-                "
-              >
-                <span style="font-size: 10px; color: rgba(255, 255, 255, 0.3)"
-                  >Mar 12 5:00 PM</span
-                >
-                <div
-                  style="
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 50%;
-                    background: linear-gradient(135deg, #4f46e5, #7c3aed);
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                  "
-                >
-                  <span style="font-size: 9px; color: #fff; font-weight: 700"
-                    >A</span
-                  >
-                </div>
-              </div>
-            </div>
-          </div>
 
-          <!-- Assistant message -->
-          <div
-            style="
-              display: flex;
-              justify-content: flex-start;
-              padding: 8px 16px;
-            "
-          >
-            <div style="max-width: 80%; display: flex; flex-direction: column">
-              <div
-                style="
-                  padding: 12px 16px;
-                  background: var(--snapshot-card);
-                  border: 1px solid var(--snapshot-border);
-                  border-radius: 4px 16px 16px 16px;
-                  font-size: 14px;
-                  line-height: 1.6;
-                  color: var(--snapshot-soft);
-                "
-              >
+              <!-- Assistant message -->
+              <div class="snapshot-message assistant">
                 <div class="snapshot-prose">
                   <p>
                     Three months in and playing chords is great progress! Here
@@ -13635,131 +13973,143 @@
                     playing them at half speed first.
                   </p>
                 </div>
-              </div>
-              <div
-                style="
-                  display: flex;
-                  align-items: center;
-                  gap: 8px;
-                  margin-top: 6px;
-                  padding-left: 4px;
-                  flex-wrap: wrap;
-                "
-              >
-                <!-- Ditto avatar -->
                 <div
                   style="
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 50%;
-                    background: linear-gradient(135deg, #059669, #10b981);
                     display: flex;
                     align-items: center;
-                    justify-content: center;
+                    gap: 8px;
+                    margin-top: 6px;
+                    padding-left: 4px;
+                    flex-wrap: wrap;
                   "
                 >
-                  <span style="font-size: 9px; color: #fff; font-weight: 700"
-                    >D</span
+                  <span style="font-size: 10px; color: var(--snapshot-muted)"
+                    >Mar 12 5:00 PM</span
                   >
-                </div>
-                <span style="font-size: 10px; color: var(--snapshot-muted)"
-                  >Mar 12 5:00 PM</span
-                >
-                <!-- Action icons -->
-                <svg
-                  style="opacity: 0.35"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--snapshot-muted)"
-                  stroke-width="2"
-                >
-                  <rect x="9" y="9" width="13" height="13" rx="2" />
-                  <path
-                    d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"
-                  />
-                </svg>
-                <svg
-                  style="opacity: 0.35"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--snapshot-muted)"
-                  stroke-width="2"
-                >
-                  <path
-                    d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14z"
-                  />
-                </svg>
-                <svg
-                  style="opacity: 0.35"
-                  width="13"
-                  height="13"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="var(--snapshot-muted)"
-                  stroke-width="2"
-                >
-                  <path
-                    d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3H10z"
-                  />
-                </svg>
-                <div style="display: flex; gap: 4px; margin-left: 4px">
-                  <span
-                    style="
-                      display: inline-block;
-                      padding: 2px 8px;
-                      border-radius: 4px;
-                      background: rgba(217, 169, 56, 0.15);
-                      color: #d4a937;
-                      font-size: 10px;
-                      font-weight: 500;
-                    "
-                    >Guitar &amp; Music</span
-                  >
+                  <div style="display: flex; gap: 4px; margin-left: 4px">
+                    <span
+                      style="
+                        display: inline-block;
+                        padding: 2px 8px;
+                        border-radius: 4px;
+                        background: rgba(217, 169, 56, 0.15);
+                        color: #d4a937;
+                        font-size: 10px;
+                        font-weight: 500;
+                      "
+                      >Guitar &amp; Music</span
+                    >
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
 
-        <!-- Input bar -->
-        <div
-          style="
-            padding: 12px 16px;
-            border-top: 1px solid var(--snapshot-border);
-            background: var(--snapshot-panel);
-          "
-        >
-          <div
-            style="
-              display: flex;
-              align-items: center;
-              gap: 8px;
-              padding: 10px 14px;
-              background: var(--snapshot-card);
-              border: 1px solid var(--snapshot-border);
-              border-radius: 12px;
-            "
-          >
-            <span style="font-size: 13px; color: var(--snapshot-muted); flex: 1"
-              >Message Ditto</span
-            >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="var(--snapshot-muted)"
-              stroke-width="2"
-            >
-              <path d="M22 2L11 13" />
-              <path d="M22 2l-7 20-4-9-9-4 20-7z" />
-            </svg>
-          </div>
-        </div>
+            <div class="snapshot-composer">
+              <div class="snapshot-send-pill">
+                Send to
+                <strong
+                  ><svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M10 6V5a2 2 0 0 1 2-2h0a2 2 0 0 1 2 2v1" />
+                    <rect x="3" y="6" width="18" height="14" rx="2" />
+                    <path d="M3 12h18" />
+                  </svg>
+                  Main Agent</strong
+                >⌄
+                <span
+                  ><svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M7 17 17 7" />
+                    <path d="M8 7h9v9" /></svg
+                ></span>
+              </div>
+              <div class="snapshot-textarea">Message Ditto</div>
+              <div class="snapshot-composer-row">
+                <button>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path
+                      d="m21.4 11.6-8.5 8.5a6 6 0 0 1-8.5-8.5l8.5-8.5a4 4 0 0 1 5.7 5.7l-8.5 8.5a2 2 0 0 1-2.8-2.8l8.5-8.5"
+                    />
+                  </svg>
+                </button>
+                <button class="snapshot-model">◎ GPT-5.4 Mini</button>
+                <span class="snapshot-spacer"></span>
+                <button>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="M4 12v.01M8 8v8M12 5v14M16 8v8M20 12v.01" />
+                  </svg>
+                </button>
+                <button>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path
+                      d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Z"
+                    />
+                    <path d="M19 11a7 7 0 0 1-14 0" />
+                    <path d="M12 18v3" />
+                  </svg>
+                </button>
+                <button>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <path d="m22 2-7 20-4-9-9-4Z" />
+                    <path d="M22 2 11 13" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </section>
+        </main>
       </div>
 
       <style>

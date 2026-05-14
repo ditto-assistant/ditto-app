@@ -12896,320 +12896,904 @@
         -webkit-box-orient: vertical;
         overflow: hidden;
       }
+
+      .snapshot-root {
+        --snapshot-bg: var(--background);
+        --snapshot-fg: var(--foreground);
+        --snapshot-card: var(--card);
+        --snapshot-panel: var(--background-secondary);
+        --snapshot-soft: var(--text-secondary);
+        --snapshot-muted: var(--muted-foreground);
+        --snapshot-border: var(--border);
+        --snapshot-accent: var(--primary);
+        --snapshot-accent-soft: color-mix(
+          in oklch,
+          var(--primary) 15%,
+          transparent
+        );
+        --snapshot-green: var(--status-positive);
+        --snapshot-green-soft: color-mix(
+          in oklch,
+          var(--status-positive) 15%,
+          transparent
+        );
+        --snapshot-shadow: var(--shadow-paper);
+      }
+
+      .snapshot-app-shell {
+        width: 1120px;
+        height: 700px;
+        background: var(--background);
+        color: var(--foreground);
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr);
+        overflow: hidden;
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+          Arial, sans-serif;
+        transform: scale(calc(100vw / 1120px));
+        transform-origin: top left;
+      }
+
+      .snapshot-app-shell.snapshot-desktop:has(.snapshot-workspaces) {
+        grid-template-columns: 220px 180px minmax(0, 1fr);
+      }
+
+      .snapshot-sidebar,
+      .snapshot-workspaces,
+      .snapshot-right-panel {
+        background: var(--sidebar);
+        border-right: 1px solid var(--border);
+        min-width: 0;
+      }
+
+      .snapshot-sidebar {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .snapshot-search,
+      .snapshot-nav-item,
+      .snapshot-sidebar-section,
+      .snapshot-settings {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-height: 44px;
+        padding: 0 12px;
+        font-size: 13px;
+      }
+
+      .snapshot-search {
+        border-bottom: 1px solid var(--border);
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-sidebar-toggle {
+        margin-left: auto;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-nav-item {
+        margin: 6px;
+        min-height: 36px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+      }
+
+      .snapshot-nav-item.is-active,
+      .snapshot-workspace-row.is-active {
+        background: color-mix(in oklch, var(--primary) 13%, var(--card));
+        border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+        color: var(--foreground);
+      }
+
+      .snapshot-sidebar-section,
+      .snapshot-panel-header {
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--muted-foreground);
+        justify-content: space-between;
+      }
+
+      .snapshot-agent-list {
+        padding: 8px 10px;
+        display: grid;
+        gap: 4px;
+      }
+
+      .snapshot-agent-row {
+        display: grid;
+        grid-template-columns: 18px minmax(0, 1fr) auto;
+        gap: 8px;
+        align-items: center;
+        min-height: 52px;
+        border-bottom: 1px solid
+          color-mix(in oklch, var(--border) 75%, transparent);
+      }
+
+      .snapshot-agent-icon,
+      .snapshot-file-icon {
+        color: var(--muted-foreground);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .snapshot-agent-title {
+        font-size: 13px;
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .snapshot-agent-detail,
+      .snapshot-file-meta {
+        font-size: 11px;
+        color: var(--muted-foreground);
+        line-height: 1.25;
+      }
+
+      .snapshot-agent-actions {
+        display: flex;
+        gap: 8px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-settings {
+        margin-top: auto;
+        border-top: 1px solid var(--border);
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-workspaces {
+        padding-top: 54px;
+      }
+
+      .snapshot-workspace-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 7px 8px;
+        padding: 8px 9px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        font-size: 13px;
+      }
+
+      .snapshot-main {
+        background: var(--background);
+        min-width: 0;
+        overflow: hidden;
+        position: relative;
+      }
+
+      .snapshot-topbar,
+      .snapshot-files-topbar {
+        height: 55px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        padding: 0 16px;
+        gap: 12px;
+        background: var(--header-background, var(--background));
+      }
+
+      .snapshot-topbar-title,
+      .snapshot-files-topbar strong {
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 18px;
+        font-weight: 700;
+      }
+
+      .snapshot-home {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        padding: 40px;
+      }
+
+      .snapshot-avatar {
+        width: 58px;
+        height: 58px;
+        border-radius: 999px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow-paper);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+        color: var(--foreground);
+      }
+
+      .snapshot-home h2 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 28px;
+        line-height: 1.1;
+      }
+
+      .snapshot-composer {
+        width: min(750px, 92%);
+        display: grid;
+        gap: 8px;
+      }
+
+      .snapshot-send-pill {
+        justify-self: center;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 42px;
+        padding: 0 14px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--card);
+        box-shadow: var(--shadow-paper);
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-send-pill strong {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--foreground);
+        font-size: 13px;
+      }
+
+      .snapshot-textarea {
+        min-height: 70px;
+        padding: 16px;
+        border: 1.5px solid var(--primary);
+        border-radius: 9px;
+        background: var(--input);
+        color: var(--muted-foreground);
+        font-size: 14px;
+        box-shadow: 0 12px 32px -28px var(--primary);
+      }
+
+      .snapshot-composer-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .snapshot-composer-row button {
+        min-width: 40px;
+        min-height: 40px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--card);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 0 12px;
+        box-shadow: var(--shadow-paper);
+        color: var(--foreground);
+      }
+
+      .snapshot-model {
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .snapshot-spacer {
+        flex: 1;
+      }
+
+      .snapshot-files-topbar {
+        justify-content: space-between;
+      }
+
+      .snapshot-files-topbar > div {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+
+      .snapshot-files-search {
+        width: min(640px, 58%);
+        height: 36px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 0 12px;
+        background: var(--input);
+        color: var(--muted-foreground);
+        font-size: 14px;
+      }
+
+      .snapshot-files-body {
+        height: calc(100% - 55px);
+        display: grid;
+        grid-template-columns: minmax(310px, 336px) minmax(0, 1fr);
+      }
+
+      .snapshot-file-list-panel {
+        border-right: 1px solid var(--border);
+        overflow: hidden;
+      }
+
+      .snapshot-file-panel-title {
+        padding: 16px 13px 8px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 16px;
+        font-weight: 700;
+      }
+
+      .snapshot-filter-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 0 13px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .snapshot-filter-row span {
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 5px 9px;
+        font-size: 12px;
+        background: var(--card);
+      }
+
+      .snapshot-filter-row .is-active {
+        background: color-mix(in oklch, var(--primary) 12%, var(--card));
+        border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+      }
+
+      .snapshot-file-row {
+        display: grid;
+        grid-template-columns: 42px minmax(0, 1fr);
+        gap: 10px;
+        align-items: center;
+        min-height: 72px;
+        padding: 10px 22px;
+      }
+
+      .snapshot-file-icon {
+        width: 30px;
+        height: 30px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--card);
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-file-name {
+        font-size: 14px;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .snapshot-file-preview {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 40px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-file-preview h3 {
+        color: var(--foreground);
+        font-size: 14px;
+        margin: 12px 0 6px;
+      }
+
+      .snapshot-file-preview p {
+        max-width: 370px;
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .snapshot-empty-icon {
+        font-size: 34px;
+        font-weight: 800;
+        color: color-mix(in oklch, var(--muted-foreground) 45%, transparent);
+      }
+
+      .snapshot-chat {
+        height: 100%;
+        display: grid;
+        grid-template-rows: 58px 1fr auto;
+        overflow: hidden;
+      }
+
+      .snapshot-thread-header {
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 18px;
+        background: var(--header-background, var(--background));
+      }
+
+      .snapshot-thread-title {
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 17px;
+        font-weight: 700;
+      }
+
+      .snapshot-thread-meta {
+        color: var(--muted-foreground);
+        font-size: 11px;
+      }
+
+      .snapshot-thread-header button {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--card);
+        padding: 8px 10px;
+        font-size: 12px;
+      }
+
+      .snapshot-message-list {
+        overflow: hidden;
+        padding: 18px 22px;
+        display: grid;
+        align-content: end;
+        gap: 12px;
+      }
+
+      .snapshot-chat .snapshot-composer {
+        width: auto;
+        margin: 0 22px 18px;
+      }
+
+      .snapshot-message {
+        max-width: 72%;
+        padding: 11px 13px;
+        border-radius: 16px;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .snapshot-message.user {
+        justify-self: end;
+        background: oklch(58% 0.16 250);
+        color: white;
+        border-bottom-right-radius: 4px;
+      }
+
+      .snapshot-message.assistant {
+        justify-self: start;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-bottom-left-radius: 4px;
+        color: var(--foreground);
+      }
+
+      .snapshot-live {
+        height: 100%;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 280px;
+        background: var(--background);
+      }
+
+      .snapshot-live-stage {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        border-right: 1px solid var(--border);
+      }
+
+      .snapshot-live-orb {
+        width: 150px;
+        height: 150px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in oklch, var(--primary) 45%, var(--border));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 0 70px
+          color-mix(in oklch, var(--primary) 18%, transparent);
+      }
+
+      .snapshot-live-orb span {
+        width: 96px;
+        height: 96px;
+        border-radius: 999px;
+        background: var(--primary);
+        color: var(--primary-foreground);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 34px;
+        font-weight: 800;
+      }
+
+      .snapshot-live-stage h2 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 26px;
+      }
+
+      .snapshot-wave {
+        height: 44px;
+        display: flex;
+        align-items: end;
+        gap: 5px;
+      }
+
+      .snapshot-wave span {
+        width: 7px;
+        border-radius: 999px;
+        background: var(--primary);
+      }
+
+      .snapshot-live-notes {
+        background: var(--card);
+        padding: 16px;
+        border-left: 1px solid var(--border);
+        display: grid;
+        align-content: start;
+        gap: 10px;
+      }
+
+      .snapshot-note-card {
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 11px;
+        background: var(--background);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      .snapshot-note-card strong {
+        display: block;
+        font-size: 11px;
+        color: var(--muted-foreground);
+        margin-bottom: 4px;
+      }
+
+      .snapshot-mobile-shell {
+        width: 375px;
+        height: 728px;
+        margin: 0;
+        background: var(--background);
+        color: var(--foreground);
+        display: grid;
+        grid-template-rows: 34px 1fr 54px;
+        overflow: hidden;
+        transform: scale(calc(100vw / 375px));
+        transform-origin: top left;
+      }
+
+      .snapshot-mobile-status {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 0 18px;
+        font-size: 11px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-mobile-nav {
+        border-top: 1px solid var(--border);
+        background: var(--card);
+        display: flex;
+        align-items: center;
+        justify-content: space-around;
+        font-size: 11px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-mobile-nav .is-active {
+        color: var(--primary);
+        font-weight: 800;
+      }
     </style>
   </head>
   <body>
     <div
-      class="dark"
+      class="dark simulator-layout snapshot-root"
       style="
-        background: var(--snapshot-bg);
-        color: var(--snapshot-fg);
+        background: var(--background);
+        color: var(--foreground);
         min-height: 100vh;
       "
     >
-      <div
-        style="
-          min-height: 500px;
-          background: var(--snapshot-bg);
-          color: var(--snapshot-fg);
-          font-family:
-            -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto,
-            sans-serif;
-          display: grid;
-          grid-template-columns: 1fr 280px;
-          border-radius: 12px;
-          overflow: hidden;
-        "
-      >
-        <section
-          style="
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 18px;
-            padding: 34px;
-            border-right: 1px solid var(--snapshot-border);
-            background:
-              radial-gradient(
-                circle at 50% 35%,
-                var(--snapshot-accent-soft),
-                transparent 38%
-              ),
-              var(--snapshot-bg);
-          "
-        >
-          <div
-            style="
-              width: 168px;
-              height: 168px;
-              border-radius: 50%;
-              border: 1px solid
-                color-mix(in oklch, var(--snapshot-accent) 38%, transparent);
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              box-shadow: 0 0 60px var(--snapshot-accent-soft);
-            "
-          >
-            <div
-              style="
-                width: 112px;
-                height: 112px;
-                border-radius: 50%;
-                background: linear-gradient(
-                  135deg,
-                  var(--snapshot-accent),
-                  #d89a2b
-                );
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                color: #fff;
-                font-size: 38px;
-                font-weight: 900;
-              "
+      <div class="snapshot-app-shell snapshot-desktop">
+        <aside class="snapshot-sidebar">
+          <div class="snapshot-search">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
             >
-              D
-            </div>
-          </div>
-          <div style="text-align: center">
-            <div style="font-size: 24px; font-weight: 850; margin-bottom: 6px">
-              Live with Ditto
-            </div>
-            <div style="font-size: 13px; color: var(--snapshot-muted)">
-              Voice session running in the Launch plan thread
-            </div>
-          </div>
-          <div
-            style="display: flex; align-items: flex-end; gap: 5px; height: 46px"
-          >
-            <span
-              style="
-                width: 7px;
-                height: 24px;
-                border-radius: 999px;
-                background: var(--snapshot-accent);
-                opacity: 0.69;
-              "
-            ></span
-            ><span
-              style="
-                width: 7px;
-                height: 38px;
-                border-radius: 999px;
-                background: var(--snapshot-accent);
-                opacity: 0.8300000000000001;
-              "
-            ></span
-            ><span
-              style="
-                width: 7px;
-                height: 30px;
-                border-radius: 999px;
-                background: var(--snapshot-accent);
-                opacity: 0.75;
-              "
-            ></span
-            ><span
-              style="
-                width: 7px;
-                height: 44px;
-                border-radius: 999px;
-                background: var(--snapshot-accent);
-                opacity: 0.89;
-              "
-            ></span
-            ><span
-              style="
-                width: 7px;
-                height: 22px;
-                border-radius: 999px;
-                background: var(--snapshot-accent);
-                opacity: 0.67;
-              "
-            ></span
-            ><span
-              style="
-                width: 7px;
-                height: 35px;
-                border-radius: 999px;
-                background: var(--snapshot-accent);
-                opacity: 0.8;
-              "
-            ></span
-            ><span
-              style="
-                width: 7px;
-                height: 40px;
-                border-radius: 999px;
-                background: var(--snapshot-accent);
-                opacity: 0.8500000000000001;
-              "
-            ></span
-            ><span
-              style="
-                width: 7px;
-                height: 28px;
-                border-radius: 999px;
-                background: var(--snapshot-accent);
-                opacity: 0.73;
-              "
-            ></span
-            ><span
-              style="
-                width: 7px;
-                height: 46px;
-                border-radius: 999px;
-                background: var(--snapshot-accent);
-                opacity: 0.91;
-              "
-            ></span
-            ><span
-              style="
-                width: 7px;
-                height: 32px;
-                border-radius: 999px;
-                background: var(--snapshot-accent);
-                opacity: 0.77;
-              "
-            ></span
-            ><span
-              style="
-                width: 7px;
-                height: 26px;
-                border-radius: 999px;
-                background: var(--snapshot-accent);
-                opacity: 0.71;
-              "
-            ></span
-            ><span
-              style="
-                width: 7px;
-                height: 37px;
-                border-radius: 999px;
-                background: var(--snapshot-accent);
-                opacity: 0.8200000000000001;
-              "
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.2-3.2" /></svg
+            ><span>Search</span
+            ><span class="snapshot-sidebar-toggle"
+              ><svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="4" y="4" width="16" height="16" rx="2" />
+                <path d="M14 4v16" /></svg
             ></span>
           </div>
-        </section>
-        <aside
-          style="
-            background: var(--snapshot-card);
-            padding: 18px;
-            display: flex;
-            flex-direction: column;
-          "
-        >
-          <div
-            style="
-              display: flex;
-              align-items: center;
-              justify-content: space-between;
-              margin-bottom: 18px;
-            "
-          >
-            <div>
-              <div style="font-size: 14px; font-weight: 800">Live notes</div>
-              <div style="font-size: 11px; color: var(--snapshot-muted)">
-                Alex and Ditto
-              </div>
-            </div>
-            <span
-              style="
-                width: 9px;
-                height: 9px;
-                border-radius: 50%;
-                background: var(--snapshot-green);
-                box-shadow: 0 0 0 5px var(--snapshot-green-soft);
-              "
-            ></span>
+          <div class="snapshot-nav-item is-active">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg
+            ><span>New chat</span>
           </div>
-          <div style="display: grid; gap: 10px">
-            <div
-              style="
-                padding: 12px;
-                border: 1px solid var(--snapshot-border);
-                border-radius: 10px;
-                background: var(--snapshot-panel);
-              "
+          <div class="snapshot-nav-item">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
             >
-              <div
-                style="
-                  font-size: 11px;
-                  color: var(--snapshot-muted);
-                  margin-bottom: 4px;
-                "
-              >
-                Transcript
+              <path d="M6 3h9l3 3v15H6z" />
+              <path d="M14 3v4h4" />
+              <path d="M9 13h6M9 17h4" /></svg
+            ><span>Files</span>
+          </div>
+          <div class="snapshot-sidebar-section">
+            <span>Agents</span
+            ><svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </div>
+          <div class="snapshot-agent-list">
+            <div class="snapshot-agent-row is-active">
+              <div class="snapshot-agent-icon">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="m3 11 9-8 9 8" />
+                  <path d="M5 10v10h14V10" />
+                  <path d="M10 20v-6h4v6" />
+                </svg>
               </div>
-              <div
-                style="
-                  font-size: 12px;
-                  line-height: 1.5;
-                  color: var(--snapshot-soft);
-                "
-              >
-                "Turn the launch plan into an owner-by-owner checklist."
+              <div class="snapshot-agent-copy">
+                <div class="snapshot-agent-title">Main Agent</div>
+                <div class="snapshot-agent-detail">All conversations</div>
               </div>
             </div>
-            <div
-              style="
-                padding: 12px;
-                border: 1px solid var(--snapshot-border);
-                border-radius: 10px;
-                background: var(--snapshot-panel);
-              "
-            >
-              <div
-                style="
-                  font-size: 11px;
-                  color: var(--snapshot-muted);
-                  margin-bottom: 4px;
-                "
-              >
-                Context used
+            <div class="snapshot-agent-row">
+              <div class="snapshot-agent-icon">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M10 6V5a2 2 0 0 1 2-2h0a2 2 0 0 1 2 2v1" />
+                  <rect x="3" y="6" width="18" height="14" rx="2" />
+                  <path d="M3 12h18" />
+                </svg>
               </div>
-              <div
-                style="
-                  font-size: 12px;
-                  line-height: 1.5;
-                  color: var(--snapshot-soft);
-                "
-              >
-                launch-plan.md, customer-calls.csv, calendar
+              <div class="snapshot-agent-copy">
+                <div class="snapshot-agent-title">Launch plan</div>
+                <div class="snapshot-agent-detail">Today</div>
+              </div>
+              <div class="snapshot-agent-actions">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M3 6h18" />
+                  <path d="M8 6V4h8v2" />
+                  <path d="m9 11 .5 7M14.5 18l.5-7" />
+                  <path d="M6 6l1 15h10l1-15" />
+                </svg>
               </div>
             </div>
-            <div
-              style="
-                padding: 12px;
-                border: 1px solid var(--snapshot-border);
-                border-radius: 10px;
-                background: var(--snapshot-panel);
-              "
-            >
-              <div
-                style="
-                  font-size: 11px;
-                  color: var(--snapshot-muted);
-                  margin-bottom: 4px;
-                "
-              >
-                After call
+            <div class="snapshot-agent-row">
+              <div class="snapshot-agent-icon">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M10 6V5a2 2 0 0 1 2-2h0a2 2 0 0 1 2 2v1" />
+                  <rect x="3" y="6" width="18" height="14" rx="2" />
+                  <path d="M3 12h18" />
+                </svg>
               </div>
-              <div
-                style="
-                  font-size: 12px;
-                  line-height: 1.5;
-                  color: var(--snapshot-soft);
-                "
-              >
-                Summary saved to the thread with 6 follow-up tasks.
+              <div class="snapshot-agent-copy">
+                <div class="snapshot-agent-title">Long Scroll Fixture</div>
+                <div class="snapshot-agent-detail">4/29/2026</div>
+              </div>
+              <div class="snapshot-agent-actions">
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg
+                ><svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M3 6h18" />
+                  <path d="M8 6V4h8v2" />
+                  <path d="m9 11 .5 7M14.5 18l.5-7" />
+                  <path d="M6 6l1 15h10l1-15" />
+                </svg>
               </div>
             </div>
           </div>
+          <div class="snapshot-settings">Settings</div>
         </aside>
+
+        <main class="snapshot-main">
+          <section class="snapshot-live">
+            <div class="snapshot-live-stage">
+              <div class="snapshot-live-orb"><span>D</span></div>
+              <div style="text-align: center">
+                <h2>Live with Ditto</h2>
+                <p
+                  style="
+                    margin: 6px 0 0;
+                    color: var(--muted-foreground);
+                    font-size: 13px;
+                  "
+                >
+                  Voice session running in the Launch plan thread
+                </p>
+              </div>
+              <div class="snapshot-wave">
+                <span style="height: 24px"></span
+                ><span style="height: 38px"></span
+                ><span style="height: 30px"></span
+                ><span style="height: 44px"></span
+                ><span style="height: 22px"></span
+                ><span style="height: 35px"></span
+                ><span style="height: 40px"></span
+                ><span style="height: 28px"></span
+                ><span style="height: 46px"></span
+                ><span style="height: 32px"></span
+                ><span style="height: 26px"></span
+                ><span style="height: 37px"></span>
+              </div>
+            </div>
+            <aside class="snapshot-live-notes">
+              <div
+                style="
+                  display: flex;
+                  justify-content: space-between;
+                  align-items: center;
+                "
+              >
+                <div>
+                  <strong style="font-size: 14px">Live notes</strong>
+                  <div style="font-size: 11px; color: var(--muted-foreground)">
+                    Alex and Ditto
+                  </div>
+                </div>
+                <span
+                  style="
+                    width: 9px;
+                    height: 9px;
+                    border-radius: 50%;
+                    background: var(--status-positive);
+                    box-shadow: 0 0 0 5px
+                      color-mix(
+                        in oklch,
+                        var(--status-positive) 15%,
+                        transparent
+                      );
+                  "
+                ></span>
+              </div>
+              <div class="snapshot-note-card">
+                <strong>Transcript</strong>"Turn the launch plan into an
+                owner-by-owner checklist."
+              </div>
+              <div class="snapshot-note-card">
+                <strong>Context used</strong>launch-plan.md, customer-calls.csv,
+                calendar
+              </div>
+              <div class="snapshot-note-card">
+                <strong>After call</strong>Summary saved to the thread with 6
+                follow-up tasks.
+              </div>
+            </aside>
+          </section>
+        </main>
       </div>
     </div>
   </body>

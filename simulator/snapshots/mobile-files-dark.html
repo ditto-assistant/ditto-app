@@ -12896,308 +12896,784 @@
         -webkit-box-orient: vertical;
         overflow: hidden;
       }
+
+      .snapshot-root {
+        --snapshot-bg: var(--background);
+        --snapshot-fg: var(--foreground);
+        --snapshot-card: var(--card);
+        --snapshot-panel: var(--background-secondary);
+        --snapshot-soft: var(--text-secondary);
+        --snapshot-muted: var(--muted-foreground);
+        --snapshot-border: var(--border);
+        --snapshot-accent: var(--primary);
+        --snapshot-accent-soft: color-mix(
+          in oklch,
+          var(--primary) 15%,
+          transparent
+        );
+        --snapshot-green: var(--status-positive);
+        --snapshot-green-soft: color-mix(
+          in oklch,
+          var(--status-positive) 15%,
+          transparent
+        );
+        --snapshot-shadow: var(--shadow-paper);
+      }
+
+      .snapshot-app-shell {
+        width: 1120px;
+        height: 700px;
+        background: var(--background);
+        color: var(--foreground);
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr);
+        overflow: hidden;
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica,
+          Arial, sans-serif;
+        transform: scale(calc(100vw / 1120px));
+        transform-origin: top left;
+      }
+
+      .snapshot-app-shell.snapshot-desktop:has(.snapshot-workspaces) {
+        grid-template-columns: 220px 180px minmax(0, 1fr);
+      }
+
+      .snapshot-sidebar,
+      .snapshot-workspaces,
+      .snapshot-right-panel {
+        background: var(--sidebar);
+        border-right: 1px solid var(--border);
+        min-width: 0;
+      }
+
+      .snapshot-sidebar {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .snapshot-search,
+      .snapshot-nav-item,
+      .snapshot-sidebar-section,
+      .snapshot-settings {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-height: 44px;
+        padding: 0 12px;
+        font-size: 13px;
+      }
+
+      .snapshot-search {
+        border-bottom: 1px solid var(--border);
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-sidebar-toggle {
+        margin-left: auto;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-nav-item {
+        margin: 6px;
+        min-height: 36px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+      }
+
+      .snapshot-nav-item.is-active,
+      .snapshot-workspace-row.is-active {
+        background: color-mix(in oklch, var(--primary) 13%, var(--card));
+        border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+        color: var(--foreground);
+      }
+
+      .snapshot-sidebar-section,
+      .snapshot-panel-header {
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--muted-foreground);
+        justify-content: space-between;
+      }
+
+      .snapshot-agent-list {
+        padding: 8px 10px;
+        display: grid;
+        gap: 4px;
+      }
+
+      .snapshot-agent-row {
+        display: grid;
+        grid-template-columns: 18px minmax(0, 1fr) auto;
+        gap: 8px;
+        align-items: center;
+        min-height: 52px;
+        border-bottom: 1px solid
+          color-mix(in oklch, var(--border) 75%, transparent);
+      }
+
+      .snapshot-agent-icon,
+      .snapshot-file-icon {
+        color: var(--muted-foreground);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .snapshot-agent-title {
+        font-size: 13px;
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .snapshot-agent-detail,
+      .snapshot-file-meta {
+        font-size: 11px;
+        color: var(--muted-foreground);
+        line-height: 1.25;
+      }
+
+      .snapshot-agent-actions {
+        display: flex;
+        gap: 8px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-settings {
+        margin-top: auto;
+        border-top: 1px solid var(--border);
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-workspaces {
+        padding-top: 54px;
+      }
+
+      .snapshot-workspace-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 7px 8px;
+        padding: 8px 9px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        font-size: 13px;
+      }
+
+      .snapshot-main {
+        background: var(--background);
+        min-width: 0;
+        overflow: hidden;
+        position: relative;
+      }
+
+      .snapshot-topbar,
+      .snapshot-files-topbar {
+        height: 55px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        padding: 0 16px;
+        gap: 12px;
+        background: var(--header-background, var(--background));
+      }
+
+      .snapshot-topbar-title,
+      .snapshot-files-topbar strong {
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 18px;
+        font-weight: 700;
+      }
+
+      .snapshot-home {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        padding: 40px;
+      }
+
+      .snapshot-avatar {
+        width: 58px;
+        height: 58px;
+        border-radius: 999px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        box-shadow: var(--shadow-paper);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 26px;
+        color: var(--foreground);
+      }
+
+      .snapshot-home h2 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 28px;
+        line-height: 1.1;
+      }
+
+      .snapshot-composer {
+        width: min(750px, 92%);
+        display: grid;
+        gap: 8px;
+      }
+
+      .snapshot-send-pill {
+        justify-self: center;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 42px;
+        padding: 0 14px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--card);
+        box-shadow: var(--shadow-paper);
+        font-size: 12px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-send-pill strong {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--foreground);
+        font-size: 13px;
+      }
+
+      .snapshot-textarea {
+        min-height: 70px;
+        padding: 16px;
+        border: 1.5px solid var(--primary);
+        border-radius: 9px;
+        background: var(--input);
+        color: var(--muted-foreground);
+        font-size: 14px;
+        box-shadow: 0 12px 32px -28px var(--primary);
+      }
+
+      .snapshot-composer-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .snapshot-composer-row button {
+        min-width: 40px;
+        min-height: 40px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--card);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 0 12px;
+        box-shadow: var(--shadow-paper);
+        color: var(--foreground);
+      }
+
+      .snapshot-model {
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .snapshot-spacer {
+        flex: 1;
+      }
+
+      .snapshot-files-topbar {
+        justify-content: space-between;
+      }
+
+      .snapshot-files-topbar > div {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+
+      .snapshot-files-search {
+        width: min(640px, 58%);
+        height: 36px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 0 12px;
+        background: var(--input);
+        color: var(--muted-foreground);
+        font-size: 14px;
+      }
+
+      .snapshot-files-body {
+        height: calc(100% - 55px);
+        display: grid;
+        grid-template-columns: minmax(310px, 336px) minmax(0, 1fr);
+      }
+
+      .snapshot-file-list-panel {
+        border-right: 1px solid var(--border);
+        overflow: hidden;
+      }
+
+      .snapshot-file-panel-title {
+        padding: 16px 13px 8px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 16px;
+        font-weight: 700;
+      }
+
+      .snapshot-filter-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 0 13px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .snapshot-filter-row span {
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 5px 9px;
+        font-size: 12px;
+        background: var(--card);
+      }
+
+      .snapshot-filter-row .is-active {
+        background: color-mix(in oklch, var(--primary) 12%, var(--card));
+        border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+      }
+
+      .snapshot-file-row {
+        display: grid;
+        grid-template-columns: 42px minmax(0, 1fr);
+        gap: 10px;
+        align-items: center;
+        min-height: 72px;
+        padding: 10px 22px;
+      }
+
+      .snapshot-file-icon {
+        width: 30px;
+        height: 30px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--card);
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-file-name {
+        font-size: 14px;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .snapshot-file-preview {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 40px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-file-preview h3 {
+        color: var(--foreground);
+        font-size: 14px;
+        margin: 12px 0 6px;
+      }
+
+      .snapshot-file-preview p {
+        max-width: 370px;
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .snapshot-empty-icon {
+        font-size: 34px;
+        font-weight: 800;
+        color: color-mix(in oklch, var(--muted-foreground) 45%, transparent);
+      }
+
+      .snapshot-chat {
+        height: 100%;
+        display: grid;
+        grid-template-rows: 58px 1fr auto;
+        overflow: hidden;
+      }
+
+      .snapshot-thread-header {
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 18px;
+        background: var(--header-background, var(--background));
+      }
+
+      .snapshot-thread-title {
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 17px;
+        font-weight: 700;
+      }
+
+      .snapshot-thread-meta {
+        color: var(--muted-foreground);
+        font-size: 11px;
+      }
+
+      .snapshot-thread-header button {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--card);
+        padding: 8px 10px;
+        font-size: 12px;
+      }
+
+      .snapshot-message-list {
+        overflow: hidden;
+        padding: 18px 22px;
+        display: grid;
+        align-content: end;
+        gap: 12px;
+      }
+
+      .snapshot-chat .snapshot-composer {
+        width: auto;
+        margin: 0 22px 18px;
+      }
+
+      .snapshot-message {
+        max-width: 72%;
+        padding: 11px 13px;
+        border-radius: 16px;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .snapshot-message.user {
+        justify-self: end;
+        background: oklch(58% 0.16 250);
+        color: white;
+        border-bottom-right-radius: 4px;
+      }
+
+      .snapshot-message.assistant {
+        justify-self: start;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-bottom-left-radius: 4px;
+        color: var(--foreground);
+      }
+
+      .snapshot-live {
+        height: 100%;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 280px;
+        background: var(--background);
+      }
+
+      .snapshot-live-stage {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        border-right: 1px solid var(--border);
+      }
+
+      .snapshot-live-orb {
+        width: 150px;
+        height: 150px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in oklch, var(--primary) 45%, var(--border));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 0 70px
+          color-mix(in oklch, var(--primary) 18%, transparent);
+      }
+
+      .snapshot-live-orb span {
+        width: 96px;
+        height: 96px;
+        border-radius: 999px;
+        background: var(--primary);
+        color: var(--primary-foreground);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 34px;
+        font-weight: 800;
+      }
+
+      .snapshot-live-stage h2 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 26px;
+      }
+
+      .snapshot-wave {
+        height: 44px;
+        display: flex;
+        align-items: end;
+        gap: 5px;
+      }
+
+      .snapshot-wave span {
+        width: 7px;
+        border-radius: 999px;
+        background: var(--primary);
+      }
+
+      .snapshot-live-notes {
+        background: var(--card);
+        padding: 16px;
+        border-left: 1px solid var(--border);
+        display: grid;
+        align-content: start;
+        gap: 10px;
+      }
+
+      .snapshot-note-card {
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        padding: 11px;
+        background: var(--background);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      .snapshot-note-card strong {
+        display: block;
+        font-size: 11px;
+        color: var(--muted-foreground);
+        margin-bottom: 4px;
+      }
+
+      .snapshot-mobile-shell {
+        width: 375px;
+        height: 728px;
+        margin: 0;
+        background: var(--background);
+        color: var(--foreground);
+        display: grid;
+        grid-template-rows: 34px 1fr 54px;
+        overflow: hidden;
+        transform: scale(calc(100vw / 375px));
+        transform-origin: top left;
+      }
+
+      .snapshot-mobile-status {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 0 18px;
+        font-size: 11px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-mobile-nav {
+        border-top: 1px solid var(--border);
+        background: var(--card);
+        display: flex;
+        align-items: center;
+        justify-content: space-around;
+        font-size: 11px;
+        color: var(--muted-foreground);
+      }
+
+      .snapshot-mobile-nav .is-active {
+        color: var(--primary);
+        font-weight: 800;
+      }
     </style>
   </head>
   <body>
     <div
-      class="dark"
+      class="dark simulator-layout snapshot-root"
       style="
-        background: var(--snapshot-bg);
-        color: var(--snapshot-fg);
+        background: var(--background);
+        color: var(--foreground);
         min-height: 100vh;
       "
     >
-      <div
-        style="
-          width: 100%;
-          max-width: 375px;
-          min-height: 667px;
-          background: var(--snapshot-bg);
-          color: var(--snapshot-fg);
-          font-family:
-            -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto,
-            sans-serif;
-          display: flex;
-          flex-direction: column;
-          border-radius: 12px;
-          overflow: hidden;
-          margin: 0 auto;
-        "
-      >
-        <div
+      <div class="snapshot-mobile-shell">
+        <div class="snapshot-mobile-status">
+          <span>9:41</span><strong>Ditto</strong><span>100%</span>
+        </div>
+
+        <section
           style="
+            overflow: hidden;
+            display: grid;
+            grid-template-rows: auto auto 1fr;
+          "
+        >
+          <header style="padding: 18px 16px 10px">
+            <h2
+              style="
+                font-family: Georgia, &quot;Times New Roman&quot;, serif;
+                font-size: 24px;
+                line-height: 1.05;
+                margin: 0;
+              "
+            >
+              Files
+            </h2>
+            <p
+              style="
+                margin: 5px 0 0;
+                color: var(--muted-foreground);
+                font-size: 12px;
+              "
+            >
+              For Alex's agents
+            </p>
+          </header>
+          <div style="padding: 0 16px 12px">
+            <div class="snapshot-files-search" style="width: 100%">
+              Search files...
+            </div>
+            <div
+              class="snapshot-filter-row"
+              style="border: 0; padding: 10px 0 0"
+            >
+              <span class="is-active">All</span><span>Docs</span
+              ><span>Images</span>
+            </div>
+          </div>
+          <div style="overflow: hidden">
+            <article class="snapshot-file-row">
+              <div class="snapshot-file-icon">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"
+                  />
+                  <path d="M14 2v6h6" />
+                  <path d="M8 13h8M8 17h5" />
+                </svg>
+              </div>
+              <div>
+                <div class="snapshot-file-name">Simulator Artifact QA</div>
+                <div class="snapshot-file-meta">
+                  Markdown &nbsp; 436 lines Apr 29, 8:00 PM
+                </div>
+              </div>
+            </article>
+            <article class="snapshot-file-row">
+              <div class="snapshot-file-icon">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"
+                  />
+                  <path d="M14 2v6h6" />
+                  <path d="M8 13h8M8 17h5" />
+                </svg>
+              </div>
+              <div>
+                <div class="snapshot-file-name">Quick Notes</div>
+                <div class="snapshot-file-meta">
+                  Markdown &nbsp; 3 lines Apr 29, 8:00 PM
+                </div>
+              </div>
+            </article>
+            <article class="snapshot-file-row">
+              <div class="snapshot-file-icon">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M19 21 12 17 5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"
+                  />
+                </svg>
+              </div>
+              <div>
+                <div class="snapshot-file-name">
+                  Can you summarize the artifact wor...
+                </div>
+                <div class="snapshot-file-meta">
+                  Bookmark &nbsp; Apr 29, 8:00 PM
+                </div>
+              </div>
+            </article>
+            <article class="snapshot-file-row">
+              <div class="snapshot-file-icon">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                </svg>
+              </div>
+              <div>
+                <div class="snapshot-file-name">Simulator image preview</div>
+                <div class="snapshot-file-meta">
+                  Image &nbsp; Apr 29, 8:00 PM
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+        <style>
+          .snapshot-mobile-shell .snapshot-file-row {
+            min-height: 72px;
             padding: 8px 16px;
-            display: flex;
-            justify-content: space-between;
-            font-size: 11px;
-            color: var(--snapshot-muted);
-          "
-        >
-          <span>9:41</span>
-          <span style="font-weight: 700; color: var(--snapshot-fg)">Files</span>
-          <span>100%</span>
-        </div>
-        <div style="padding: 14px">
-          <div style="font-size: 22px; font-weight: 850; margin-bottom: 4px">
-            Work files
-          </div>
-          <div style="font-size: 12px; color: var(--snapshot-muted)">
-            For Alex's agents
-          </div>
-        </div>
-        <div style="padding: 0 14px 10px">
-          <div
-            style="
-              display: flex;
-              align-items: center;
-              gap: 8px;
-              padding: 9px 11px;
-              background: var(--snapshot-panel);
-              border: 1px solid var(--snapshot-border);
-              border-radius: 10px;
-            "
-          >
-            <span style="font-size: 12px; color: var(--snapshot-muted)"
-              >Search files...</span
-            >
-          </div>
-        </div>
-        <div style="padding: 0 14px; flex: 1">
-          <div
-            style="
-              display: flex;
-              align-items: center;
-              gap: 10px;
-              padding: 11px 0;
-              border-bottom: 1px solid var(--snapshot-border);
-            "
-          >
-            <div
-              style="
-                width: 34px;
-                height: 38px;
-                border-radius: 8px;
-                background: var(--snapshot-accent-soft);
-                color: var(--snapshot-accent);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                font-size: 10px;
-                font-weight: 850;
-              "
-            >
-              FILE
-            </div>
-            <div style="min-width: 0">
-              <div
-                style="
-                  font-size: 12px;
-                  font-weight: 750;
-                  color: var(--snapshot-fg);
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                  white-space: nowrap;
-                "
-              >
-                launch-plan.md
-              </div>
-              <div
-                style="
-                  font-size: 10px;
-                  color: var(--snapshot-muted);
-                  margin-top: 2px;
-                "
-              >
-                Available to agents
-              </div>
-            </div>
-          </div>
-          <div
-            style="
-              display: flex;
-              align-items: center;
-              gap: 10px;
-              padding: 11px 0;
-              border-bottom: 1px solid var(--snapshot-border);
-            "
-          >
-            <div
-              style="
-                width: 34px;
-                height: 38px;
-                border-radius: 8px;
-                background: var(--snapshot-accent-soft);
-                color: var(--snapshot-accent);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                font-size: 10px;
-                font-weight: 850;
-              "
-            >
-              FILE
-            </div>
-            <div style="min-width: 0">
-              <div
-                style="
-                  font-size: 12px;
-                  font-weight: 750;
-                  color: var(--snapshot-fg);
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                  white-space: nowrap;
-                "
-              >
-                customer-calls.csv
-              </div>
-              <div
-                style="
-                  font-size: 10px;
-                  color: var(--snapshot-muted);
-                  margin-top: 2px;
-                "
-              >
-                Available to agents
-              </div>
-            </div>
-          </div>
-          <div
-            style="
-              display: flex;
-              align-items: center;
-              gap: 10px;
-              padding: 11px 0;
-              border-bottom: 1px solid var(--snapshot-border);
-            "
-          >
-            <div
-              style="
-                width: 34px;
-                height: 38px;
-                border-radius: 8px;
-                background: var(--snapshot-accent-soft);
-                color: var(--snapshot-accent);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                font-size: 10px;
-                font-weight: 850;
-              "
-            >
-              FILE
-            </div>
-            <div style="min-width: 0">
-              <div
-                style="
-                  font-size: 12px;
-                  font-weight: 750;
-                  color: var(--snapshot-fg);
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                  white-space: nowrap;
-                "
-              >
-                security-questionnaire.pdf
-              </div>
-              <div
-                style="
-                  font-size: 10px;
-                  color: var(--snapshot-muted);
-                  margin-top: 2px;
-                "
-              >
-                Available to agents
-              </div>
-            </div>
-          </div>
-          <div
-            style="
-              display: flex;
-              align-items: center;
-              gap: 10px;
-              padding: 11px 0;
-              border-bottom: 1px solid var(--snapshot-border);
-            "
-          >
-            <div
-              style="
-                width: 34px;
-                height: 38px;
-                border-radius: 8px;
-                background: var(--snapshot-accent-soft);
-                color: var(--snapshot-accent);
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                font-size: 10px;
-                font-weight: 850;
-              "
-            >
-              FILE
-            </div>
-            <div style="min-width: 0">
-              <div
-                style="
-                  font-size: 12px;
-                  font-weight: 750;
-                  color: var(--snapshot-fg);
-                  overflow: hidden;
-                  text-overflow: ellipsis;
-                  white-space: nowrap;
-                "
-              >
-                on-prem-architecture.png
-              </div>
-              <div
-                style="
-                  font-size: 10px;
-                  color: var(--snapshot-muted);
-                  margin-top: 2px;
-                "
-              >
-                Available to agents
-              </div>
-            </div>
-          </div>
-        </div>
-        <div
-          style="
-            padding: 9px 0;
-            border-top: 1px solid var(--snapshot-border);
-            display: flex;
-            justify-content: space-around;
-            background: var(--snapshot-panel);
-          "
-        >
-          <div
-            style="
-              text-align: center;
-              color: var(--snapshot-muted);
-              font-size: 10px;
-            "
-          >
-            Chat
-          </div>
-          <div
-            style="
-              text-align: center;
-              color: var(--snapshot-accent);
-              font-size: 10px;
-              font-weight: 800;
-            "
-          >
-            Files
-          </div>
-          <div
-            style="
-              text-align: center;
-              color: var(--snapshot-muted);
-              font-size: 10px;
-            "
-          >
-            Agents
-          </div>
-        </div>
+          }
+          .snapshot-mobile-shell .snapshot-file-row:nth-of-type(n + 4) {
+            display: none;
+          }
+        </style>
+        <nav class="snapshot-mobile-nav">
+          <span class="">Chat</span><span class="is-active">Files</span
+          ><span>Agents</span>
+        </nav>
       </div>
     </div>
   </body>

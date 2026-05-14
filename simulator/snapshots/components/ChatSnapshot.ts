@@ -10,6 +10,7 @@
  */
 
 import { Marked } from "marked"
+import { renderChatSurface, renderDesktopShell } from "./ProductSurfaceSnapshot"
 
 const marked = new Marked()
 
@@ -84,98 +85,24 @@ export function renderChatSnapshot(data: ChatSnapshotData): string {
       .join(" ")
 
     return `
-      <!-- User message -->
-      <div style="display:flex; justify-content:flex-end; padding:8px 16px;">
-        <div style="max-width:75%; display:flex; flex-direction:column; align-items:flex-end;">
-          <div style="
-            padding:10px 14px;
-            background:#3684c9;
-            color:#fff;
-            border-radius:16px 16px 4px 16px;
-            font-size:14px; line-height:1.5;
-          ">${escapeHtml(prompt)}</div>
-          <div style="display:flex; align-items:center; gap:6px; margin-top:4px; padding-right:4px;">
-            <span style="font-size:10px; color:rgba(255,255,255,0.3);">${formatTime(m.timestamp)}</span>
-            <div style="width:20px; height:20px; border-radius:50%; background:linear-gradient(135deg,#4f46e5,#7c3aed); display:flex; align-items:center; justify-content:center;">
-              <span style="font-size:9px; color:#fff; font-weight:700;">A</span>
-            </div>
-          </div>
-        </div>
-      </div>
+      <div class="snapshot-message user">${escapeHtml(prompt)}</div>
 
       <!-- Assistant message -->
-      <div style="display:flex; justify-content:flex-start; padding:8px 16px;">
-        <div style="max-width:80%; display:flex; flex-direction:column;">
-          <div style="
-            padding:12px 16px;
-            background:var(--snapshot-card);
-            border:1px solid var(--snapshot-border);
-            border-radius:4px 16px 16px 16px;
-            font-size:14px; line-height:1.6;
-            color:var(--snapshot-soft);
-          ">
-            <div class="snapshot-prose">${renderMarkdown(response)}</div>
-          </div>
+      <div class="snapshot-message assistant">
+        <div class="snapshot-prose">${renderMarkdown(response)}</div>
           <div style="display:flex; align-items:center; gap:8px; margin-top:6px; padding-left:4px; flex-wrap:wrap;">
-            <!-- Ditto avatar -->
-            <div style="width:20px; height:20px; border-radius:50%; background:linear-gradient(135deg,#059669,#10b981); display:flex; align-items:center; justify-content:center;">
-              <span style="font-size:9px; color:#fff; font-weight:700;">D</span>
-            </div>
             <span style="font-size:10px; color:var(--snapshot-muted);">${formatTime(m.timestamp)}</span>
-            <!-- Action icons -->
-            <svg style="opacity:0.35;" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--snapshot-muted)" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-            <svg style="opacity:0.35;" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--snapshot-muted)" stroke-width="2"><path d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14z"/></svg>
-            <svg style="opacity:0.35;" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--snapshot-muted)" stroke-width="2"><path d="M10 15V19a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3H10z"/></svg>
             <div style="display:flex; gap:4px; margin-left:4px;">${subjectTags}</div>
           </div>
-        </div>
       </div>`
   })
 
-  return `
-    <div style="
-      min-height:500px; background:var(--snapshot-bg);
-      color:var(--snapshot-fg);
-      font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
-      display:flex; flex-direction:column;
-      border-radius:12px; overflow:hidden;
-    ">
-      <!-- Header bar -->
-      <div style="
-        display:flex; align-items:center; justify-content:center;
-        padding:10px 16px;
-        background:var(--snapshot-panel);
-        border-bottom:1px solid var(--snapshot-border);
-        gap:8px;
-      ">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--snapshot-muted)" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-        <span style="font-size:13px; color:var(--snapshot-soft); font-weight:500;">Launch plan</span>
-        <span style="font-size:11px; color:var(--snapshot-muted);">+</span>
-      </div>
-
-      <!-- Messages -->
-      <div style="flex:1; overflow:hidden; padding:8px 0;">
-        ${messages.join("")}
-      </div>
-
-      <!-- Input bar -->
-      <div style="
-        padding:12px 16px;
-        border-top:1px solid var(--snapshot-border);
-        background:var(--snapshot-panel);
-      ">
-        <div style="
-          display:flex; align-items:center; gap:8px;
-          padding:10px 14px;
-          background:var(--snapshot-card);
-          border:1px solid var(--snapshot-border);
-          border-radius:12px;
-        ">
-          <span style="font-size:13px; color:var(--snapshot-muted); flex:1;">Message Ditto</span>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--snapshot-muted)" stroke-width="2"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>
-        </div>
-      </div>
-    </div>
+  return (
+    renderDesktopShell({
+      activeNav: "chat",
+      main: renderChatSurface(messages.join("")),
+    }) +
+    `
 
     <style>
       .snapshot-prose h1,.snapshot-prose h2,.snapshot-prose h3 { color:var(--snapshot-fg); margin:0 0 8px; font-size:15px; font-weight:600; }
@@ -186,4 +113,5 @@ export function renderChatSnapshot(data: ChatSnapshotData): string {
       .snapshot-prose strong { color:var(--snapshot-fg); font-weight:600; }
       .snapshot-prose code { background:var(--snapshot-panel); padding:1px 4px; border-radius:3px; font-size:13px; }
     </style>`
+  )
 }
