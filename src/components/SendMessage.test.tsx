@@ -434,6 +434,7 @@ vi.mock("@/components/ui/button", () => ({
     disabled?: boolean
     "aria-label"?: string
     class?: string
+    style?: JSX.CSSProperties
     variant?: string
     size?: string
     type?: string
@@ -444,6 +445,8 @@ vi.mock("@/components/ui/button", () => ({
       onPointerDown={props.onPointerDown}
       disabled={props.disabled}
       aria-label={props["aria-label"]}
+      class={props.class}
+      style={props.style}
       data-variant={props.variant}
     >
       {props.children}
@@ -709,6 +712,25 @@ describe("SendMessage", () => {
       const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
       expect(modelBtn).toBeInTheDocument()
       expect(modelBtn).toHaveTextContent("Claude Sonnet 4")
+    })
+
+    it("caps the phone model button from the available action-row width", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+      })
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
+      const modelSlot = screen.getByTestId("model-button-slot")
+      expect(modelBtn).toHaveClass("justify-start")
+      expect(modelBtn).toHaveClass("w-full")
+      expect(modelSlot).toHaveClass("flex-1")
+      expect(modelSlot).toHaveStyle({
+        "max-width": "max(0rem, calc(100% - 12.5rem - 1.875rem))",
+      })
     })
 
     it("shows model loading while preferences load without blocking prompt send", () => {
