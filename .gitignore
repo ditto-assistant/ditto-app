@@ -56,3 +56,4 @@ ios/App/Pods
 ios/DerivedData
 android/.gradle
 android/app/buildsimulator/snapshots/*.html
+.playwright-mcp/

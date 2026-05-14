@@ -245,6 +245,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     placeholderData: (previousData) => previousData,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
+    // Prevent refetch when SSE stream closes (browser fires reconnect event)
+    refetchOnReconnect: false,
   }))
 
   // Progressive reveal: track how many pages to display (start with 1 = newest page only)
@@ -303,12 +305,35 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (checkHasUnrevealedPages()) {
       // Reveal one more cached page
       setVisiblePageCount((prev) => prev + 1)
-    } else if (query.hasNextPage) {
-      // Fetch from server AND increment visiblePageCount so new page is shown
-      // (slice handles visiblePageCount > pages.length gracefully)
-      setVisiblePageCount((prev) => prev + 1)
-      query.fetchNextPage()
+      return
     }
+    if (!query.hasNextPage) return
+
+    // If every cached page is empty (user deleted all visible messages), the
+    // stored cursors anchor on now-deleted records, so `fetchNextPage` would
+    // reuse a stale cursor and return nothing. Reset the cache so the next
+    // fetch starts from the initial cursor and pulls whatever the server
+    // actually has left.
+    const data = query.data
+    const allEmpty =
+      !!data &&
+      data.pages.length > 0 &&
+      data.pages.every((page) => page.items.length === 0)
+    if (allEmpty) {
+      setVisiblePageCount(1)
+      void queryClient.resetQueries({
+        queryKey: conversationKeys.list(
+          user()?.uid ?? "",
+          activeThreadId() ?? "main"
+        ),
+      })
+      return
+    }
+
+    // Fetch from server AND increment visiblePageCount so new page is shown
+    // (slice handles visiblePageCount > pages.length gracefully)
+    setVisiblePageCount((prev) => prev + 1)
+    query.fetchNextPage()
   }
 
   // Listen for memory updates (deletions) — optimistically remove from cache
@@ -378,13 +403,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       touchSession(sessionId)
     }
 
-    void queryClient.cancelQueries({
-      queryKey: conversationKeys.list(user()?.uid ?? "", cacheSessionId),
-    })
+    const queryKey = conversationKeys.list(user()?.uid ?? "", cacheSessionId)
+    const existingConversationCache =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+    const hasHydratedConversationCache =
+      existingConversationCache !== undefined &&
+      existingConversationCache.pages.length > 0
+
+    void queryClient.cancelQueries({ queryKey })
 
     // Add to query cache immediately - user message is now stable DOM
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", cacheSessionId),
+      queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
         if (!oldData) {
           // Create first page with pending message
@@ -412,7 +442,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             ...oldData.pages.slice(1),
           ],
         }
-      }
+      },
+      // If this send creates the thread cache, keep it stale so activating the
+      // thread still fetches existing history instead of showing only pending.
+      hasHydratedConversationCache ? undefined : { updatedAt: 0 }
     )
 
     // Initialize streaming state for the assistant response
@@ -528,22 +561,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
-    // Capture scroll position BEFORE the DOM swap.
-    // When we update the cache and clear streaming state, SolidJS For replaces
-    // the message node (pendingId → finalizedPairId) and the Show swaps from
-    // streaming ChatMessage to finalized ChatMessage. During this swap,
-    // scrollHeight temporarily drops, causing the browser to clamp scrollTop.
-    const scrollEl = document.querySelector(
-      ".messages-scroll-view"
-    ) as HTMLElement | null
-    const scrollBefore = scrollEl?.scrollTop ?? 0
+    // Phase 1: Update the pending message output but KEEP the temp ID.
+    // Changing the ID here would cause <For each={messageIds()}> to destroy
+    // and recreate the DOM node, which clamps scrollTop and causes a visible
+    // jump to the top of the feed. By keeping the temp ID, the <For> sees
+    // no change in its items — only the message data (output) updates.
+    const queryKey = conversationKeys.list(user()?.uid ?? "", pendingSessionId)
 
-    // Update the pending message in-place: change ID to final pairId and set output
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", pendingSessionId),
+      queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
         const finalizedMessage: Memory = {
-          id: finalizedPairId,
+          id: pendingId,
           input: pendingInput,
           output: streamedOutput,
           timestamp: new Date(),
@@ -565,16 +594,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           ...oldData,
           pages: oldData.pages.map((page, idx) => {
             if (idx === 0) {
-              // Find and update the pending message in first page
+              // Update output in-place, keep temp ID for DOM stability
               return {
                 ...page,
                 items: page.items.map((item) => {
                   if (item.id === pendingId) {
                     foundPending = true
-                    // Update in-place: new ID and final output
                     return {
                       ...item,
-                      id: finalizedPairId,
                       output: streamedOutput,
                     }
                   }
@@ -601,6 +628,37 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       }
     )
 
+    // Phase 2: Deferred ID swap — update the temp ID to the real pair ID
+    // after the DOM has settled. This causes a <For> row swap, but since
+    // the content is already rendered, the height doesn't change and
+    // scrollTop is stable.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        queryClient.setQueryData(
+          queryKey,
+          (oldData: InfiniteData<ConversationResponse> | undefined) => {
+            if (!oldData) return oldData
+            return {
+              ...oldData,
+              pages: oldData.pages.map((page, idx) => {
+                if (idx === 0) {
+                  return {
+                    ...page,
+                    items: page.items.map((item) =>
+                      item.id === pendingId
+                        ? { ...item, id: finalizedPairId }
+                        : item
+                    ),
+                  }
+                }
+                return page
+              }),
+            }
+          }
+        )
+      })
+    })
+
     // Clear streaming state immediately - user message DOM is stable,
     // only the assistant message DOM updates (no destruction/recreation)
     setStreamingStore({
@@ -612,19 +670,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       rollbackData: null,
     })
 
-    // Restore scroll position after the DOM swap.
-    // Both queueMicrotask (before paint) and rAF (after layout) as safety net.
-    const restore = () => {
-      if (
-        scrollEl &&
-        scrollBefore > 0 &&
-        scrollEl.scrollTop < scrollBefore - 20
-      ) {
-        scrollEl.scrollTop = scrollBefore
-      }
-    }
-    queueMicrotask(restore)
-    requestAnimationFrame(restore)
+    // No scroll restore needed — the temp ID is preserved in phase 1,
+    // so <For> sees no item change and the DOM stays stable. The deferred
+    // ID swap in phase 2 happens after the content is rendered at full
+    // height, so the row recreation doesn't change scrollHeight.
   }
 
   // Image generation progressive updates (partial frames)

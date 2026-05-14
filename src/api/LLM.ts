@@ -145,14 +145,20 @@ export async function prompt(opts: {
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     opts.onOpen?.()
+    // Longer, slower chunks so QA can toggle the Files sidebar mid-stream and
+    // watch scroll via `window.__dittoReadChatScroll` / `__dittoSampleScroll`.
+    const SIMULATOR_STREAM_PARAGRAPHS = 14
+    const SIMULATOR_STREAM_CHUNK_MS = 90
     const text = Array.from(
-      { length: 8 },
+      { length: SIMULATOR_STREAM_PARAGRAPHS },
       (_, index) =>
-        `Simulator response paragraph ${index + 1}: this streamed response is intentionally long enough to overflow the chat feed after creating a new thread. It gives scroll instrumentation a meaningful top, bottom, and middle state while the app switches from the empty thread screen into an optimistic user message and a finalized assistant response.`
+        `Simulator streamed response paragraph ${index + 1}: this text is intentionally long so the assistant message grows over several seconds. Use DevTools — __dittoSampleScroll(200) — while opening and closing the right Files sidebar to confirm scroll position is not reset to the top. Reflow from sidebar width changes should preserve relative position when you are not pinned to the bottom.`
     ).join("\n\n")
     const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
     for (const chunk of chunks) {
-      await new Promise((resolve) => setTimeout(resolve, 45))
+      await new Promise((resolve) =>
+        setTimeout(resolve, SIMULATOR_STREAM_CHUNK_MS)
+      )
       opts.textCallback?.(chunk)
     }
     const memory = addSimulatorConversation(opts.sessionId, opts.input, text)

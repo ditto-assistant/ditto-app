@@ -65,8 +65,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         } else {
           requestArtifactWorkspaceMode("artifacts")
         }
-        modal.createCloseHandler(ModalId.artifacts)()
         withScrollPreservation(() => {
+          modal.createCloseHandler(ModalId.artifacts)()
           setRightSidebarOpen(true)
         })
       })

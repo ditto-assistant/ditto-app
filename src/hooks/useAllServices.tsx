@@ -29,6 +29,11 @@ interface AllServicesData {
   // Loading states (Accessors from createMemo)
   isLoadingPromptModels: Accessor<boolean>
 
+  // Error state and manual refetch — surfaced so the UI can recover from
+  // transient fetch failures rather than displaying an empty picker.
+  isErrorPromptModels: Accessor<boolean>
+  refetchPromptModels: () => void
+
   // Filter handling (Signal accessors and setters)
   promptFilters: Accessor<FilterValues>
   setPromptFilters: (filters: FilterValues) => void
@@ -77,9 +82,17 @@ export function useAllServices(): AllServicesData {
     modelFamily: null,
   })
 
-  const isLoadingPromptModels = createMemo(
-    () => modelsQuery.isLoading || !modelsQuery.data
+  // Only true while genuinely fetching — `!data` would stay true after a
+  // failed fetch and trap the UI in a perpetual spinner.
+  const isLoadingPromptModels = createMemo(() => modelsQuery.isLoading)
+
+  const isErrorPromptModels = createMemo(
+    () => modelsQuery.isError && !modelsQuery.data
   )
+
+  const refetchPromptModels = () => {
+    modelsQuery.refetch()
+  }
 
   // Flatten all families into a flat model list
   const allPromptModels = createMemo(() => {
@@ -169,6 +182,8 @@ export function useAllServices(): AllServicesData {
     groupedPromptModels,
     filteredPromptModels,
     isLoadingPromptModels,
+    isErrorPromptModels,
+    refetchPromptModels,
     promptFilters,
     setPromptFilters,
   }

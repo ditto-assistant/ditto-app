@@ -1,7 +1,16 @@
-import { Brain, Check, CircleAlert, Loader2, Lock, Zap } from "lucide-solid"
+import {
+  Brain,
+  Check,
+  CircleAlert,
+  Loader2,
+  Lock,
+  RefreshCw,
+  Zap,
+} from "lucide-solid"
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -65,7 +74,12 @@ interface ModelSwitchModalProps {
  * - Pro/expensive flavors are styled red and trigger a cost warning.
  */
 export function ModelSwitchModal(props: ModelSwitchModalProps) {
-  const { promptModels, isLoadingPromptModels } = useAllServices()
+  const {
+    promptModels,
+    isLoadingPromptModels,
+    isErrorPromptModels,
+    refetchPromptModels,
+  } = useAllServices()
   const modelPrefs = useModelPreferences()
   const userQuery = useUser()
   const { createOpenHandler } = useModal()
@@ -206,72 +220,97 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 </div>
               }
             >
-              <div class="py-2 px-2 flex flex-col gap-1">
-                <For each={families()}>
-                  {(family) => (
-                    <FamilyRow
-                      family={family}
-                      currentModelName={currentModelName()}
-                      userTier={userTier()}
-                      isPending={modelPrefs.isPending}
-                      pendingModel={modelPrefs.pendingModel}
-                      justSelected={justSelected()}
-                      medianInputTokens={
-                        promptStats.data?.medianInputTokens ?? 0
-                      }
-                      medianOutputTokens={
-                        promptStats.data?.medianOutputTokens ?? 0
-                      }
-                      medianSource={promptStats.data?.source ?? "global"}
-                      reasoningEffort={
-                        modelPrefs.preferences?.reasoningEffort ?? ""
-                      }
-                      onReasoningChange={(effort) => {
-                        modelPrefs.updatePreferences({
-                          reasoningEffort: effort as any,
-                        })
-                      }}
-                      onSelectPill={(name) => {
-                        const model = family.flavors.find(
-                          (f) => f.name === name
-                        )
-                        if (!model) return
-                        if (!isAccessible(model.minimumTier)) {
-                          handleLocked()
-                          return
+              <Show
+                when={!isErrorPromptModels() && families().length > 0}
+                fallback={
+                  <div
+                    class="flex flex-col items-center justify-center gap-3 py-12 px-6 text-center"
+                    role="alert"
+                  >
+                    <CircleAlert class="h-6 w-6 text-muted-foreground" />
+                    <p class="text-sm text-muted-foreground">
+                      Couldn't load models. Check your connection and try again.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => refetchPromptModels()}
+                    >
+                      <RefreshCw class="h-3.5 w-3.5 mr-1.5" />
+                      Retry
+                    </Button>
+                  </div>
+                }
+              >
+                <div class="py-2 px-2 flex flex-col gap-1">
+                  <For each={families()}>
+                    {(family) => (
+                      <FamilyRow
+                        family={family}
+                        currentModelName={currentModelName()}
+                        userTier={userTier()}
+                        isPending={modelPrefs.isPending}
+                        pendingModel={modelPrefs.pendingModel}
+                        justSelected={justSelected()}
+                        medianInputTokens={
+                          promptStats.data?.medianInputTokens ?? 0
                         }
-                        if (isExpensiveModel(model)) {
-                          confirmExpensiveModel(model, () => selectModel(name))
-                          return
+                        medianOutputTokens={
+                          promptStats.data?.medianOutputTokens ?? 0
                         }
-                        selectModel(name)
-                      }}
-                      onSelectDefault={() => {
-                        const best = getBestFlavor(family, userTier())
-                        if (!isAccessible(best.minimumTier)) {
-                          handleLocked()
-                          return
+                        medianSource={promptStats.data?.source ?? "global"}
+                        reasoningEffort={
+                          modelPrefs.preferences?.reasoningEffort ?? ""
                         }
-                        if (isExpensiveModel(best)) {
-                          confirmExpensiveModel(best, () =>
-                            selectModel(best.name)
+                        onReasoningChange={(effort) => {
+                          modelPrefs.updatePreferences({
+                            reasoningEffort: effort as any,
+                          })
+                        }}
+                        onSelectPill={(name) => {
+                          const model = family.flavors.find(
+                            (f) => f.name === name
                           )
-                          return
-                        }
-                        selectModel(best.name)
-                      }}
-                      onLongPress={(model, returnFocusTarget) => {
-                        setDetailReturnFocusTo(returnFocusTarget)
-                        setDetailModel(model)
-                      }}
-                    />
-                  )}
-                </For>
-              </div>
-              <Show when={hasLockedModels()}>
-                <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-                  Upgrade to unlock stronger models and variants.
+                          if (!model) return
+                          if (!isAccessible(model.minimumTier)) {
+                            handleLocked()
+                            return
+                          }
+                          if (isExpensiveModel(model)) {
+                            confirmExpensiveModel(model, () =>
+                              selectModel(name)
+                            )
+                            return
+                          }
+                          selectModel(name)
+                        }}
+                        onSelectDefault={() => {
+                          const best = getBestFlavor(family, userTier())
+                          if (!isAccessible(best.minimumTier)) {
+                            handleLocked()
+                            return
+                          }
+                          if (isExpensiveModel(best)) {
+                            confirmExpensiveModel(best, () =>
+                              selectModel(best.name)
+                            )
+                            return
+                          }
+                          selectModel(best.name)
+                        }}
+                        onLongPress={(model, returnFocusTarget) => {
+                          setDetailReturnFocusTo(returnFocusTarget)
+                          setDetailModel(model)
+                        }}
+                      />
+                    )}
+                  </For>
                 </div>
+                <Show when={hasLockedModels()}>
+                  <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+                    Upgrade to unlock stronger models and variants.
+                  </div>
+                </Show>
               </Show>
             </Show>
           </div>

@@ -20,5 +20,6 @@ export function useLLMModelDetails(modelId: Accessor<Model | undefined>) {
       return await getLLMModel(id)
     },
     enabled: !!modelId() && !!user(),
+    retry: 3,
   }))
 }

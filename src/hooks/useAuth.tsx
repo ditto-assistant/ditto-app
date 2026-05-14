@@ -40,8 +40,9 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider = (props: AuthProviderProps) => {
-  const [user, setUser] = createSignal<User | null>(null)
-  const [isLoading, setIsLoading] = createSignal(true)
+  const initialUser = auth.currentUser
+  const [user, setUser] = createSignal<User | null>(initialUser)
+  const [isLoading, setIsLoading] = createSignal(!initialUser)
   const [error, setError] = createSignal<Error | null>(null)
 
   // Subscribe to auth state changes

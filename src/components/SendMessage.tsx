@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
+  AlertTriangle,
   AudioLines,
   Bot,
   Camera,
@@ -100,7 +101,7 @@ import {
   hasErrorStatus,
   isPaymentRequiredError,
 } from "@/types/errors"
-import type { Model } from "@/types/llm"
+import type { Model, Vendor } from "@/types/llm"
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
 function formatBytes(bytes: number): string {
@@ -133,7 +134,13 @@ type UploadFailure = {
   message: string
 }
 
+type ModelButtonState = "loading" | "error" | "ready"
+
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
+const COMPOSER_ACTION_BUTTON_SIZE_REM = 2.5
+const COMPOSER_ACTION_GAP_REM = 0.375
+const COMPOSER_STATIC_ACTION_COUNT_WITH_CAMERA = 5
+const COMPOSER_STATIC_ACTION_COUNT_WITHOUT_CAMERA = 4
 
 function isMarkdownContentType(contentType: string): boolean {
   const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
@@ -298,13 +305,46 @@ export default function SendMessage(props: SendMessageProps) {
   const preferences = useModelPreferences()
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
-  const currentModelName = () => preferences.preferences?.mainModel
+  const currentModelName = () => {
+    if (preferences.isLoading || preferences.isError) return undefined
+    return preferences.preferences?.mainModel
+  }
   const currentModelQuery = useLLMModelDetails(
     () => currentModelName() as Model | undefined
   )
-  const currentModelLabel = createMemo(
-    () => currentModelQuery.data?.displayName ?? currentModelName() ?? "Model"
+  const isCurrentModelLoading = createMemo(
+    () => currentModelQuery.isLoading || currentModelQuery.isPending
   )
+  const currentModelDetails = createMemo(() => {
+    if (isCurrentModelLoading() || currentModelQuery.isError) return undefined
+    return currentModelQuery.data
+  })
+  const currentModelButtonState = createMemo<ModelButtonState>(() => {
+    if (preferences.isLoading) return "loading"
+    if (preferences.isError || !currentModelName()) return "error"
+    if (currentModelQuery.isError) return "error"
+    if (isCurrentModelLoading()) return "loading"
+    if (!currentModelDetails()) return "loading"
+    return "ready"
+  })
+  const currentModelLabel = createMemo(() => {
+    const state = currentModelButtonState()
+    if (state === "loading") return "Loading model"
+    if (state === "error") return "Model failed to load"
+    return currentModelDetails()?.displayName ?? "Model"
+  })
+  const currentModelAriaLabel = createMemo(() => {
+    const state = currentModelButtonState()
+    if (state === "loading") return "Loading selected model"
+    if (state === "error") return "Selected model failed to load"
+    return `Switch model: ${currentModelLabel()}`
+  })
+  const currentModelTooltip = createMemo(() => {
+    const state = currentModelButtonState()
+    if (state === "loading") return "Loading selected model"
+    if (state === "error") return "Model failed to load. Click to choose one"
+    return "Switch model"
+  })
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
   const { isMobile, isTablet, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
@@ -348,6 +388,22 @@ export default function SendMessage(props: SendMessageProps) {
   const { gate, isSimulator } = useSimulatorGate()
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
+  const isPhoneComposer = createMemo(() => isMobile && !isTablet)
+  const composerStaticActionCount = createMemo(() =>
+    isPhoneComposer() && hasCamera()
+      ? COMPOSER_STATIC_ACTION_COUNT_WITH_CAMERA
+      : COMPOSER_STATIC_ACTION_COUNT_WITHOUT_CAMERA
+  )
+  const modelButtonMaxWidth = createMemo(() => {
+    if (!isPhoneComposer()) return "14rem"
+
+    const staticActionCount = composerStaticActionCount()
+    const staticButtonWidth =
+      staticActionCount * COMPOSER_ACTION_BUTTON_SIZE_REM
+    const gapWidth = staticActionCount * COMPOSER_ACTION_GAP_REM
+
+    return `max(0rem, calc(100% - ${staticButtonWidth}rem - ${gapWidth}rem))`
+  })
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
   const showSalesPitch = createMemo(
@@ -697,6 +753,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     setIsWaitingForResponse(true)
     setIsLocalStreamActive(true)
+    blurTextareaOnMobile()
     const messageText = message()
     const pendingThreadId = beforeSubmit()
     const targetThreadId =
@@ -1350,6 +1407,14 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  // On mobile, dismiss the soft keyboard so the streaming response has room
+  // to breathe. Desktop keeps focus on the textarea so the user can type their
+  // next message without re-clicking.
+  const blurTextareaOnMobile = () => {
+    if (!isMobile || !textAreaRef) return
+    textAreaRef.blur()
+  }
+
   // Auto-focus textarea on desktop for mount, reload, BFCache restore, and tab/app foregrounding.
   onMount(() => {
     if (isMobile || !textAreaRef) return
@@ -1528,9 +1593,7 @@ export default function SendMessage(props: SendMessageProps) {
                   placeholder={
                     isWaitingForResponse()
                       ? "Ditto is typing..."
-                      : isAuthLoading()
-                        ? "Signing in..."
-                        : "Message Ditto"
+                      : "Message Ditto"
                   }
                   disabled={isUploading()}
                   class={textareaClass()}
@@ -1568,100 +1631,107 @@ export default function SendMessage(props: SendMessageProps) {
                   />
                 }
               >
-                <div class="flex items-center justify-between w-full relative">
-                  <div class="flex items-center gap-1.5">
-                    {/* Dedicated camera button on mobile */}
-                    <Show when={isMobile && hasCamera()}>
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              track("media", {
-                                action: "view",
-                                context: "camera",
-                              })
-                              props.onCameraOpen()
-                            }}
-                            disabled={isUploading()}
-                            aria-label="Open camera"
-                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Camera class="h-5 w-5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {isUploading() ? "Uploading files..." : "Camera"}
-                        </TooltipContent>
-                      </Tooltip>
-                    </Show>
-
-                    {/* Media dropdown menu */}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
+                <div class="flex items-center gap-1.5 w-full relative">
+                  {/* Dedicated camera button on mobile */}
+                  <Show when={isMobile && hasCamera()}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
                         <Button
                           variant="ghost"
                           size="icon"
+                          onClick={() => {
+                            if (isSimulator) return gate()
+                            track("media", {
+                              action: "view",
+                              context: "camera",
+                            })
+                            props.onCameraOpen()
+                          }}
                           disabled={isUploading()}
-                          aria-label="Add media"
+                          aria-label="Open camera"
                           class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
-                          <Paperclip class="h-5 w-5" />
+                          <Camera class="h-5 w-5" />
                         </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start">
-                        {/* Camera stays in dropdown on desktop only */}
-                        <Show when={!isMobile && hasCamera()}>
-                          <DropdownMenuItem
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              track("media", {
-                                action: "view",
-                                context: "camera",
-                              })
-                              props.onCameraOpen()
-                            }}
-                            onPointerDown={vibrateLight}
-                            class="h-12"
-                          >
-                            <Camera class="mr-2 h-4 w-4" />
-                            <span>Camera</span>
-                          </DropdownMenuItem>
-                        </Show>
-                        <DropdownMenuItem
-                          onClick={handleGalleryClick}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <Image class="mr-2 h-4 w-4" />
-                          <span>Photo</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={handleDocumentClick}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <FileText class="mr-2 h-4 w-4" />
-                          <span>Document</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={handleAudioClick}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <AudioLines class="mr-2 h-4 w-4" />
-                          <span>Audio</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {isUploading() ? "Uploading files..." : "Camera"}
+                      </TooltipContent>
+                    </Tooltip>
+                  </Show>
 
-                    {/* Model switch button */}
+                  {/* Media dropdown menu */}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        disabled={isUploading()}
+                        aria-label="Add media"
+                        class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        onPointerDown={vibrateLight}
+                      >
+                        <Paperclip class="h-5 w-5" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start">
+                      {/* Camera stays in dropdown on desktop only */}
+                      <Show when={!isMobile && hasCamera()}>
+                        <DropdownMenuItem
+                          onClick={() => {
+                            if (isSimulator) return gate()
+                            track("media", {
+                              action: "view",
+                              context: "camera",
+                            })
+                            props.onCameraOpen()
+                          }}
+                          onPointerDown={vibrateLight}
+                          class="h-12"
+                        >
+                          <Camera class="mr-2 h-4 w-4" />
+                          <span>Camera</span>
+                        </DropdownMenuItem>
+                      </Show>
+                      <DropdownMenuItem
+                        onClick={handleGalleryClick}
+                        onPointerDown={vibrateLight}
+                        class="h-12"
+                      >
+                        <Image class="mr-2 h-4 w-4" />
+                        <span>Photo</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={handleDocumentClick}
+                        onPointerDown={vibrateLight}
+                        class="h-12"
+                      >
+                        <FileText class="mr-2 h-4 w-4" />
+                        <span>Document</span>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={handleAudioClick}
+                        onPointerDown={vibrateLight}
+                        class="h-12"
+                      >
+                        <AudioLines class="mr-2 h-4 w-4" />
+                        <span>Audio</span>
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+
+                  {/* Model switch button */}
+                  <div
+                    data-testid="model-button-slot"
+                    class={cn(
+                      "min-w-0",
+                      isPhoneComposer() ? "flex-1" : "flex-none"
+                    )}
+                    style={{ "max-width": modelButtonMaxWidth() }}
+                  >
                     <Tooltip>
-                      <TooltipTrigger asChild>
+                      <TooltipTrigger asChild class="block w-full">
                         <Button
                           variant="ghost"
                           onClick={(event) => {
@@ -1674,136 +1744,166 @@ export default function SendMessage(props: SendMessageProps) {
                             setIsModelSwitchOpen(true)
                           }}
                           disabled={isUploading()}
-                          aria-label={`Switch model: ${currentModelLabel()}`}
-                          class="h-10 max-w-[14rem] rounded-full bg-card px-3 ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          aria-label={currentModelAriaLabel()}
+                          class={cn(
+                            "h-10 w-full min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card px-3 ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
+                            currentModelButtonState() === "loading" &&
+                              "text-muted-foreground",
+                            currentModelButtonState() === "error" &&
+                              "text-destructive ring-destructive/40 hover:ring-destructive/70"
+                          )}
                           onPointerDown={vibrateLight}
                         >
-                          {getModelIcon(
-                            currentModelLabel(),
-                            undefined,
-                            "h-5 w-5"
-                          ) ?? <Bot class="h-5 w-5" />}
+                          <Switch>
+                            <Match
+                              when={currentModelButtonState() === "loading"}
+                            >
+                              <Loader2
+                                class="h-5 w-5 shrink-0 animate-spin"
+                                aria-hidden="true"
+                              />
+                            </Match>
+                            <Match when={currentModelButtonState() === "error"}>
+                              <AlertTriangle
+                                class="h-5 w-5 shrink-0"
+                                aria-hidden="true"
+                              />
+                            </Match>
+                            <Match when={currentModelButtonState() === "ready"}>
+                              {getModelIcon(
+                                currentModelLabel(),
+                                currentModelDetails()?.provider as
+                                  | Vendor
+                                  | undefined,
+                                "h-5 w-5 shrink-0"
+                              ) ?? <Bot class="h-5 w-5 shrink-0" />}
+                            </Match>
+                          </Switch>
                           <span class="min-w-0 truncate">
                             {currentModelLabel()}
                           </span>
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Switch model"}
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-
-                  <div class="flex items-center gap-1.5">
-                    {/* Live mode button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            if (isSimulator) return gate()
-                            liveMode.startLiveMode()
-                          }}
-                          disabled={isUploading() || isWaitingForResponse()}
-                          aria-label="Live mode"
-                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          onPointerDown={vibrateLight}
-                        >
-                          <AudioLines class="h-5 w-5" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
                         {isUploading()
                           ? "Uploading files..."
-                          : isWaitingForResponse()
-                            ? "Waiting for response..."
-                            : "Live mode"}
-                      </TooltipContent>
-                    </Tooltip>
-
-                    {/* Voice input button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            if (isSimulator) return gate()
-                            track("media", {
-                              action: "view",
-                              context: "voice",
-                            })
-                            setIsVoiceRecording(true)
-                          }}
-                          disabled={isUploading()}
-                          aria-label="Voice input"
-                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          onPointerDown={vibrateLight}
-                        >
-                          <Mic class="h-5 w-5" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Voice input"}
-                      </TooltipContent>
-                    </Tooltip>
-
-                    {/* Send/Stop button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Show
-                          when={isWaitingForResponse()}
-                          fallback={
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => handleSubmit()}
-                              disabled={
-                                showSalesPitch() ||
-                                isUploading() ||
-                                isAuthLoading()
-                              }
-                              aria-label={
-                                isAuthLoading()
-                                  ? "Signing in..."
-                                  : isUploading()
-                                    ? "Uploading files..."
-                                    : "Send message"
-                              }
-                              class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                              onPointerDown={handleSendPointerDown}
-                            >
-                              <SendHorizonal class="h-5 w-5" />
-                            </Button>
-                          }
-                        >
-                          <Button
-                            variant="destructive"
-                            size="icon"
-                            onClick={handleStopGeneration}
-                            aria-label="Stop generation"
-                            class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Square class="h-5 w-5" />
-                          </Button>
-                        </Show>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <Switch fallback={<>Send message</>}>
-                          <Match when={showSalesPitch()}>
-                            You need tokens to use this model
-                          </Match>
-                          <Match when={isAuthLoading()}>Signing in...</Match>
-                          <Match when={isUploading()}>Uploading files...</Match>
-                          <Match when={isWaitingForResponse()}>
-                            Stop generation
-                          </Match>
-                        </Switch>
+                          : currentModelTooltip()}
                       </TooltipContent>
                     </Tooltip>
                   </div>
+
+                  <Show when={!isPhoneComposer()}>
+                    <div class="min-w-0 flex-1" aria-hidden="true" />
+                  </Show>
+
+                  {/* Live mode button */}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => {
+                          if (isSimulator) return gate()
+                          liveMode.startLiveMode()
+                        }}
+                        disabled={isUploading() || isWaitingForResponse()}
+                        aria-label="Live mode"
+                        class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        onPointerDown={vibrateLight}
+                      >
+                        <AudioLines class="h-5 w-5" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {isUploading()
+                        ? "Uploading files..."
+                        : isWaitingForResponse()
+                          ? "Waiting for response..."
+                          : "Live mode"}
+                    </TooltipContent>
+                  </Tooltip>
+
+                  {/* Voice input button */}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => {
+                          if (isSimulator) return gate()
+                          track("media", {
+                            action: "view",
+                            context: "voice",
+                          })
+                          setIsVoiceRecording(true)
+                        }}
+                        disabled={isUploading()}
+                        aria-label="Voice input"
+                        class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                        onPointerDown={vibrateLight}
+                      >
+                        <Mic class="h-5 w-5" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {isUploading() ? "Uploading files..." : "Voice input"}
+                    </TooltipContent>
+                  </Tooltip>
+
+                  {/* Send/Stop button */}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Show
+                        when={isWaitingForResponse()}
+                        fallback={
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleSubmit()}
+                            disabled={
+                              showSalesPitch() ||
+                              isUploading() ||
+                              isAuthLoading()
+                            }
+                            aria-label={
+                              isAuthLoading()
+                                ? "Signing in..."
+                                : isUploading()
+                                  ? "Uploading files..."
+                                  : "Send message"
+                            }
+                            class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onPointerDown={handleSendPointerDown}
+                          >
+                            <SendHorizonal class="h-5 w-5" />
+                          </Button>
+                        }
+                      >
+                        <Button
+                          variant="destructive"
+                          size="icon"
+                          onClick={handleStopGeneration}
+                          aria-label="Stop generation"
+                          class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
+                          onPointerDown={vibrateLight}
+                        >
+                          <Square class="h-5 w-5" />
+                        </Button>
+                      </Show>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <Switch fallback={<>Send message</>}>
+                        <Match when={showSalesPitch()}>
+                          You need tokens to use this model
+                        </Match>
+                        <Match when={isAuthLoading()}>Signing in...</Match>
+                        <Match when={isUploading()}>Uploading files...</Match>
+                        <Match when={isWaitingForResponse()}>
+                          Stop generation
+                        </Match>
+                      </Switch>
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
               </Show>
 

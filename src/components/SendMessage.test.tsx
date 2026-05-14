@@ -77,6 +77,20 @@ const mockUserData = {
   planTier: 1,
   preferences: { enterKeyBehavior: "send" as EnterKeyBehavior },
 }
+const mockModelPreferences = {
+  mainModel: "claude-sonnet-4-20250514",
+}
+let mockModelPreferencesIsLoading = false
+let mockModelPreferencesIsError = false
+let mockModelDetailsData:
+  | { displayName: string; provider?: string }
+  | undefined = {
+  displayName: "Claude Sonnet 4",
+  provider: "anthropic",
+}
+let mockModelDetailsIsLoading = false
+let mockModelDetailsIsError = false
+let mockModelDetailsSuspendsOnDataAccess = false
 const mockPlatformInfo = {
   isMobile: false,
   isTablet: false,
@@ -207,13 +221,23 @@ vi.mock("@/hooks/useUser", () => ({
 
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
-    preferences: { mainModel: "claude-sonnet-4-20250514" },
+    preferences: mockModelPreferences,
+    isLoading: mockModelPreferencesIsLoading,
+    isError: mockModelPreferencesIsError,
   }),
 }))
 
 vi.mock("@/hooks/useModelDetails", () => ({
   useLLMModelDetails: () => ({
-    data: { displayName: "Claude Sonnet 4" },
+    get data() {
+      if (mockModelDetailsSuspendsOnDataAccess) {
+        throw new Promise(() => {})
+      }
+      return mockModelDetailsData
+    },
+    isLoading: mockModelDetailsIsLoading,
+    isError: mockModelDetailsIsError,
+    isPending: mockModelDetailsIsLoading,
   }),
 }))
 
@@ -410,6 +434,7 @@ vi.mock("@/components/ui/button", () => ({
     disabled?: boolean
     "aria-label"?: string
     class?: string
+    style?: JSX.CSSProperties
     variant?: string
     size?: string
     type?: string
@@ -420,6 +445,8 @@ vi.mock("@/components/ui/button", () => ({
       onPointerDown={props.onPointerDown}
       disabled={props.disabled}
       aria-label={props["aria-label"]}
+      class={props.class}
+      style={props.style}
       data-variant={props.variant}
     >
       {props.children}
@@ -511,6 +538,7 @@ vi.mock("@/components/ui/tooltip", () => ({
 
 // Mock lucide-solid icons as simple spans
 vi.mock("lucide-solid", () => ({
+  AlertTriangle: () => <span data-testid="icon-alert-triangle" />,
   AudioLines: () => <span data-testid="icon-audio" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
@@ -600,6 +628,16 @@ beforeEach(() => {
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
+  mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
+  mockModelPreferencesIsLoading = false
+  mockModelPreferencesIsError = false
+  mockModelDetailsData = {
+    displayName: "Claude Sonnet 4",
+    provider: "anthropic",
+  }
+  mockModelDetailsIsLoading = false
+  mockModelDetailsIsError = false
+  mockModelDetailsSuspendsOnDataAccess = false
   Object.assign(mockPlatformInfo, {
     isMobile: false,
     isTablet: false,
@@ -675,6 +713,64 @@ describe("SendMessage", () => {
       expect(modelBtn).toHaveTextContent("Claude Sonnet 4")
     })
 
+    it("caps the phone model button from the available action-row width", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+      })
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
+      const modelSlot = screen.getByTestId("model-button-slot")
+      expect(modelBtn).toHaveClass("justify-start")
+      expect(modelBtn).toHaveClass("w-full")
+      expect(modelSlot).toHaveClass("flex-1")
+      expect(modelSlot).toHaveStyle({
+        "max-width": "max(0rem, calc(100% - 12.5rem - 1.875rem))",
+      })
+    })
+
+    it("shows model loading while preferences load without blocking prompt send", () => {
+      mockModelPreferencesIsLoading = true
+      mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
+      mockModelDetailsData = undefined
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Loading selected model")
+      expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Loading model")
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
+    it("shows model loading while model details load without suspending the page", () => {
+      mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsLoading = true
+      mockModelDetailsSuspendsOnDataAccess = true
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Loading selected model")
+      expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Loading model")
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
+    it("shows a failed selected-model state after model details fail", () => {
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Selected model failed to load")
+      expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Model failed to load")
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
     it("renders hidden file inputs for image, documents, and audio", () => {
       const { container } = renderSendMessage()
       expect(
@@ -700,11 +796,11 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
     })
 
-    it("shows 'Signing in...' when auth is loading", () => {
+    it("keeps the composer prompt visible when auth is loading", () => {
       mockIsAuthLoading[1](true)
       renderSendMessage()
       const textarea = screen.getByTestId("message-textarea")
-      expect(textarea).toHaveAttribute("placeholder", "Signing in...")
+      expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
     it("shows 'Message Ditto' in normal state", () => {

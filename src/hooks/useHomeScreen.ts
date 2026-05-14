@@ -1,20 +1,48 @@
 import { createMemo, createSignal } from "solid-js"
 
-export type MainSurface = "new-chat" | "chat" | "files" | "settings"
+export type MainSurface = "new-chat" | "chat" | "files" | "settings" | "subject"
+type SettingsReturnSurface = Exclude<MainSurface, "settings">
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
+const [settingsReturnSurface, setSettingsReturnSurface] =
+  createSignal<SettingsReturnSurface>("new-chat")
 const isHomeVisible = createMemo(() => mainSurface() === "new-chat")
 
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFiles = () => setMainSurface("files")
-const requestSettings = () => setMainSurface("settings")
+const requestSettings = () => {
+  const currentSurface = mainSurface()
+  if (currentSurface !== "settings") {
+    setSettingsReturnSurface(currentSurface)
+  }
+  setMainSurface("settings")
+}
+const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
+
+export interface ActiveSubjectData {
+  id: string
+  name: string
+  description?: string | null
+  pairCount?: number
+}
+
+const [activeSubjectData, setActiveSubjectData] =
+  createSignal<ActiveSubjectData | null>(null)
+
+const requestSubjectView = (subject: ActiveSubjectData) => {
+  setActiveSubjectData(subject)
+  setMainSurface("subject")
+}
+
+export { activeSubjectData }
 
 export type SettingsSurfaceTab =
   | "general"
   | "apps"
+  | "agents"
   | "models"
   | "memory"
   | "voice"
@@ -30,6 +58,7 @@ const readSettingsTab = (): SettingsSurfaceTab => {
     if (
       stored === "general" ||
       stored === "apps" ||
+      stored === "agents" ||
       stored === "models" ||
       stored === "memory" ||
       stored === "voice" ||
@@ -67,7 +96,9 @@ export {
   requestMainAgent,
   requestNewChat,
   requestSettings,
+  requestSubjectView,
   requestThreadView,
+  returnFromSettings,
   settingsSurfaceTab,
   setSettingsSurfaceTab,
   setMainSurface,

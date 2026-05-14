@@ -70,6 +70,45 @@ export function getSubjectById({
   )
 }
 
+interface PatchSubjectRequest {
+  subjectText?: string
+  description?: string
+}
+
+const PatchSubjectResponseSchema = z.object({
+  success: z.boolean(),
+  subject: SubjectSchema,
+  message: z.string(),
+})
+
+export type PatchSubjectResponse = z.infer<typeof PatchSubjectResponseSchema>
+
+/**
+ * Patch a subject's text and/or description.
+ * At least one field must be provided.
+ */
+export function patchSubject({
+  subjectId,
+  updates,
+}: {
+  subjectId: string
+  updates: PatchSubjectRequest
+}): Promise<Result<PatchSubjectResponse>> {
+  if (updates.subjectText === undefined && updates.description === undefined) {
+    return Promise.resolve({
+      err: new Error(
+        "At least one field (subjectText or description) is required"
+      ),
+    })
+  }
+
+  return fetchDittoAPI(
+    (userId) => `/api/v4/users/${userId}/kg/subjects/${subjectId}`,
+    PatchSubjectResponseSchema,
+    { method: "PATCH", body: updates }
+  )
+}
+
 const PairSubjectSchema = z.object({
   id: z.string(),
   subjectText: z.string(),

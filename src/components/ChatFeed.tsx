@@ -12,14 +12,18 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import "./ChatFeed.css"
 import {
   ArrowLeft,
   Briefcase,
   ChevronUp,
+  Folder,
   FolderOpen,
   Loader2,
+  Search,
   Settings,
+  X,
 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
@@ -27,9 +31,11 @@ import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
-  requestMainAgent,
+  returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
+import { ModalId, useModal } from "@/hooks/useModal"
+import SubjectSurface from "@/components/SubjectSurface"
 import { LazyShow } from "@/lib/LazyShow"
 import {
   generateStarterPrompts,
@@ -51,6 +57,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { DITTO_AVATAR } from "@/constants"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -191,18 +198,41 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
   const displayMessages = createMemo(() => messages().slice().reverse())
 
+  const isNewChatSurface = createMemo(
+    () => mainSurface() === "new-chat" && !activeThreadId()
+  )
   const isLoading = createMemo(
     () =>
-      isAuthLoading() || conversationHistory.isLoading() || switchingThread()
+      switchingThread() ||
+      (conversationHistory.isLoading() && !isNewChatSurface()) ||
+      (isAuthLoading() && !isNewChatSurface())
   )
-  const hasContent = createMemo(() => messages().length > 0)
+  const hasContentRaw = createMemo(() => messages().length > 0)
+
+  // One-way latch: once content appears for a thread, hasContent stays true
+  // until the thread changes. Prevents transient query.isLoading flickers
+  // (e.g., Solid Query reconcile, token refresh, refetch race) from
+  // unmounting the entire message list via <Switch><Match> and resetting
+  // scrollTop to 0.
+  const [hasContentLatch, setHasContentLatch] = createSignal(false)
+  createEffect(
+    on(
+      () => activeThreadId() ?? "main",
+      () => setHasContentLatch(false)
+    )
+  )
+  createEffect(() => {
+    if (hasContentRaw() && !isLoading()) {
+      setHasContentLatch(true)
+    }
+  })
+  const hasContent = () => hasContentLatch() || hasContentRaw()
 
   // Main surfaces are first-class views, not side effects of the chat feed.
-  const showHome = createMemo(
-    () => mainSurface() === "new-chat" && !activeThreadId() && !isLoading()
-  )
+  const showHome = createMemo(() => isNewChatSurface() && !isLoading())
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
+  const showSubject = createMemo(() => mainSurface() === "subject")
 
   // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
@@ -316,6 +346,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <SettingsSurface />
         </Match>
 
+        <Match when={showSubject()}>
+          <SubjectSurface />
+        </Match>
+
         <Match when={true}>
           <CustomScrollToBottom
             class="messages-container"
@@ -395,6 +429,7 @@ const FilesSurface: Component<{
   const [selectedWorkspaceId, setSelectedWorkspaceId] = createSignal<
     string | null
   >(props.initialWorkspaceId)
+  const [searchQuery, setSearchQuery] = createSignal("")
 
   const workspaceName = (threadId: string | null) => {
     if (!threadId) return "Main Agent"
@@ -411,36 +446,33 @@ const FilesSurface: Component<{
       data-main-surface="files"
     >
       <div class="main-surface-header main-surface-header-files">
-        <div class="flex items-center gap-3 min-w-0">
-          <Briefcase class="h-5 w-5 text-primary" />
+        <div class="main-surface-title flex items-center gap-2.5 min-w-0">
+          <Briefcase class="h-4 w-4 shrink-0 text-primary" />
           <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <h1 class="truncate font-serif text-lg font-bold leading-tight text-foreground">
               Files
-            </p>
-            <h1 class="truncate font-serif text-xl font-bold text-foreground">
-              Workspaces
             </h1>
           </div>
         </div>
-        <div
-          class="main-surface-workspaces"
-          role="tablist"
-          aria-label="File workspaces"
-        >
-          <WorkspaceButton
-            label="Main Agent"
-            selected={selectedWorkspaceId() === null}
-            onClick={() => setSelectedWorkspaceId(null)}
+        <div class="main-surface-files-search">
+          <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={searchQuery()}
+            onInput={(event) => setSearchQuery(event.currentTarget.value)}
+            placeholder="Search files..."
+            aria-label="Search files"
+            class="h-9 rounded-md border-border bg-muted/35 pl-9 pr-9 text-sm font-medium text-foreground shadow-inner placeholder:text-muted-foreground/70 focus:border-construction-gold focus:ring-0"
           />
-          <For each={props.sessions}>
-            {(session) => (
-              <WorkspaceButton
-                label={workspaceName(session.id)}
-                selected={selectedWorkspaceId() === session.id}
-                onClick={() => setSelectedWorkspaceId(session.id)}
-              />
-            )}
-          </For>
+          <Show when={searchQuery().trim()}>
+            <button
+              type="button"
+              class="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear files search"
+            >
+              <X class="h-3.5 w-3.5" />
+            </button>
+          </Show>
         </div>
       </div>
       <div class="main-surface-body">
@@ -449,11 +481,51 @@ const FilesSurface: Component<{
           variant="workspace"
           agentId={selectedWorkspaceId()}
           threadTitle={workspaceName(selectedWorkspaceId())}
+          searchQuery={searchQuery()}
+          onSearchQueryChange={setSearchQuery}
+          hideSearchInput
+          workspaceColumn={
+            <WorkspaceColumn
+              sessions={props.sessions}
+              selectedWorkspaceId={selectedWorkspaceId()}
+              workspaceName={workspaceName}
+              onSelect={setSelectedWorkspaceId}
+            />
+          }
         />
       </div>
     </section>
   )
 }
+
+const WorkspaceColumn: Component<{
+  sessions: Session[]
+  selectedWorkspaceId: string | null
+  workspaceName: (threadId: string | null) => string
+  onSelect: (threadId: string | null) => void
+}> = (props) => (
+  <div
+    class="main-surface-workspace-column"
+    role="tablist"
+    aria-label="File workspaces"
+  >
+    <div class="main-surface-workspace-heading">Workspaces</div>
+    <WorkspaceButton
+      label="All conversations"
+      selected={props.selectedWorkspaceId === null}
+      onClick={() => props.onSelect(null)}
+    />
+    <For each={props.sessions}>
+      {(session) => (
+        <WorkspaceButton
+          label={props.workspaceName(session.id)}
+          selected={props.selectedWorkspaceId === session.id}
+          onClick={() => props.onSelect(session.id)}
+        />
+      )}
+    </For>
+  </div>
+)
 
 const WorkspaceButton: Component<{
   label: string
@@ -466,70 +538,98 @@ const WorkspaceButton: Component<{
     aria-selected={props.selected}
     onClick={props.onClick}
     class={cn(
-      "inline-flex h-8 max-w-[12rem] shrink-0 items-center gap-2 rounded-md border px-2.5 text-xs font-medium transition-all",
+      "flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-transparent px-2 text-left text-[0.8125rem] font-medium transition-colors",
       props.selected
-        ? "border-primary/60 bg-accent text-foreground shadow-sm"
-        : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+        ? "border-border bg-accent text-foreground shadow-sm"
+        : "text-muted-foreground hover:bg-muted/45 hover:text-foreground"
     )}
   >
-    <FolderOpen class="h-3.5 w-3.5 shrink-0" />
+    <Show
+      when={props.selected}
+      fallback={<Folder class="h-4 w-4 shrink-0 text-muted-foreground" />}
+    >
+      <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
+    </Show>
     <span class="truncate">{props.label}</span>
   </button>
 )
 
-const SettingsSurface: Component = () => (
-  <section
-    class="main-surface-shell"
-    aria-label="Settings"
-    data-main-surface="settings"
-  >
-    <div class="main-surface-header">
-      <div class="flex items-center gap-3 min-w-0">
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-9 w-9 rounded-full md:hidden"
-          onClick={() => {
-            track("settings", {
-              action: "close",
-              context: "surface",
-              entry: "settings_header",
-            })
-            requestMainAgent()
-          }}
-          aria-label="Back to main agent"
-          title="Back to main agent"
-        >
-          <ArrowLeft class="h-4 w-4 text-primary" />
-        </Button>
-        <Settings class="h-5 w-5 text-primary" />
-        <div class="min-w-0">
-          <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Settings
-          </p>
-          <h1 class="truncate font-serif text-xl font-bold text-foreground">
-            Account controls
-          </h1>
+const SettingsSurface: Component = () => {
+  const modal = useModal()
+
+  const closeSettingsSurface = (entry: string) => {
+    track("settings", {
+      action: "close",
+      context: "surface",
+      entry,
+    })
+    returnFromSettings()
+  }
+
+  const hasOpenModal = () =>
+    Object.values(ModalId).some((id) => modal.getModalState(id))
+
+  createHotkey(
+    "Escape",
+    (event) => {
+      if (event.defaultPrevented || hasOpenModal()) return
+      event.preventDefault()
+      closeSettingsSurface("keyboard_escape")
+    },
+    {
+      ignoreInputs: false,
+      preventDefault: false,
+      stopPropagation: false,
+    }
+  )
+
+  return (
+    <section
+      class="main-surface-shell"
+      aria-label="Settings"
+      data-main-surface="settings"
+    >
+      <div class="main-surface-header">
+        <div class="flex items-center gap-3 min-w-0">
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-9 w-9 rounded-full md:hidden"
+            onClick={() => closeSettingsSurface("settings_header")}
+            aria-label="Back to previous screen"
+            title="Back to previous screen"
+          >
+            <ArrowLeft class="h-4 w-4 text-primary" />
+          </Button>
+          <Settings class="h-5 w-5 text-primary" />
+          <div class="min-w-0">
+            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Settings
+            </p>
+            <h1 class="truncate font-serif text-xl font-bold text-foreground">
+              Account controls
+            </h1>
+          </div>
         </div>
       </div>
-    </div>
-    <div class="main-surface-body">
-      <LazyShow
-        load={() =>
-          import("@/components/modals/Settings").then((mod) => ({
-            default: mod.SettingsSurfaceContent,
-          }))
-        }
-        cacheKey="settings-surface"
-        fallback={<SettingsSkeleton />}
-      >
-        {(SettingsSurfaceContent) => (
-          <SettingsSurfaceContent showDesktopSidebar={false} />
-        )}
-      </LazyShow>
-    </div>
-  </section>
-)
+      <div class="main-surface-body">
+        <LazyShow
+          load={() =>
+            import("@/components/modals/Settings").then((mod) => ({
+              default: mod.SettingsSurfaceContent,
+            }))
+          }
+          cacheKey="settings-surface"
+          fallback={<SettingsSkeleton />}
+        >
+          {(SettingsSurfaceContent) => (
+            <SettingsSurfaceContent showDesktopSidebar={false} />
+          )}
+        </LazyShow>
+      </div>
+    </section>
+  )
+}
 
 // ----------------------------------------------------------------------------
 // OnboardingEmptyState - Shown to new users with no conversation history
@@ -949,12 +1049,23 @@ const MessageRow: Component<MessageRowProps> = (props) => {
 const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // With normal column flow, content grows downward (away from scroll origin)
   // No spacer or ResizeObserver needed - scroll position is structurally stable
+  //
+  // Keep row identity tied to message IDs, not Memory object references.
+  // Background refetches parse fresh Memory objects from the conversations API;
+  // Solid's <For> keys by item identity, so using objects here remounts every
+  // row and can clamp scrollTop while the DOM list is replaced.
+  const messageIds = createMemo(() =>
+    props.messages.map((message) => message.id)
+  )
+  const messagesById = createMemo(
+    () => new Map(props.messages.map((message) => [message.id, message]))
+  )
 
   return (
-    <For each={props.messages}>
-      {(message) => (
+    <For each={messageIds()}>
+      {(messageId) => (
         <MessageRow
-          message={message}
+          message={messagesById().get(messageId)!}
           streamingAssistant={props.streamingAssistant}
         />
       )}

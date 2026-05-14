@@ -39,15 +39,16 @@ import { track } from "@/lib/analytics"
 import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
+import HomeScreen from "@/components/HomeScreen"
 
 const Login = lazy(() => import("@/components/Login"))
-const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
 const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
+const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 
 const SettingsSkeletonModal = () => (
   <Modal
@@ -301,6 +302,14 @@ const FullApp = () => (
                             component={() => (
                               <Suspense fallback={<FullScreenSpinner />}>
                                 <OpenClawConnect />
+                              </Suspense>
+                            )}
+                          />
+                          <Route
+                            path="/connect/hermes"
+                            component={() => (
+                              <Suspense fallback={<FullScreenSpinner />}>
+                                <HermesConnect />
                               </Suspense>
                             )}
                           />
