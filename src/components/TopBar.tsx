@@ -3,6 +3,11 @@ import {
   Briefcase,
   ChevronLeft,
   ChevronRight,
+  File,
+  FileAudio,
+  FileImage,
+  FilePlus2,
+  FileText,
   LucideIcon,
   Menu,
   Pencil,
@@ -28,6 +33,10 @@ import {
 } from "@/hooks/useArtifactViewer"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import {
+  filesSurfaceSelection,
+  filesSurfaceSelectionTitle,
+} from "@/hooks/useFilesSurfaceSelection"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
@@ -127,6 +136,18 @@ const TopBar: Component = () => {
   }
 
   const hideDesktopTopBar = () => isWidescreen() && mainSurface() === "files"
+  const FilesSelectionIcon = () => {
+    const kind = filesSurfaceSelection().kind.toLowerCase()
+    if (kind.includes("image")) return FileImage
+    if (
+      kind.includes("pdf") ||
+      kind.includes("markdown") ||
+      kind.includes("doc")
+    )
+      return FileText
+    if (kind.includes("audio")) return FileAudio
+    return File
+  }
 
   return (
     <Show when={!hideDesktopTopBar()}>
@@ -155,6 +176,32 @@ const TopBar: Component = () => {
                 data-modal-return-focus-default="true"
                 iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
               />
+            </Show>
+            <Show when={!isWidescreen() && mainSurface() === "files"}>
+              <div class="flex min-w-0 items-center gap-2 pl-1">
+                <Briefcase class="h-4 w-4 shrink-0 text-primary" />
+                <span class="shrink-0 truncate font-serif text-lg font-bold leading-tight text-foreground">
+                  Files
+                </span>
+                <Show when={filesSurfaceSelectionTitle()}>
+                  {(title) => (
+                    <>
+                      <span class="h-4 w-px shrink-0 bg-border" />
+                      <span class="flex min-w-0 max-w-[14.5rem] items-center gap-1.5 rounded-sm bg-muted/20 px-1.5 py-0.5 text-muted-foreground">
+                        {(() => {
+                          const Icon = FilesSelectionIcon()
+                          return (
+                            <Icon class="h-3.5 w-3.5 shrink-0 text-primary" />
+                          )
+                        })()}
+                        <span class="min-w-0 truncate font-mono text-[11px] font-semibold leading-tight">
+                          {title()}
+                        </span>
+                      </span>
+                    </>
+                  )}
+                </Show>
+              </div>
             </Show>
           </TopBarButtonGroup>
 
@@ -264,7 +311,31 @@ const TopBar: Component = () => {
           <TopBarButtonGroup>
             <Show
               when={isWidescreen() && mainSurface() !== "files"}
-              fallback={<span aria-hidden="true" class="h-8 w-8" />}
+              fallback={
+                <Show
+                  when={
+                    !isWidescreen() &&
+                    mainSurface() === "files" &&
+                    !filesSurfaceSelectionTitle()
+                  }
+                  fallback={<span aria-hidden="true" class="h-8 w-8" />}
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="h-8 gap-1.5 rounded-md px-2.5 text-xs font-medium"
+                    aria-label="New doc"
+                    onClick={() => {
+                      window.dispatchEvent(
+                        new CustomEvent("ditto:open-new-artifact-document")
+                      )
+                    }}
+                  >
+                    <FilePlus2 class="h-4 w-4 text-primary" />
+                    <span>New doc</span>
+                  </Button>
+                </Show>
+              }
             >
               <TopBarIconButton
                 icon={Briefcase}
@@ -369,7 +440,7 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
 }
 
 const TopBarButtonGroup: Component<{ children: JSX.Element }> = (props) => (
-  <div class="flex items-center gap-1">{props.children}</div>
+  <div class="flex min-w-0 items-center gap-1">{props.children}</div>
 )
 
 export default TopBar

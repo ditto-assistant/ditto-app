@@ -35,7 +35,7 @@ describe("artifactWorkspaceState", () => {
       "user-1::agent-1": {
         selectedArtifactId: "artifact-1",
         workspaceScreen: "viewer",
-        filter: "attachment",
+        filter: "audio",
         viewMode: "preview",
       },
       "user-1::agent-2": defaultArtifactWorkspaceState(),
@@ -45,7 +45,7 @@ describe("artifactWorkspaceState", () => {
       "user-1::agent-1": {
         selectedArtifactId: "artifact-1",
         workspaceScreen: "viewer",
-        filter: "attachment",
+        filter: "audio",
         viewMode: "preview",
       },
       "user-1::agent-2": defaultArtifactWorkspaceState(),
