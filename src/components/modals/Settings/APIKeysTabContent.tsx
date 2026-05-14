@@ -71,7 +71,7 @@ const ProviderRow: Component<{
         {props.provider.displayName}
       </div>
       <div class="mt-0.5 truncate text-xs text-muted-foreground">
-        {props.status?.keyHint || props.provider.keyType}
+        {props.status?.keyHint || CATEGORY_LABELS[props.provider.category]}
       </div>
     </div>
     <span
@@ -153,7 +153,6 @@ const APIKeysTabContent: Component = () => {
             provider: provider.id,
             key,
             enabled: enabledDraft(),
-            keyType: provider.keyType,
           },
         ])
         setKeyDraft("")
@@ -165,7 +164,6 @@ const APIKeysTabContent: Component = () => {
           {
             provider: provider.id,
             enabled: enabledDraft(),
-            keyType: provider.keyType,
           },
         ])
         toast.success(`${provider.displayName} updated`)
@@ -285,7 +283,6 @@ const APIKeysTabContent: Component = () => {
                       </div>
                       <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                         <span>{CATEGORY_LABELS[provider().category]}</span>
-                        <span>Key type: {provider().keyType}</span>
                         <Show when={selectedStatus()?.keyHint}>
                           {(hint) => <span>Stored: {hint()}</span>}
                         </Show>
@@ -308,8 +305,14 @@ const APIKeysTabContent: Component = () => {
                         API Key
                       </label>
                       <Input
-                        type="password"
+                        type="text"
                         autocomplete="off"
+                        autocapitalize="off"
+                        autocorrect="off"
+                        spellcheck={false}
+                        data-1p-ignore="true"
+                        data-lpignore="true"
+                        class={keyDraft() ? "[-webkit-text-security:disc]" : ""}
                         value={keyDraft()}
                         placeholder={
                           selectedStatus()?.configured
