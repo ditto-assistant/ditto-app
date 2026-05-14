@@ -67,7 +67,9 @@ describe("ModelDetails", () => {
     await Promise.resolve()
 
     expect(screen.getByText("Data Policy")).toBeInTheDocument()
-    expect(screen.getByText("Provider may retain prompts")).toBeInTheDocument()
+    expect(
+      screen.getByText("Provider may retain or train on prompts")
+    ).toBeInTheDocument()
     expect(screen.getByText("OpenRouter ID")).toBeInTheDocument()
     expect(screen.getByText("openai/gpt-oss-120b")).toBeInTheDocument()
   })

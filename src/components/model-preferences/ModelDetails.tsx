@@ -235,7 +235,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                             ? "Zero Data Retention"
                             : (model() as LLMModel)
                                   .zeroDataRetentionSupported === false
-                              ? "Provider may retain prompts"
+                              ? "Provider may retain or train on prompts"
                               : "Data policy unavailable"}
                         </span>
                       </div>

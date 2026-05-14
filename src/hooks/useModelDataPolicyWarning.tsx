@@ -10,6 +10,13 @@ export function modelDataPolicyAcknowledgementKey(model: LLMModel) {
   return `model-data-policy:${model.openrouterName || model.name}`
 }
 
+export function shouldWarnForModelDataPolicy(model: LLMModel) {
+  return (
+    model.zeroDataRetentionSupported !== true &&
+    (model.characterClass === "openrouter" || !!model.openrouterName)
+  )
+}
+
 export function useModelDataPolicyWarning() {
   const acknowledgements = useUserAcknowledgements()
   const saveAcknowledgement = useSaveUserAcknowledgement()
@@ -26,10 +33,7 @@ export function useModelDataPolicyWarning() {
     model: LLMModel,
     onConfirm: () => void
   ) => {
-    if (
-      model.zeroDataRetentionSupported !== false ||
-      hasAcknowledgement(model)
-    ) {
+    if (!shouldWarnForModelDataPolicy(model) || hasAcknowledgement(model)) {
       onConfirm()
       return
     }
@@ -48,9 +52,9 @@ export function useModelDataPolicyWarning() {
                 {model.displayName} is not marked Zero Data Retention.
               </p>
               <p class="text-sm text-muted-foreground">
-                Its provider may retain, review, or process prompts according to
-                its own data policy. Use it only for content you are comfortable
-                sharing with that provider.
+                Its provider may retain prompts, review them, or use them for
+                model training according to its own data policy. Use it only for
+                content you are comfortable sharing with that provider.
               </p>
             </div>
           </div>
