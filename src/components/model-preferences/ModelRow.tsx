@@ -13,7 +13,6 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
-import { getCostMeter, getIntelligenceMeter, getSpeedMeter } from "./meters"
 import "./ModelRow.css"
 
 interface ModelRowProps {
@@ -25,7 +24,6 @@ interface ModelRowProps {
   onSelect: () => void
   onToggleStar?: () => void
   onShowDetails: () => void
-  allModels: LLMModel[]
   redirectToSubscription?: () => void
 }
 
@@ -55,7 +53,7 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
   return (
     <div
       class={cn(
-        "grid grid-cols-[minmax(0,1fr)_72px_76px] md:grid-cols-[minmax(0,1.4fr)_90px_110px_112px_86px_92px] gap-3 px-4 py-2.5 items-center min-h-14 border-b cursor-pointer transition-colors",
+        "grid grid-cols-[minmax(0,1fr)_76px] md:grid-cols-[minmax(0,1fr)_128px_92px] gap-3 px-4 py-2.5 items-center min-h-14 border-b cursor-pointer transition-colors",
         "hover:bg-muted/50",
         (props.isSelected || props.isPending) &&
           "bg-primary/15 ring-1 ring-primary/25",
@@ -94,16 +92,6 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
         </div>
       </div>
 
-      {/* Speed Column - Hidden on mobile */}
-      <div class="col-speed hidden md:block">
-        {getSpeedMeter(props.model.speedLevel)}
-      </div>
-
-      {/* Intelligence Column - Visible on all screens */}
-      <div class="col-intelligence">
-        {getIntelligenceMeter(props.model.intelligenceLevel)}
-      </div>
-
       {/* Data Policy Column - Hidden on mobile */}
       <div class="col-policy hidden md:flex">
         <Show when={isLLMModel()}>
@@ -135,17 +123,6 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
               <span>{showDataPolicyWarning() ? "Review" : "ZDR"}</span>
             </span>
           </Show>
-        </Show>
-      </div>
-
-      {/* Cost Column - Hidden on mobile */}
-      <div class="col-cost hidden md:block">
-        <Show when={isLLMModel()}>
-          {getCostMeter(
-            (props.model as LLMModel).costPerMillionInputTokens,
-            (props.model as LLMModel).costPerMillionOutputTokens,
-            props.allModels
-          )}
         </Show>
       </div>
 

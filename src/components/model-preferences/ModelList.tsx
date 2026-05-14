@@ -1,13 +1,7 @@
-import { ArrowUpDown, Check, SearchX } from "lucide-solid"
+import { SearchX } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { ModalId, useModal } from "@/hooks/useModal"
 import {
   useModelCuration,
@@ -44,10 +38,6 @@ export const ModelList = (props: ModelListProps) => {
   const [selectedModelDetails, setSelectedModelDetails] = createSignal<
     LLMModel | ImageModel | null
   >(null)
-  const [sortBy, setSortBy] = createSignal<
-    "speed" | "intelligence" | "cost" | null
-  >(null)
-  const [sortDirection, setSortDirection] = createSignal<"asc" | "desc">("desc")
 
   const user = () => userQuery.data
 
@@ -58,70 +48,12 @@ export const ModelList = (props: ModelListProps) => {
   const sortedFamilies = createMemo(() => {
     if (!isLLMGroup()) return []
 
-    const families = groupIntoFamilies(props.models as LLMModel[])
-
-    if (!sortBy()) return families
-
-    // Sort families by their best flavor's stats
-    return [...families].sort((a, b) => {
-      const aModel = getBestFlavor(a, effectivePlanTier(user()))
-      const bModel = getBestFlavor(b, effectivePlanTier(user()))
-      let aValue = 0
-      let bValue = 0
-
-      if (sortBy() === "speed") {
-        aValue = aModel.speedLevel
-        bValue = bModel.speedLevel
-      } else if (sortBy() === "intelligence") {
-        aValue = aModel.intelligenceLevel
-        bValue = bModel.intelligenceLevel
-      } else if (sortBy() === "cost") {
-        aValue =
-          (aModel.costPerMillionInputTokens +
-            aModel.costPerMillionOutputTokens) /
-          2
-        bValue =
-          (bModel.costPerMillionInputTokens +
-            bModel.costPerMillionOutputTokens) /
-          2
-      }
-
-      return sortDirection() === "asc" ? aValue - bValue : bValue - aValue
-    })
+    return groupIntoFamilies(props.models as LLMModel[])
   })
 
   // Keep sorted models for list view fallback
   const sortedModels = createMemo(() => {
-    if (!sortBy()) return props.models
-
-    const sorted = [...props.models]
-    sorted.sort((a, b) => {
-      let aValue = 0
-      let bValue = 0
-
-      if (sortBy() === "speed") {
-        aValue = a.speedLevel
-        bValue = b.speedLevel
-      } else if (sortBy() === "intelligence") {
-        aValue = a.intelligenceLevel
-        bValue = b.intelligenceLevel
-      } else if (sortBy() === "cost" && isLLMGroup()) {
-        const aModel = a as LLMModel
-        const bModel = b as LLMModel
-        aValue =
-          (aModel.costPerMillionInputTokens +
-            aModel.costPerMillionOutputTokens) /
-          2
-        bValue =
-          (bModel.costPerMillionInputTokens +
-            bModel.costPerMillionOutputTokens) /
-          2
-      }
-
-      return sortDirection() === "asc" ? aValue - bValue : bValue - aValue
-    })
-
-    return sorted
+    return props.models
   })
 
   const openSettingsAPIKeys = createOpenHandler(ModalId.settings, "api-keys")
@@ -163,15 +95,6 @@ export const ModelList = (props: ModelListProps) => {
     return false
   }
 
-  const handleSort = (column: "speed" | "intelligence" | "cost") => {
-    if (sortBy() === column) {
-      setSortDirection(sortDirection() === "asc" ? "desc" : "asc")
-    } else {
-      setSortBy(column)
-      setSortDirection("desc")
-    }
-  }
-
   const viewMode = () => props.viewMode ?? "grid"
 
   return (
@@ -200,45 +123,8 @@ export const ModelList = (props: ModelListProps) => {
         }
       >
         <div class="w-full h-full flex flex-col">
-          {/* Header with Sort Controls */}
           <div class="flex justify-between items-center px-6 py-4 sticky top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-            <h2 class="text-lg font-semibold tracking-tight">
-              {sortBy() ? `Sorted by ${sortBy()}` : "Models"}
-            </h2>
-
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                as={Button}
-                variant="ghost"
-                size="sm"
-                class="h-8 gap-1"
-              >
-                <ArrowUpDown class="h-3.5 w-3.5" />
-                <span class="hidden sm:inline">Sort by</span>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent class="w-48">
-                <DropdownMenuItem onSelect={() => handleSort("speed")}>
-                  Speed
-                  <Show when={sortBy() === "speed"}>
-                    <Check class="ml-auto h-4 w-4" />
-                  </Show>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleSort("intelligence")}>
-                  Intelligence
-                  <Show when={sortBy() === "intelligence"}>
-                    <Check class="ml-auto h-4 w-4" />
-                  </Show>
-                </DropdownMenuItem>
-                <Show when={isLLMGroup()}>
-                  <DropdownMenuItem onSelect={() => handleSort("cost")}>
-                    Cost
-                    <Show when={sortBy() === "cost"}>
-                      <Check class="ml-auto h-4 w-4" />
-                    </Show>
-                  </DropdownMenuItem>
-                </Show>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <h2 class="text-lg font-semibold tracking-tight">Models</h2>
           </div>
 
           {/* Grid Content */}
@@ -263,9 +149,6 @@ export const ModelList = (props: ModelListProps) => {
                           modelPrefs.pendingModel === item.name
                         }
                         userTier={accessTier()}
-                        allModels={
-                          isLLMGroup() ? (sortedModels() as LLMModel[]) : []
-                        }
                         onSelect={() => {
                           if (isModelSelected(item)) return
                           selectLLMModel(item as LLMModel)

@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { hasReliableModelStats } from "@/lib/model-metadata"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
@@ -61,6 +62,7 @@ const getModelStats = (model: LLMModel | ImageModel) => {
 
 export const ModelDetails: Component<ModelDetailsProps> = (props) => {
   const modelStats = () => (props.model ? getModelStats(props.model) : [])
+  const hasStats = () => props.model && hasReliableModelStats(props.model)
   const isLLMModel = () =>
     props.model && "costPerMillionInputTokens" in props.model
 
@@ -77,7 +79,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
     const isOpen = props.isOpen
     const model = props.model
 
-    if (isOpen && model && !wasOpen) {
+    if (isOpen && model && hasReliableModelStats(model) && !wasOpen) {
       // Modal just opened - reset and animate
       setAnimatedValues([0, 0, 0, 0])
 
@@ -146,41 +148,43 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
             </DialogHeader>
 
             <div class="py-4">
-              <h3 class="text-sm font-medium mb-4">Stats</h3>
-              <div class="space-y-4">
-                <For each={modelStats()}>
-                  {(stat, index) => {
-                    const animatedValue = () => animatedValues()[index()]
-                    const isHighStat = () => stat.value >= 8
-                    // Use animated value if available, fall back to actual value
-                    const displayValue = () => {
-                      const animated = animatedValue()
-                      return animated !== undefined ? animated : stat.value
-                    }
+              <Show when={hasStats()}>
+                <h3 class="text-sm font-medium mb-4">Stats</h3>
+                <div class="space-y-4">
+                  <For each={modelStats()}>
+                    {(stat, index) => {
+                      const animatedValue = () => animatedValues()[index()]
+                      const isHighStat = () => stat.value >= 8
+                      // Use animated value if available, fall back to actual value
+                      const displayValue = () => {
+                        const animated = animatedValue()
+                        return animated !== undefined ? animated : stat.value
+                      }
 
-                    return (
-                      <div class="space-y-1">
-                        <div class="flex justify-between text-sm">
-                          <span>{stat.name}</span>
-                          <span>{stat.value}/10</span>
+                      return (
+                        <div class="space-y-1">
+                          <div class="flex justify-between text-sm">
+                            <span>{stat.name}</span>
+                            <span>{stat.value}/10</span>
+                          </div>
+                          <div class="h-2 bg-muted-foreground/20 rounded-full overflow-hidden">
+                            <div
+                              class="h-full rounded-full transition-all duration-500 ease-out"
+                              style={{
+                                width: `${displayValue() * 10}%`,
+                                background: stat.color,
+                                "box-shadow": isHighStat()
+                                  ? `0 0 8px ${stat.color}80, 0 0 16px ${stat.color}40`
+                                  : "none",
+                              }}
+                            />
+                          </div>
                         </div>
-                        <div class="h-2 bg-muted-foreground/20 rounded-full overflow-hidden">
-                          <div
-                            class="h-full rounded-full transition-all duration-500 ease-out"
-                            style={{
-                              width: `${displayValue() * 10}%`,
-                              background: stat.color,
-                              "box-shadow": isHighStat()
-                                ? `0 0 8px ${stat.color}80, 0 0 16px ${stat.color}40`
-                                : "none",
-                            }}
-                          />
-                        </div>
-                      </div>
-                    )
-                  }}
-                </For>
-              </div>
+                      )
+                    }}
+                  </For>
+                </div>
+              </Show>
 
               <div class="mt-6 space-y-4">
                 <div class="grid grid-cols-2 gap-4">

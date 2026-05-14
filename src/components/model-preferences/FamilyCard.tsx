@@ -1,4 +1,4 @@
-import { Brain, Loader2, Lock, Play, Star, Zap } from "lucide-solid"
+import { Loader2, Lock, Play, Star } from "lucide-solid"
 import { Component, createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
 import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailSheet"
@@ -242,42 +242,6 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
             </For>
           </div>
         </Show>
-
-        {/* Stats for the active/default flavor */}
-        <div class="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">
-          <div class="flex items-center gap-1" title="Speed">
-            <Zap class="w-3 h-3" />
-            <div class="flex gap-0.5 h-1.5 items-end">
-              <For each={Array.from({ length: 10 }, (_, i) => i)}>
-                {(i) => (
-                  <div
-                    class={cn(
-                      "w-0.5 rounded-full bg-muted-foreground/30",
-                      i < displayModel().speedLevel &&
-                        "bg-muted-foreground h-full"
-                    )}
-                  />
-                )}
-              </For>
-            </div>
-          </div>
-          <div class="flex items-center gap-1" title="Intelligence">
-            <Brain class="w-3 h-3" />
-            <div class="flex gap-0.5 h-1.5 items-end">
-              <For each={Array.from({ length: 10 }, (_, i) => i)}>
-                {(i) => (
-                  <div
-                    class={cn(
-                      "w-0.5 rounded-full bg-muted-foreground/30",
-                      i < displayModel().intelligenceLevel &&
-                        "bg-muted-foreground h-full"
-                    )}
-                  />
-                )}
-              </For>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   )

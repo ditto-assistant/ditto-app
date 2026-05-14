@@ -86,16 +86,6 @@
   white-space: nowrap;
 }
 
-/* Meter Columns */
-.col-speed,
-.col-intelligence,
-.col-cost {
-  text-align: center;
-  font-size: 1rem;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-
 .col-policy {
   align-items: center;
   justify-content: center;
