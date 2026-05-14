@@ -410,6 +410,7 @@ const simulatorOpenRouterModels = [
     pricing: { prompt: "0.0000004", completion: "0.0000016", request: "0" },
     free: false,
     recommended: true,
+    zeroDataRetentionSupported: true,
   },
   {
     id: "google/gemma-3n-e2b-it:free",
@@ -424,11 +425,13 @@ const simulatorOpenRouterModels = [
     pricing: { prompt: "0", completion: "0", request: "0" },
     free: true,
     recommended: false,
+    zeroDataRetentionSupported: false,
   },
 ]
 
 const simulatorMainModel = {
   name: simulatorUser.preferences.preferredModels.mainModel,
+  openrouterName: "openai/gpt-5.4-mini",
   displayName: "GPT-5.4 Mini",
   description: "Fast simulator model for local UI checks.",
   version: "simulator",
@@ -452,6 +455,8 @@ const simulatorMainModel = {
   attachableImageCount: 4,
   costPerMillionInputTokens: 0,
   costPerMillionOutputTokens: 0,
+  maxReasoningLevel: 3,
+  zeroDataRetentionSupported: true,
 }
 
 const requestPathFor = (url: string | ((userId: string) => string)) => {
@@ -699,14 +704,76 @@ const handleSimulatorRequest = (
 ): SimulatorResponse => {
   const method = options.method ?? "GET"
 
-  const modelDetailsMatch = path.match(/^\/api\/v2\/services\/prompt\/([^?]+)/)
+  const modelDetailsMatch = path.match(
+    /^\/api\/v5\/models\/prompt\?modelId=([^&]+)/
+  )
   if (method === "GET" && modelDetailsMatch) {
+    const modelId = decodeURIComponent(modelDetailsMatch[1])
+    const openRouterModel = simulatorOpenRouterModels.find(
+      (model) => model.id === modelId
+    )
     return {
       handled: true,
       status: 200,
       body: {
         ...simulatorMainModel,
-        name: decodeURIComponent(modelDetailsMatch[1]),
+        name: modelId,
+        openrouterName: modelId.includes("/") ? modelId : undefined,
+        displayName: openRouterModel?.name ?? simulatorMainModel.displayName,
+        description:
+          openRouterModel?.description ?? simulatorMainModel.description,
+        provider: modelId.includes("/")
+          ? modelId.split("/")[0]
+          : simulatorMainModel.provider,
+        modelFamilyDisplayName:
+          openRouterModel?.name ?? simulatorMainModel.modelFamilyDisplayName,
+        modelFlavor: openRouterModel?.free ? "Free" : "Mini",
+        minimumTier: modelId.includes("/") ? 1 : simulatorMainModel.minimumTier,
+        zeroDataRetentionSupported:
+          openRouterModel?.zeroDataRetentionSupported ??
+          simulatorMainModel.zeroDataRetentionSupported,
+      },
+    }
+  }
+
+  if (method === "GET" && path === "/api/v5/models/prompt-catalog") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        models: [
+          simulatorMainModel,
+          {
+            ...simulatorMainModel,
+            name: "google/gemini-3.1-flash-lite",
+            openrouterName: "google/gemini-3.1-flash-lite",
+            displayName: "Gemini 3.1 Lite",
+            provider: "google",
+            modelFamily: "gemini-3",
+            modelFamilyDisplayName: "Gemini 3.1",
+            modelFlavor: "Lite",
+            speedLevel: 10,
+            intelligenceLevel: 7,
+            minimumTier: 0,
+            zeroDataRetentionSupported: true,
+          },
+          {
+            ...simulatorMainModel,
+            name: "google/gemma-3n-e2b-it:free",
+            openrouterName: "google/gemma-3n-e2b-it:free",
+            displayName: "Gemma 3n E2B Free",
+            provider: "google",
+            modelFamily: "gemma",
+            modelFamilyDisplayName: "Gemma",
+            modelFlavor: "Free",
+            speedLevel: 4,
+            intelligenceLevel: 4,
+            minimumTier: 1,
+            costPerMillionInputTokens: 0,
+            costPerMillionOutputTokens: 0,
+            zeroDataRetentionSupported: false,
+          },
+        ],
       },
     }
   }
@@ -727,13 +794,84 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (method === "GET" && path === "/api/v5/models/openrouter") {
+  if (method === "GET" && path.startsWith("/api/v5/models/openrouter")) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const query = params.get("q")?.toLowerCase() ?? ""
+    const models = simulatorOpenRouterModels.filter((model) => {
+      if (!query) return true
+      return (
+        model.id.toLowerCase().includes(query) ||
+        model.name.toLowerCase().includes(query) ||
+        model.description.toLowerCase().includes(query)
+      )
+    })
     return {
       handled: true,
       status: 200,
       body: {
-        models: simulatorOpenRouterModels,
+        models,
         recommendedModelIds: ["openai/gpt-5.4-mini"],
+      },
+    }
+  }
+
+  if (method === "GET" && path === "/api/v5/models/preferences") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        dittoPicks: [
+          {
+            modelId: "google/gemini-3.1-flash-lite",
+            rank: 10,
+            label: "Fast default",
+            metadata: { reason: "Simulator pick" },
+          },
+          {
+            modelId: "openai/gpt-5.4-mini",
+            rank: 20,
+            label: "Balanced",
+            metadata: { reason: "Simulator pick" },
+          },
+        ],
+        starredModelIds: ["google/gemma-3n-e2b-it:free"],
+      },
+    }
+  }
+
+  if (
+    (method === "PUT" || method === "DELETE") &&
+    path.startsWith("/api/v5/models/stars")
+  ) {
+    const modelId =
+      method === "DELETE"
+        ? new URLSearchParams(path.split("?")[1] ?? "").get("modelId") || ""
+        : ((options.body as { modelId?: string } | undefined)?.modelId ?? "")
+    return {
+      handled: true,
+      status: 200,
+      body: { modelId },
+    }
+  }
+
+  if (method === "GET" && path.startsWith("/api/v5/user-acknowledgements")) {
+    return {
+      handled: true,
+      status: 200,
+      body: { acknowledgements: [] },
+    }
+  }
+
+  if (method === "PUT" && path === "/api/v5/user-acknowledgements") {
+    const body = options.body as
+      | { acknowledgementKey?: string; metadata?: Record<string, unknown> }
+      | undefined
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        acknowledgementKey: body?.acknowledgementKey ?? "",
+        metadata: body?.metadata ?? {},
       },
     }
   }

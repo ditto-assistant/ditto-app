@@ -9,9 +9,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { ModalId, useModal } from "@/hooks/useModal"
+import {
+  useModelCuration,
+  useStarModel,
+  useUnstarModel,
+} from "@/hooks/useModelCuration"
+import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { getBestFlavor, groupIntoFamilies } from "@/lib/model-families"
 import { FamilyCard } from "./FamilyCard"
@@ -30,6 +37,10 @@ export const ModelList = (props: ModelListProps) => {
   const userQuery = useUser()
   const { createOpenHandler } = useModal()
   const modelPrefs = useModelPreferences()
+  const modelCuration = useModelCuration()
+  const starModel = useStarModel()
+  const unstarModel = useUnstarModel()
+  const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const [selectedModelDetails, setSelectedModelDetails] = createSignal<
     LLMModel | ImageModel | null
   >(null)
@@ -53,8 +64,8 @@ export const ModelList = (props: ModelListProps) => {
 
     // Sort families by their best flavor's stats
     return [...families].sort((a, b) => {
-      const aModel = getBestFlavor(a, user()?.planTier || 0)
-      const bModel = getBestFlavor(b, user()?.planTier || 0)
+      const aModel = getBestFlavor(a, effectivePlanTier(user()))
+      const bModel = getBestFlavor(b, effectivePlanTier(user()))
       let aValue = 0
       let bValue = 0
 
@@ -117,8 +128,33 @@ export const ModelList = (props: ModelListProps) => {
   const redirectToAPIKeysTab = () => {
     openSettingsAPIKeys()
   }
-  const hasOpenRouterBYOK = () => !!user()?.openRouterKey?.enabled
-  const accessTier = () => (hasOpenRouterBYOK() ? 999 : user()?.planTier || 0)
+  const accessTier = () => effectivePlanTier(user())
+  const starredModelIdSet = createMemo(
+    () => new Set(modelCuration.data?.starredModelIds ?? [])
+  )
+
+  const isModelStarred = (model: LLMModel) =>
+    starredModelIdSet().has(model.openrouterName || model.name)
+
+  const toggleStar = (model: LLMModel) => {
+    const modelId = model.openrouterName || model.name
+    if (isModelStarred(model)) {
+      unstarModel.mutate(modelId)
+      return
+    }
+    starModel.mutate(modelId)
+  }
+
+  const selectLLMModel = (model: LLMModel) => {
+    track("model_preferences", {
+      action: "select",
+      context: model.name,
+    })
+    triggerHaptic(VibrationPatterns.Success)
+    maybeWarnBeforeModelSelect(model, () =>
+      modelPrefs.updatePreferences({ mainModel: model.name })
+    )
+  }
 
   const isModelSelected = (item: LLMModel | ImageModel) => {
     if (isLLMGroup()) {
@@ -167,7 +203,7 @@ export const ModelList = (props: ModelListProps) => {
           {/* Header with Sort Controls */}
           <div class="flex justify-between items-center px-6 py-4 sticky top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
             <h2 class="text-lg font-semibold tracking-tight">
-              {sortBy() ? `Sorted by ${sortBy()}` : "Model Families"}
+              {sortBy() ? `Sorted by ${sortBy()}` : "Models"}
             </h2>
 
             <DropdownMenu>
@@ -227,12 +263,7 @@ export const ModelList = (props: ModelListProps) => {
                         }
                         onSelect={() => {
                           if (isModelSelected(item)) return
-                          track("model_preferences", {
-                            action: "select",
-                            context: item.name,
-                          })
-                          triggerHaptic(VibrationPatterns.Success)
-                          modelPrefs.updatePreferences({ mainModel: item.name })
+                          selectLLMModel(item as LLMModel)
                         }}
                         onShowDetails={() => setSelectedModelDetails(item)}
                         redirectToSubscription={redirectToAPIKeysTab}
@@ -261,12 +292,7 @@ export const ModelList = (props: ModelListProps) => {
                           redirectToAPIKeysTab()
                           return
                         }
-                        track("model_preferences", {
-                          action: "select",
-                          context: name,
-                        })
-                        triggerHaptic(VibrationPatterns.Success)
-                        modelPrefs.updatePreferences({ mainModel: name })
+                        if (model) selectLLMModel(model)
                       }}
                       onSelectDefault={() => {
                         const tier = accessTier()
@@ -277,12 +303,7 @@ export const ModelList = (props: ModelListProps) => {
                         }
                         if (best.name === modelPrefs.preferences?.mainModel)
                           return
-                        track("model_preferences", {
-                          action: "select",
-                          context: best.name,
-                        })
-                        triggerHaptic(VibrationPatterns.Success)
-                        modelPrefs.updatePreferences({ mainModel: best.name })
+                        selectLLMModel(best)
                       }}
                       onInaccessibleSelect={() => {
                         track("model_preferences", {
@@ -299,6 +320,8 @@ export const ModelList = (props: ModelListProps) => {
                         })
                         setSelectedModelDetails(model)
                       }}
+                      isStarred={isModelStarred}
+                      onToggleStar={toggleStar}
                     />
                   )}
                 </For>

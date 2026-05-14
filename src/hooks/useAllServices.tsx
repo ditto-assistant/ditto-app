@@ -1,11 +1,14 @@
 import { Accessor, createMemo, createSignal } from "solid-js"
 import { LLMModel } from "@/api/services"
+import { openRouterModelToLLMModel } from "@/lib/openrouter-models"
+import { useOpenRouterModels } from "./useOpenRouterModels"
 import { useModelsV4 } from "./useModelsV4"
 
 /**
  * Interface for filter values
  */
 export interface FilterValues {
+  search: string
   speed: string | null
   pricing: string | null
   imageSupport: boolean
@@ -72,9 +75,11 @@ function extractVersionNumber(modelName: string): number {
  */
 export function useAllServices(): AllServicesData {
   const modelsQuery = useModelsV4()
+  const openRouterModelsQuery = useOpenRouterModels()
 
   // Filter states
   const [promptFilters, setPromptFilters] = createSignal<FilterValues>({
+    search: "",
     speed: null,
     pricing: null,
     imageSupport: false,
@@ -97,21 +102,26 @@ export function useAllServices(): AllServicesData {
   // Flatten all families into a flat model list
   const allPromptModels = createMemo(() => {
     if (modelsQuery.isLoading || !modelsQuery.data) return []
-    return modelsQuery.data.families.flatMap((f) => f.flavors)
+    const catalogModels = modelsQuery.data.families.flatMap((f) => f.flavors)
+    const openRouterModels = (openRouterModelsQuery.data?.models ?? []).map(
+      openRouterModelToLLMModel
+    )
+    return mergePromptModels(catalogModels, openRouterModels)
   })
 
   // Group prompt models by family — derived from API's pre-grouped response
   const groupedPromptModels = createMemo(() => {
-    if (modelsQuery.isLoading || !modelsQuery.data) return {}
+    const models = allPromptModels()
+    if (models.length === 0) return {}
 
-    return modelsQuery.data.families.reduce<Record<string, LLMModel[]>>(
-      (acc, family) => {
-        const key = family.name || family.provider
-        acc[key] = family.flavors
-        return acc
-      },
-      {}
-    )
+    return models.reduce<Record<string, LLMModel[]>>((acc, model) => {
+      const key = model.modelFamilyDisplayName || model.provider
+      if (!acc[key]) {
+        acc[key] = []
+      }
+      acc[key].push(model)
+      return acc
+    }, {})
   })
 
   // Filter prompt models based on active filters
@@ -121,6 +131,24 @@ export function useAllServices(): AllServicesData {
     if (models.length === 0) return []
 
     let filtered = [...models]
+
+    if (filters.search.trim()) {
+      const needle = filters.search.trim().toLowerCase()
+      filtered = filtered.filter((model) =>
+        [
+          model.name,
+          model.openrouterName || "",
+          model.displayName,
+          model.description,
+          model.provider,
+          model.modelFamilyDisplayName,
+          model.modelFlavor,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle)
+      )
+    }
 
     if (filters.pricing === "free") {
       filtered = filtered.filter((model) => {
@@ -187,4 +215,22 @@ export function useAllServices(): AllServicesData {
     promptFilters,
     setPromptFilters,
   }
+}
+
+function mergePromptModels(
+  catalogModels: LLMModel[],
+  openRouterModels: LLMModel[]
+) {
+  const existing = new Set<string>()
+  for (const model of catalogModels) {
+    existing.add(model.name)
+    if (model.openrouterName) existing.add(model.openrouterName)
+  }
+
+  const customModels = openRouterModels.filter((model) => {
+    const openRouterName = model.openrouterName || model.name
+    return !existing.has(model.name) && !existing.has(openRouterName)
+  })
+
+  return [...catalogModels, ...customModels]
 }

@@ -20,6 +20,7 @@ export const OpenRouterModelSchema = z.object({
   pricing: OpenRouterModelPricingSchema,
   free: z.boolean(),
   recommended: z.boolean(),
+  zeroDataRetentionSupported: z.boolean().optional(),
 })
 
 export const OpenRouterModelsResponseSchema = z.object({

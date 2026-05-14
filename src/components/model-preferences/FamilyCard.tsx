@@ -1,4 +1,4 @@
-import { Brain, Loader2, Lock, Play, Zap } from "lucide-solid"
+import { Brain, Loader2, Lock, Play, Star, Zap } from "lucide-solid"
 import { Component, createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
 import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailSheet"
@@ -21,6 +21,8 @@ interface FamilyCardProps {
   onSelectDefault: () => void
   onInaccessibleSelect: () => void
   onShowDetails: (model: LLMModel) => void
+  isStarred?: (model: LLMModel) => boolean
+  onToggleStar?: (model: LLMModel) => void
 }
 
 const LONG_PRESS_DURATION = 400
@@ -143,11 +145,33 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
         </div>
 
         {/* Character class badge (hover) */}
-        <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 transform scale-90 group-hover:scale-100">
+        <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 transform scale-90 group-hover:scale-100">
           <div class="bg-card text-foreground text-[10px] px-1.5 py-0.5 rounded font-medium border border-border">
             {displayModel().characterClass}
           </div>
         </div>
+
+        <button
+          type="button"
+          class="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-md bg-card/90 text-muted-foreground shadow-sm ring-1 ring-border transition-colors hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          aria-pressed={props.isStarred?.(displayModel()) ?? false}
+          aria-label={
+            props.isStarred?.(displayModel())
+              ? `Remove ${displayModel().displayName} from favorites`
+              : `Add ${displayModel().displayName} to favorites`
+          }
+          onClick={(event) => {
+            event.stopPropagation()
+            props.onToggleStar?.(displayModel())
+          }}
+        >
+          <Star
+            class={cn(
+              "h-3.5 w-3.5",
+              props.isStarred?.(displayModel()) && "fill-current text-amber-500"
+            )}
+          />
+        </button>
 
         {/* Premium badge */}
         <div class="absolute bottom-2 left-2 right-2 flex justify-between items-end">

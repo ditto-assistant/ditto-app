@@ -1,4 +1,5 @@
 import { Component, createEffect, createSignal, For, Show } from "solid-js"
+import { CircleAlert, ShieldCheck } from "lucide-solid"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -210,6 +211,46 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                 </div>
 
                 {/* LLM-specific info */}
+                <Show
+                  when={isLLMModel() && "costPerMillionInputTokens" in model()}
+                >
+                  <div class="mt-4 rounded-lg bg-secondary/20 p-4">
+                    <h4 class="mb-2 text-sm font-medium">Data Policy</h4>
+                    <div class="space-y-2 text-sm">
+                      <div class="flex items-center gap-2">
+                        <Show
+                          when={
+                            (model() as LLMModel).zeroDataRetentionSupported ===
+                            true
+                          }
+                          fallback={
+                            <CircleAlert class="h-4 w-4 text-amber-500" />
+                          }
+                        >
+                          <ShieldCheck class="h-4 w-4 text-primary" />
+                        </Show>
+                        <span>
+                          {(model() as LLMModel).zeroDataRetentionSupported ===
+                          true
+                            ? "Zero Data Retention"
+                            : (model() as LLMModel)
+                                  .zeroDataRetentionSupported === false
+                              ? "Provider may retain prompts"
+                              : "Data policy unavailable"}
+                        </span>
+                      </div>
+                      <Show when={(model() as LLMModel).openrouterName}>
+                        <div class="grid grid-cols-[96px_1fr] gap-2 text-muted-foreground">
+                          <span>OpenRouter ID</span>
+                          <span class="break-all font-mono text-xs">
+                            {(model() as LLMModel).openrouterName}
+                          </span>
+                        </div>
+                      </Show>
+                    </div>
+                  </div>
+                </Show>
+
                 <Show
                   when={
                     isLLMModel() &&

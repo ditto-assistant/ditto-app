@@ -16,6 +16,7 @@ import { Model } from "@/types/llm"
  */
 const BaseModelCapabilitiesSchema = z.object({
   name: z.string() as z.ZodType<Model>,
+  openrouterName: z.string().optional(),
   displayName: z.string(),
   description: z.string(),
   version: z.string(),
@@ -51,6 +52,7 @@ export const LLMModelSchema = BaseModelCapabilitiesSchema.extend({
   costPerMillionInputTokens: z.number(),
   costPerMillionOutputTokens: z.number(),
   maxReasoningLevel: z.number().optional().default(0),
+  zeroDataRetentionSupported: z.boolean().optional(),
 })
 
 export type LLMModel = z.infer<typeof LLMModelSchema>

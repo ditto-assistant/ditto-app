@@ -1,11 +1,11 @@
-import { CircleAlert, RefreshCw } from "lucide-solid"
+import { CircleAlert, RefreshCw, Search } from "lucide-solid"
 import { Component, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { useAllServices } from "@/hooks/useAllServices"
 import { cn } from "@/lib/utils"
 import { ModelFilters } from "./ModelFilters"
 import { ModelList } from "./ModelList"
-import OpenRouterModelPicker from "./OpenRouterModelPicker"
 import { SelectedModel } from "./SelectedModel"
 
 /** @public - Used by Settings modal Models tab */
@@ -39,7 +39,22 @@ export const ModelPreferencesModal: Component = () => {
 
         {/* Main Content Area */}
         <div class="flex-1 flex flex-col min-w-0 bg-background relative">
-          <OpenRouterModelPicker />
+          <div class="border-b bg-background px-4 py-3 md:px-6">
+            <div class="relative max-w-xl">
+              <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={promptFilters().search}
+                onInput={(event) =>
+                  setPromptFilters({
+                    ...promptFilters(),
+                    search: event.currentTarget.value,
+                  })
+                }
+                placeholder="Search models"
+                class="pl-9"
+              />
+            </div>
+          </div>
 
           {/* Mobile Filters (Horizontal Scroll) */}
           <div class="md:hidden border-b bg-background sticky top-0 z-20">
@@ -94,6 +109,7 @@ export const ModelPreferencesModal: Component = () => {
                   viewMode="grid"
                   onResetFilters={() =>
                     setPromptFilters({
+                      search: "",
                       speed: null,
                       pricing: null,
                       imageSupport: false,

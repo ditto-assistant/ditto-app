@@ -2,9 +2,13 @@ import { Component, For, JSX, Show } from "solid-js"
 import { FilterValues } from "@/hooks/useAllServices"
 import {
   SiAnthropic,
+  SiDeepseek,
   SiGoogle,
+  SiMistral,
   SiMoonshot,
+  SiNvidia,
   SiOpenai,
+  SiQwen,
   SiX,
 } from "@/lib/brand-icons"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -67,10 +71,22 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     { id: "google", label: "Google", icon: <SiGoogle class="w-4 h-4" /> },
     { id: "xai", label: "xAI", icon: <SiX class="w-4 h-4" /> },
     {
+      id: "mistral",
+      label: "Mistral",
+      icon: <SiMistral class="w-4 h-4" />,
+    },
+    {
       id: "moonshotai",
       label: "Moonshot",
       icon: <SiMoonshot class="w-4 h-4" />,
     },
+    {
+      id: "deepseek",
+      label: "DeepSeek",
+      icon: <SiDeepseek class="w-4 h-4" />,
+    },
+    { id: "qwen", label: "Qwen", icon: <SiQwen class="w-4 h-4" /> },
+    { id: "nvidia", label: "NVIDIA", icon: <SiNvidia class="w-4 h-4" /> },
   ]
 
   const orientation = () => props.orientation ?? "vertical"
