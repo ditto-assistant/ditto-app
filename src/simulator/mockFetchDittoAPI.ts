@@ -738,7 +738,7 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (path.startsWith(`/api/v5/users/${SIMULATOR_USER_ID}/key-storage`)) {
+  if (path.startsWith("/api/v5/key-storage")) {
     return {
       handled: true,
       status: 200,

@@ -63,10 +63,9 @@ export function listUserKeys(
   provider?: string
 ): Promise<Result<KeyStorageListResponse>> {
   return fetchDittoAPI(
-    (userId) =>
-      `/api/v5/users/${userId}/key-storage${
-        provider ? `?provider=${encodeURIComponent(provider)}` : ""
-      }`,
+    `/api/v5/key-storage${
+      provider ? `?provider=${encodeURIComponent(provider)}` : ""
+    }`,
     KeyStorageListResponseSchema
   )
 }
@@ -74,38 +73,26 @@ export function listUserKeys(
 export function upsertUserKeys(
   keys: UpsertUserKey[]
 ): Promise<Result<KeyStorageListResponse>> {
-  return fetchDittoAPI(
-    (userId) => `/api/v5/users/${userId}/key-storage`,
-    KeyStorageListResponseSchema,
-    {
-      method: "PUT",
-      body: { keys },
-    }
-  )
+  return fetchDittoAPI("/api/v5/key-storage", KeyStorageListResponseSchema, {
+    method: "PUT",
+    body: { keys },
+  })
 }
 
 export function updateUserKeys(
   keys: UpdateUserKey[]
 ): Promise<Result<KeyStorageListResponse>> {
-  return fetchDittoAPI(
-    (userId) => `/api/v5/users/${userId}/key-storage`,
-    KeyStorageListResponseSchema,
-    {
-      method: "PATCH",
-      body: { keys },
-    }
-  )
+  return fetchDittoAPI("/api/v5/key-storage", KeyStorageListResponseSchema, {
+    method: "PATCH",
+    body: { keys },
+  })
 }
 
 export function deleteUserKeys(
   providers: string[]
 ): Promise<Result<KeyStorageListResponse>> {
-  return fetchDittoAPI(
-    (userId) => `/api/v5/users/${userId}/key-storage`,
-    KeyStorageListResponseSchema,
-    {
-      method: "DELETE",
-      body: { providers },
-    }
-  )
+  return fetchDittoAPI("/api/v5/key-storage", KeyStorageListResponseSchema, {
+    method: "DELETE",
+    body: { providers },
+  })
 }

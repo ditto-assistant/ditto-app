@@ -26,10 +26,9 @@ export function useKeyStorageProviders() {
 export function useUserKeyStorage(provider?: string) {
   return useDittoQuery({
     queryKey: provider ? ["keyStorage", provider] : "keyStorage",
-    url: (userId) =>
-      `/api/v5/users/${userId}/key-storage${
-        provider ? `?provider=${encodeURIComponent(provider)}` : ""
-      }`,
+    url: `/api/v5/key-storage${
+      provider ? `?provider=${encodeURIComponent(provider)}` : ""
+    }`,
     schema: KeyStorageListResponseSchema,
     staleTime: 30 * 1000,
   })
