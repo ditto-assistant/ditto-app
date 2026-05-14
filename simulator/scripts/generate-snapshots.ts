@@ -36,6 +36,10 @@ import {
   type MobileFilesSnapshotData,
   renderMobileFilesSnapshot,
 } from "../snapshots/components/MobileFilesSnapshot"
+import {
+  renderTabletAgentSnapshot,
+  type TabletAgentSnapshotData,
+} from "../snapshots/components/TabletAgentSnapshot"
 
 // ---------------------------------------------------------------------------
 // Paths
@@ -90,6 +94,12 @@ const agentsData: AgentWorkspaceSnapshotData = {
   userName: scenario.user.firstName ?? "Alex",
 }
 const agentsHtml = renderAgentWorkspaceSnapshot(agentsData)
+
+// --- Tablet Agent Snapshot ---
+const tabletAgentsData: TabletAgentSnapshotData = {
+  userName: scenario.user.firstName ?? "Alex",
+}
+const tabletAgentsHtml = renderTabletAgentSnapshot(tabletAgentsData)
 
 // --- Files Snapshot ---
 const filesData: FilesSnapshotData = {
@@ -414,7 +424,14 @@ function wrapInDocument(
       align-items: center;
       justify-content: center;
       gap: 18px;
-      padding: 40px;
+      padding: 34px 46px;
+    }
+
+    .snapshot-home-center {
+      width: min(820px, 94%);
+      display: grid;
+      justify-items: center;
+      gap: 12px;
     }
 
     .snapshot-avatar {
@@ -436,6 +453,52 @@ function wrapInDocument(
       font-family: Georgia, "Times New Roman", serif;
       font-size: 28px;
       line-height: 1.1;
+    }
+
+    .snapshot-home-context {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 7px;
+      color: var(--muted-foreground);
+      font-size: 12px;
+    }
+
+    .snapshot-home-context span,
+    .snapshot-preview-kicker {
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--card);
+      padding: 5px 9px;
+    }
+
+    .snapshot-home-activity {
+      width: min(820px, 94%);
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 6px;
+    }
+
+    .snapshot-home-activity article {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--card);
+      padding: 13px 15px;
+      box-shadow: var(--shadow-paper);
+    }
+
+    .snapshot-home-activity strong {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 4px;
+    }
+
+    .snapshot-home-activity p {
+      margin: 0;
+      color: var(--muted-foreground);
+      font-size: 12px;
+      line-height: 1.4;
     }
 
     .snapshot-composer {
@@ -595,26 +658,59 @@ function wrapInDocument(
     }
 
     .snapshot-file-preview {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      padding: 40px;
-      color: var(--muted-foreground);
-    }
-
-    .snapshot-file-preview h3 {
+      padding: 28px;
       color: var(--foreground);
-      font-size: 14px;
-      margin: 12px 0 6px;
+      background:
+        linear-gradient(180deg, color-mix(in oklch, var(--card) 65%, transparent), transparent 42%),
+        var(--background);
     }
 
-    .snapshot-file-preview p {
-      max-width: 370px;
+    .snapshot-preview-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .snapshot-file-preview h3,
+    .snapshot-preview-doc h4 {
+      color: var(--foreground);
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 18px;
+      margin: 0 0 4px;
+    }
+
+    .snapshot-file-preview p,
+    .snapshot-preview-doc li {
       margin: 0;
-      font-size: 12px;
-      line-height: 1.5;
+      color: var(--muted-foreground);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .snapshot-preview-doc {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--card);
+      padding: 22px;
+      box-shadow: var(--shadow-paper);
+      max-width: 520px;
+    }
+
+    .snapshot-preview-kicker {
+      display: inline-flex;
+      color: var(--muted-foreground);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      margin-bottom: 12px;
+    }
+
+    .snapshot-preview-doc ul {
+      margin: 16px 0 0;
+      padding-left: 18px;
+      display: grid;
+      gap: 6px;
     }
 
     .snapshot-empty-icon {
@@ -765,6 +861,88 @@ function wrapInDocument(
       gap: 10px;
     }
 
+    .snapshot-tablet-shell {
+      width: 720px;
+      height: 502px;
+      background: var(--background);
+      color: var(--foreground);
+      display: grid;
+      grid-template-columns: 170px minmax(0, 1fr);
+      overflow: hidden;
+      transform: scale(calc(100vw / 720px));
+      transform-origin: top left;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    .snapshot-tablet-sidebar {
+      background: var(--sidebar);
+      border-right: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .snapshot-tablet-sidebar .snapshot-agent-list {
+      display: contents;
+    }
+
+    .snapshot-tablet-sidebar .snapshot-agent-row {
+      margin: 0 10px;
+    }
+
+    .snapshot-tablet-main {
+      min-width: 0;
+      padding: 20px 22px;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      gap: 14px;
+      background: var(--background);
+    }
+
+    .snapshot-tablet-main header {
+      display: flex;
+      align-items: start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .snapshot-tablet-main header span {
+      color: var(--muted-foreground);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .snapshot-tablet-main h2 {
+      margin: 2px 0 0;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 24px;
+      line-height: 1.05;
+    }
+
+    .snapshot-tablet-main header button {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--card);
+      padding: 8px 10px;
+      color: var(--foreground);
+    }
+
+    .snapshot-tablet-thread {
+      display: grid;
+      align-content: center;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .snapshot-tablet-thread .snapshot-message {
+      max-width: 82%;
+    }
+
+    .snapshot-tablet-main .snapshot-composer {
+      width: 100%;
+    }
+
     .snapshot-note-card {
       border: 1px solid var(--border);
       border-radius: 9px;
@@ -832,6 +1010,7 @@ function wrapInDocument(
 const snapshots: [string, string, string][] = [
   ["chat", chatHtml, "Chat Conversation"],
   ["agents", agentsHtml, "Agent Workspace"],
+  ["tablet-agents", tabletAgentsHtml, "Tablet Agent Workspace"],
   ["files", filesHtml, "Files"],
   ["live-mode", liveHtml, "Live Mode"],
   ["mobile-chat", mobileChatHtml, "Mobile Chat"],

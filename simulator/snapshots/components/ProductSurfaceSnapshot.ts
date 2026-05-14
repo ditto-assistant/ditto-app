@@ -174,9 +174,26 @@ export function renderComposer(): string {
 export function renderHomeSurface(userName: string): string {
   return `
     <section class="snapshot-home">
-      <div class="snapshot-avatar">◉</div>
-      <h2>Good morning, ${escapeHtml(userName)}</h2>
-      ${renderComposer()}
+      <div class="snapshot-home-center">
+        <div class="snapshot-avatar">◉</div>
+        <h2>Good morning, ${escapeHtml(userName)}</h2>
+        <div class="snapshot-home-context">
+          <span>Launch plan</span>
+          <span>3 files attached</span>
+          <span>4 saved exchanges</span>
+        </div>
+        ${renderComposer()}
+      </div>
+      <div class="snapshot-home-activity">
+        <article>
+          <strong>Continue from Launch plan</strong>
+          <p>Customer calls, security notes, and the Friday agenda are ready.</p>
+        </article>
+        <article>
+          <strong>Recent artifact</strong>
+          <p>Simulator Artifact QA was generated from the current thread.</p>
+        </article>
+      </div>
     </section>`
 }
 
@@ -223,10 +240,54 @@ export function renderFilesSurface(): string {
         ${renderFilesList()}
       </section>
       <section class="snapshot-file-preview">
-        <div class="snapshot-empty-icon">[]</div>
-        <h3>Select a saved item</h3>
-        <p>Files and bookmarks live together here so search can span generated documents, attachments, and saved exchanges.</p>
+        <div class="snapshot-preview-head">
+          <div class="snapshot-file-icon">${icon("doc", 18)}</div>
+          <div>
+            <h3>Simulator Artifact QA</h3>
+            <p>Markdown · 436 lines · Main Agent</p>
+          </div>
+        </div>
+        <div class="snapshot-preview-doc">
+          <div class="snapshot-preview-kicker">Artifact summary</div>
+          <h4>Snapshot polish pass</h4>
+          <p>The renderer now mirrors the app shell, uses the current thread context, and keeps files available inside the active agent workspace.</p>
+          <ul>
+            <li>Light and night modes are generated from the same surface.</li>
+            <li>Files, bookmarks, and artifacts stay searchable together.</li>
+            <li>Preview content is visible before opening the full artifact.</li>
+          </ul>
+        </div>
       </section>
+    </div>`
+}
+
+export function renderTabletAgentSurface(userName: string): string {
+  return `
+    <div class="snapshot-tablet-shell">
+      <aside class="snapshot-tablet-sidebar">
+        <div class="snapshot-search">${icon("search", 14)}<span>Search</span></div>
+        <div class="snapshot-nav-item is-active">${icon("compose", 14)}<span>New chat</span></div>
+        <div class="snapshot-nav-item">${icon("files", 14)}<span>Files</span></div>
+        <div class="snapshot-sidebar-section"><span>Agents</span>${icon("plus", 14)}</div>
+        ${sidebarRows()}
+      </aside>
+      <main class="snapshot-tablet-main">
+        <header>
+          <div>
+            <span>Main Agent</span>
+            <h2>Good morning, ${escapeHtml(userName)}</h2>
+          </div>
+          <button>${icon("files", 15)} Files</button>
+        </header>
+        <section class="snapshot-tablet-thread">
+          <div class="snapshot-message user">Turn the launch notes into an owner-by-owner checklist.</div>
+          <div class="snapshot-message assistant">
+            <strong>Ready to continue.</strong>
+            <p>I found the customer calls, security notes, and launch plan. I can turn them into tasks with owners and dates.</p>
+          </div>
+        </section>
+        ${renderComposer()}
+      </main>
     </div>`
 }
 

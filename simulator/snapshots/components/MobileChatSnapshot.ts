@@ -41,11 +41,13 @@ export function renderMobileChatSnapshot(data: MobileChatSnapshotData): string {
         <div style="padding:0 12px 12px;">${renderComposer()}</div>
       </section>
       <style>
-        .snapshot-mobile-shell .snapshot-composer { width:100%; gap:6px; }
+        .snapshot-mobile-shell .snapshot-chat .snapshot-composer { width:100%; margin:0; gap:6px; }
         .snapshot-mobile-shell .snapshot-send-pill { min-height:34px; }
         .snapshot-mobile-shell .snapshot-textarea { min-height:58px; }
-        .snapshot-mobile-shell .snapshot-composer-row button { min-width:38px; min-height:38px; padding:0 10px; }
-        .snapshot-mobile-shell .snapshot-model { max-width:136px; overflow:hidden; white-space:nowrap; }
+        .snapshot-mobile-shell .snapshot-composer-row { gap:6px; min-width:0; }
+        .snapshot-mobile-shell .snapshot-composer-row button { min-width:34px; min-height:34px; padding:0 8px; }
+        .snapshot-mobile-shell .snapshot-composer-row button:nth-of-type(3) { display:none; }
+        .snapshot-mobile-shell .snapshot-model { flex:1; min-width:0; max-width:none; overflow:hidden; white-space:nowrap; }
         .snapshot-prose p { margin:0 0 6px; }
         .snapshot-prose p:last-child { margin-bottom:0; }
       </style>`,
