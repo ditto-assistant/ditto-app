@@ -1,5 +1,4 @@
 import {
-  Brain,
   Check,
   CircleAlert,
   KeyRound,
@@ -8,7 +7,6 @@ import {
   RefreshCw,
   Search,
   Star,
-  Zap,
 } from "lucide-solid"
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
@@ -24,6 +22,7 @@ import {
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useAllServices } from "@/hooks/useAllServices"
+import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   useModelCuration,
@@ -37,10 +36,7 @@ import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
-import { usePromptStats } from "@/hooks/usePromptStats"
 import {
-  estimateCostPerPrompt,
-  formatCostPerPrompt,
   getBestFlavor,
   groupIntoFamilies,
   ModelFamily,
@@ -48,11 +44,6 @@ import {
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { Vendor } from "@/types/llm"
 
 const LONG_PRESS_DURATION = 400
@@ -81,6 +72,7 @@ const DEFAULT_DITTO_PICK_IDS = [
   "kimi-k2.6",
   "grok-4.3",
   "openai/gpt-5.4",
+  "openai/gpt-5.5-pro",
 ]
 
 interface ModelSwitchModalProps {
@@ -106,6 +98,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   } = useAllServices()
   const modelPrefs = useModelPreferences()
   const modelCuration = useModelCuration()
+  const openRouterKeyQuery = useUserKeyStorage("openrouter")
   const starModel = useStarModel()
   const unstarModel = useUnstarModel()
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
@@ -115,7 +108,6 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { isMobile } = getPlatformInfo()
   const openSettingsAPIKeys = createOpenHandler(ModalId.settings, "api-keys")
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const promptStats = usePromptStats()
 
   const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)
   const [detailReturnFocusTo, setDetailReturnFocusTo] =
@@ -124,9 +116,16 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
   const [search, setSearch] = createSignal("")
 
+  const hasEnabledOpenRouterKey = () =>
+    !!userQuery.data?.openRouterKey?.enabled ||
+    (openRouterKeyQuery.data?.keys ?? []).some(
+      (key) => key.provider === "openrouter" && key.configured && key.enabled
+    )
   const accessTier = () => effectivePlanTier(userQuery.data)
   const currentModelName = () => modelPrefs.preferences?.mainModel
-  const isAccessible = (tier: number) => tier <= accessTier()
+  const isModelAccessible = (model: LLMModel) =>
+    model.minimumTier <= accessTier() ||
+    (hasEnabledOpenRouterKey() && !!model.openrouterName)
 
   const modelById = createMemo(() => {
     const byId = new Map<string, LLMModel>()
@@ -197,9 +196,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
   const hasLockedModels = () =>
     pickerSections().some((section) =>
-      section.families.some((f) =>
-        f.flavors.some((m) => !isAccessible(m.minimumTier))
-      )
+      section.families.some((f) => f.flavors.some((m) => !isModelAccessible(m)))
     )
 
   // Select model without closing — used when family has multiple flavors
@@ -357,18 +354,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                                 family={family}
                                 currentModelName={currentModelName()}
                                 userTier={accessTier()}
+                                isModelAccessible={isModelAccessible}
                                 isPending={modelPrefs.isPending}
                                 pendingModel={modelPrefs.pendingModel}
                                 justSelected={justSelected()}
-                                medianInputTokens={
-                                  promptStats.data?.medianInputTokens ?? 0
-                                }
-                                medianOutputTokens={
-                                  promptStats.data?.medianOutputTokens ?? 0
-                                }
-                                medianSource={
-                                  promptStats.data?.source ?? "global"
-                                }
                                 reasoningEffort={
                                   modelPrefs.preferences?.reasoningEffort ?? ""
                                 }
@@ -384,7 +373,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                                     (f) => f.name === name
                                   )
                                   if (!model) return
-                                  if (!isAccessible(model.minimumTier)) {
+                                  if (!isModelAccessible(model)) {
                                     handleLocked()
                                     return
                                   }
@@ -397,11 +386,12 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                                   requestModelSelection(model)
                                 }}
                                 onSelectDefault={() => {
-                                  const best = getBestFlavor(
+                                  const best = getBestAccessibleFlavor(
                                     family,
-                                    accessTier()
+                                    accessTier(),
+                                    isModelAccessible
                                   )
-                                  if (!isAccessible(best.minimumTier)) {
+                                  if (!isModelAccessible(best)) {
                                     handleLocked()
                                     return
                                   }
@@ -499,6 +489,18 @@ function sortedFamiliesForModels(models: LLMModel[]) {
   })
 }
 
+function getBestAccessibleFlavor(
+  family: ModelFamily,
+  userTier: number,
+  isModelAccessible: (model: LLMModel) => boolean
+): LLMModel {
+  const accessible = family.flavors.filter(isModelAccessible)
+  if (accessible.length === 0) return getBestFlavor(family, userTier)
+  const affordable = accessible.filter((f) => !isExpensiveModel(f))
+  if (affordable.length > 0) return affordable[affordable.length - 1]
+  return accessible[0]
+}
+
 // ---------------------------------------------------------------------------
 // FamilyRow
 // ---------------------------------------------------------------------------
@@ -507,12 +509,10 @@ interface FamilyRowProps {
   family: ModelFamily
   currentModelName: string | undefined
   userTier: number
+  isModelAccessible: (model: LLMModel) => boolean
   isPending: boolean
   pendingModel: string | undefined
   justSelected: string | null
-  medianInputTokens: number
-  medianOutputTokens: number
-  medianSource: string
   reasoningEffort: string
   isStarred: (model: LLMModel) => boolean
   onToggleStar: (model: LLMModel) => void
@@ -535,23 +535,12 @@ function FamilyRow(props: FamilyRowProps) {
   const hasFlavors = () => props.family.flavors.length > 1
 
   const displayModel = () =>
-    activeFlavor() || getBestFlavor(props.family, props.userTier)
-
-  // Cost-per-prompt estimate for the displayed flavor
-  const costEstimate = () => {
-    if (props.medianInputTokens === 0 && props.medianOutputTokens === 0)
-      return null
-    return estimateCostPerPrompt(
-      displayModel(),
-      props.medianInputTokens,
-      props.medianOutputTokens
+    activeFlavor() ||
+    getBestAccessibleFlavor(
+      props.family,
+      props.userTier,
+      props.isModelAccessible
     )
-  }
-
-  const costTooltipText = () =>
-    props.medianSource === "personal"
-      ? "Estimated cost based on your message history"
-      : "Estimated cost based on typical Ditto messages"
 
   // Long press handling
   let longPressTimer: ReturnType<typeof setTimeout> | null = null
@@ -624,43 +613,14 @@ function FamilyRow(props: FamilyRowProps) {
             )}
           </div>
 
-          {/* Family name + optional cost for single-flavor families */}
+          {/* Family name */}
           <div class="flex-1 min-w-0">
             <div class="flex items-center gap-2">
               <span class="font-medium truncate">{props.family.name}</span>
-              {/* Show cost at family level only for single-flavor families */}
-              <Show when={!hasFlavors() && costEstimate() !== null}>
-                <Tooltip>
-                  <TooltipTrigger
-                    as="span"
-                    class="text-[10px] text-muted-foreground font-mono shrink-0"
-                  >
-                    {formatCostPerPrompt(costEstimate()!)}/msg
-                  </TooltipTrigger>
-                  <TooltipContent>{costTooltipText()}</TooltipContent>
-                </Tooltip>
-              </Show>
             </div>
 
-            <Show when={!hasFlavors()}>
-              <div class="flex items-center gap-3 mt-0.5 text-[10px] text-muted-foreground">
-                <StatBar
-                  icon={<Zap class="w-3 h-3" />}
-                  value={displayModel().speedLevel}
-                  label="Speed"
-                />
-                <StatBar
-                  icon={<Brain class="w-3 h-3" />}
-                  value={displayModel().intelligenceLevel}
-                  label="Intelligence"
-                />
-              </div>
-            </Show>
-
             <Show
-              when={
-                !hasFlavors() && displayModel().minimumTier > props.userTier
-              }
+              when={!hasFlavors() && !props.isModelAccessible(displayModel())}
             >
               <div class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
                 <KeyRound class="h-3 w-3" />
@@ -716,83 +676,49 @@ function FamilyRow(props: FamilyRowProps) {
               const isSelected = () => flavor.name === props.currentModelName
               const isPending = () =>
                 props.isPending && props.pendingModel === flavor.name
-              const accessible = () => flavor.minimumTier <= props.userTier
+              const accessible = () => props.isModelAccessible(flavor)
               const expensive = () => isExpensiveModel(flavor)
               const isJustSelected = () => props.justSelected === flavor.name
-              const flavorCost = () => {
-                if (
-                  props.medianInputTokens === 0 &&
-                  props.medianOutputTokens === 0
-                )
-                  return null
-                return estimateCostPerPrompt(
-                  flavor,
-                  props.medianInputTokens,
-                  props.medianOutputTokens
-                )
-              }
 
               return (
-                <Tooltip>
-                  <TooltipTrigger
-                    as="button"
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected()}
-                    aria-label={`${props.family.name} ${flavor.modelFlavor || flavor.displayName}`}
-                    onClick={(e: MouseEvent) => {
-                      e.stopPropagation()
-                      props.onSelectPill(flavor.name)
-                    }}
-                    class={cn(
-                      "flex flex-col items-center rounded-lg whitespace-nowrap",
-                      "px-3 py-1.5 sm:px-2.5 sm:py-1",
-                      "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      "transition-all duration-200",
-                      isJustSelected() &&
-                        "scale-110 shadow-md motion-reduce:scale-100 motion-reduce:shadow-none",
-                      expensive() && !isSelected()
-                        ? accessible()
-                          ? "bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20"
-                          : "bg-destructive/5 text-destructive/50 border border-destructive/10"
-                        : isSelected()
-                          ? expensive()
-                            ? "bg-destructive text-destructive-foreground shadow-sm"
-                            : "bg-primary text-primary-foreground shadow-sm"
-                          : accessible()
-                            ? "bg-muted text-foreground hover:bg-muted-foreground/20"
-                            : "bg-muted/50 text-muted-foreground/50"
-                    )}
-                  >
-                    <span class="text-sm sm:text-xs font-medium flex items-center">
-                      <Show when={isPending()}>
-                        <Loader2 class="w-3 h-3 animate-spin mr-1" />
-                      </Show>
-                      {flavor.modelFlavor || flavor.displayName}
-                      <Show when={!accessible()}>
-                        <Lock class="w-2.5 h-2.5 ml-1" />
-                      </Show>
-                    </span>
-                    <Show when={flavorCost() !== null}>
-                      <span
-                        class={cn(
-                          "text-[9px] font-mono leading-tight",
-                          isSelected() ? "opacity-80" : "text-muted-foreground"
-                        )}
-                      >
-                        {formatCostPerPrompt(flavorCost()!)}
-                      </span>
-                    </Show>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {flavor.displayName}
-                    <Show when={flavorCost() !== null}>
-                      {" "}
-                      &mdash; {formatCostPerPrompt(flavorCost()!)}/msg
-                    </Show>
-                    <Show when={expensive()}> ($$$ expensive)</Show>
-                  </TooltipContent>
-                </Tooltip>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected()}
+                  aria-label={`${props.family.name} ${flavor.modelFlavor || flavor.displayName}`}
+                  title={flavor.displayName}
+                  onClick={(e: MouseEvent) => {
+                    e.stopPropagation()
+                    props.onSelectPill(flavor.name)
+                  }}
+                  class={cn(
+                    "flex items-center rounded-md whitespace-nowrap",
+                    "px-3 py-1.5 text-sm font-medium sm:px-2.5 sm:py-1 sm:text-xs",
+                    "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                    "transition-all duration-200",
+                    isJustSelected() &&
+                      "scale-110 shadow-md motion-reduce:scale-100 motion-reduce:shadow-none",
+                    expensive() && !isSelected()
+                      ? accessible()
+                        ? "bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20"
+                        : "bg-destructive/5 text-destructive/50 border border-destructive/10"
+                      : isSelected()
+                        ? expensive()
+                          ? "bg-destructive text-destructive-foreground shadow-sm"
+                          : "bg-primary text-primary-foreground shadow-sm"
+                        : accessible()
+                          ? "bg-muted text-foreground hover:bg-muted-foreground/20"
+                          : "bg-muted/50 text-muted-foreground/50"
+                  )}
+                >
+                  <Show when={isPending()}>
+                    <Loader2 class="w-3 h-3 animate-spin mr-1" />
+                  </Show>
+                  {flavor.modelFlavor || flavor.displayName}
+                  <Show when={!accessible()}>
+                    <Lock class="w-2.5 h-2.5 ml-1" />
+                  </Show>
+                </button>
               )
             }}
           </For>
@@ -802,7 +728,6 @@ function FamilyRow(props: FamilyRowProps) {
       {/* Reasoning effort control — shown when active model supports reasoning */}
       <Show when={isActiveFamily() && displayModel().maxReasoningLevel > 0}>
         <div class="flex items-center gap-2 px-3 pb-2.5 -mt-0.5">
-          <Brain class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
           <span class="text-[11px] text-muted-foreground shrink-0">
             Reasoning
           </span>
@@ -851,29 +776,3 @@ const REASONING_LEVELS = [
   { value: "high", label: "High" },
   { value: "xhigh", label: "Max" },
 ] as const
-
-// ---------------------------------------------------------------------------
-// StatBar
-// ---------------------------------------------------------------------------
-
-function StatBar(props: { icon: any; value: number; label: string }) {
-  return (
-    <div class="flex items-center gap-1" title={props.label}>
-      {props.icon}
-      <div class="flex gap-0.5 h-1.5 items-center">
-        <For each={Array.from({ length: 10 }, (_, i) => i)}>
-          {(i) => (
-            <div
-              class={cn(
-                "w-0.5 h-1 rounded-full",
-                i < props.value
-                  ? "bg-muted-foreground"
-                  : "bg-muted-foreground/30"
-              )}
-            />
-          )}
-        </For>
-      </div>
-    </div>
-  )
-}
