@@ -2543,7 +2543,13 @@ export const ArtifactsWorkspace: Component<{
             </Show>
 
             <div class="flex min-w-0 items-center gap-2">
-              <Show when={!props.hideSearchInput && !props.hideBrowserTitle}>
+              <Show
+                when={
+                  !props.hideSearchInput &&
+                  !props.hideBrowserTitle &&
+                  !isSidebarContext()
+                }
+              >
                 <p class="min-w-0 max-w-[13rem] truncate font-serif text-sm font-bold text-foreground">
                   {threadTitle()}
                 </p>

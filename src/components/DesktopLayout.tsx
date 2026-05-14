@@ -21,6 +21,7 @@ import {
 } from "@/hooks/useArtifactViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
+import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
@@ -39,6 +40,7 @@ interface DesktopLayoutProps {
 export default function DesktopLayout(props: DesktopLayoutProps) {
   const { effectiveTheme } = useTheme()
   const modal = useModal()
+  const { activeThreadId, sessions } = useThreads()
 
   // Right sidebar state
   const [sidebarWidth, setSidebarWidth] = createSignal(600)
@@ -49,6 +51,13 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   let resizeHandleRef!: HTMLDivElement
 
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
+  const activeFilesAgentName = () => {
+    const activeId = activeThreadId()
+    if (!activeId) return "Main Agent"
+    return (
+      sessions().find((session) => session.id === activeId)?.title || "Agent"
+    )
+  }
 
   // Widescreen keeps artifact inspection attached to the chat instead of
   // opening a fullscreen modal.
@@ -205,9 +214,16 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             >
               <Show when={rightSidebarOpen()}>
                 <div class="widescreen-sidebar-view-header">
-                  <div class="flex min-w-0 items-center gap-2">
+                  <div class="flex min-w-0 flex-1 items-center gap-2.5">
                     <Briefcase class="h-4 w-4 text-primary" />
-                    <span class="truncate text-sm font-semibold">Files</span>
+                    <div class="flex min-w-0 flex-1 items-center gap-2">
+                      <span class="shrink-0 text-sm font-semibold">Files</span>
+                      <span class="inline-flex h-7 min-w-0 max-w-[14rem] items-center rounded-md border border-border bg-muted/20 px-2 font-serif text-xs font-bold text-foreground">
+                        <span class="min-w-0 truncate">
+                          {activeFilesAgentName()}
+                        </span>
+                      </span>
+                    </div>
                   </div>
                   <button
                     type="button"
