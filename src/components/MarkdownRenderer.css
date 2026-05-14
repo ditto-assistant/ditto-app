@@ -776,6 +776,39 @@
   margin-top: 0;
 }
 
+/* Tighter spacing for artifact preview — documents read better with less air */
+.markdown-content.artifact-markdown-preview h1,
+.markdown-content.artifact-markdown-preview h2,
+.markdown-content.artifact-markdown-preview h3,
+.markdown-content.artifact-markdown-preview h4,
+.markdown-content.artifact-markdown-preview h5,
+.markdown-content.artifact-markdown-preview h6 {
+  margin-top: 1em;
+  margin-bottom: 0.35em;
+}
+
+.markdown-content.artifact-markdown-preview p {
+  margin: 0.35em 0;
+}
+
+.markdown-content.artifact-markdown-preview ul,
+.markdown-content.artifact-markdown-preview ol {
+  margin-top: 0.3em;
+  margin-bottom: 0.3em;
+}
+
+.markdown-content.artifact-markdown-preview li {
+  margin: 0.2em 0;
+}
+
+.markdown-content.artifact-markdown-preview pre {
+  margin: 0.4em 0;
+}
+
+.markdown-content.artifact-markdown-preview blockquote {
+  margin: 0.4em 0;
+}
+
 /* Enhance blockquote styling for better light mode visibility */
 .markdown-content blockquote {
   border: 1px solid var(--border-strong);
