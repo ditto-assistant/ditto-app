@@ -1,4 +1,11 @@
-import { Info, KeyRound, Loader2 } from "lucide-solid"
+import {
+  CircleAlert,
+  Info,
+  KeyRound,
+  Loader2,
+  ShieldCheck,
+  Star,
+} from "lucide-solid"
 import { Component, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
@@ -12,9 +19,11 @@ import "./ModelRow.css"
 interface ModelRowProps {
   model: LLMModel | ImageModel
   isSelected: boolean
+  isStarred?: boolean
   isPending?: boolean
   userTier: number
   onSelect: () => void
+  onToggleStar?: () => void
   onShowDetails: () => void
   allModels: LLMModel[]
   redirectToSubscription?: () => void
@@ -23,6 +32,14 @@ interface ModelRowProps {
 export const ModelRow: Component<ModelRowProps> = (props) => {
   const isAccessible = () => props.model.minimumTier <= props.userTier
   const isLLMModel = () => "costPerMillionInputTokens" in props.model
+  const llmModel = () => props.model as LLMModel
+  const isOpenRouterModel = () =>
+    isLLMModel() &&
+    (llmModel().characterClass === "openrouter" || !!llmModel().openrouterName)
+  const isZeroDataRetention = () =>
+    isOpenRouterModel() && llmModel().zeroDataRetentionSupported === true
+  const showDataPolicyWarning = () =>
+    isOpenRouterModel() && !isZeroDataRetention()
 
   const handleRowClick = (e: MouseEvent) => {
     e.stopPropagation()
@@ -38,7 +55,7 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
   return (
     <div
       class={cn(
-        "grid grid-cols-[1fr_90px_80px] md:grid-cols-[1fr_90px_110px_80px_80px] gap-3 px-4 py-3 items-center min-h-14 border-b cursor-pointer transition-all",
+        "grid grid-cols-[minmax(0,1fr)_72px_76px] md:grid-cols-[minmax(0,1.4fr)_90px_110px_112px_86px_92px] gap-3 px-4 py-2.5 items-center min-h-14 border-b cursor-pointer transition-colors",
         "hover:bg-muted/50",
         (props.isSelected || props.isPending) &&
           "bg-primary/15 ring-1 ring-primary/25",
@@ -72,6 +89,7 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
           </div>
           <div class="model-text">
             <div class="model-title">{props.model.displayName}</div>
+            <div class="model-subtitle">{props.model.provider}</div>
           </div>
         </div>
       </div>
@@ -84,6 +102,40 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
       {/* Intelligence Column - Visible on all screens */}
       <div class="col-intelligence">
         {getIntelligenceMeter(props.model.intelligenceLevel)}
+      </div>
+
+      {/* Data Policy Column - Hidden on mobile */}
+      <div class="col-policy hidden md:flex">
+        <Show when={isLLMModel()}>
+          <Show
+            when={isOpenRouterModel()}
+            fallback={
+              <span class="text-[11px] text-muted-foreground">Ditto</span>
+            }
+          >
+            <span
+              class={cn(
+                "inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] font-medium",
+                showDataPolicyWarning()
+                  ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              )}
+              title={
+                showDataPolicyWarning()
+                  ? "Provider may retain or train on prompts"
+                  : "Zero data retention supported"
+              }
+            >
+              <Show
+                when={showDataPolicyWarning()}
+                fallback={<ShieldCheck class="h-3 w-3" />}
+              >
+                <CircleAlert class="h-3 w-3" />
+              </Show>
+              <span>{showDataPolicyWarning() ? "Review" : "ZDR"}</span>
+            </span>
+          </Show>
+        </Show>
       </div>
 
       {/* Cost Column - Hidden on mobile */}
@@ -99,6 +151,31 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
 
       {/* Actions Column */}
       <div class="col-actions">
+        <Show when={props.onToggleStar}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="info-btn text-muted-foreground hover:text-foreground"
+            aria-pressed={props.isStarred ?? false}
+            aria-label={
+              props.isStarred
+                ? `Remove ${props.model.displayName} from favorites`
+                : `Add ${props.model.displayName} to favorites`
+            }
+            onClick={(e: MouseEvent) => {
+              e.stopPropagation()
+              triggerHaptic(HapticPattern.Light)
+              props.onToggleStar?.()
+            }}
+          >
+            <Star
+              class={cn(
+                "h-4 w-4",
+                props.isStarred && "fill-current text-amber-500"
+              )}
+            />
+          </Button>
+        </Show>
         <Show
           when={isAccessible()}
           fallback={

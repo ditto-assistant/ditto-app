@@ -1,7 +1,12 @@
-import { CircleAlert, RefreshCw, Search } from "lucide-solid"
-import { Component, Show } from "solid-js"
+import { CircleAlert, LayoutGrid, List, RefreshCw, Search } from "lucide-solid"
+import { Component, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { useAllServices } from "@/hooks/useAllServices"
 import { cn } from "@/lib/utils"
 import { ModelFilters } from "./ModelFilters"
@@ -10,6 +15,8 @@ import { SelectedModel } from "./SelectedModel"
 
 /** @public - Used by Settings modal Models tab */
 export const ModelPreferencesModal: Component = () => {
+  const [viewMode, setViewMode] = createSignal<"grid" | "list">("grid")
+
   // Get all models data with filtering, grouping, etc.
   const {
     groupedPromptModels,
@@ -40,19 +47,67 @@ export const ModelPreferencesModal: Component = () => {
         {/* Main Content Area */}
         <div class="flex-1 flex flex-col min-w-0 bg-background relative">
           <div class="border-b bg-background px-4 py-3 md:px-6">
-            <div class="relative max-w-xl">
-              <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={promptFilters().search}
-                onInput={(event) =>
-                  setPromptFilters({
-                    ...promptFilters(),
-                    search: event.currentTarget.value,
-                  })
-                }
-                placeholder="Search models"
-                class="pl-9"
-              />
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div class="relative w-full max-w-xl">
+                <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={promptFilters().search}
+                  onInput={(event) =>
+                    setPromptFilters({
+                      ...promptFilters(),
+                      search: event.currentTarget.value,
+                    })
+                  }
+                  placeholder="Search models"
+                  class="pl-9"
+                />
+              </div>
+
+              <div
+                class="flex h-9 shrink-0 items-center rounded-md border bg-muted/30 p-0.5"
+                role="group"
+                aria-label="Model view"
+              >
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class={cn(
+                        "h-8 w-8 rounded-[6px] text-muted-foreground",
+                        viewMode() === "grid" &&
+                          "bg-background text-foreground shadow-xs"
+                      )}
+                      aria-label="Card view"
+                      aria-pressed={viewMode() === "grid"}
+                      onClick={() => setViewMode("grid")}
+                    >
+                      <LayoutGrid class="h-4 w-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Cards</TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class={cn(
+                        "h-8 w-8 rounded-[6px] text-muted-foreground",
+                        viewMode() === "list" &&
+                          "bg-background text-foreground shadow-xs"
+                      )}
+                      aria-label="List view"
+                      aria-pressed={viewMode() === "list"}
+                      onClick={() => setViewMode("list")}
+                    >
+                      <List class="h-4 w-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>List</TooltipContent>
+                </Tooltip>
+              </div>
             </div>
           </div>
 
@@ -106,7 +161,7 @@ export const ModelPreferencesModal: Component = () => {
                   models={filteredPromptModels()}
                   activeTab="main"
                   groupedModels={groupedPromptModels()}
-                  viewMode="grid"
+                  viewMode={viewMode()}
                   onResetFilters={() =>
                     setPromptFilters({
                       search: "",

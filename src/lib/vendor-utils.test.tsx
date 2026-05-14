@@ -50,6 +50,10 @@ describe("VENDOR_COLORS", () => {
     expect(VENDOR_COLORS.mistral).toBe("#7A88FF")
   })
 
+  it("maps OpenRouter's mistralai provider alias to #7A88FF", () => {
+    expect(VENDOR_COLORS.mistralai).toBe("#7A88FF")
+  })
+
   it("maps meta to #0668E1", () => {
     expect(VENDOR_COLORS.meta).toBe("#0668E1")
   })
@@ -159,6 +163,10 @@ describe("getModelIcon", () => {
       expect(getModelIcon("unknown-model-xyz", vendor)).not.toBeNull()
     })
 
+    it("returns the Mistral icon for OpenRouter's mistralai provider alias", () => {
+      expect(getModelIcon("unknown-model-xyz", "mistralai")).not.toBeNull()
+    })
+
     it("returns null for an unrecognized vendor string", () => {
       // Cast to Vendor to bypass type-check — simulating runtime data
       expect(getModelIcon("unknown-model", "nonexistent" as Vendor)).toBeNull()
@@ -181,7 +189,11 @@ describe("getModelIcon", () => {
       ["gemini-2.0-flash", "google (model-specific)"],
       ["grok-3", "xai (model-specific)"],
       ["kimi-k2", "moonshotai (model-specific)"],
+      ["magistral-small-2509", "mistral"],
       ["mistral-large", "mistral"],
+      ["ministral-8b", "mistral"],
+      ["pixtral-large", "mistral"],
+      ["voxtral-small", "mistral"],
       ["codestral-latest", "mistral"],
       ["llama-3.3-70b", "meta"],
       ["qwen-max", "qwen"],

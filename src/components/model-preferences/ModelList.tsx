@@ -253,6 +253,11 @@ export const ModelList = (props: ModelListProps) => {
                       <ModelRow
                         model={item}
                         isSelected={isModelSelected(item)}
+                        isStarred={
+                          isLLMGroup()
+                            ? isModelStarred(item as LLMModel)
+                            : false
+                        }
                         isPending={
                           modelPrefs.isPending &&
                           modelPrefs.pendingModel === item.name
@@ -265,6 +270,11 @@ export const ModelList = (props: ModelListProps) => {
                           if (isModelSelected(item)) return
                           selectLLMModel(item as LLMModel)
                         }}
+                        onToggleStar={
+                          isLLMGroup()
+                            ? () => toggleStar(item as LLMModel)
+                            : undefined
+                        }
                         onShowDetails={() => setSelectedModelDetails(item)}
                         redirectToSubscription={redirectToAPIKeysTab}
                       />
