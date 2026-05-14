@@ -251,22 +251,24 @@
   }
 
   .main-surface-header-files {
-    flex-direction: column;
-    align-items: stretch;
-    min-height: 48px;
+    flex-direction: row;
+    align-items: center;
+    min-height: 56px;
     padding: 10px 14px;
-    gap: 10px;
+    gap: 12px;
   }
 
   .main-surface-header-files .main-surface-title {
-    align-self: auto;
+    align-self: stretch;
     flex: 0 1 auto;
+    min-width: 0;
     border-right: 0;
     background: transparent;
     padding: 0;
   }
 
   .main-surface-files-search {
+    flex: 1 1 9rem;
     max-width: none;
     min-width: 0;
   }

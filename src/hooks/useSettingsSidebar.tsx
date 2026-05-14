@@ -21,7 +21,7 @@ interface SettingsSidebarContextType {
   leftSidebarWidth: Accessor<number>
   setLeftSidebarWidth: Setter<number>
 
-  // Mobile drawer open/close state
+  // Narrow-screen expanded sidebar overlay state
   mobileDrawerOpen: Accessor<boolean>
   setMobileDrawerOpen: Setter<boolean>
 }
@@ -48,7 +48,7 @@ export function SettingsSidebarProvider(props: { children: JSX.Element }) {
   // Sidebar width for resizing - default 400px
   const [leftSidebarWidth, setLeftSidebarWidth] = createSignal(400)
 
-  // Mobile drawer open state - default closed
+  // Narrow-screen expanded sidebar overlay state - default closed
   const [mobileDrawerOpen, setMobileDrawerOpen] = createSignal(false)
 
   return (

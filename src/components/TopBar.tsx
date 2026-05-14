@@ -4,7 +4,6 @@ import {
   ChevronLeft,
   ChevronRight,
   LucideIcon,
-  Menu,
   Pencil,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
@@ -120,9 +119,8 @@ const TopBar: Component = () => {
     { ignoreInputs: false }
   )
 
-  // Menu button handler: always open the overlay drawer (same on all screen sizes)
-  const handleSettingsClick = () => {
-    track("settings", { action: "view", entry: "nav" })
+  const openMobileMenu = () => {
+    track("navigation", { action: "open_mobile_menu", entry: "topbar" })
     setMobileDrawerOpen(true)
   }
 
@@ -144,17 +142,9 @@ const TopBar: Component = () => {
           aria-label="Main navigation"
           class="flex items-center justify-between w-full"
         >
-          {/* Left side - Menu + New Chat (New Chat hidden on narrow screens) */}
           <TopBarButtonGroup>
             <Show when={!isWidescreen()}>
-              <TopBarIconButton
-                icon={Menu}
-                tooltip="Open menu"
-                onClick={handleSettingsClick}
-                ariaLabel="Open menu"
-                data-modal-return-focus-default="true"
-                iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-              />
+              <MobileMenuButton onClick={openMobileMenu} />
             </Show>
           </TopBarButtonGroup>
 
@@ -368,8 +358,24 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
   )
 }
 
-const TopBarButtonGroup: Component<{ children: JSX.Element }> = (props) => (
+const TopBarButtonGroup: Component<{ children?: JSX.Element }> = (props) => (
   <div class="flex items-center gap-1">{props.children}</div>
+)
+
+const MobileMenuButton: Component<{ onClick: () => void }> = (props) => (
+  <button
+    type="button"
+    class="group flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+    onClick={props.onClick}
+    aria-label="Open menu"
+    data-mobile-sidebar-trigger="true"
+  >
+    <span class="flex h-5 w-5 flex-col justify-center gap-[5px]">
+      <span class="block h-[1.5px] w-5 rounded-full bg-current transition-colors" />
+      <span class="block h-[1.5px] w-5 rounded-full bg-current transition-colors" />
+      <span class="block h-[1.5px] w-3.5 rounded-full bg-current transition-colors" />
+    </span>
+  </button>
 )
 
 export default TopBar
