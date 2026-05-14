@@ -13,7 +13,6 @@ import Modal from "@/components/modals/Modal"
 import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
-import TokenModal from "@/components/modals/TokenModal"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
@@ -135,9 +134,6 @@ const modalRegistry: ModalRegistry = {
   },
   [ModalId.whatsNew]: {
     component: () => <WhatsNew />,
-  },
-  [ModalId.tokenCheckout]: {
-    component: () => <TokenModal />,
   },
   [ModalId.artifacts]: {
     component: () => (

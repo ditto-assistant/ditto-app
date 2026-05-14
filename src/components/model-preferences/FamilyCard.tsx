@@ -153,7 +153,7 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
         <div class="absolute bottom-2 left-2 right-2 flex justify-between items-end">
           <Show when={!isFamilyAccessible()}>
             <div class="bg-card text-foreground text-[10px] px-1.5 py-0.5 rounded font-medium uppercase tracking-wider border border-border">
-              Premium
+              API key
             </div>
           </Show>
         </div>

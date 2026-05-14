@@ -1,6 +1,5 @@
 import {
   Bot,
-  Crown,
   FlaskConical,
   KeyRound,
   LayoutGrid,
@@ -8,6 +7,7 @@ import {
   Skull,
   SlidersHorizontal,
   UserCheck,
+  UserCircle,
   Volume2,
 } from "lucide-solid"
 import { JSX } from "solid-js"
@@ -25,7 +25,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "general",
     label: "Account",
-    icon: <Crown size={16} />,
+    icon: <UserCircle size={16} />,
   },
   {
     id: "apps",
@@ -36,6 +36,11 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "agents",
     label: "Agents",
     icon: <Bot size={16} />,
+  },
+  {
+    id: "api-keys",
+    label: "API Keys",
+    icon: <KeyRound size={16} />,
   },
   {
     id: "models",

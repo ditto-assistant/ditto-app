@@ -5,6 +5,7 @@ import { useAllServices } from "@/hooks/useAllServices"
 import { cn } from "@/lib/utils"
 import { ModelFilters } from "./ModelFilters"
 import { ModelList } from "./ModelList"
+import OpenRouterModelPicker from "./OpenRouterModelPicker"
 import { SelectedModel } from "./SelectedModel"
 
 /** @public - Used by Settings modal Models tab */
@@ -38,6 +39,8 @@ export const ModelPreferencesModal: Component = () => {
 
         {/* Main Content Area */}
         <div class="flex-1 flex flex-col min-w-0 bg-background relative">
+          <OpenRouterModelPicker />
+
           {/* Mobile Filters (Horizontal Scroll) */}
           <div class="md:hidden border-b bg-background sticky top-0 z-20">
             <ModelFilters

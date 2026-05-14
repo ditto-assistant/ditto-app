@@ -113,10 +113,12 @@ export const ModelList = (props: ModelListProps) => {
     return sorted
   })
 
-  const openSettingsGeneral = createOpenHandler(ModalId.settings, "general")
-  const redirectToGeneralTab = () => {
-    openSettingsGeneral()
+  const openSettingsAPIKeys = createOpenHandler(ModalId.settings, "api-keys")
+  const redirectToAPIKeysTab = () => {
+    openSettingsAPIKeys()
   }
+  const hasOpenRouterBYOK = () => !!user()?.openRouterKey?.enabled
+  const accessTier = () => (hasOpenRouterBYOK() ? 999 : user()?.planTier || 0)
 
   const isModelSelected = (item: LLMModel | ImageModel) => {
     if (isLLMGroup()) {
@@ -219,7 +221,7 @@ export const ModelList = (props: ModelListProps) => {
                           modelPrefs.isPending &&
                           modelPrefs.pendingModel === item.name
                         }
-                        userTier={user()?.planTier || 0}
+                        userTier={accessTier()}
                         allModels={
                           isLLMGroup() ? (sortedModels() as LLMModel[]) : []
                         }
@@ -233,7 +235,7 @@ export const ModelList = (props: ModelListProps) => {
                           modelPrefs.updatePreferences({ mainModel: item.name })
                         }}
                         onShowDetails={() => setSelectedModelDetails(item)}
-                        redirectToSubscription={redirectToGeneralTab}
+                        redirectToSubscription={redirectToAPIKeysTab}
                       />
                     )}
                   </For>
@@ -247,7 +249,7 @@ export const ModelList = (props: ModelListProps) => {
                     <FamilyCard
                       family={family}
                       currentModelName={modelPrefs.preferences?.mainModel}
-                      userTier={user()?.planTier || 0}
+                      userTier={accessTier()}
                       isPending={modelPrefs.isPending}
                       pendingModel={modelPrefs.pendingModel}
                       onSelectModel={(name) => {
@@ -255,11 +257,8 @@ export const ModelList = (props: ModelListProps) => {
                         const model = family.flavors.find(
                           (f) => f.name === name
                         )
-                        if (
-                          model &&
-                          model.minimumTier > (user()?.planTier || 0)
-                        ) {
-                          redirectToGeneralTab()
+                        if (model && model.minimumTier > accessTier()) {
+                          redirectToAPIKeysTab()
                           return
                         }
                         track("model_preferences", {
@@ -270,10 +269,10 @@ export const ModelList = (props: ModelListProps) => {
                         modelPrefs.updatePreferences({ mainModel: name })
                       }}
                       onSelectDefault={() => {
-                        const tier = user()?.planTier || 0
+                        const tier = accessTier()
                         const best = getBestFlavor(family, tier)
                         if (best.minimumTier > tier) {
-                          redirectToGeneralTab()
+                          redirectToAPIKeysTab()
                           return
                         }
                         if (best.name === modelPrefs.preferences?.mainModel)
@@ -291,7 +290,7 @@ export const ModelList = (props: ModelListProps) => {
                           context: family.name,
                         })
                         triggerHaptic(VibrationPatterns.Warning)
-                        redirectToGeneralTab()
+                        redirectToAPIKeysTab()
                       }}
                       onShowDetails={(model) => {
                         track("model_preferences", {

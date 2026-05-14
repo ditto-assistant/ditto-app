@@ -136,6 +136,20 @@ describe("UserSchema", () => {
       expect(result.balance).toBe(-50)
     })
 
+    it("should parse optional OpenRouter key status", () => {
+      const result = UserSchema.parse(
+        validUserData({
+          openRouterKey: {
+            configured: true,
+            enabled: true,
+            keyHint: "sk-or-...abcd",
+          },
+        })
+      )
+      expect(result.openRouterKey?.enabled).toBe(true)
+      expect(result.openRouterKey?.keyHint).toBe("sk-or-...abcd")
+    })
+
     it("should coerce ISO date strings to Date", () => {
       const data = validUserData({
         currentPeriodEnd: "2024-02-29T12:00:00.000Z",

@@ -1,4 +1,4 @@
-import { Info, Loader2, ZapIcon } from "lucide-solid"
+import { Info, KeyRound, Loader2 } from "lucide-solid"
 import { Component, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
@@ -112,12 +112,8 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
                 props.redirectToSubscription?.()
               }}
             >
-              <ZapIcon class="h-3.5 w-3.5 mr-1.5" />
-              {props.model.minimumTier >= 3
-                ? "Hero"
-                : props.model.minimumTier >= 2
-                  ? "Strong"
-                  : "Spark"}
+              <KeyRound class="h-3.5 w-3.5 mr-1.5" />
+              Key
             </Button>
           }
         >

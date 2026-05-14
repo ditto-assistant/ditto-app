@@ -258,6 +258,11 @@ const simulatorUser = {
   subscriptionStatus: "active",
   cancelAtPeriodEnd: false,
   planTier: 2,
+  openRouterKey: {
+    configured: true,
+    enabled: true,
+    keyHint: "sk-or-...demo",
+  },
   preferences: {
     preferredModels: {
       mainModel: "gpt-5.4-mini",
@@ -279,6 +284,148 @@ const simulatorUser = {
     reasoningEffort: "",
   },
 }
+
+const simulatorKeyStorageProviders = [
+  {
+    id: "openrouter",
+    displayName: "OpenRouter",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://openrouter.ai/keys",
+  },
+  {
+    id: "openai",
+    displayName: "OpenAI",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://platform.openai.com/api-keys",
+  },
+  {
+    id: "claude",
+    displayName: "Claude",
+    category: "llm",
+    keyType: "x-api-key",
+    docsUrl: "https://console.anthropic.com/settings/keys",
+  },
+  {
+    id: "nvidia",
+    displayName: "NVIDIA",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://build.nvidia.com/",
+  },
+  {
+    id: "cerebras",
+    displayName: "Cerebras",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://cloud.cerebras.ai/platform/",
+  },
+  {
+    id: "chutes",
+    displayName: "Chutes",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://chutes.ai/app/api",
+  },
+  {
+    id: "google-ai",
+    displayName: "Google AI Studio",
+    category: "llm",
+    keyType: "api-key",
+    docsUrl: "https://aistudio.google.com/app/apikey",
+  },
+  {
+    id: "brave-search",
+    displayName: "Brave Search",
+    category: "search",
+    keyType: "x-subscription-token",
+    docsUrl: "https://api.search.brave.com/app/keys",
+  },
+  {
+    id: "perplexity",
+    displayName: "Perplexity",
+    category: "search",
+    keyType: "bearer",
+    docsUrl: "https://www.perplexity.ai/settings/api",
+  },
+  {
+    id: "google-search",
+    displayName: "Google Search",
+    category: "search",
+    keyType: "api-key",
+    docsUrl: "https://console.cloud.google.com/apis/credentials",
+  },
+  {
+    id: "parallel",
+    displayName: "Parallel",
+    category: "search",
+    keyType: "x-api-key",
+    docsUrl: "https://platform.parallel.ai/settings/api-keys",
+  },
+  {
+    id: "exa",
+    displayName: "Exa",
+    category: "search",
+    keyType: "x-api-key",
+    docsUrl: "https://dashboard.exa.ai/api-keys",
+  },
+  {
+    id: "jina",
+    displayName: "Jina",
+    category: "link-reader",
+    keyType: "bearer",
+    docsUrl: "https://jina.ai/api-dashboard/",
+  },
+  {
+    id: "firecrawl",
+    displayName: "Firecrawl",
+    category: "link-reader",
+    keyType: "bearer",
+    docsUrl: "https://www.firecrawl.dev/app/api-keys",
+  },
+]
+
+const simulatorKeyStorage = [
+  {
+    configured: true,
+    provider: "openrouter",
+    enabled: true,
+    keyHint: "sk-or-...demo",
+    keyType: "bearer",
+  },
+]
+
+const simulatorOpenRouterModels = [
+  {
+    id: "openai/gpt-5.4-mini",
+    canonicalSlug: "openai/gpt-5.4-mini",
+    name: "GPT-5.4 Mini",
+    description: "Fast tool-capable simulator model.",
+    contextLength: 256000,
+    maxCompletionTokens: 16000,
+    inputModalities: ["text", "image"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools", "temperature"],
+    pricing: { prompt: "0.0000004", completion: "0.0000016", request: "0" },
+    free: false,
+    recommended: true,
+  },
+  {
+    id: "google/gemma-3n-e2b-it:free",
+    canonicalSlug: "google/gemma-3n-e2b-it",
+    name: "Gemma 3n E2B Free",
+    description: "Free OpenRouter model with tool support.",
+    contextLength: 32000,
+    maxCompletionTokens: 4096,
+    inputModalities: ["text"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools"],
+    pricing: { prompt: "0", completion: "0", request: "0" },
+    free: true,
+    recommended: false,
+  },
+]
 
 const simulatorMainModel = {
   name: simulatorUser.preferences.preferredModels.mainModel,
@@ -572,6 +719,33 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (method === "GET" && path === "/api/v5/key-storage/providers") {
+    return {
+      handled: true,
+      status: 200,
+      body: { providers: simulatorKeyStorageProviders },
+    }
+  }
+
+  if (method === "GET" && path === "/api/v5/models/openrouter") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        models: simulatorOpenRouterModels,
+        recommendedModelIds: ["openai/gpt-5.4-mini"],
+      },
+    }
+  }
+
+  if (path.startsWith(`/api/v5/users/${SIMULATOR_USER_ID}/key-storage`)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { keys: simulatorKeyStorage },
+    }
+  }
+
   if (path === "/api/v3/voices") {
     return {
       handled: true,
@@ -593,6 +767,14 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { keys: [] },
+    }
+  }
+
+  if (path === "/api/v2/mcp/servers") {
+    return {
+      handled: true,
+      status: 200,
+      body: { servers: [] },
     }
   }
 
@@ -656,6 +838,23 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v2\/users\/[^/]+$/.test(path)) {
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as {
+        preferredModels?: Partial<
+          typeof simulatorUser.preferences.preferredModels
+        >
+        reasoningEffort?: string
+      }
+      if (body.preferredModels) {
+        simulatorUser.preferences.preferredModels = {
+          ...simulatorUser.preferences.preferredModels,
+          ...body.preferredModels,
+        }
+      }
+      if (body.reasoningEffort !== undefined) {
+        simulatorUser.preferences.reasoningEffort = body.reasoningEffort
+      }
+    }
     return {
       handled: true,
       status: 200,
@@ -691,6 +890,60 @@ const handleSimulatorRequest = (
         medianInputTokens: 0,
         medianOutputTokens: 0,
         source: "global",
+      },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/google\/status/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        isConnected: false,
+        gmailEnabled: false,
+        calendarEnabled: false,
+        docsEnabled: false,
+        sheetsEnabled: false,
+        gcpProjectId: null,
+        accounts: [],
+      },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/personality\/assessments/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { results: [] },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/personality\/job-status/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        status: {
+          userId: SIMULATOR_USER_ID,
+          status: "completed",
+          lastAssessmentTime: simulatorTimestamp,
+          messageCount: 0,
+          completedAt: simulatorTimestamp,
+        },
+      },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/personality\/rate-limit/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        rateLimit: {
+          canRun: true,
+          lastAssessmentTime: simulatorTimestamp,
+          hoursRemaining: 0,
+        },
       },
     }
   }
@@ -746,6 +999,9 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v3\/users\/[^/]+\/app-preferences\/whats-new/.test(path)) {
+    if (method === "POST") {
+      return { handled: true, status: 204 }
+    }
     return {
       handled: true,
       status: 200,
@@ -1123,7 +1379,10 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     }
     return { ok: parseResult.data }
   } catch (error) {
-    console.error("[fetchDittoAPI] Error:", error)
+    console.error(
+      `[fetchDittoAPI] Error for simulator path ${requestPathFor(url)}:`,
+      error
+    )
     return {
       err: error instanceof Error ? error : new Error("Unknown error occurred"),
     }

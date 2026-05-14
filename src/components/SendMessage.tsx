@@ -4,9 +4,9 @@ import {
   AudioLines,
   Bot,
   Camera,
-  Crown,
   FileText,
   Image,
+  KeyRound,
   Loader2,
   Mic,
   Paperclip,
@@ -83,8 +83,7 @@ import { track } from "@/lib/analytics"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
-import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
-import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
+import { getPlatformInfo } from "@/lib/platform"
 import {
   cn,
   isAudioFile,
@@ -374,10 +373,7 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage,
   } = useComposeContext()
   const modal = useModal()
-  const openSubscriptionsTab = modal.createOpenHandler(
-    ModalId.settings,
-    "general"
-  )
+  const openAPIKeysTab = modal.createOpenHandler(ModalId.settings, "api-keys")
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
@@ -386,11 +382,14 @@ export default function SendMessage(props: SendMessageProps) {
   const hasCamera = () => cameraInfo().hasCamera
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
-  const showSalesPitch = createMemo(
-    () =>
+  const hasOpenRouterBYOK = () => !!user.data?.openRouterKey?.enabled
+  const showSalesPitch = createMemo(() => {
+    if (hasOpenRouterBYOK()) return false
+    return (
       paymentError() ||
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
-  )
+    )
+  })
   const pendingFocusTimeouts = new Set<number>()
 
   const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
@@ -911,23 +910,13 @@ export default function SendMessage(props: SendMessageProps) {
     } catch (error) {
       if (isPaymentRequiredError(error)) {
         track("payment_required", { context: "send_message" })
-        if (isNativePlatform()) {
-          toast.error("Out of tokens. Tap to open the web app to add more.", {
-            action: {
-              label: "Open Web",
-              onClick: () => {
-                window.open(
-                  DITTO_SUBSCRIBE_URL,
-                  "_blank",
-                  "noopener,noreferrer"
-                )
-              },
-            },
-            duration: 10_000,
-          })
-        } else {
-          toast.error("Please upgrade to a paid plan to continue")
-        }
+        toast.error("Add an OpenRouter key to continue", {
+          action: {
+            label: "API Keys",
+            onClick: openAPIKeysTab,
+          },
+          duration: 10_000,
+        })
         setPaymentError(true)
         restoreInputAfterError()
         setIsLocalStreamActive(false)
@@ -964,7 +953,7 @@ export default function SendMessage(props: SendMessageProps) {
           ) {
             errorMessage = "Files are too large to upload."
           } else if (status === 402) {
-            errorMessage = "Payment required. Please upgrade your plan."
+            errorMessage = "Add an OpenRouter key to continue."
           } else if (status === 429) {
             errorMessage = "Too many requests. Please try again later."
           } else if (status === 208) {
@@ -1462,68 +1451,27 @@ export default function SendMessage(props: SendMessageProps) {
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
-                    Out of Ditto Tokens
+                    Add an API Key
                   </CardTitle>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
-                  <Show
-                    when={!isNativePlatform()}
-                    fallback={
-                      <>
-                        Visit{" "}
-                        <a
-                          href={DITTO_SUBSCRIBE_URL}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="text-primary underline"
-                        >
-                          heyditto.ai
-                        </a>{" "}
-                        in your browser to purchase tokens or manage your
-                        subscription.
-                      </>
-                    }
-                  >
-                    <Show
-                      when={user?.data?.planTier ?? 0}
-                      fallback={
-                        <>
-                          Subscribe to keep using{" "}
-                          <Badge variant="outline" class="font-medium ml-1">
-                            {preferences.preferences?.mainModel || ""}
-                          </Badge>
-                        </>
-                      }
-                    >
-                      <>
-                        You&apos;ve run out of tokens. Upgrade your plan to keep
-                        using{" "}
-                        <Badge variant="outline" class="font-medium ml-1">
-                          {preferences.preferences?.mainModel || ""}
-                        </Badge>
-                      </>
-                    </Show>
-                  </Show>
+                  Connect OpenRouter to keep using{" "}
+                  <Badge variant="outline" class="font-medium ml-1">
+                    {preferences.preferences?.mainModel || ""}
+                  </Badge>
                 </CardContent>
-                <Show when={!isNativePlatform()}>
-                  <CardFooter class="p-3 pt-0">
-                    <Button
-                      type="button"
-                      variant="default"
-                      size="sm"
-                      class="w-full justify-start"
-                      onClick={openSubscriptionsTab}
-                    >
-                      <Crown class="mr-2 h-4 w-4" />
-                      <Show
-                        when={user?.data?.planTier ?? 0}
-                        fallback={<>Subscribe to a Plan</>}
-                      >
-                        Manage Subscription
-                      </Show>
-                    </Button>
-                  </CardFooter>
-                </Show>
+                <CardFooter class="p-3 pt-0">
+                  <Button
+                    type="button"
+                    variant="default"
+                    size="sm"
+                    class="w-full justify-start"
+                    onClick={openAPIKeysTab}
+                  >
+                    <KeyRound class="mr-2 h-4 w-4" />
+                    API Keys
+                  </Button>
+                </CardFooter>
               </Card>
             }
           >
@@ -1864,7 +1812,7 @@ export default function SendMessage(props: SendMessageProps) {
                       <TooltipContent>
                         <Switch fallback={<>Send message</>}>
                           <Match when={showSalesPitch()}>
-                            You need tokens to use this model
+                            Add an API key to use this model
                           </Match>
                           <Match when={isAuthLoading()}>Signing in...</Match>
                           <Match when={isUploading()}>Uploading files...</Match>

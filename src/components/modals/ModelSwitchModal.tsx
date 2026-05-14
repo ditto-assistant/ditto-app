@@ -2,6 +2,7 @@ import {
   Brain,
   Check,
   CircleAlert,
+  KeyRound,
   Loader2,
   Lock,
   RefreshCw,
@@ -85,7 +86,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { createOpenHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
   const { isMobile } = getPlatformInfo()
-  const openSettingsGeneral = createOpenHandler(ModalId.settings, "general")
+  const openSettingsAPIKeys = createOpenHandler(ModalId.settings, "api-keys")
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const promptStats = usePromptStats()
 
@@ -96,8 +97,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
 
   const userTier = () => userQuery.data?.planTier ?? 0
+  const hasOpenRouterBYOK = () => !!userQuery.data?.openRouterKey?.enabled
+  const accessTier = () => (hasOpenRouterBYOK() ? 999 : userTier())
   const currentModelName = () => modelPrefs.preferences?.mainModel
-  const isAccessible = (tier: number) => tier <= userTier()
+  const isAccessible = (tier: number) => tier <= accessTier()
 
   const families = createMemo(() => {
     const models = promptModels()
@@ -142,7 +145,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const handleLocked = () => {
     triggerHaptic(VibrationPatterns.Warning)
     props.onClose()
-    openSettingsGeneral()
+    openSettingsAPIKeys()
   }
 
   // Show cost warning for expensive models before selecting
@@ -248,7 +251,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       <FamilyRow
                         family={family}
                         currentModelName={currentModelName()}
-                        userTier={userTier()}
+                        userTier={accessTier()}
                         isPending={modelPrefs.isPending}
                         pendingModel={modelPrefs.pendingModel}
                         justSelected={justSelected()}
@@ -285,7 +288,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                           selectModel(name)
                         }}
                         onSelectDefault={() => {
-                          const best = getBestFlavor(family, userTier())
+                          const best = getBestFlavor(family, accessTier())
                           if (!isAccessible(best.minimumTier)) {
                             handleLocked()
                             return
@@ -308,7 +311,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 </div>
                 <Show when={hasLockedModels()}>
                   <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-                    Upgrade to unlock stronger models and variants.
+                    Add an API key to unlock stronger models and variants.
                   </div>
                 </Show>
               </Show>
@@ -493,8 +496,9 @@ function FamilyRow(props: FamilyRowProps) {
           <Show
             when={!hasFlavors() && displayModel().minimumTier > props.userTier}
           >
-            <div class="mt-0.5 text-[11px] text-muted-foreground">
-              Upgrade required
+            <div class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+              <KeyRound class="h-3 w-3" />
+              API key required
             </div>
           </Show>
         </div>

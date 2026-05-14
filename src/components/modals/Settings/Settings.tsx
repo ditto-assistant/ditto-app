@@ -6,13 +6,14 @@ import { For, JSX, Match, Show, Switch } from "solid-js"
 import { deleteUserAccount } from "@/api/userContent"
 // UI Components
 import Modal, { ModalTab } from "@/components/modals/Modal"
+import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
+import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
-import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 // Settings Components
@@ -111,10 +112,10 @@ function useSettingsContent() {
     })
   }
 
-  // Create the combined general and subscription tab content
+  // Create the account tab content.
   const generalTabContent = (
     <div class="h-full">
-      <SubscriptionTabContent />
+      <AccountTabContent />
     </div>
   )
 
@@ -154,6 +155,8 @@ function useSettingsContent() {
         return <AppsTabContent />
       case "agents":
         return <AgentIntegrationsTabContent />
+      case "api-keys":
+        return <APIKeysTabContent />
       case "models":
         return <ModelPreferencesModal />
       case "memory":
@@ -266,6 +269,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "agents"}>
               {content.tabContent("agents")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "api-keys"}>
+              {content.tabContent("api-keys")}
             </Match>
             <Match when={settingsSurfaceTab() === "models"}>
               {content.tabContent("models")}
