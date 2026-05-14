@@ -248,8 +248,7 @@ export function useAgentArtifactRead(
       )}/artifacts/${encodeURIComponent(artifactId() ?? "")}`,
     schema: AgentArtifactReadResultSchema,
     enabled: () => enabled() && !!artifactId(),
-    staleTime: 0,
-    refetchOnMount: "always",
+    staleTime: 5 * 60 * 1000, // 5 min — content only changes via mutations which update cache directly
   })
 }
 
