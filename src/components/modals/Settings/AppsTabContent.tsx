@@ -182,9 +182,10 @@ const AppsTabContent: Component = () => {
   const modal = useModal()
 
   const isPaid = createMemo(() => {
-    if (userQuery.isLoading) return false
     return (userQuery.data?.planTier ?? 0) >= 1
   })
+  const isUserProfileInitialLoading = () =>
+    !userQuery.data && userQuery.isLoading
 
   const status = createMemo(() => {
     if (googleStatus.isLoading) return null
@@ -247,7 +248,7 @@ const AppsTabContent: Component = () => {
   return (
     <div class="p-4 space-y-6 h-full overflow-y-auto">
       {/* Free User CTA */}
-      <Show when={!isPaid() && !userQuery.isLoading}>
+      <Show when={!isPaid() && !isUserProfileInitialLoading()}>
         <Card class="border-primary/30 bg-linear-to-r from-primary/5 to-primary/10">
           <CardContent class="p-4">
             <div class="flex items-start gap-3">

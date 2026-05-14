@@ -2319,7 +2319,11 @@ export const ArtifactsWorkspace: Component<{
     scheduleListScrollRestore(scrollTop)
   }
 
-  const currentHandle = () => userQuery.data?.handle?.trim() ?? ""
+  const currentHandle = createMemo<string>((previous) => {
+    const user = userQuery.data
+    if (!user) return previous ?? ""
+    return user.handle.trim()
+  })
   const selectedShare = () => {
     const share = shareQuery.data
     const artifactId = selectedArtifactId()

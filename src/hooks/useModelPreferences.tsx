@@ -28,8 +28,10 @@ export function useModelPreferences() {
   // Derive model preferences from user profile data using createMemo
   // This eliminates the query waterfall since we're not creating a dependent query
   const preferences = createMemo((): ModelPreferences => {
-    // Return defaults if user data not loaded yet
-    if (userQuery.isLoading || !userQuery.data) {
+    // Return defaults only before the first profile payload arrives. During
+    // background refetches, keep deriving from cached user data so the model
+    // picker and handle-gated surfaces do not briefly fall back.
+    if (!userQuery.data) {
       return DEFAULT_PREFERENCES
     }
 
@@ -146,7 +148,7 @@ export function useModelPreferences() {
     },
     updatePreferences: mutation.mutate,
     get isLoading() {
-      return userQuery.isLoading // Only depends on userQuery now
+      return !userQuery.data && userQuery.isLoading
     },
     get isError() {
       return userQuery.isError
