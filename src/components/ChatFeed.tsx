@@ -9,6 +9,7 @@ import {
   Match,
   on,
   onCleanup,
+  onMount,
   Show,
   Switch,
 } from "solid-js"
@@ -17,13 +18,12 @@ import "./ChatFeed.css"
 import {
   ArrowLeft,
   Briefcase,
+  Check,
+  ChevronDown,
   ChevronUp,
-  Folder,
   FolderOpen,
   Loader2,
-  Search,
   Settings,
-  X,
 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
@@ -34,6 +34,10 @@ import {
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
+import {
+  filesSurfaceWorkspaceId,
+  setFilesSurfaceWorkspaceId,
+} from "@/hooks/useFilesSurfaceSelection"
 import { ModalId, useModal } from "@/hooks/useModal"
 import SubjectSurface from "@/components/SubjectSurface"
 import { LazyShow } from "@/lib/LazyShow"
@@ -57,7 +61,12 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { DITTO_AVATAR } from "@/constants"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -426,13 +435,11 @@ const FilesSurface: Component<{
   initialWorkspaceId: string | null
   sessions: Session[]
 }> = (props) => {
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = createSignal<
-    string | null
-  >(props.initialWorkspaceId)
   const [searchQuery, setSearchQuery] = createSignal("")
+  onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
 
   const workspaceName = (threadId: string | null) => {
-    if (!threadId) return "Main Agent"
+    if (!threadId) return "All conversations"
     return (
       props.sessions.find((session) => session.id === threadId)?.title ||
       "Agent"
@@ -448,111 +455,80 @@ const FilesSurface: Component<{
       <div class="main-surface-header main-surface-header-files">
         <div class="main-surface-title flex items-center gap-2.5 min-w-0">
           <Briefcase class="h-4 w-4 shrink-0 text-primary" />
-          <div class="min-w-0">
+          <div class="min-w-0 shrink-0">
             <h1 class="truncate font-serif text-lg font-bold leading-tight text-foreground">
               Files
             </h1>
           </div>
-        </div>
-        <div class="main-surface-files-search">
-          <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={searchQuery()}
-            onInput={(event) => setSearchQuery(event.currentTarget.value)}
-            placeholder="Search files..."
-            aria-label="Search files"
-            class="h-9 rounded-md border-border bg-muted/35 pl-9 pr-9 text-sm font-medium text-foreground shadow-inner placeholder:text-muted-foreground/70 focus:border-construction-gold focus:ring-0"
-          />
-          <Show when={searchQuery().trim()}>
-            <button
-              type="button"
-              class="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              onClick={() => setSearchQuery("")}
-              aria-label="Clear files search"
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              class={cn(
+                "ml-1 flex h-8 min-w-0 max-w-[15rem] items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2.5",
+                "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
+                "focus:outline-none focus:ring-2 focus:ring-primary/35"
+              )}
+              aria-label="Select file workspace"
             >
-              <X class="h-3.5 w-3.5" />
-            </button>
-          </Show>
+              <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span class="truncate">
+                {workspaceName(filesSurfaceWorkspaceId())}
+              </span>
+              <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent class="w-60">
+              <DropdownMenuItem
+                onClick={() => setFilesSurfaceWorkspaceId(null)}
+                class="flex cursor-pointer items-center justify-between gap-2"
+              >
+                <span class="min-w-0 truncate">All conversations</span>
+                <Check
+                  class={cn(
+                    "h-4 w-4 shrink-0 text-primary",
+                    filesSurfaceWorkspaceId() === null
+                      ? "opacity-100"
+                      : "opacity-0"
+                  )}
+                />
+              </DropdownMenuItem>
+              <For each={props.sessions}>
+                {(session) => (
+                  <DropdownMenuItem
+                    onClick={() => setFilesSurfaceWorkspaceId(session.id)}
+                    class="flex cursor-pointer items-center justify-between gap-2"
+                  >
+                    <span class="min-w-0 truncate">
+                      {workspaceName(session.id)}
+                    </span>
+                    <Check
+                      class={cn(
+                        "h-4 w-4 shrink-0 text-primary",
+                        filesSurfaceWorkspaceId() === session.id
+                          ? "opacity-100"
+                          : "opacity-0"
+                      )}
+                    />
+                  </DropdownMenuItem>
+                )}
+              </For>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
       <div class="main-surface-body">
         <ArtifactsWorkspace
           context="modal"
           variant="workspace"
-          agentId={selectedWorkspaceId()}
-          threadTitle={workspaceName(selectedWorkspaceId())}
+          agentId={filesSurfaceWorkspaceId()}
+          threadTitle={workspaceName(filesSurfaceWorkspaceId())}
           searchQuery={searchQuery()}
           onSearchQueryChange={setSearchQuery}
-          hideSearchInput
-          workspaceColumn={
-            <WorkspaceColumn
-              sessions={props.sessions}
-              selectedWorkspaceId={selectedWorkspaceId()}
-              workspaceName={workspaceName}
-              onSelect={setSelectedWorkspaceId}
-            />
-          }
+          hideBrowserTitle
+          browserPaneWidth="w-[560px]"
         />
       </div>
     </section>
   )
 }
-
-const WorkspaceColumn: Component<{
-  sessions: Session[]
-  selectedWorkspaceId: string | null
-  workspaceName: (threadId: string | null) => string
-  onSelect: (threadId: string | null) => void
-}> = (props) => (
-  <div
-    class="main-surface-workspace-column"
-    role="tablist"
-    aria-label="File workspaces"
-  >
-    <div class="main-surface-workspace-heading">Workspaces</div>
-    <WorkspaceButton
-      label="All conversations"
-      selected={props.selectedWorkspaceId === null}
-      onClick={() => props.onSelect(null)}
-    />
-    <For each={props.sessions}>
-      {(session) => (
-        <WorkspaceButton
-          label={props.workspaceName(session.id)}
-          selected={props.selectedWorkspaceId === session.id}
-          onClick={() => props.onSelect(session.id)}
-        />
-      )}
-    </For>
-  </div>
-)
-
-const WorkspaceButton: Component<{
-  label: string
-  selected: boolean
-  onClick: () => void
-}> = (props) => (
-  <button
-    type="button"
-    role="tab"
-    aria-selected={props.selected}
-    onClick={props.onClick}
-    class={cn(
-      "flex h-8 w-full min-w-0 items-center gap-2 rounded-md border border-transparent px-2 text-left text-[0.8125rem] font-medium transition-colors",
-      props.selected
-        ? "border-border bg-accent text-foreground shadow-sm"
-        : "text-muted-foreground hover:bg-muted/45 hover:text-foreground"
-    )}
-  >
-    <Show
-      when={props.selected}
-      fallback={<Folder class="h-4 w-4 shrink-0 text-muted-foreground" />}
-    >
-      <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
-    </Show>
-    <span class="truncate">{props.label}</span>
-  </button>
-)
 
 const SettingsSurface: Component = () => {
   const modal = useModal()
