@@ -42,6 +42,7 @@ import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 
 const Login = lazy(() => import("@/components/Login"))
+const AuthHandoff = lazy(() => import("@/screens/AuthHandoff"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
@@ -249,6 +250,14 @@ const FullApp = () => (
                                   <Login />
                                 </Suspense>
                               </Layout>
+                            )}
+                          />
+                          <Route
+                            path="/auth/handoff"
+                            component={() => (
+                              <Suspense fallback={<FullScreenSpinner />}>
+                                <AuthHandoff />
+                              </Suspense>
                             )}
                           />
                           <Route
