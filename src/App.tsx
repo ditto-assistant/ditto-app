@@ -83,7 +83,17 @@ const isOnboardingEntry =
   (window.location.pathname.startsWith("/mcp") ||
     window.location.pathname.startsWith("/connect/"))
 
+function applySnapshotThemeOverride() {
+  if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
+  const theme = new URL(window.location.href).searchParams.get("snapshotTheme")
+  if (theme === "light" || theme === "dark") {
+    localStorage.setItem("ditto-ui-theme", theme)
+  }
+}
+
 function App() {
+  applySnapshotThemeOverride()
+
   onMount(() => {
     const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
@@ -159,9 +169,16 @@ function App() {
           </FontSizeProvider>
         </ThemeProvider>
       </AuthProvider>
-      <SolidQueryDevtools initialIsOpen={false} buttonPosition="bottom-left" />
+      <ShowDevtools />
     </PersistQueryClientProvider>
   )
 }
 
 export default App
+
+function ShowDevtools() {
+  if (import.meta.env.VITE_SIMULATOR) return null
+  return (
+    <SolidQueryDevtools initialIsOpen={false} buttonPosition="bottom-left" />
+  )
+}
