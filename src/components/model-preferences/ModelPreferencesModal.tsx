@@ -77,26 +77,6 @@ export const ModelPreferencesModal: Component = () => {
                       size="icon"
                       class={cn(
                         "h-8 w-8 rounded-[6px] text-muted-foreground",
-                        viewMode() === "grid" &&
-                          "bg-background text-foreground shadow-xs"
-                      )}
-                      aria-label="Card view"
-                      aria-pressed={viewMode() === "grid"}
-                      onClick={() => setViewMode("grid")}
-                    >
-                      <LayoutGrid class="h-4 w-4" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Cards</TooltipContent>
-                </Tooltip>
-
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      class={cn(
-                        "h-8 w-8 rounded-[6px] text-muted-foreground",
                         viewMode() === "list" &&
                           "bg-background text-foreground shadow-xs"
                       )}
@@ -108,6 +88,26 @@ export const ModelPreferencesModal: Component = () => {
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent>List</TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class={cn(
+                        "h-8 w-8 rounded-[6px] text-muted-foreground",
+                        viewMode() === "grid" &&
+                          "bg-background text-foreground shadow-xs"
+                      )}
+                      aria-label="Card view"
+                      aria-pressed={viewMode() === "grid"}
+                      onClick={() => setViewMode("grid")}
+                    >
+                      <LayoutGrid class="h-4 w-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Cards</TooltipContent>
                 </Tooltip>
               </div>
             </div>
