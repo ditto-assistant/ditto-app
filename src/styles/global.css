@@ -153,6 +153,24 @@ body.platform-android.platform-pwa .app {
   height: calc(var(--vh, 1vh) * 100);
 }
 
+/* Native apps render edge-to-edge under the OS status/cutout area. Keep that
+ * strip owned by app chrome so scrollable content cannot bleed above TopBar. */
+body.platform-native .app {
+  background: var(--background);
+}
+
+body.platform-native .app::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 20;
+  height: env(safe-area-inset-top, 0px);
+  pointer-events: none;
+  background: var(--background);
+}
+
 /* Android textarea internal scrolling fix
  * Touch devices need explicit touch-action to allow internal scrolling
  * Same pattern as platform-specific viewport height handling above

@@ -119,16 +119,21 @@ export function getPlatformString(): "pwa" | "web" {
  */
 export function applyPlatformClasses(): void {
   const { isIOS, isAndroid, isPWA, isMobile } = getPlatformInfo()
+  const isNative = isNativePlatform()
   const body = document.body
 
   // Remove any existing platform classes first
   body.classList.remove(
     "platform-ios",
     "platform-android",
+    "platform-native",
     "platform-pwa",
     "platform-mobile"
   )
 
+  if (isNative) {
+    body.classList.add("platform-native")
+  }
   if (isIOS) {
     body.classList.add("platform-ios")
   }
