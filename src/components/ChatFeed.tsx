@@ -41,6 +41,7 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import SubjectSurface from "@/components/SubjectSurface"
 import { LazyShow } from "@/lib/LazyShow"
+import { isNativePlatform } from "@/lib/platform"
 import {
   generateStarterPrompts,
   type StarterPrompt,
@@ -532,6 +533,7 @@ const FilesSurface: Component<{
 
 const SettingsSurface: Component = () => {
   const modal = useModal()
+  const showInlineSettingsHeader = () => !isNativePlatform()
 
   const closeSettingsSurface = (entry: string) => {
     track("settings", {
@@ -565,29 +567,31 @@ const SettingsSurface: Component = () => {
       aria-label="Settings"
       data-main-surface="settings"
     >
-      <div class="main-surface-header">
-        <div class="flex items-center gap-3 min-w-0">
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-9 w-9 rounded-full md:hidden"
-            onClick={() => closeSettingsSurface("settings_header")}
-            aria-label="Back to previous screen"
-            title="Back to previous screen"
-          >
-            <ArrowLeft class="h-4 w-4 text-primary" />
-          </Button>
-          <Settings class="h-5 w-5 text-primary" />
-          <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Settings
-            </p>
-            <h1 class="truncate font-serif text-xl font-bold text-foreground">
-              Account controls
-            </h1>
+      <Show when={showInlineSettingsHeader()}>
+        <div class="main-surface-header">
+          <div class="flex items-center gap-3 min-w-0">
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-9 w-9 rounded-full md:hidden"
+              onClick={() => closeSettingsSurface("settings_header")}
+              aria-label="Back to previous screen"
+              title="Back to previous screen"
+            >
+              <ArrowLeft class="h-4 w-4 text-primary" />
+            </Button>
+            <Settings class="h-5 w-5 text-primary" />
+            <div class="min-w-0">
+              <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Settings
+              </p>
+              <h1 class="truncate font-serif text-xl font-bold text-foreground">
+                Account controls
+              </h1>
+            </div>
           </div>
         </div>
-      </div>
+      </Show>
       <div class="main-surface-body">
         <LazyShow
           load={() =>
