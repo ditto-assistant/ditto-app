@@ -1,4 +1,7 @@
-import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
+import {
+  requestArtifactViewer,
+  setRightSidebarOpen,
+} from "@/hooks/useArtifactViewer"
 import {
   requestFiles,
   requestMainAgent,
@@ -16,6 +19,8 @@ function markSnapshotReady() {
 
 type ThreadsContext = ReturnType<typeof useThreads>
 
+const defaultFilesSnapshotArtifactId = "sim-artifact-markdown"
+
 export function installSimulatorSnapshotController(threads: ThreadsContext) {
   if (typeof window === "undefined") return
 
@@ -29,7 +34,8 @@ export function installSimulatorSnapshotController(threads: ThreadsContext) {
     if (snapshot === "files" || snapshot === "mobile-files") {
       threads.setActiveThreadId(null, { invalidateConversations: false })
       requestFiles()
-      markSnapshotReady()
+      requestArtifactViewer(defaultFilesSnapshotArtifactId)
+      window.setTimeout(markSnapshotReady, 800)
       return
     }
 

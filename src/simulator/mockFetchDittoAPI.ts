@@ -242,7 +242,7 @@ const simulatorUser = {
   email: SIMULATOR_EMAIL,
   firstName: "Maya",
   lastName: "Rivera",
-  username: "",
+  username: "mayarivera",
   subscriptionStatus: "active",
   cancelAtPeriodEnd: false,
   planTier: 2,

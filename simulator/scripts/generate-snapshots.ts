@@ -174,24 +174,29 @@ try {
 
   const browser = await chromium.launch()
   try {
-    const page = await browser.newPage()
-    page.on("console", (message) => {
-      if (["error", "warning"].includes(message.type())) {
-        console.log(`[browser:${message.type()}] ${message.text()}`)
-      }
-    })
-    page.on("pageerror", (error) => {
-      console.log(`[browser:pageerror] ${error.message}`)
-    })
-
     for (const spec of snapshots) {
       for (const theme of ["light", "dark"] as const) {
-        await preparePage(page, spec, theme)
-        const png = await page.screenshot({
-          animations: "disabled",
-          fullPage: false,
-          type: "png",
+        const page = await browser.newPage()
+        page.on("console", (message) => {
+          if (["error", "warning"].includes(message.type())) {
+            console.log(`[browser:${message.type()}] ${message.text()}`)
+          }
         })
+        page.on("pageerror", (error) => {
+          console.log(`[browser:pageerror] ${error.message}`)
+        })
+
+        let png: Buffer
+        try {
+          await preparePage(page, spec, theme)
+          png = await page.screenshot({
+            animations: "disabled",
+            fullPage: false,
+            type: "png",
+          })
+        } finally {
+          await page.close()
+        }
 
         const outputPath = resolve(SNAPSHOTS_DIR, `${spec.name}-${theme}.html`)
         await Bun.write(
