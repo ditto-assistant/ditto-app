@@ -169,7 +169,16 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     }
 
     const favorites = modelsForIds(starredModelIds(), modelById())
-    const dittoPicks = modelsForIds(dittoPickModelIds(), modelById())
+    const byId = modelById()
+    const favoritedNames = new Set(favorites.map((m) => m.name))
+    const dittoPickIdsWithoutFavorites = dittoPickModelIds().filter(
+      (pickId) => {
+        const model = byId.get(pickId)
+        if (!model) return true
+        return !favoritedNames.has(model.name)
+      }
+    )
+    const dittoPicks = modelsForIds(dittoPickIdsWithoutFavorites, byId)
     const main = currentModelName()
     const mainModel = main ? modelById().get(main) : undefined
     const listsCoverCurrent =
@@ -436,7 +445,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       )}
                     </For>
                   </div>
-                  <Show when={hasLockedModels()}>
+                  <Show when={hasLockedModels() && !hasEnabledOpenRouterKey()}>
                     <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
                       Add an API key to unlock stronger models and variants.
                     </div>
