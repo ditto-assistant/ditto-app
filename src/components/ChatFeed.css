@@ -340,6 +340,44 @@ body.platform-android
   overflow: hidden;
 }
 
+body.platform-native .top-bar {
+  z-index: 30;
+  isolation: isolate;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+body.platform-native .main-surface-shell[data-main-surface="settings"],
+body.platform-native
+  .main-surface-shell[data-main-surface="settings"]
+  .main-surface-body,
+body.platform-native .settings-surface-content,
+body.platform-native .settings-surface-panel {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--background);
+}
+
+body.platform-native .settings-surface-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+body.platform-native .settings-apps-content {
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
+}
+
 .main-surface-shell[data-main-surface="files"] .main-surface-body {
   overflow: visible;
   position: relative;

@@ -205,7 +205,7 @@ export function SettingsSurfaceContent(props: {
   }
 
   return (
-    <div class="flex h-full min-h-0 bg-background text-foreground">
+    <div class="settings-surface-content flex h-full min-h-0 bg-background text-foreground">
       <ShowDesktopSettingsSidebar when={props.showDesktopSidebar !== false}>
         <div class="px-3 py-3">
           <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -236,8 +236,8 @@ export function SettingsSurfaceContent(props: {
           </For>
         </nav>
       </ShowDesktopSettingsSidebar>
-      <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div class="min-h-0 flex-1 overflow-auto">
+      <div class="settings-surface-panel flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div class="settings-surface-scroll min-h-0 flex-1 overflow-auto">
           <Switch fallback={content.tabContent("general")}>
             <Match when={settingsSurfaceTab() === "general"}>
               {content.tabContent("general")}
