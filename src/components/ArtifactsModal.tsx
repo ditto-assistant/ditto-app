@@ -1443,6 +1443,8 @@ export const ArtifactsWorkspace: Component<{
   const isSidebarContext = () => props.context === "sidebar"
   const usesSinglePaneFlow = () =>
     isSidebarContext() || isReaderMode() || !isWideViewport()
+  const usesMobilePublishedCopyAction = () =>
+    !isWideViewport() && selectedShare()?.published
   const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
 
   createEffect(() => {
@@ -3100,7 +3102,7 @@ export const ArtifactsWorkspace: Component<{
                             )}
                             onClick={() => {
                               const url = selectedPublicUrl()
-                              if (usesSinglePaneFlow() && url) {
+                              if (usesMobilePublishedCopyAction() && url) {
                                 void handleCopy(url, "Public link")
                                 return
                               }
@@ -3108,7 +3110,7 @@ export const ArtifactsWorkspace: Component<{
                             }}
                             disabled={shareIsBusy()}
                             aria-label={
-                              usesSinglePaneFlow() && selectedShare()?.published
+                              usesMobilePublishedCopyAction()
                                 ? "Copy link"
                                 : selectedShare()?.published
                                   ? "Unpublish"
@@ -3119,10 +3121,7 @@ export const ArtifactsWorkspace: Component<{
                               when={shareIsBusy()}
                               fallback={
                                 <Show
-                                  when={
-                                    usesSinglePaneFlow() &&
-                                    selectedShare()?.published
-                                  }
+                                  when={usesMobilePublishedCopyAction()}
                                   fallback={
                                     <Globe
                                       class={cn(
@@ -3382,7 +3381,7 @@ export const ArtifactsWorkspace: Component<{
                         )}
                         onClick={() => {
                           const url = selectedPublicUrl()
-                          if (usesSinglePaneFlow() && url) {
+                          if (usesMobilePublishedCopyAction() && url) {
                             void handleCopy(url, "Public link")
                             return
                           }
@@ -3392,7 +3391,7 @@ export const ArtifactsWorkspace: Component<{
                           !canPublishArtifact(artifact) || shareIsBusy()
                         }
                         aria-label={
-                          usesSinglePaneFlow() && selectedShare()?.published
+                          usesMobilePublishedCopyAction()
                             ? "Copy link"
                             : selectedShare()?.published
                               ? "Unpublish"
@@ -3403,10 +3402,7 @@ export const ArtifactsWorkspace: Component<{
                           when={shareIsBusy()}
                           fallback={
                             <Show
-                              when={
-                                usesSinglePaneFlow() &&
-                                selectedShare()?.published
-                              }
+                              when={usesMobilePublishedCopyAction()}
                               fallback={
                                 <Globe
                                   class={cn(
