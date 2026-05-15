@@ -347,7 +347,8 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
-  const { isMobile, isTablet, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
+  const { isMobile, isTablet, isIOS, isAndroid, isPWA, safeAreaBottom } =
+    getPlatformInfo()
   const {
     setRollbackData,
     addOptimisticMessage,
@@ -389,12 +390,16 @@ export default function SendMessage(props: SendMessageProps) {
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
+  const shouldExpandPhoneModelButton = createMemo(
+    () => isPhoneComposer() && (isIOS || isAndroid)
+  )
   const composerStaticActionCount = createMemo(() =>
     isPhoneComposer() && hasCamera()
       ? COMPOSER_STATIC_ACTION_COUNT_WITH_CAMERA
       : COMPOSER_STATIC_ACTION_COUNT_WITHOUT_CAMERA
   )
   const modelButtonMaxWidth = createMemo(() => {
+    if (shouldExpandPhoneModelButton()) return "none"
     if (!isPhoneComposer()) return "14rem"
 
     const staticActionCount = composerStaticActionCount()

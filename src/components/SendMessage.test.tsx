@@ -732,6 +732,30 @@ describe("SendMessage", () => {
       })
     })
 
+    it.each([
+      ["iOS", { isIOS: true }],
+      ["Android", { isAndroid: true }],
+    ])(
+      "lets the %s phone model button fill the remaining action-row width",
+      (_, platform) => {
+        Object.assign(mockPlatformInfo, {
+          isMobile: true,
+          isTablet: false,
+          ...platform,
+        })
+        mockCameraHasCamera[1](true)
+
+        renderSendMessage()
+
+        const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
+        const modelSlot = screen.getByTestId("model-button-slot")
+        expect(modelBtn).toHaveClass("justify-start")
+        expect(modelBtn).toHaveClass("w-full")
+        expect(modelSlot).toHaveClass("flex-1")
+        expect(modelSlot).toHaveStyle({ "max-width": "none" })
+      }
+    )
+
     it("shows model loading while preferences load without blocking prompt send", () => {
       mockModelPreferencesIsLoading = true
       mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
