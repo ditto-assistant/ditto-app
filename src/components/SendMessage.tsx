@@ -377,7 +377,7 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage,
   } = useComposeContext()
   const modal = useModal()
-  const openAPIKeysTab = modal.createOpenHandler(ModalId.settings, "api-keys")
+  const openAPIKeysTab = modal.createOpenHandler(ModalId.settings, "general")
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)

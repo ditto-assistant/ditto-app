@@ -43,7 +43,6 @@ export type SettingsSurfaceTab =
   | "general"
   | "apps"
   | "agents"
-  | "api-keys"
   | "models"
   | "memory"
   | "voice"
@@ -60,7 +59,6 @@ const readSettingsTab = (): SettingsSurfaceTab => {
       stored === "general" ||
       stored === "apps" ||
       stored === "agents" ||
-      stored === "api-keys" ||
       stored === "models" ||
       stored === "memory" ||
       stored === "voice" ||

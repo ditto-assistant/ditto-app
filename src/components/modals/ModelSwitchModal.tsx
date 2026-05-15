@@ -107,7 +107,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { createOpenHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
   const { isMobile } = getPlatformInfo()
-  const openSettingsAPIKeys = createOpenHandler(ModalId.settings, "api-keys")
+  const openSettingsAPIKeys = createOpenHandler(ModalId.settings, "general")
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)

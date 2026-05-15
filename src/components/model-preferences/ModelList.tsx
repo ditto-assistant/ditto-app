@@ -63,7 +63,7 @@ export const ModelList = (props: ModelListProps) => {
     return props.models
   })
 
-  const openSettingsAPIKeys = createOpenHandler(ModalId.settings, "api-keys")
+  const openSettingsAPIKeys = createOpenHandler(ModalId.settings, "general")
   const redirectToAPIKeysTab = () => {
     openSettingsAPIKeys()
   }

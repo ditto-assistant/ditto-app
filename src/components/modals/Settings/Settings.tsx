@@ -8,7 +8,6 @@ import { deleteUserAccount } from "@/api/userContent"
 import Modal, { ModalTab } from "@/components/modals/Modal"
 import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
-import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
@@ -155,8 +154,6 @@ function useSettingsContent() {
         return <AppsTabContent />
       case "agents":
         return <AgentIntegrationsTabContent />
-      case "api-keys":
-        return <APIKeysTabContent />
       case "models":
         return <ModelPreferencesModal />
       case "memory":
@@ -269,9 +266,6 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "agents"}>
               {content.tabContent("agents")}
-            </Match>
-            <Match when={settingsSurfaceTab() === "api-keys"}>
-              {content.tabContent("api-keys")}
             </Match>
             <Match when={settingsSurfaceTab() === "models"}>
               {content.tabContent("models")}

@@ -38,11 +38,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <Bot size={16} />,
   },
   {
-    id: "api-keys",
-    label: "API Keys",
-    icon: <KeyRound size={16} />,
-  },
-  {
     id: "models",
     label: "Models",
     icon: <SlidersHorizontal size={16} />,
