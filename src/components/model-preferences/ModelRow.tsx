@@ -21,6 +21,8 @@ interface ModelRowProps {
   isStarred?: boolean
   isPending?: boolean
   userTier: number
+  /** When true, subscription tier gates are ignored (OpenRouter BYOK). */
+  openRouterBYOK?: boolean
   onSelect: () => void
   onToggleStar?: () => void
   onShowDetails: () => void
@@ -28,7 +30,8 @@ interface ModelRowProps {
 }
 
 export const ModelRow: Component<ModelRowProps> = (props) => {
-  const isAccessible = () => props.model.minimumTier <= props.userTier
+  const isAccessible = () =>
+    (props.openRouterBYOK ?? false) || props.model.minimumTier <= props.userTier
   const isLLMModel = () => "costPerMillionInputTokens" in props.model
   const llmModel = () => props.model as LLMModel
   const isOpenRouterModel = () =>

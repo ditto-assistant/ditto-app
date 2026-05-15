@@ -1,8 +1,7 @@
-import { Brain, ImageIcon, Loader2, Zap } from "lucide-solid"
+import { ImageIcon, Loader2 } from "lucide-solid"
 import { Component, createMemo, Show } from "solid-js"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
-import { hasReliableModelStats } from "@/lib/model-metadata"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { Model, Vendor } from "@/types/llm"
 
@@ -19,10 +18,6 @@ export const SelectedModel: Component = () => {
   const modelQuery = useLLMModelDetails(selectedModelId)
 
   const selectedModel = () => modelQuery.data
-  const hasStats = () => {
-    const model = selectedModel()
-    return !!model && hasReliableModelStats(model)
-  }
 
   const provider = () => {
     const model = selectedModel()
@@ -111,22 +106,8 @@ export const SelectedModel: Component = () => {
             </div>
           </div>
 
-          {/* Right: Stats ("Track Info") */}
+          {/* Right: image attachment capability when supported */}
           <div class="w-1/3 min-w-[180px] flex justify-end items-center gap-4 pr-2">
-            <Show when={hasStats()}>
-              <div class="flex flex-col items-end gap-0.5" title="Speed">
-                <Zap class="w-4 h-4 text-muted-foreground" />
-                <span class="text-[10px] text-muted-foreground font-mono">
-                  SPD {model().speedLevel}/10
-                </span>
-              </div>
-              <div class="flex flex-col items-end gap-0.5" title="Intelligence">
-                <Brain class="w-4 h-4 text-muted-foreground" />
-                <span class="text-[10px] text-muted-foreground font-mono">
-                  INT {model().intelligenceLevel}/10
-                </span>
-              </div>
-            </Show>
             <Show when={model().attachableImageCount > 0}>
               <div
                 class="flex flex-col items-end gap-0.5"

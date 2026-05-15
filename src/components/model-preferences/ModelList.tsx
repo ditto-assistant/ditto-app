@@ -11,6 +11,7 @@ import {
 import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
+import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
@@ -40,6 +41,12 @@ export const ModelList = (props: ModelListProps) => {
   >(null)
 
   const user = () => userQuery.data
+  const openRouterKeyQuery = useUserKeyStorage("openrouter")
+  const hasEnabledOpenRouterKey = () =>
+    !!user()?.openRouterKey?.enabled ||
+    (openRouterKeyQuery.data?.keys ?? []).some(
+      (key) => key.provider === "openrouter" && key.configured && key.enabled
+    )
 
   const isLLMGroup = () =>
     props.models.length > 0 && "costPerMillionInputTokens" in props.models[0]
@@ -61,6 +68,8 @@ export const ModelList = (props: ModelListProps) => {
     openSettingsAPIKeys()
   }
   const accessTier = () => effectivePlanTier(user())
+  const flavorTierLimit = () =>
+    hasEnabledOpenRouterKey() ? Number.MAX_SAFE_INTEGER : accessTier()
   const starredModelIdSet = createMemo(
     () => new Set(modelCuration.data?.starredModelIds ?? [])
   )
@@ -149,6 +158,7 @@ export const ModelList = (props: ModelListProps) => {
                           modelPrefs.pendingModel === item.name
                         }
                         userTier={accessTier()}
+                        openRouterBYOK={hasEnabledOpenRouterKey()}
                         onSelect={() => {
                           if (isModelSelected(item)) return
                           selectLLMModel(item as LLMModel)
@@ -174,6 +184,7 @@ export const ModelList = (props: ModelListProps) => {
                       family={family}
                       currentModelName={modelPrefs.preferences?.mainModel}
                       userTier={accessTier()}
+                      openRouterBYOK={hasEnabledOpenRouterKey()}
                       isPending={modelPrefs.isPending}
                       pendingModel={modelPrefs.pendingModel}
                       onSelectModel={(name) => {
@@ -181,16 +192,23 @@ export const ModelList = (props: ModelListProps) => {
                         const model = family.flavors.find(
                           (f) => f.name === name
                         )
-                        if (model && model.minimumTier > accessTier()) {
+                        if (
+                          model &&
+                          !hasEnabledOpenRouterKey() &&
+                          model.minimumTier > accessTier()
+                        ) {
                           redirectToAPIKeysTab()
                           return
                         }
                         if (model) selectLLMModel(model)
                       }}
                       onSelectDefault={() => {
-                        const tier = accessTier()
+                        const tier = flavorTierLimit()
                         const best = getBestFlavor(family, tier)
-                        if (best.minimumTier > tier) {
+                        if (
+                          !hasEnabledOpenRouterKey() &&
+                          best.minimumTier > accessTier()
+                        ) {
                           redirectToAPIKeysTab()
                           return
                         }

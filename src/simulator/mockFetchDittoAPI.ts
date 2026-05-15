@@ -401,9 +401,9 @@ const simulatorOpenRouterModels = [
     zeroDataRetentionSupported: true,
   },
   {
-    id: "openai/gpt-5.5-pro",
-    canonicalSlug: "openai/gpt-5.5-pro",
-    name: "GPT-5.5 Pro",
+    id: "openai/gpt-5.5",
+    canonicalSlug: "openai/gpt-5.5",
+    name: "GPT-5.5",
     description: "High capability OpenRouter simulator model.",
     contextLength: 1050000,
     maxCompletionTokens: 128000,
@@ -837,7 +837,7 @@ const handleSimulatorRequest = (
             metadata: { reason: "Simulator pick" },
           },
           {
-            modelId: "openai/gpt-5.5-pro",
+            modelId: "openai/gpt-5.5",
             rank: 60,
             label: "Deep work",
             metadata: { reason: "Simulator pick" },

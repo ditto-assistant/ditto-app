@@ -15,6 +15,8 @@ interface FamilyCardProps {
   family: ModelFamily
   currentModelName: string | undefined
   userTier: number
+  /** When true, subscription tier gates are ignored (OpenRouter BYOK). */
+  openRouterBYOK?: boolean
   isPending: boolean
   pendingModel: string | undefined
   onSelectModel: (name: string) => void
@@ -45,6 +47,7 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
   const hasFlavors = () => props.family.flavors.length > 1
 
   const isFamilyAccessible = () =>
+    (props.openRouterBYOK ?? false) ||
     props.family.flavors.some((f) => f.minimumTier <= props.userTier)
 
   const isPendingInFamily = () =>
@@ -204,7 +207,9 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
                 const isSelected = () => flavor.name === props.currentModelName
                 const isPending = () =>
                   props.isPending && props.pendingModel === flavor.name
-                const accessible = () => flavor.minimumTier <= props.userTier
+                const accessible = () =>
+                  (props.openRouterBYOK ?? false) ||
+                  flavor.minimumTier <= props.userTier
 
                 return (
                   <button

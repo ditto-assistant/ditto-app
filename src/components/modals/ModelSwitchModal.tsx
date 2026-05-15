@@ -72,7 +72,7 @@ const DEFAULT_DITTO_PICK_IDS = [
   "kimi-k2.6",
   "grok-4.3",
   "openai/gpt-5.4",
-  "openai/gpt-5.5-pro",
+  "openai/gpt-5.5",
 ]
 
 interface ModelSwitchModalProps {
@@ -123,9 +123,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     )
   const accessTier = () => effectivePlanTier(userQuery.data)
   const currentModelName = () => modelPrefs.preferences?.mainModel
+  // BYOK routes via OpenRouter using COALESCE(service.openrouter_name, service.name)
+  // (see GetUserForPromptV2); tier gates should not block the catalog when a key is set.
   const isModelAccessible = (model: LLMModel) =>
-    model.minimumTier <= accessTier() ||
-    (hasEnabledOpenRouterKey() && !!model.openrouterName)
+    hasEnabledOpenRouterKey() || model.minimumTier <= accessTier()
 
   const modelById = createMemo(() => {
     const byId = new Map<string, LLMModel>()
@@ -169,8 +170,29 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
     const favorites = modelsForIds(starredModelIds(), modelById())
     const dittoPicks = modelsForIds(dittoPickModelIds(), modelById())
+    const main = currentModelName()
+    const mainModel = main ? modelById().get(main) : undefined
+    const listsCoverCurrent =
+      !mainModel ||
+      modelListedInStarOrPickLists(
+        mainModel,
+        starredModelIds(),
+        dittoPickModelIds()
+      )
+    const inUseModels =
+      mainModel && !listsCoverCurrent
+        ? modelsForIds([mainModel.name], modelById())
+        : []
 
     return [
+      ...(inUseModels.length > 0
+        ? [
+            {
+              title: "In use",
+              families: sortedFamiliesForModels(inUseModels),
+            },
+          ]
+        : []),
       {
         title: "Favorites",
         families: sortedFamiliesForModels(favorites),
@@ -471,6 +493,21 @@ function modelsForIds(modelIds: string[], modelById: Map<string, LLMModel>) {
   }
 
   return models
+}
+
+function modelListedInStarOrPickLists(
+  model: LLMModel,
+  starredIds: string[],
+  pickIds: string[]
+) {
+  const ids = new Set([model.name, model.openrouterName].filter(Boolean))
+  for (const id of starredIds) {
+    if (ids.has(id)) return true
+  }
+  for (const id of pickIds) {
+    if (ids.has(id)) return true
+  }
+  return false
 }
 
 function sortedFamiliesForModels(models: LLMModel[]) {
