@@ -209,6 +209,37 @@
   }
 }
 
+@media (orientation: landscape) and (max-height: 560px) {
+  .new-chat-hero {
+    padding-top: max(1.5rem, env(safe-area-inset-top));
+    padding-bottom: 0;
+  }
+
+  .new-chat-hero > div {
+    max-width: 46rem;
+  }
+
+  .new-chat-hero img {
+    height: 3.25rem;
+    width: 3.25rem;
+  }
+
+  .new-chat-hero h1 {
+    font-size: 1.5rem;
+    line-height: 1.15;
+  }
+
+  .home-compose-floating {
+    top: min(46vh, calc(100% - 176px));
+    width: min(calc(100% - 96px), 50rem);
+  }
+
+  .home-compose-shell textarea {
+    min-height: 64px;
+    padding: 12px 14px;
+  }
+}
+
 .main-surface-shell {
   display: flex;
   min-height: 0;
@@ -358,7 +389,7 @@
   z-index: 3;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px), (orientation: landscape) and (max-height: 560px) {
   .main-surface-shell[data-main-surface="files"] {
     background: var(--background);
   }

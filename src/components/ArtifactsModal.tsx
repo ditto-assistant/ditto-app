@@ -1357,10 +1357,11 @@ export const ArtifactsWorkspace: Component<{
   const [selectedPathSuggestionIndex, setSelectedPathSuggestionIndex] =
     createSignal(0)
   const [editorFocusToken, setEditorFocusToken] = createSignal(0)
+  const artifactWideViewportQuery = "(min-width: 768px) and (min-height: 560px)"
   const [isWideViewport, setIsWideViewport] = createSignal(
     typeof window === "undefined"
       ? true
-      : window.matchMedia("(min-width: 768px)").matches
+      : window.matchMedia(artifactWideViewportQuery).matches
   )
   const [expandedFolders, setExpandedFolders] = createSignal<
     Record<string, boolean>
@@ -1887,7 +1888,7 @@ export const ArtifactsWorkspace: Component<{
 
   createEffect(() => {
     if (typeof window === "undefined") return
-    const mediaQuery = window.matchMedia("(min-width: 768px)")
+    const mediaQuery = window.matchMedia(artifactWideViewportQuery)
     const handleChange = () => setIsWideViewport(mediaQuery.matches)
     handleChange()
     mediaQuery.addEventListener("change", handleChange)
