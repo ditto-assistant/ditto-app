@@ -9,10 +9,12 @@ import {
   Clock,
   Eye,
   GitBranch,
+  LayoutList,
   Lightbulb,
   Link2,
   MessageSquare,
   Minus,
+  Network,
   Repeat,
   Sparkles,
   Target,
@@ -33,6 +35,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { MindMapView } from "./MindMapView"
 
 interface SeedMemory {
   pairID: string
@@ -463,6 +466,7 @@ const intentMeta: Record<string, { label: string; icon: LucideIcon }> = {
 export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   const { viewMemory, isLoading } = useMemoryViewer()
   const [isExpanded, setIsExpanded] = createSignal(false) // Default to collapsed
+  const [viewMode, setViewMode] = createSignal<"list" | "map">("list")
   const [expandedNodes, setExpandedNodes] = createStore<
     Record<string, boolean>
   >({})
@@ -583,6 +587,36 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                   </span>
                 </Show>
               </div>
+              <Show when={isExpanded()}>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setViewMode((v) => (v === "list" ? "map" : "list"))
+                  }}
+                  class="p-1 rounded hover:bg-purple-200/50 dark:hover:bg-purple-800/30 transition-colors"
+                  aria-label={
+                    viewMode() === "list"
+                      ? "Switch to mind map"
+                      : "Switch to list"
+                  }
+                  title={viewMode() === "list" ? "Mind map view" : "List view"}
+                >
+                  <Show
+                    when={viewMode() === "list"}
+                    fallback={
+                      <LayoutList
+                        size={14}
+                        class="text-purple-600 dark:text-purple-400"
+                      />
+                    }
+                  >
+                    <Network
+                      size={14}
+                      class="text-purple-600 dark:text-purple-400"
+                    />
+                  </Show>
+                </button>
+              </Show>
               <Show
                 when={isExpanded()}
                 fallback={
@@ -642,24 +676,29 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                 </div>
               )}
             </Show>
-            <div class="space-y-1">
-              <For each={memoryTree().roots}>
-                {(root) => (
-                  <MemoryNode
-                    pairID={root.pairID}
-                    depth={0}
-                    memoryMap={memoryMapAccessor}
-                    expandedNodes={expandedNodes}
-                    isLoading={isLoading}
-                    onToggleExpansion={toggleNodeExpansion}
-                    onViewMemory={viewMemory}
-                    showScores={hasScores()}
-                    isV2={isV2()}
-                    retrieval={props.retrieval}
-                  />
-                )}
-              </For>
-            </div>
+            <Show
+              when={viewMode() === "list"}
+              fallback={<MindMapView memories={props.memories} />}
+            >
+              <div class="space-y-1">
+                <For each={memoryTree().roots}>
+                  {(root) => (
+                    <MemoryNode
+                      pairID={root.pairID}
+                      depth={0}
+                      memoryMap={memoryMapAccessor}
+                      expandedNodes={expandedNodes}
+                      isLoading={isLoading}
+                      onToggleExpansion={toggleNodeExpansion}
+                      onViewMemory={viewMemory}
+                      showScores={hasScores()}
+                      isV2={isV2()}
+                      retrieval={props.retrieval}
+                    />
+                  )}
+                </For>
+              </div>
+            </Show>
           </CollapsibleContent>
         </div>
       </Collapsible>
