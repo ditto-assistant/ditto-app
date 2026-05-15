@@ -3,7 +3,11 @@
  * Bypasses Firebase auth entirely — no TDZ issues.
  */
 
-import { SIMULATOR_TOKEN, SIMULATOR_USER_ID } from "./simulatorConfig"
+import {
+  SIMULATOR_EMAIL,
+  SIMULATOR_TOKEN,
+  SIMULATOR_USER_ID,
+} from "./simulatorConfig"
 import {
   createSimulatorSession,
   deleteSimulatorSession,
@@ -19,7 +23,7 @@ const BASE_URL =
 export function waitForAuthReady(): Promise<any> {
   return Promise.resolve({
     uid: SIMULATOR_USER_ID,
-    email: "alex.demo@university.edu",
+    email: SIMULATOR_EMAIL,
     getIdToken: async () => SIMULATOR_TOKEN,
   })
 }
@@ -37,7 +41,7 @@ export async function fetchWithDittoHeaders(
   headers.set("X-App-Version", "simulator-0.1.0")
   headers.set("X-Platform", "web")
   headers.set("Authorization", `Bearer ${SIMULATOR_TOKEN}`)
-  headers.set("X-Email", "alex.demo@university.edu")
+  headers.set("X-Email", SIMULATOR_EMAIL)
 
   let url: string
   if (typeof urlOrFn === "function") {

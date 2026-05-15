@@ -14,7 +14,7 @@ export type { Memory } from "@/types/memory"
 
 const ToolCallDataSchema = z
   .object({
-    id: z.string().optional().default(""),
+    id: z.coerce.string().optional().default(""),
     name: z.string().optional().default(""),
     args: z.string().optional().default(""),
     rawArguments: z.string().optional(),
@@ -23,7 +23,7 @@ const ToolCallDataSchema = z
 
 const ToolCallResponseSchema = z
   .object({
-    id: z.string().optional().default(""),
+    id: z.coerce.string().optional().default(""),
     output: z.string().optional().default(""),
   })
   .passthrough()
@@ -40,7 +40,7 @@ export const ContentV2Schema: z.ZodType<ContentV2> = z
     toolCall: ToolCallDataSchema.optional(),
     toolCallResponse: ToolCallResponseSchema.optional(),
     annotations: z.unknown().optional(),
-    id: z.string().optional(),
+    id: z.coerce.string().optional(),
     originalFilename: z.string().optional(),
     alt: z.string().optional(),
     isStreaming: z.boolean().optional(),
@@ -73,6 +73,10 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         recencyScore: z.number().optional(),
         frequencyScore: z.number().optional(),
         compositeScore: z.number().optional(),
+        recencyExp: z.number().optional(),
+        subjectSemMatch: z.number().optional(),
+        sessionContinuity: z.number().optional(),
+        neighborDensity: z.number().optional(),
       })
     )
     .optional(),
@@ -82,6 +86,15 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       w2Recency: z.number(),
       w3Frequency: z.number(),
       predictedIntent: z.string(),
+      v2Cosine: z.number().optional(),
+      v2RecencyLinear: z.number().optional(),
+      v2RecencyExp: z.number().optional(),
+      v2SubjectFrequency: z.number().optional(),
+      v2SubjectSemMatch: z.number().optional(),
+      v2SessionContinuity: z.number().optional(),
+      v2NeighborDensity: z.number().optional(),
+      v2Scale: z.number().optional(),
+      variant: z.string().optional(),
     })
     .optional(),
   feedbackType: z.enum(["like", "dislike"]).optional(),

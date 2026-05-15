@@ -5,6 +5,7 @@ import {
   createSignal,
   type JSX,
   onCleanup,
+  onMount,
   useContext,
 } from "solid-js"
 import { toast } from "sonner-solid"
@@ -124,6 +125,33 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Polling timer for summary generation detection
   let summaryPollTimer: ReturnType<typeof setInterval> | null = null
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
+
+  onMount(() => {
+    if (!import.meta.env.VITE_SIMULATOR) return
+    if (typeof window === "undefined") return
+    const params = new URL(window.location.href).searchParams
+    if (params.get("snapshot") !== "live-mode") return
+
+    setIsActive(true)
+    setState("listening")
+    setTranscripts([
+      {
+        role: "user",
+        text: "Turn the Drive access plan into a board update.",
+        timestamp: Date.now() - 6_000,
+      },
+      {
+        role: "assistant",
+        text: "I found the CASA notes, launch checklist, and investor memo.",
+        timestamp: Date.now() - 3_000,
+      },
+    ])
+    setActiveToolCall({
+      id: "snapshot-tool-call",
+      name: "search_memories",
+      args: { query: "Drive access CASA launch checklist investor memo" },
+    })
+  })
 
   const SILENCE_TIMEOUT_MS = 8_000 // 8s with no audio after tool = likely stuck
   const SPEAKING_GAP_MS = 300 // 300ms gap in audio chunks = done speaking

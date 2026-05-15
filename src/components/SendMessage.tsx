@@ -1247,6 +1247,10 @@ export default function SendMessage(props: SendMessageProps) {
   const handleDragLeave = (event: DragEvent) => {
     event.preventDefault()
     event.stopPropagation()
+    const nextTarget = event.relatedTarget
+    if (nextTarget instanceof Node && event.currentTarget instanceof Node) {
+      if (event.currentTarget.contains(nextTarget)) return
+    }
     setIsDragOver(false)
   }
 
@@ -1439,10 +1443,14 @@ export default function SendMessage(props: SendMessageProps) {
 
   return (
     <div
-      class="w-full z-200 border-t border-border"
+      class="relative w-full z-200 border-t border-border"
       style={{
         background: "var(--footer-background)",
       }}
+      onPaste={handlePaste}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
     >
       {/* Inner wrapper with safe area padding - gradient extends behind this */}
       <div
@@ -1458,13 +1466,15 @@ export default function SendMessage(props: SendMessageProps) {
           <AudioControlsOverlay />
         </Show>
 
-        <div
-          class="px-3 py-2 relative w-full"
-          onPaste={handlePaste}
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-        >
+        <div class="px-3 py-2 relative w-full">
+          <Show when={isDragOver()}>
+            <div class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10">
+              <div class="flex flex-col items-center gap-2 text-primary">
+                <Paperclip class="h-8 w-8" />
+                <span class="text-sm font-medium">Drop files to upload</span>
+              </div>
+            </div>
+          </Show>
           <Show
             when={!showSalesPitch()}
             fallback={
@@ -1556,17 +1566,6 @@ export default function SendMessage(props: SendMessageProps) {
                     cursor: isUploading() ? "not-allowed" : "text",
                   }}
                 />
-                {/* Drag and drop overlay */}
-                <Show when={isDragOver()}>
-                  <div class="absolute inset-0 rounded-lg border-2 border-dashed border-primary bg-primary/10 flex items-center justify-center pointer-events-none z-10">
-                    <div class="flex flex-col items-center gap-2 text-primary">
-                      <Paperclip class="h-8 w-8" />
-                      <span class="text-sm font-medium">
-                        Drop files to upload
-                      </span>
-                    </div>
-                  </div>
-                </Show>
               </div>
 
               <Show

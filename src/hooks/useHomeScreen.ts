@@ -1,4 +1,4 @@
-import { createMemo, createSignal } from "solid-js"
+import { createSignal } from "solid-js"
 
 export type MainSurface = "new-chat" | "chat" | "files" | "settings" | "subject"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
@@ -6,7 +6,7 @@ type SettingsReturnSurface = Exclude<MainSurface, "settings">
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
-const isHomeVisible = createMemo(() => mainSurface() === "new-chat")
+const isHomeVisible = () => mainSurface() === "new-chat"
 
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")

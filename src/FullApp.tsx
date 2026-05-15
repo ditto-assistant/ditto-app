@@ -5,7 +5,15 @@ import {
   Settings as SettingsIcon,
   UserCheck,
 } from "lucide-solid"
-import { Component, createEffect, JSX, lazy, Show, Suspense } from "solid-js"
+import {
+  Component,
+  createEffect,
+  JSX,
+  lazy,
+  onMount,
+  Show,
+  Suspense,
+} from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
@@ -32,13 +40,14 @@ import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
-import { ThreadProvider } from "@/hooks/useThreads"
+import { ThreadProvider, useThreads } from "@/hooks/useThreads"
 import { NewThreadModal } from "@/components/threads/NewThreadModal"
 import { track } from "@/lib/analytics"
 import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
+import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
 
 const Login = lazy(() => import("@/components/Login"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
@@ -226,6 +235,7 @@ const FullApp = () => (
                 <MemoryNodeViewerProvider>
                   <ModalProvider registry={modalRegistry}>
                     <BookmarkProvider>
+                      <SimulatorSnapshotController />
                       <MemoryLinkHandler />
                       <ComposeModal />
                       <Router>
@@ -340,3 +350,13 @@ const FullApp = () => (
 )
 
 export default FullApp
+
+function SimulatorSnapshotController() {
+  const threads = useThreads()
+
+  onMount(() => {
+    installSimulatorSnapshotController(threads)
+  })
+
+  return null
+}

@@ -1,14 +1,15 @@
 {
   "meta": {
-    "id": "college-student",
-    "name": "College Student",
-    "description": "A computer science student using Ditto to organize their studies, projects, and personal interests."
+    "id": "operator-workspace",
+    "name": "Operator Workspace",
+    "description": "A founder/operator using Ditto as an agentic operating system across files, projects, live sessions, and connected tools."
   },
   "user": {
     "balance": 250000,
-    "email": "alex.demo@university.edu",
-    "firstName": "Alex",
-    "lastName": "Chen",
+    "email": "maya@northstarlabs.ai",
+    "firstName": "Maya",
+    "lastName": "Rivera",
+    "username": "mayarivera",
     "subscriptionStatus": "active",
     "cancelAtPeriodEnd": false,
     "planTier": 1,
@@ -19,7 +20,7 @@
         "imageModel": "dall-e-3",
         "imageModelSize": "1024x1024"
       },
-      "theme": "dark",
+      "theme": "light",
       "tools": {
         "imageGeneration": true,
         "googleSearch": true,
@@ -35,334 +36,336 @@
   "topMemorySubjects": {
     "memories": [
       {
-        "id": "pair-ml-project",
+        "id": "pair-drive-rollout",
         "score": 0.95,
         "timestamp": "2026-03-20T14:30:00Z",
         "depth": 0,
         "input": [
           {
             "type": "text",
-            "content": "I need help structuring my machine learning final project. I want to build a recommendation system for music playlists using collaborative filtering."
+            "content": "Turn the Drive access notes, CASA requirements, and founder update into a launch-ready rollout memo."
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Great choice for a final project! Here's a structured approach for your music playlist recommendation system:\n\n**1. Data Collection & Preprocessing**\n- Use the Million Song Dataset or Spotify's API for user listening history\n- Create a user-item interaction matrix\n- Handle cold start problems with content-based fallbacks\n\n**2. Model Architecture**\n- Start with matrix factorization (SVD) as baseline\n- Implement neural collaborative filtering for comparison\n- Consider hybrid approach combining collaborative + content features\n\n**3. Evaluation**\n- Use NDCG@K and MAP for ranking quality\n- A/B test against random and popularity baselines\n- Cross-validation with temporal splits\n\nShall I help you set up the project structure and data pipeline first?"
+            "content": "I pulled from the CASA notes, launch checklist, and investor memo. Recommendation: keep the default connection on selected-file access, then reserve restricted full Drive access for vetted workspaces that need cross-folder recall.\n\n**Launch order**\n- Start with selected-file workflows for design partners\n- Add admin-visible scope copy before OAuth\n- Keep deletion and retention language beside the connector setup\n- Publish the investor note after the first three partner imports are complete"
           }
         ]
       },
       {
-        "id": "pair-study-schedule",
+        "id": "pair-launch-partners",
         "score": 0.88,
         "timestamp": "2026-03-18T09:15:00Z",
         "depth": 0,
         "input": [
           {
             "type": "text",
-            "content": "Help me create a study schedule for finals. I have exams in Machine Learning, Distributed Systems, and Algorithms. Finals start April 10th."
+            "content": "What changed since the last launch partner call, and what should the research agent read before tomorrow?"
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Here's a 3-week study plan leading up to April 10th:\n\n**Week 1 (March 20-26): Foundation Review**\n- Mon/Wed/Fri: Machine Learning - review lecture notes, key algorithms\n- Tue/Thu: Distributed Systems - consensus protocols, replication\n- Weekends: Algorithms - review problem sets 1-5\n\n**Week 2 (March 27 - April 2): Deep Dive**\n- Focus on weak areas identified in week 1\n- Do practice problems for each subject daily\n- ML: Implement key algorithms from scratch\n- DS: Draw system diagrams for major architectures\n\n**Week 3 (April 3-9): Practice Exams**\n- Take full practice exams under timed conditions\n- Review mistakes same day\n- Light review only on April 9th\n\nBased on what you've told me about your ML project work, you're strongest in ML. I'd suggest spending more time on Distributed Systems where you mentioned struggling with Paxos."
+            "content": "The main change is security review timing: two partners want a plain-English explanation of restricted scopes before they connect shared Drives.\n\nHave the Research agent read:\n\n- `drive-access-rollout.md`\n- `partner-objections.csv`\n- `casa-security-notes.pdf`\n\nI also found unresolved questions around folder-level consent, audit trails, and workspace offboarding."
           }
         ]
       },
       {
-        "id": "pair-cooking-ramen",
+        "id": "pair-live-board-update",
         "score": 0.82,
         "timestamp": "2026-03-15T19:45:00Z",
         "depth": 0,
         "input": [
           {
             "type": "text",
-            "content": "What was that ramen recipe we talked about last week? The one with the miso broth?"
+            "content": "Start a live mode session and help me talk through the board update."
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Here's the miso ramen recipe we discussed! You mentioned wanting to make it for your roommates:\n\n**Miso Ramen (4 servings)**\n\n*Broth:*\n- 6 cups chicken stock\n- 3 tbsp white miso paste\n- 1 tbsp soy sauce\n- 1 tsp sesame oil\n- 2 cloves garlic, minced\n- 1 inch ginger, grated\n\n*Toppings:*\n- Soft-boiled eggs (6.5 min)\n- Chashu pork (or tofu for your roommate who's vegetarian)\n- Corn, green onions, nori\n- Chili oil to taste\n\n*Steps:*\n1. Sauté garlic and ginger, add stock\n2. Whisk in miso paste (don't boil after adding)\n3. Cook noodles separately\n4. Assemble bowls and top\n\nYou said you wanted to try adding kimchi next time - that's a great idea, it adds a nice fermented depth to the miso base."
+            "content": "Live mode is ready. I have the investor one-pager, Drive rollout memo, and partner checklist in context, so we can turn the rollout decision into a concise board update. After the session, I can save the summary back to this workspace and create follow-up tasks."
           }
         ]
       },
       {
-        "id": "pair-guitar-practice",
+        "id": "pair-backend-capacity",
         "score": 0.75,
         "timestamp": "2026-03-12T21:00:00Z",
         "depth": 0,
         "input": [
           {
             "type": "text",
-            "content": "I've been learning guitar for 3 months now. I can play basic chords but my transitions are still slow. Any tips?"
+            "content": "Summarize the backend capacity notes before we invite the next batch of design partners."
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Three months in and playing chords is great progress! Here are some targeted exercises for faster transitions:\n\n**The 1-Minute Change Drill**\nSet a timer and switch between two chords as many times as you can in 60 seconds. Track your count daily. Focus on these pairs:\n- G → C (you use these in most songs you're learning)\n- Am → F (the F barre chord you mentioned struggling with)\n- D → A\n\n**Anchor Finger Technique**\nWhen switching chords, identify fingers that stay in the same position or move minimally. For example, G to C: your ring finger stays on the 3rd fret.\n\n**Slow Practice with Metronome**\nStart at 60 BPM, one strum per beat. Only speed up when transitions are clean at current tempo.\n\nSince you mentioned you're learning \"Wonderwall\" and \"Good Riddance\" - both are perfect for practicing these exact transitions. Try playing them at half speed first."
+            "content": "Capacity looks ready for a staged rollout. The healthcheck notes show the API and agent pipeline are stable under the current preview load, but we should keep partner onboarding in small batches until the passive capacity probes are visible in the dashboard.\n\nOpen follow-ups: document expected import latency, alert on failed connector syncs, and add a daily review slot for partner workspaces."
           }
         ]
       },
       {
-        "id": "pair-internship",
+        "id": "pair-artifact-publishing",
         "score": 0.7,
         "timestamp": "2026-03-10T11:30:00Z",
         "depth": 0,
         "input": [
           {
             "type": "text",
-            "content": "I got an interview at Stripe for a summer internship! It's in two weeks. What should I focus on?"
+            "content": "Make the launch memo something I can share publicly without exposing private workspace details."
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Congratulations on the Stripe interview! Based on what I know about your background, here's a focused prep plan:\n\n**Technical Prep (Stripe focuses on practical coding)**\n- System design: payment processing flows, idempotency, distributed transactions\n- Coding: medium-hard LeetCode, focus on strings, hashmaps, and graph problems\n- API design: RESTful principles, error handling, pagination\n\n**Stripe-Specific Prep**\n- Read their engineering blog (especially on API design philosophy)\n- Understand their product: Payments, Connect, Billing, Terminal\n- Be ready to discuss webhook reliability and retry mechanisms\n\n**Your Strengths to Highlight**\n- Your distributed systems coursework (directly relevant)\n- The ML recommendation project shows end-to-end thinking\n- Your hackathon project with the payment splitting app\n\n**Mock Interview Schedule**\n- Days 1-7: 2 LeetCode problems daily + 1 system design\n- Days 8-12: Mock interviews with your study group\n- Days 13-14: Light review, rest, and prepare questions for interviewer\n\nYou've got a strong foundation. The key is staying calm and thinking out loud during the interview."
+            "content": "I converted the internal memo into a public artifact with private partner names removed, replaced sensitive timeline details with rollout phases, and kept the useful learnings: selected-file access first, restricted scopes only when justified, and clear deletion language beside connector setup."
           }
         ]
       }
     ],
     "details": {
-      "pair-ml-project": {
+      "pair-drive-rollout": {
         "id": "pg-1",
-        "firestorePairId": "pair-ml-project",
-        "title": "ML Final Project - Music Recommendation System",
-        "description": "Structuring a collaborative filtering recommendation system for music playlists",
+        "firestorePairId": "pair-drive-rollout",
+        "title": "Drive Access Rollout Memo",
+        "description": "Decision memo for selected-file access, restricted scopes, CASA review, and partner rollout copy",
         "timestamp": "2026-03-20T14:30:00Z",
         "subjects": [
           {
-            "id": "subj-ml",
-            "subjectText": "Machine Learning",
+            "id": "subj-drive-access",
+            "subjectText": "Drive Access",
             "pairCount": 12,
             "isKeySubject": true
           },
           {
-            "id": "subj-school",
-            "subjectText": "School Projects",
+            "id": "subj-compliance",
+            "subjectText": "Compliance",
             "pairCount": 8,
             "isKeySubject": true
           }
         ]
       },
-      "pair-study-schedule": {
+      "pair-launch-partners": {
         "id": "pg-2",
-        "firestorePairId": "pair-study-schedule",
-        "title": "Finals Study Schedule",
-        "description": "3-week study plan for ML, Distributed Systems, and Algorithms exams",
+        "firestorePairId": "pair-launch-partners",
+        "title": "Launch Partner Checklist",
+        "description": "Partner onboarding plan, open security questions, and workspace-readiness notes",
         "timestamp": "2026-03-18T09:15:00Z",
         "subjects": [
           {
-            "id": "subj-school",
-            "subjectText": "School Projects",
-            "pairCount": 8,
+            "id": "subj-launch",
+            "subjectText": "Launch",
+            "pairCount": 9,
             "isKeySubject": true
           },
           {
-            "id": "subj-study",
-            "subjectText": "Study Habits",
-            "pairCount": 5,
-            "isKeySubject": false
-          }
-        ]
-      },
-      "pair-cooking-ramen": {
-        "id": "pg-3",
-        "firestorePairId": "pair-cooking-ramen",
-        "title": "Miso Ramen Recipe",
-        "description": "Detailed miso ramen recipe for roommate dinner",
-        "timestamp": "2026-03-15T19:45:00Z",
-        "subjects": [
-          {
-            "id": "subj-cooking",
-            "subjectText": "Cooking & Recipes",
+            "id": "subj-operations",
+            "subjectText": "Operations",
             "pairCount": 6,
             "isKeySubject": true
           }
         ]
       },
-      "pair-guitar-practice": {
-        "id": "pg-4",
-        "firestorePairId": "pair-guitar-practice",
-        "title": "Guitar Practice Tips",
-        "description": "Chord transition exercises for beginner guitar",
-        "timestamp": "2026-03-12T21:00:00Z",
+      "pair-live-board-update": {
+        "id": "pg-3",
+        "firestorePairId": "pair-live-board-update",
+        "title": "Board Update Draft",
+        "description": "Live-mode outline for board-facing Drive access rollout language",
+        "timestamp": "2026-03-15T19:45:00Z",
         "subjects": [
           {
-            "id": "subj-guitar",
-            "subjectText": "Guitar & Music",
-            "pairCount": 4,
+            "id": "subj-fundraising",
+            "subjectText": "Fundraising",
+            "pairCount": 7,
             "isKeySubject": true
           }
         ]
       },
-      "pair-internship": {
+      "pair-backend-capacity": {
+        "id": "pg-4",
+        "firestorePairId": "pair-backend-capacity",
+        "title": "Backend Capacity Notes",
+        "description": "Healthcheck and staged-onboarding notes for the next launch partner batch",
+        "timestamp": "2026-03-12T21:00:00Z",
+        "subjects": [
+          {
+            "id": "subj-infrastructure",
+            "subjectText": "Infrastructure",
+            "pairCount": 5,
+            "isKeySubject": true
+          }
+        ]
+      },
+      "pair-artifact-publishing": {
         "id": "pg-5",
-        "firestorePairId": "pair-internship",
-        "title": "Stripe Internship Prep",
-        "description": "Interview preparation plan for Stripe summer internship",
+        "firestorePairId": "pair-artifact-publishing",
+        "title": "Public Artifact Draft",
+        "description": "Public-facing writeup derived from internal rollout learnings",
         "timestamp": "2026-03-10T11:30:00Z",
         "subjects": [
           {
-            "id": "subj-career",
-            "subjectText": "Career & Internships",
-            "pairCount": 7,
+            "id": "subj-artifacts",
+            "subjectText": "Artifacts",
+            "pairCount": 4,
             "isKeySubject": true
-          },
-          {
-            "id": "subj-interviews",
-            "subjectText": "Technical Interviews",
-            "pairCount": 5,
-            "isKeySubject": false
           }
         ]
       }
     },
     "subjects": [
       {
-        "id": "subj-ml",
-        "title": "Machine Learning",
+        "id": "subj-drive-access",
+        "title": "Drive Access",
         "pairCount": 12,
-        "description": "ML coursework, projects, and algorithms"
+        "description": "Google Drive connector decisions, scopes, and workspace access patterns"
       },
       {
-        "id": "subj-school",
-        "title": "School Projects",
+        "id": "subj-launch",
+        "title": "Launch",
+        "pairCount": 9,
+        "description": "Design partner onboarding and launch sequencing"
+      },
+      {
+        "id": "subj-compliance",
+        "title": "Compliance",
         "pairCount": 8,
-        "description": "Academic assignments and course projects"
+        "description": "CASA review, restricted scopes, retention, and user trust"
       },
       {
-        "id": "subj-career",
-        "title": "Career & Internships",
+        "id": "subj-fundraising",
+        "title": "Fundraising",
         "pairCount": 7,
-        "description": "Job search, interview prep, career planning"
+        "description": "Investor updates, board language, and operating narrative"
       },
       {
-        "id": "subj-cooking",
-        "title": "Cooking & Recipes",
+        "id": "subj-operations",
+        "title": "Operations",
         "pairCount": 6,
-        "description": "Recipes and cooking experiments"
+        "description": "Founder operating rhythms, checklists, and partner follow-up"
       },
       {
-        "id": "subj-study",
-        "title": "Study Habits",
+        "id": "subj-infrastructure",
+        "title": "Infrastructure",
         "pairCount": 5,
-        "description": "Study schedules and learning strategies"
+        "description": "Backend capacity, healthchecks, and production readiness"
       },
       {
-        "id": "subj-interviews",
-        "title": "Technical Interviews",
-        "pairCount": 5,
-        "description": "Coding interviews and system design prep"
-      },
-      {
-        "id": "subj-guitar",
-        "title": "Guitar & Music",
+        "id": "subj-artifacts",
+        "title": "Artifacts",
         "pairCount": 4,
-        "description": "Learning guitar, music theory, songs"
+        "description": "Published memory artifacts and shareable operating docs"
       }
     ],
-    "externalMemories": []
+    "externalMemories": [
+      {
+        "id": "ext-drive-rollout",
+        "source": "Google Drive",
+        "sourceContext": "Founder Ops workspace",
+        "title": "Drive rollout source notes",
+        "content": "Selected-file access should stay the default. Restricted full Drive access needs CASA-ready copy, deletion language, and an admin-visible rollout plan."
+      }
+    ]
   },
   "memories": {
-    "pair-ml-project": [
+    "pair-drive-rollout": [
       {
-        "id": "pair-ml-project",
+        "id": "pair-drive-rollout",
         "score": 0.95,
         "timestamp": "2026-03-20T14:30:00Z",
         "depth": 0,
         "input": [
           {
             "type": "text",
-            "content": "I need help structuring my machine learning final project. I want to build a recommendation system for music playlists using collaborative filtering."
+            "content": "I need a Drive access rollout memo that balances product value with restricted-scope risk."
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Great choice for a final project! Here's a structured approach for your music playlist recommendation system:\n\n**1. Data Collection & Preprocessing**\n- Use the Million Song Dataset or Spotify's API for user listening history\n- Create a user-item interaction matrix\n- Handle cold start problems with content-based fallbacks\n\n**2. Model Architecture**\n- Start with matrix factorization (SVD) as baseline\n- Implement neural collaborative filtering for comparison\n- Consider hybrid approach combining collaborative + content features\n\n**3. Evaluation**\n- Use NDCG@K and MAP for ranking quality\n- A/B test against random and popularity baselines\n- Cross-validation with temporal splits\n\nShall I help you set up the project structure and data pipeline first?"
+            "content": "Recommended path: selected-file access by default, restricted full Drive access only for opted-in workspaces that need cross-folder recall. Add clear consent copy, deletion language, and admin review before launch."
           }
         ]
       }
     ],
-    "pair-study-schedule": [
+    "pair-launch-partners": [
       {
-        "id": "pair-study-schedule",
+        "id": "pair-launch-partners",
         "score": 0.88,
         "timestamp": "2026-03-18T09:15:00Z",
         "depth": 0,
         "input": [
           {
             "type": "text",
-            "content": "Help me create a study schedule for finals. I have exams in Machine Learning, Distributed Systems, and Algorithms. Finals start April 10th."
+            "content": "Help me organize the launch partner checklist before the next onboarding batch."
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Here's a 3-week study plan leading up to April 10th..."
+            "content": "Sequence the next batch by workspace size, confirm Drive consent language with each admin, and keep the first import review manual until connector alerts are in place."
           }
         ]
       }
     ],
-    "pair-cooking-ramen": [
+    "pair-live-board-update": [
       {
-        "id": "pair-cooking-ramen",
+        "id": "pair-live-board-update",
         "score": 0.82,
         "timestamp": "2026-03-15T19:45:00Z",
         "depth": 0,
         "input": [
           {
             "type": "text",
-            "content": "What was that ramen recipe we talked about last week? The one with the miso broth?"
+            "content": "Turn the Drive access decision into a board update."
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Here's the miso ramen recipe we discussed! You mentioned wanting to make it for your roommates..."
+            "content": "Frame the rollout as a trust-preserving expansion: selected-file access launches first, restricted scopes remain gated, and partner evidence determines the broader connector path."
           }
         ]
       }
     ],
-    "pair-guitar-practice": [
+    "pair-backend-capacity": [
       {
-        "id": "pair-guitar-practice",
+        "id": "pair-backend-capacity",
         "score": 0.75,
         "timestamp": "2026-03-12T21:00:00Z",
         "depth": 0,
         "input": [
           {
             "type": "text",
-            "content": "I've been learning guitar for 3 months now. I can play basic chords but my transitions are still slow. Any tips?"
+            "content": "Do we have enough backend capacity for the next partner batch?"
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Three months in and playing chords is great progress! Here are some targeted exercises for faster transitions..."
+            "content": "Yes for a staged rollout. Keep batches small until connector failure alerts and passive capacity probes are visible in the dashboard."
           }
         ]
       }
     ],
-    "pair-internship": [
+    "pair-artifact-publishing": [
       {
-        "id": "pair-internship",
+        "id": "pair-artifact-publishing",
         "score": 0.7,
         "timestamp": "2026-03-10T11:30:00Z",
         "depth": 0,
         "input": [
           {
             "type": "text",
-            "content": "I got an interview at Stripe for a summer internship! It's in two weeks. What should I focus on?"
+            "content": "Create a public-facing artifact from the simulator snapshot learnings."
           }
         ],
         "output": [
           {
             "type": "text",
-            "content": "Congratulations on the Stripe interview! Based on what I know about your background, here's a focused prep plan..."
+            "content": "The public artifact should explain that snapshots now render the real app simulator, call out the removal of fake UI drift, and keep validation evidence concise."
           }
         ]
       }
@@ -371,93 +374,75 @@
   "subjects": {
     "results": [
       {
-        "id": "subj-ml",
-        "subjectText": "Machine Learning",
-        "description": "ML coursework, projects, and algorithms",
+        "id": "subj-drive-access",
+        "subjectText": "Drive Access",
+        "description": "Google Drive connector decisions, scopes, and workspace access patterns",
         "pairCount": 12
       },
       {
-        "id": "subj-school",
-        "subjectText": "School Projects",
-        "description": "Academic assignments and course projects",
+        "id": "subj-launch",
+        "subjectText": "Launch",
+        "description": "Design partner onboarding and launch sequencing",
+        "pairCount": 9
+      },
+      {
+        "id": "subj-compliance",
+        "subjectText": "Compliance",
+        "description": "CASA review, restricted scopes, retention, and user trust",
         "pairCount": 8
       },
       {
-        "id": "subj-career",
-        "subjectText": "Career & Internships",
-        "description": "Job search, interview prep, career planning",
+        "id": "subj-fundraising",
+        "subjectText": "Fundraising",
+        "description": "Investor updates, board language, and operating narrative",
         "pairCount": 7
       },
       {
-        "id": "subj-cooking",
-        "subjectText": "Cooking & Recipes",
-        "description": "Recipes and cooking experiments",
+        "id": "subj-operations",
+        "subjectText": "Operations",
+        "description": "Founder operating rhythms, checklists, and partner follow-up",
         "pairCount": 6
       },
       {
-        "id": "subj-ds",
-        "subjectText": "Distributed Systems",
-        "description": "Distributed systems coursework and concepts",
+        "id": "subj-infrastructure",
+        "subjectText": "Infrastructure",
+        "description": "Backend capacity, healthchecks, and production readiness",
         "pairCount": 5
       },
       {
-        "id": "subj-study",
-        "subjectText": "Study Habits",
-        "description": "Study schedules and learning strategies",
-        "pairCount": 5
-      },
-      {
-        "id": "subj-interviews",
-        "subjectText": "Technical Interviews",
-        "description": "Coding interviews and system design prep",
-        "pairCount": 5
-      },
-      {
-        "id": "subj-guitar",
-        "subjectText": "Guitar & Music",
-        "description": "Learning guitar, music theory, songs",
+        "id": "subj-artifacts",
+        "subjectText": "Artifacts",
+        "description": "Published memory artifacts and shareable operating docs",
         "pairCount": 4
-      },
-      {
-        "id": "subj-fitness",
-        "subjectText": "Fitness & Running",
-        "description": "Running training and workout routines",
-        "pairCount": 3
-      },
-      {
-        "id": "subj-python",
-        "subjectText": "Python Programming",
-        "description": "Python tips, libraries, and best practices",
-        "pairCount": 3
       }
     ],
     "metadata": {
       "limit": 15,
       "offset": 0,
-      "totalCount": 10
+      "totalCount": 7
     }
   },
   "sessions": {
     "items": [
       {
-        "id": "session-ml",
-        "title": "ML Project Planning",
+        "id": "session-founder-ops",
+        "title": "Founder Ops",
         "status": "active",
         "metadata": null,
         "createdAt": "2026-03-20T14:00:00Z",
         "updatedAt": "2026-03-20T15:30:00Z"
       },
       {
-        "id": "session-finals",
-        "title": "Finals Prep",
+        "id": "session-launch-partners",
+        "title": "Launch",
         "status": "active",
         "metadata": null,
         "createdAt": "2026-03-18T09:00:00Z",
         "updatedAt": "2026-03-18T10:00:00Z"
       },
       {
-        "id": "session-cooking",
-        "title": "Recipe Ideas",
+        "id": "session-board-update",
+        "title": "Board Update",
         "status": "active",
         "metadata": null,
         "createdAt": "2026-03-15T19:00:00Z",
@@ -468,127 +453,122 @@
   },
   "conversations": [
     {
-      "id": "pair-ml-project",
+      "id": "pair-drive-rollout",
       "score": 0.95,
       "timestamp": "2026-03-20T14:30:00Z",
       "depth": 0,
       "input": [
         {
           "type": "text",
-          "content": "I need help structuring my machine learning final project."
+          "content": "I need a Drive access rollout memo."
         }
       ],
       "output": [
         {
           "type": "text",
-          "content": "Great choice for a final project! Here's a structured approach..."
+          "content": "Recommended path: selected-file access first, restricted full Drive access only when justified..."
         }
       ]
     },
     {
-      "id": "pair-study-schedule",
+      "id": "pair-launch-partners",
       "score": 0.88,
       "timestamp": "2026-03-18T09:15:00Z",
       "depth": 0,
       "input": [
         {
           "type": "text",
-          "content": "Help me create a study schedule for finals."
+          "content": "Help me organize the launch partner checklist."
         }
       ],
       "output": [
         {
           "type": "text",
-          "content": "Here's a 3-week study plan leading up to April 10th..."
+          "content": "Sequence the next batch by workspace size and keep the first import review manual..."
         }
       ]
     },
     {
-      "id": "pair-cooking-ramen",
+      "id": "pair-live-board-update",
       "score": 0.82,
       "timestamp": "2026-03-15T19:45:00Z",
       "depth": 0,
       "input": [
         {
           "type": "text",
-          "content": "What was that ramen recipe we talked about last week?"
+          "content": "Turn the Drive access decision into a board update."
         }
       ],
       "output": [
         {
           "type": "text",
-          "content": "Here's the miso ramen recipe we discussed!..."
+          "content": "Frame the rollout as a trust-preserving expansion..."
         }
       ]
     },
     {
-      "id": "pair-guitar-practice",
+      "id": "pair-backend-capacity",
       "score": 0.75,
       "timestamp": "2026-03-12T21:00:00Z",
       "depth": 0,
       "input": [
         {
           "type": "text",
-          "content": "I've been learning guitar for 3 months now."
+          "content": "Do we have enough backend capacity for the next partner batch?"
         }
       ],
       "output": [
         {
           "type": "text",
-          "content": "Three months in and playing chords is great progress!..."
+          "content": "Yes for a staged rollout, with connector alerts still outstanding..."
         }
       ]
     },
     {
-      "id": "pair-internship",
+      "id": "pair-artifact-publishing",
       "score": 0.7,
       "timestamp": "2026-03-10T11:30:00Z",
       "depth": 0,
       "input": [
         {
           "type": "text",
-          "content": "I got an interview at Stripe for a summer internship!"
+          "content": "Create a public-facing artifact from the simulator snapshot learnings."
         }
       ],
       "output": [
         {
           "type": "text",
-          "content": "Congratulations on the Stripe interview!..."
+          "content": "The artifact should explain that snapshots now render the real app simulator..."
         }
       ]
     }
   ],
   "cannedResponses": {
-    "default": "That's an interesting question! Based on what I know about your studies and interests, I can help with that. In the full version of Ditto, I'd draw on our entire conversation history and your knowledge graph to give you a deeply personalized response.\n\nWant to sign up and experience the real thing? Your memories, study plans, and all our conversations would be saved and searchable.",
+    "default": "Based on the workspace context, I can help turn operating notes, launch partner calls, and saved artifacts into concrete next steps. In the full version of Ditto, I would draw on the entire knowledge graph and connected files to keep the answer grounded in your actual work.",
     "triggers": [
       {
-        "match": [
-          "machine learning",
-          "ml",
-          "recommendation",
-          "collaborative filtering"
-        ],
-        "response": "Based on our previous discussions about your ML final project, I remember you're building a music playlist recommendation system using collaborative filtering.\n\nHere's where we left off:\n- You chose to use the Spotify API for data collection\n- We discussed using SVD as a baseline, then neural collaborative filtering\n- You still need to set up the evaluation pipeline with NDCG@K\n\nWould you like to work on the data preprocessing pipeline next, or shall we design the neural network architecture?"
+        "match": ["drive", "google drive", "scope", "restricted", "casa"],
+        "response": "Based on the Drive rollout notes, the safest product path is selected-file access by default, with restricted full Drive access reserved for opted-in workspaces that need cross-folder recall.\n\nBefore launch:\n- Keep consent copy beside OAuth\n- Explain retention and deletion in plain language\n- Route full-Drive requests through admin review\n- Collect partner evidence before broadening the default"
       },
       {
-        "match": ["study", "exam", "finals", "schedule"],
-        "response": "Looking at your study schedule, here's your status heading into finals:\n\n**Machine Learning** - You're in good shape. Your project work has reinforced most concepts.\n**Distributed Systems** - This needs the most attention. You mentioned struggling with Paxos and Raft consensus.\n**Algorithms** - Solid on dynamic programming, need to review graph algorithms.\n\nFor today, I'd suggest spending 2 hours on Distributed Systems consensus protocols. Want me to create some practice problems?"
+        "match": ["partner", "launch", "pilot", "onboarding"],
+        "response": "The next partner batch is ready for a staged rollout. Sequence by workspace size, confirm connector permissions with the admin, and manually review the first import summary before the workspace goes fully live."
       },
       {
-        "match": ["recipe", "cook", "food", "ramen", "dinner"],
-        "response": "I remember your cooking adventures! Last time we talked about:\n- The miso ramen recipe (which your roommates loved)\n- You wanted to try adding kimchi to the broth next time\n- Your vegetarian roommate's tofu version\n\nAre you looking for a new recipe to try, or want to modify the ramen recipe? I also remember you mentioned wanting to learn to make homemade pasta."
+        "match": ["investor", "board", "fundraising", "update"],
+        "response": "For the board update, frame the Drive rollout as a trust-preserving expansion: selected-file access launches first, restricted scopes stay gated, and partner evidence determines the broader connector path."
       },
       {
-        "match": ["guitar", "music", "practice", "chord", "song"],
-        "response": "Great that you're keeping up with guitar practice! Last time we discussed:\n- You're working on the 1-minute chord change drill (G↔C was at 45 changes/min)\n- Still working on the F barre chord\n- Learning \"Wonderwall\" and \"Good Riddance\"\n\nHow's your F chord coming along? That's usually the biggest hurdle for beginners. Once you nail it, a huge number of songs open up."
+        "match": ["capacity", "backend", "healthcheck", "infrastructure"],
+        "response": "Capacity is acceptable for a staged launch. Keep batches small until connector failure alerts and passive capacity probes are visible in the dashboard, then expand partner onboarding."
       },
       {
-        "match": ["stripe", "interview", "internship", "job", "career"],
-        "response": "Your Stripe interview prep is looking solid! Let me check in on your progress:\n\n**Completed:**\n- System design: payment processing flows ✓\n- LeetCode: 15 medium problems this week ✓\n\n**Still to do:**\n- Mock interview with your study group (scheduled for Thursday)\n- Review Stripe's engineering blog posts on API design\n- Prepare 3-4 thoughtful questions for your interviewer\n\nRemember: Stripe values clear communication and practical problem-solving over tricky algorithmic solutions. Think out loud and explain your trade-offs."
+        "match": ["artifact", "publish", "public", "share"],
+        "response": "The shareable artifact should keep private partner details out, summarize the real-app snapshot workflow, and include concise validation evidence so the public version is useful without exposing internal data."
       },
       {
         "match": ["hello", "hi", "hey", "what's up", "how are you"],
-        "response": "Hey Alex! 👋 Good to see you. Here's what's on your radar:\n\n- **ML Project**: Data preprocessing pipeline is next\n- **Finals**: 16 days away — Distributed Systems needs the most work\n- **Stripe Interview**: Mock interview Thursday\n- **Guitar**: Time for your daily chord drill!\n\nWhat would you like to focus on?"
+        "response": "Hey Maya. Here's what's on your radar:\n\n- Drive access memo: selected-file default, restricted scopes gated\n- Launch partners: next onboarding batch needs consent copy review\n- Board update: convert the rollout decision into investor-ready language\n- Infrastructure: connector alerts before broader rollout\n\nWhat should we work through first?"
       }
     ]
   }
