@@ -25,7 +25,7 @@ export default defineConfig({
   },
   plugins: [
     tailwindcss(),
-    solidGrab(),
+    ...(isSimulator ? [] : [solidGrab()]),
     solidPlugin(),
     // Disable PWA in simulator mode
     ...(isSimulator

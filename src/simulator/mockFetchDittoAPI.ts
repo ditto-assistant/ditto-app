@@ -16,7 +16,7 @@ import {
   ResponseValidationError,
 } from "@/types/errors"
 import { fetchWithDittoHeaders } from "./mockFetch"
-import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { SIMULATOR_EMAIL, SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
   listSimulatorConversations,
   listSimulatorSessions,
@@ -75,59 +75,47 @@ type SimulatorResponse =
   | { handled: true; status: number; body?: unknown }
   | { handled: false }
 
-const simulatorArtifactContent = `# Simulator Artifact QA
+const simulatorArtifactContent = `# Google Drive Access Rollout Memo
 
-This markdown file exists so the local simulator can exercise the artifacts workspace without a backend service.
+## Recommendation
 
-## Goals
+Ship workspace import in stages. Start with Picker and file-scoped access for the first customer workflows, then request restricted Drive scopes once the product has a clear review packet and a security budget attached.
 
-- Verify the markdown preview has its own scroll container.
-- Verify mobile workspace split panes can be resized.
-- Verify presented artifacts can open as reader-first sheets.
+## Why This Matters
 
-## Long Markdown Body
+Customers want Ditto to remember the files, notes, and decisions around their work. They do not need broad Drive access on day one. We can earn trust by showing exactly when a file is used, keeping artifacts attached to the right agent, and delaying broad scopes until the workflow requires them.
 
-1. The first section should be immediately visible.
-2. Scrolling should reveal this numbered list.
-3. The preview should not move the whole modal.
-4. The artifact list should stay independently usable.
-5. A visible divider should sit between the list and preview.
-6. Dragging the divider should resize the panes.
-7. Tapping the divider should expand the preview.
-8. Tapping again should restore the split layout.
-9. Desktop sidebars should scroll the same preview body.
-10. Reader mode should hide editing controls.
-11. Reader mode should leave room for the chat underneath.
-12. The modal should not randomly occupy the full viewport.
-13. Markdown headings should remain readable.
-14. Lists should have comfortable line spacing.
-15. Tables should stay inside the preview.
-16. The final rows should be reachable by scrolling.
+## Rollout
 
-## Table
+| Phase | Scope | Proof needed |
+| --- | --- | --- |
+| 1 | User-selected files | Picker flow, artifact trail, file delete path |
+| 2 | Workspace folders | Admin consent language, retention controls |
+| 3 | Full Drive search | Restricted-scope verification and CASA budget |
 
-| Surface | Expected behavior |
-| --- | --- |
-| Mobile workspace | List above, preview below |
-| Mobile reader | Half-height document preview |
-| Desktop sidebar | Scrollable preview in the right panel |
+## Open Questions
 
-## Final Notes
+- Which launch partners actually need folder-wide search?
+- What evidence should we collect before submitting restricted-scope verification?
+- Which data-retention promises are product behavior today, and which need backend work?
+- Should the investor update treat CASA as a compliance milestone or an enterprise-readiness milestone?
 
-If you can read this paragraph after scrolling, the preview region is correctly scrollable.
+## Draft Investor Language
+
+Ditto already gives users a durable memory layer across chats, artifacts, and published work. Workspace-wide Drive search is a staged trust layer: useful, but not required for initial value. We will start with user-selected files, preserve a visible artifact trail, and pursue broader scopes only when launch-partner workflows prove the need.
 
 ${Array.from({ length: 36 }, (_, index) => {
   const section = index + 1
-  return `## Scroll QA Section ${section}
+  return `## Partner Note ${section}
 
-This repeated section keeps the simulator document long enough to inspect the artifact viewer well below the first screen. The document surface should remain one continuous reader/editor surface with no inset card, clipped border, or mismatched background band.
+This note belongs in the launch tracker once a partner asks for workspace memory. Keep the answer grounded in the exact workflow: what the user selected, what Ditto remembered, and what would require broader access.
 
-1. Section ${section} starts after a real vertical scroll.
-2. The heading, paragraph, and list should all share the same background.
-3. The artifact header should stay separate from the document content.
-4. Scrolling should never reveal an old input-card boundary.
+1. Owner: Partnerships.
+2. Next proof: record the file-selection flow during onboarding.
+3. Risk: do not request broad scopes until the review packet is ready.
+4. Follow-up: attach this note to the investor update if the partner becomes a pilot.
 
-> Checkpoint ${section}: this callout should align with the surrounding markdown rhythm.`
+> Decision log ${section}: keep broad access opt-in, explainable, and tied to a specific customer job.`
 }).join("\n\n")}`
 
 const lineCount = (content: string) => content.split(/\r?\n/).length
@@ -170,20 +158,20 @@ const makeArtifact = (
 let simulatorArtifacts = [
   makeArtifact(
     "sim-artifact-markdown",
-    "simulator_artifact_qa.md",
-    "Simulator Artifact QA",
+    "reports/google-drive-access-rollout.md",
+    "Google Drive Access Rollout Memo",
     simulatorArtifactContent
   ),
   makeArtifact(
     "sim-artifact-short",
-    "quick_notes.md",
-    "Quick Notes",
-    "# Quick Notes\n\nA shorter simulator artifact."
+    "plans/launch-partner-checklist.md",
+    "Launch Partner Checklist",
+    "# Launch Partner Checklist\n\n- Confirm the exact workspace-memory workflow.\n- Capture screenshots for the verification packet.\n- Assign one owner for compliance follow-up.\n- Decide whether the ask belongs in the investor update."
   ),
   makeArtifact(
     "sim-bookmark-1",
-    "bookmarks/sim-pair-1-artifact-workflow.bookmark",
-    "Can you summarize the artifact workflow?",
+    "bookmarks/sim-pair-1-drive-scope-decision.bookmark",
+    "Drive scope decision",
     "",
     {
       artifactType: "bookmark",
@@ -194,17 +182,17 @@ let simulatorArtifacts = [
       sizeBytes: 0,
       metadata: {
         conversationId: "sim-pair-1",
-        userMessage: "Can you summarize the artifact workflow?",
+        userMessage: "Drive scope decision",
         assistantMessage:
-          "Artifacts and bookmarks appear together so the workspace search can find saved files and conversations.",
+          "Collect launch-partner evidence first: selected-file workflows, retention controls, deletion behavior, and the exact product moments where folder-wide search becomes necessary.",
         source: "simulator",
       },
     }
   ),
   makeArtifact(
     "sim-image-1",
-    "uploads/simulator-image.png",
-    "Simulator image preview",
+    "uploads/memory-map-sketch.png",
+    "Memory map sketch",
     "",
     {
       artifactType: "attachment",
@@ -213,10 +201,10 @@ let simulatorArtifacts = [
       editable: false,
       totalLines: 0,
       sizeBytes: 0,
-      downloadURL: "/icons/round/ditto-avatar-192x192.png",
-      fileURL: "/icons/round/ditto-avatar-192x192.png",
-      previewURL: "/icons/round/ditto-avatar-192x192.png",
-      originalFilename: "simulator-image.png",
+      downloadURL: "/assets/simulator/memory-map-sketch.png",
+      fileURL: "/assets/simulator/memory-map-sketch.png",
+      previewURL: "/assets/simulator/memory-map-sketch.png",
+      originalFilename: "memory-map-sketch.png",
       messageRole: "input",
       metadata: { source: "simulator", kind: "image" },
     }
@@ -232,9 +220,9 @@ let simulatorBookmarks = [
     collection_id: "sim-collection-1",
     conversation_id: "sim-pair-1",
     bookmarked_at: simulatorTimestamp,
-    user_message: "Can you summarize the artifact workflow?",
+    user_message: "Drive scope decision",
     assistant_message:
-      "Artifacts and bookmarks appear together so the workspace search can find saved files and conversations.",
+      "Collect launch-partner evidence first: selected-file workflows, retention controls, deletion behavior, and the exact product moments where folder-wide search becomes necessary.",
   },
 ]
 
@@ -243,7 +231,7 @@ const simulatorCollections = [
     id: "sim-collection-1",
     user_id: SIMULATOR_USER_ID,
     title: "Bookmarked",
-    description: "Simulator bookmarks",
+    description: "Launch decisions and saved research",
     created_at: simulatorTimestamp,
     updated_at: simulatorTimestamp,
   },
@@ -251,10 +239,10 @@ const simulatorCollections = [
 
 const simulatorUser = {
   balance: 2500,
-  email: "alex.demo@university.edu",
-  firstName: "Alex",
-  lastName: "Chen",
-  username: "",
+  email: SIMULATOR_EMAIL,
+  firstName: "Maya",
+  lastName: "Rivera",
+  username: "mayarivera",
   subscriptionStatus: "active",
   cancelAtPeriodEnd: false,
   planTier: 2,
@@ -389,14 +377,14 @@ const simulatorMemoryForSourcePairID = (sourcePairID: string) => ({
   input: [
     {
       type: "text",
-      content: "Please create an artifact I can use to test the workspace.",
+      content: "Draft the Drive access rollout memo from the launch notes.",
     },
   ],
   output: [
     {
       type: "text",
       content:
-        "Here is a simulator artifact. Use the Source button to open this originating memory.",
+        "I created the rollout memo and attached it to the Founder Ops thread so the team can reuse it in the investor update.",
     },
   ],
 })
@@ -404,23 +392,23 @@ const simulatorMemoryForSourcePairID = (sourcePairID: string) => ({
 const simulatorTopSubjectMemories = [
   makeSimulatorMemory(
     "sim-memory-graph-1",
-    "Can you help polish the artifact browser?",
-    "Yes. The artifact browser should keep a simple recent list first."
+    "What should we do before requesting restricted Drive scopes?",
+    "Collect launch-partner evidence first: selected-file workflows, retention controls, deletion behavior, and the exact product moments where folder-wide search becomes necessary."
   ),
   makeSimulatorMemory(
     "sim-memory-graph-2",
-    "Create a resume draft for a backend role.",
-    "I created a concise markdown resume draft with role-specific bullets."
+    "Create a one-page investor note about Ditto's memory layer.",
+    "I drafted a concise memo around capture, connect, recall, and share, with the Drive rollout framed as the next trust milestone."
   ),
   makeSimulatorMemory(
     "sim-memory-graph-3",
-    "What should the simulator cover for UI testing?",
-    "The simulator should cover auth-free endpoints that unblock browser QA."
+    "Summarize the latest backend capacity report.",
+    "The active backend is healthy. The remaining noise comes from passive blue/green slots that are intentionally offline during deploy rotation."
   ),
   makeSimulatorMemory(
     "sim-memory-graph-4",
-    "Make the memory graph colors easier to read.",
-    "Use warm gold and muted subject colors instead of harsh black edges."
+    "Turn the partner calls into a launch checklist.",
+    "I grouped the work by owner, proof point, blocker, and follow-up date so the launch review can stay operational."
   ),
 ]
 
@@ -428,21 +416,21 @@ const simulatorTopSubjectDetails = {
   "sim-memory-graph-1": {
     id: "sim-memory-graph-1",
     firestorePairId: "sim-memory-graph-1",
-    title: "Artifact browser polish",
-    description: "Artifact workspace UI improvements.",
+    title: "Drive scope decision",
+    description: "Restricted-scope rollout planning.",
     timestamp: simulatorTimestamp,
     subjects: [
       {
         id: "sim-subject-artifacts",
-        subjectText: "Artifacts",
-        description: "Saved files and previews.",
+        subjectText: "Drive Access",
+        description: "Workspace import and scope planning.",
         pairCount: 6,
         isKeySubject: true,
       },
       {
         id: "sim-subject-mobile",
-        subjectText: "Mobile UX",
-        description: "Small-screen workspace behavior.",
+        subjectText: "Compliance",
+        description: "Verification and CASA readiness.",
         pairCount: 4,
         isKeySubject: false,
       },
@@ -451,21 +439,21 @@ const simulatorTopSubjectDetails = {
   "sim-memory-graph-2": {
     id: "sim-memory-graph-2",
     firestorePairId: "sim-memory-graph-2",
-    title: "Resume drafting",
-    description: "Markdown resume artifact work.",
+    title: "Investor one-pager",
+    description: "Public-facing Ditto positioning.",
     timestamp: simulatorTimestamp,
     subjects: [
       {
         id: "sim-subject-artifacts",
         subjectText: "Artifacts",
-        description: "Saved files and previews.",
+        description: "Published docs and reusable files.",
         pairCount: 6,
         isKeySubject: true,
       },
       {
         id: "sim-subject-writing",
-        subjectText: "Writing",
-        description: "Drafting and editing documents.",
+        subjectText: "Fundraising",
+        description: "Investor notes and updates.",
         pairCount: 3,
         isKeySubject: false,
       },
@@ -474,21 +462,21 @@ const simulatorTopSubjectDetails = {
   "sim-memory-graph-3": {
     id: "sim-memory-graph-3",
     firestorePairId: "sim-memory-graph-3",
-    title: "Simulator coverage",
-    description: "Local simulator endpoint coverage.",
+    title: "Backend capacity",
+    description: "Healthcheck and deploy readiness.",
     timestamp: simulatorTimestamp,
     subjects: [
       {
-        id: "sim-subject-simulator",
-        subjectText: "Simulator",
-        description: "Auth-free local testing.",
+        id: "sim-subject-ops",
+        subjectText: "Operations",
+        description: "Health reports and deploy notes.",
         pairCount: 5,
         isKeySubject: true,
       },
       {
         id: "sim-subject-qa",
-        subjectText: "QA",
-        description: "Browser-visible checks.",
+        subjectText: "Infrastructure",
+        description: "Backend capacity and routing.",
         pairCount: 3,
         isKeySubject: false,
       },
@@ -497,21 +485,21 @@ const simulatorTopSubjectDetails = {
   "sim-memory-graph-4": {
     id: "sim-memory-graph-4",
     firestorePairId: "sim-memory-graph-4",
-    title: "Graph colors",
-    description: "Memory network visual palette.",
+    title: "Launch checklist",
+    description: "Partner onboarding follow-ups.",
     timestamp: simulatorTimestamp,
     subjects: [
       {
-        id: "sim-subject-memory-graph",
-        subjectText: "Memory Graph",
-        description: "Network visualization.",
+        id: "sim-subject-launch",
+        subjectText: "Launch",
+        description: "Partner review and next actions.",
         pairCount: 4,
         isKeySubject: true,
       },
       {
         id: "sim-subject-qa",
-        subjectText: "QA",
-        description: "Browser-visible checks.",
+        subjectText: "Artifacts",
+        description: "Published docs and reusable files.",
         pairCount: 3,
         isKeySubject: false,
       },
@@ -528,21 +516,21 @@ const simulatorTopSubjects = [
   },
   {
     id: "sim-subject-artifacts",
-    title: "Artifacts",
+    title: "Drive Access",
     pairCount: 6,
-    description: "Saved files and previews.",
+    description: "Workspace import and scope planning.",
   },
   {
-    id: "sim-subject-simulator",
-    title: "Simulator",
+    id: "sim-subject-ops",
+    title: "Operations",
     pairCount: 5,
-    description: "Auth-free local testing.",
+    description: "Health reports and deploy notes.",
   },
   {
-    id: "sim-subject-memory-graph",
-    title: "Memory Graph",
+    id: "sim-subject-launch",
+    title: "Launch",
     pairCount: 4,
-    description: "Network visualization.",
+    description: "Partner review and next actions.",
   },
 ]
 
@@ -713,10 +701,10 @@ const handleSimulatorRequest = (
           {
             id: "sim-external-memory-1",
             content:
-              "Use the simulator when auth or backend services are not required for frontend UI checks.",
-            source: "simulator-notes",
-            sourceContext: "Local QA",
-            description: "Simulator testing guidance.",
+              "Drive access rollout should stay staged: selected files first, folder workflows second, full search only after the verification packet is ready.",
+            source: "launch-notes",
+            sourceContext: "Founder Ops workspace",
+            description: "Drive access rollout guidance.",
             timestamp: simulatorTimestamp,
             similarity: 0.72,
           },

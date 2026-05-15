@@ -29,7 +29,7 @@ export const simulatorSessions: Session[] = [
   {
     id: "main",
     type: "chat",
-    title: "Main Agent",
+    title: "Founder Ops",
     status: "active",
     metadata: null,
     createdAt: simulatorTimestamp,
@@ -38,7 +38,7 @@ export const simulatorSessions: Session[] = [
   {
     id: "sim-history-long",
     type: "chat",
-    title: "Long Scroll Fixture",
+    title: "Launch",
     status: "active",
     metadata: null,
     createdAt: "2026-04-29T18:00:00.000Z",
@@ -52,26 +52,26 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     [
       makeSimulatorMemory(
         "sim-main-1",
-        "What should the simulator cover for UI testing?",
-        "The simulator should cover auth-free endpoints that unblock browser QA.",
+        "Can you turn the Drive access research into a decision memo for tomorrow?",
+        "Yes. I would frame it as a staged rollout: start with Picker and drive.file, reserve restricted scopes for the workflows where users expect Ditto to search across their full workspace, and list the CASA/security review as a planned milestone instead of a launch blocker.",
         "2026-04-30T00:10:00.000Z"
       ),
       makeSimulatorMemory(
         "sim-main-2",
-        "Can you help polish the artifact browser?",
-        "Yes. The artifact browser should keep a simple recent list first.",
+        "Pull the risks into a founder-friendly checklist.",
+        "I found four buckets: scope justification, reviewer evidence, data-retention promises, and cost timing. The memo should show what we can ship now, what requires verification, and what we will not collect until the user explicitly connects a workspace.",
         "2026-04-30T00:20:00.000Z"
       ),
       makeSimulatorMemory(
         "sim-main-3",
-        "Describe a stressful UI regression scenario for scroll.",
-        "User scrolls up to read history while the assistant streams. They open the Files sidebar to inspect an artifact, then close it. The chat feed must not jump to the newest or oldest message unless they chose that action. Sidebar width changes reflow message text and must preserve scroll intent.",
+        "What should I tell the team about full Drive access?",
+        "Tell them the product story is credible only if the UI proves restraint. We need a narrow default path, a visible reason when broader access is requested, and a clean artifact trail that shows why each file was used.",
         "2026-04-30T00:25:00.000Z"
       ),
       makeSimulatorMemory(
         "sim-main-4",
-        "What is the difference between scroll ratio and stick-to-bottom?",
-        "Stick-to-bottom keeps the viewport pinned when you were already at the bottom. Scroll ratio preserves how far you were between top and bottom when the layout height changes, which matters when the right sidebar opens and message bubbles reflow.",
+        "I need the investor update to explain why full Drive access is a staged rollout, not a blocker.",
+        "Use the current milestone language: Ditto already captures and reuses context from chats, files, and published artifacts. Workspace-wide Drive search is the next trust layer, gated behind verification, user intent, and a security budget we can schedule deliberately.",
         "2026-04-30T00:30:00.000Z"
       ),
     ],
@@ -82,8 +82,8 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
       const n = index + 1
       return makeSimulatorMemory(
         `sim-long-${n}`,
-        `Long scroll fixture prompt ${n}`,
-        `Long scroll fixture response ${n}. This message is intentionally verbose enough to create a real scrollable chat feed in simulator mode. It gives the browser run enough vertical height to catch regressions when switching into a new thread, streaming a long reply, and toggling the artifacts sidebar. Extra padding: ${"Lorem ipsum dolor ".repeat(6)}`,
+        `Follow-up ${n}: what should go into the partner launch tracker?`,
+        `For partner ${n}, keep the note practical: owner, current ask, next proof point, and the blocker that would delay launch. If the ask depends on compliance or workspace access, link it back to the Drive access memo instead of repeating the policy details. ${"Capture the decision, the owner, and the next check-in. ".repeat(4)}`,
         `2026-04-29T18:${String(n).padStart(2, "0")}:00.000Z`
       )
     }).reverse(),
