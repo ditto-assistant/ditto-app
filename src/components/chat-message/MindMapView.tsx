@@ -1,10 +1,6 @@
 import { Component, createMemo, createResource, For, Show } from "solid-js"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
-import {
-  getComprehensivePairDetails,
-  type ComprehensivePairDetails,
-  type PairSubject,
-} from "@/api/kg"
+import { getComprehensivePairDetails, type PairSubject } from "@/api/kg"
 
 interface MindMapMemory {
   pairID: string
