@@ -237,25 +237,6 @@ export function SettingsSurfaceContent(props: {
         </nav>
       </ShowDesktopSettingsSidebar>
       <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div class="flex gap-2 overflow-x-auto border-b border-border p-2 md:hidden">
-          <For each={settingsNavItems()}>
-            {(item) => (
-              <button
-                type="button"
-                onClick={() => selectTab(item.id)}
-                class={cn(
-                  "inline-flex h-9 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium",
-                  settingsSurfaceTab() === item.id
-                    ? "border-primary/60 bg-accent text-foreground"
-                    : "border-border bg-muted/20 text-muted-foreground"
-                )}
-              >
-                <span class="shrink-0">{item.icon}</span>
-                <span>{item.label}</span>
-              </button>
-            )}
-          </For>
-        </div>
         <div class="min-h-0 flex-1 overflow-auto">
           <Switch fallback={content.tabContent("general")}>
             <Match when={settingsSurfaceTab() === "general"}>
