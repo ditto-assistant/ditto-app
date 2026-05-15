@@ -15,7 +15,7 @@ import { SelectedModel } from "./SelectedModel"
 
 /** @public - Used by Settings modal Models tab */
 export const ModelPreferencesModal: Component = () => {
-  const [viewMode, setViewMode] = createSignal<"grid" | "list">("grid")
+  const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
 
   // Get all models data with filtering, grouping, etc.
   const {
