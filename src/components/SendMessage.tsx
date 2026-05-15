@@ -1385,8 +1385,17 @@ export default function SendMessage(props: SendMessageProps) {
     debounceMs: 100,
   })
 
+  const shouldAutoFocusTextarea = () => !isMobile || isPWA
+  const shouldUseMobilePwaAutofocus = () => (isMobile || isTablet) && isPWA
+
   const focusTextarea = () => {
-    if (isMobile || !textAreaRef || isUploading() || showSalesPitch()) return
+    if (
+      !shouldAutoFocusTextarea() ||
+      !textAreaRef ||
+      isUploading() ||
+      showSalesPitch()
+    )
+      return
     if (document.visibilityState === "hidden") return
     textAreaRef.focus({ preventScroll: true })
   }
@@ -1399,7 +1408,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const scheduleTextareaFocus = () => {
-    if (isMobile || !textAreaRef) return
+    if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     requestAnimationFrame(focusTextarea)
     for (const delay of [0, 120, 320]) {
@@ -1419,9 +1428,10 @@ export default function SendMessage(props: SendMessageProps) {
     textAreaRef.blur()
   }
 
-  // Auto-focus textarea on desktop for mount, reload, BFCache restore, and tab/app foregrounding.
+  // Auto-focus textarea on desktop and installed mobile PWAs for mount,
+  // reload, BFCache restore, and tab/app foregrounding.
   onMount(() => {
-    if (isMobile || !textAreaRef) return
+    if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
@@ -1597,6 +1607,7 @@ export default function SendMessage(props: SendMessageProps) {
               <div class="relative w-full mb-2">
                 <Textarea
                   ref={textAreaRef}
+                  autofocus={shouldUseMobilePwaAutofocus()}
                   onKeyDown={handleKeyDown}
                   value={message()}
                   onInput={handleTextareaChange}
