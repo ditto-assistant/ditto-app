@@ -1247,7 +1247,24 @@ export default function SendMessage(props: SendMessageProps) {
     toast.success(`Attached ${file.name} as Markdown`)
   }
 
+  const isFileDragEvent = (event: DragEvent) =>
+    Array.from(event.dataTransfer?.types ?? []).includes("Files")
+
+  const showFileDropTarget = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!isUploading() && !isWaitingForResponse()) {
+      setIsDragOver(true)
+    }
+  }
+
+  const handleDragEnter = (event: DragEvent) => {
+    showFileDropTarget(event)
+  }
+
   const handleDragOver = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     if (!isUploading() && !isWaitingForResponse()) {
@@ -1256,6 +1273,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleDragLeave = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     const nextTarget = event.relatedTarget
@@ -1266,6 +1284,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleDrop = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     setIsDragOver(false)
@@ -1450,6 +1469,20 @@ export default function SendMessage(props: SendMessageProps) {
     clearPendingFocusTimeouts()
   })
 
+  onMount(() => {
+    window.addEventListener("dragenter", handleDragEnter)
+    window.addEventListener("dragover", handleDragOver)
+    window.addEventListener("dragleave", handleDragLeave)
+    window.addEventListener("drop", handleDrop)
+
+    onCleanup(() => {
+      window.removeEventListener("dragenter", handleDragEnter)
+      window.removeEventListener("dragover", handleDragOver)
+      window.removeEventListener("dragleave", handleDragLeave)
+      window.removeEventListener("drop", handleDrop)
+    })
+  })
+
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
 
   return (
@@ -1459,6 +1492,7 @@ export default function SendMessage(props: SendMessageProps) {
         background: "var(--footer-background)",
       }}
       onPaste={handlePaste}
+      onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
