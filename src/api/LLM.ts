@@ -130,12 +130,25 @@ export async function prompt(opts: {
       recencyScore?: number
       frequencyScore?: number
       compositeScore?: number
+      recencyExp?: number
+      subjectSemMatch?: number
+      sessionContinuity?: number
+      neighborDensity?: number
     }>
     retrieval?: {
       w1Similarity: number
       w2Recency: number
       w3Frequency: number
       predictedIntent: string
+      v2Cosine?: number
+      v2RecencyLinear?: number
+      v2RecencyExp?: number
+      v2SubjectFrequency?: number
+      v2SubjectSemMatch?: number
+      v2SessionContinuity?: number
+      v2NeighborDensity?: number
+      v2Scale?: number
+      variant?: string
     }
   }) => void
   // Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
