@@ -106,7 +106,7 @@ const artifacts: Artifact[] = [
     artifactType: "image_generation",
     fileType: "png",
     contentType: "image/png",
-    downloadURL: "https://placehold.co/1200x800/png?text=Memory+Map",
+    downloadURL: "/assets/simulator/memory-map-sketch.png",
     revision: 1,
     editable: false,
     sizeBytes: 428512,
