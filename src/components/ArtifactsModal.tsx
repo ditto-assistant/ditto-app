@@ -2892,7 +2892,8 @@ export const ArtifactsWorkspace: Component<{
                 <div
                   class={cn(
                     "flex min-h-0 min-w-0 flex-1 flex-col items-stretch gap-1 md:flex-row md:items-center md:gap-4",
-                    isSidebarContext() && "md:flex-col md:items-stretch md:gap-2"
+                    isSidebarContext() &&
+                      "md:flex-col md:items-stretch md:gap-2"
                   )}
                 >
                   <div

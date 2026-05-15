@@ -315,11 +315,7 @@ function SidebarLoadingState(props: { compact?: boolean; label: string }) {
         </div>
       }
     >
-      <div
-        class="space-y-1.5 px-2 py-2"
-        role="status"
-        aria-label={props.label}
-      >
+      <div class="space-y-1.5 px-2 py-2" role="status" aria-label={props.label}>
         <div class="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
           {props.label}
         </div>
