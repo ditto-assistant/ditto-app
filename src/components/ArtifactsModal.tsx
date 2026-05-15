@@ -3099,43 +3099,26 @@ export const ArtifactsWorkspace: Component<{
                                 "border-primary/40 bg-primary/10 text-primary"
                             )}
                             onClick={() => {
-                              const url = selectedPublicUrl()
-                              if (usesSinglePaneFlow() && url) {
-                                void handleCopy(url, "Public link")
-                                return
-                              }
                               void toggleArtifactShare(artifact)
                             }}
                             disabled={shareIsBusy()}
                             aria-label={
-                              usesSinglePaneFlow() && selectedShare()?.published
-                                ? "Copy link"
-                                : selectedShare()?.published
-                                  ? "Unpublish"
-                                  : "Publish"
+                              selectedShare()?.published
+                                ? "Unpublish"
+                                : "Publish"
                             }
                           >
                             <Show
                               when={shareIsBusy()}
                               fallback={
-                                <Show
-                                  when={
-                                    usesSinglePaneFlow() &&
+                                <Globe
+                                  class={cn(
+                                    "h-4 w-4",
                                     selectedShare()?.published
-                                  }
-                                  fallback={
-                                    <Globe
-                                      class={cn(
-                                        "h-4 w-4",
-                                        selectedShare()?.published
-                                          ? "text-emerald-500"
-                                          : "text-primary"
-                                      )}
-                                    />
-                                  }
-                                >
-                                  <Link2 class="h-4 w-4 text-emerald-500" />
-                                </Show>
+                                      ? "text-emerald-500"
+                                      : "text-primary"
+                                  )}
+                                />
                               }
                             >
                               <Loader2 class="h-4 w-4 animate-spin" />
@@ -3381,45 +3364,26 @@ export const ArtifactsWorkspace: Component<{
                             "border-primary/40 bg-primary/10 text-primary"
                         )}
                         onClick={() => {
-                          const url = selectedPublicUrl()
-                          if (usesSinglePaneFlow() && url) {
-                            void handleCopy(url, "Public link")
-                            return
-                          }
                           void toggleArtifactShare(artifact)
                         }}
                         disabled={
                           !canPublishArtifact(artifact) || shareIsBusy()
                         }
                         aria-label={
-                          usesSinglePaneFlow() && selectedShare()?.published
-                            ? "Copy link"
-                            : selectedShare()?.published
-                              ? "Unpublish"
-                              : "Publish"
+                          selectedShare()?.published ? "Unpublish" : "Publish"
                         }
                       >
                         <Show
                           when={shareIsBusy()}
                           fallback={
-                            <Show
-                              when={
-                                usesSinglePaneFlow() &&
+                            <Globe
+                              class={cn(
+                                "h-4 w-4",
                                 selectedShare()?.published
-                              }
-                              fallback={
-                                <Globe
-                                  class={cn(
-                                    "h-4 w-4",
-                                    selectedShare()?.published
-                                      ? "text-emerald-500"
-                                      : "text-primary"
-                                  )}
-                                />
-                              }
-                            >
-                              <Link2 class="h-4 w-4 text-emerald-500" />
-                            </Show>
+                                  ? "text-emerald-500"
+                                  : "text-primary"
+                              )}
+                            />
                           }
                         >
                           <Loader2 class="h-4 w-4 animate-spin" />
