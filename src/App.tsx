@@ -28,14 +28,15 @@ if (typeof window !== "undefined") {
         console.log("Unregistered service worker to break cache loop")
       }
     })
+  } else {
+    // Use requestIdleCallback to defer until browser is idle.
+    // Falls back to setTimeout for browsers without requestIdleCallback.
+    const deferInit =
+      window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))
+    deferInit(() => {
+      initUpdateService()
+    })
   }
-
-  // Use requestIdleCallback to defer until browser is idle
-  // Falls back to setTimeout for browsers without requestIdleCallback
-  const deferInit = window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))
-  deferInit(() => {
-    initUpdateService()
-  })
 }
 
 const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {

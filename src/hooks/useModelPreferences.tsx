@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { createMemo } from "solid-js"
-import { User } from "@/api/getUser"
+import { normalizeUserHandle, type User } from "@/api/getUser"
 import {
   updateUserPreferences,
   UserPreferencesUpdate,
@@ -9,6 +9,29 @@ import { DEFAULT_PREFERENCES } from "@/constants"
 import { ModelPreferences } from "@/types/llm"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "./useUser"
+
+export function mergeUserProfileUpdate(
+  currentUser: User | undefined,
+  nextUser: User
+): User {
+  const normalizedNextUser = normalizeUserHandle(nextUser)
+  const currentHandle = currentUser
+    ? normalizeUserHandle(currentUser).handle
+    : ""
+
+  if (normalizedNextUser.handle || !currentHandle) {
+    return normalizedNextUser
+  }
+
+  return {
+    ...normalizedNextUser,
+    username:
+      normalizedNextUser.username?.trim() ||
+      currentUser?.username?.trim() ||
+      currentHandle,
+    handle: currentHandle,
+  }
+}
 
 /**
  * Hook for accessing and updating model preferences.
@@ -89,39 +112,49 @@ export function useModelPreferences() {
       return null
     },
     onMutate: async (newPreferences) => {
+      const userId = user()?.uid
+
       // Cancel any outgoing refetches on user query
       await queryClient.cancelQueries({
-        queryKey: ["user", user()?.uid],
+        queryKey: ["user", userId],
       })
 
       // Snapshot current user for rollback
-      const previousUser = queryClient.getQueryData(["user", user()?.uid])
+      const previousUser = queryClient.getQueryData(["user", userId])
 
       // Optimistically update the user cache with new preferences
-      queryClient.setQueryData(
-        ["user", user()?.uid],
-        (old: User | undefined) => {
-          if (!old) return old
-          return {
-            ...old,
-            preferences: {
-              ...old.preferences,
-              preferredModels: newPreferences.mainModel
-                ? { mainModel: newPreferences.mainModel }
-                : old.preferences?.preferredModels,
-              memory: newPreferences.memory
-                ? { ...old.preferences?.memory, ...newPreferences.memory }
-                : old.preferences?.memory,
-            },
-          }
+      queryClient.setQueryData(["user", userId], (old: User | undefined) => {
+        if (!old) return old
+        return {
+          ...old,
+          preferences: {
+            ...old.preferences,
+            preferredModels: newPreferences.mainModel
+              ? {
+                  ...old.preferences.preferredModels,
+                  mainModel: newPreferences.mainModel,
+                }
+              : old.preferences?.preferredModels,
+            memory: newPreferences.memory
+              ? { ...old.preferences?.memory, ...newPreferences.memory }
+              : old.preferences?.memory,
+            reasoningEffort:
+              newPreferences.reasoningEffort !== undefined
+                ? newPreferences.reasoningEffort
+                : old.preferences.reasoningEffort,
+          },
         }
-      )
+      })
 
       return { previousUser }
     },
     onSuccess: (data) => {
-      if (data) {
-        queryClient.setQueryData(["user", user()?.uid], data)
+      const userId = user()?.uid
+      if (data && userId) {
+        queryClient.setQueryData(
+          ["user", userId],
+          (current: User | undefined) => mergeUserProfileUpdate(current, data)
+        )
       }
     },
     onError: (error, _newPreferences, context) => {

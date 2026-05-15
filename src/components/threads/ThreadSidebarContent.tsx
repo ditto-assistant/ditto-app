@@ -257,16 +257,17 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         <Show when={externalSessions().length > 0}>
           <div
             class={cn(
-              "border-t border-border/50",
-              props.compact ? "mx-auto my-2 w-7" : "mx-3 mt-3 mb-1"
+              props.compact
+                ? "mx-auto my-2 w-7 border-t border-border/50"
+                : "mx-3 mt-4 mb-1.5"
             )}
           >
             <Show when={!props.compact}>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2.5">
                 <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
                   External
                 </span>
-                <div class="flex-1 border-t border-border/50" />
+                <div class="h-px flex-1 bg-border/45" />
               </div>
             </Show>
           </div>

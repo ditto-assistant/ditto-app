@@ -1,16 +1,30 @@
 import {
   ArrowLeft,
   Briefcase,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  File,
+  FileAudio,
+  FileImage,
+  FilePlus2,
+  FileText,
+  FolderOpen,
   LucideIcon,
   Menu,
   Pencil,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   Tooltip,
   TooltipContent,
@@ -28,6 +42,12 @@ import {
 } from "@/hooks/useArtifactViewer"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import {
+  filesSurfaceSelection,
+  filesSurfaceSelectionTitle,
+  filesSurfaceWorkspaceId,
+  setFilesSurfaceWorkspaceId,
+} from "@/hooks/useFilesSurfaceSelection"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
@@ -55,6 +75,12 @@ const TopBar: Component = () => {
     return sessions().find((s) => s.id === id) ?? null
   })
   const activeThreadName = () => activeSession()?.title || "Agent"
+  const filesWorkspaceName = (threadId: string | null) => {
+    if (!threadId) return "All conversations"
+    return (
+      sessions().find((session) => session.id === threadId)?.title || "Agent"
+    )
+  }
   const navigationLocked = createMemo(() => !!streamingAssistant())
   const streamLockReason = "Wait for the current response to finish"
 
@@ -127,6 +153,18 @@ const TopBar: Component = () => {
   }
 
   const hideDesktopTopBar = () => isWidescreen() && mainSurface() === "files"
+  const FilesSelectionIcon = () => {
+    const kind = filesSurfaceSelection().kind.toLowerCase()
+    if (kind.includes("image")) return FileImage
+    if (
+      kind.includes("pdf") ||
+      kind.includes("markdown") ||
+      kind.includes("doc")
+    )
+      return FileText
+    if (kind.includes("audio")) return FileAudio
+    return File
+  }
 
   return (
     <Show when={!hideDesktopTopBar()}>
@@ -156,7 +194,96 @@ const TopBar: Component = () => {
                 iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
               />
             </Show>
+            <Show when={!isWidescreen() && mainSurface() === "files"}>
+              <div class="flex min-w-0 items-center gap-2 pl-1">
+                <Briefcase class="h-4 w-4 shrink-0 text-primary" />
+                <span class="shrink-0 truncate font-serif text-lg font-bold leading-tight text-foreground">
+                  Files
+                </span>
+                <Show when={filesSurfaceSelectionTitle()}>
+                  {(title) => (
+                    <>
+                      <span class="h-4 w-px shrink-0 bg-border" />
+                      <span class="flex min-w-0 max-w-[14.5rem] items-center gap-1.5 rounded-sm bg-muted/20 px-1.5 py-0.5 text-muted-foreground">
+                        {(() => {
+                          const Icon = FilesSelectionIcon()
+                          return (
+                            <Icon class="h-3.5 w-3.5 shrink-0 text-primary" />
+                          )
+                        })()}
+                        <span class="min-w-0 truncate font-mono text-[11px] font-semibold leading-tight">
+                          {title()}
+                        </span>
+                      </span>
+                    </>
+                  )}
+                </Show>
+              </div>
+            </Show>
           </TopBarButtonGroup>
+
+          <Show
+            when={
+              !isWidescreen() &&
+              mainSurface() === "files" &&
+              !filesSurfaceSelectionTitle()
+            }
+          >
+            <div class="absolute left-1/2 top-1/2 z-10 min-w-0 -translate-x-1/2 -translate-y-1/2">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  class={cn(
+                    "flex h-8 min-w-0 max-w-[11rem] items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2",
+                    "text-xs font-semibold text-foreground transition-colors hover:bg-muted/45",
+                    "focus:outline-none focus:ring-2 focus:ring-primary/35"
+                  )}
+                  aria-label="Select file workspace"
+                >
+                  <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
+                  <span class="min-w-0 truncate">
+                    {filesWorkspaceName(filesSurfaceWorkspaceId())}
+                  </span>
+                  <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent class="w-60">
+                  <DropdownMenuItem
+                    onClick={() => setFilesSurfaceWorkspaceId(null)}
+                    class="flex cursor-pointer items-center justify-between gap-2"
+                  >
+                    <span class="min-w-0 truncate">All conversations</span>
+                    <Check
+                      class={cn(
+                        "h-4 w-4 shrink-0 text-primary",
+                        filesSurfaceWorkspaceId() === null
+                          ? "opacity-100"
+                          : "opacity-0"
+                      )}
+                    />
+                  </DropdownMenuItem>
+                  <For each={sessions()}>
+                    {(session) => (
+                      <DropdownMenuItem
+                        onClick={() => setFilesSurfaceWorkspaceId(session.id)}
+                        class="flex cursor-pointer items-center justify-between gap-2"
+                      >
+                        <span class="min-w-0 truncate">
+                          {filesWorkspaceName(session.id)}
+                        </span>
+                        <Check
+                          class={cn(
+                            "h-4 w-4 shrink-0 text-primary",
+                            filesSurfaceWorkspaceId() === session.id
+                              ? "opacity-100"
+                              : "opacity-0"
+                          )}
+                        />
+                      </DropdownMenuItem>
+                    )}
+                  </For>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </Show>
 
           {/* Center - Brand / agent indicator */}
           <div class="flex-1 flex items-center justify-center min-w-0 px-4">
@@ -264,7 +391,31 @@ const TopBar: Component = () => {
           <TopBarButtonGroup>
             <Show
               when={isWidescreen() && mainSurface() !== "files"}
-              fallback={<span aria-hidden="true" class="h-8 w-8" />}
+              fallback={
+                <Show
+                  when={
+                    !isWidescreen() &&
+                    mainSurface() === "files" &&
+                    !filesSurfaceSelectionTitle()
+                  }
+                  fallback={<span aria-hidden="true" class="h-8 w-8" />}
+                >
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="h-8 gap-1.5 rounded-md px-2.5 text-xs font-medium"
+                    aria-label="New doc"
+                    onClick={() => {
+                      window.dispatchEvent(
+                        new CustomEvent("ditto:open-new-artifact-document")
+                      )
+                    }}
+                  >
+                    <FilePlus2 class="h-4 w-4 text-primary" />
+                    <span>New doc</span>
+                  </Button>
+                </Show>
+              }
             >
               <TopBarIconButton
                 icon={Briefcase}
@@ -369,7 +520,7 @@ const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
 }
 
 const TopBarButtonGroup: Component<{ children: JSX.Element }> = (props) => (
-  <div class="flex items-center gap-1">{props.children}</div>
+  <div class="flex min-w-0 items-center gap-1">{props.children}</div>
 )
 
 export default TopBar
