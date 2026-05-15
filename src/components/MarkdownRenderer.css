@@ -1070,14 +1070,64 @@
   overflow-wrap: normal;
 }
 
-/* Fallback: make raw tables horizontally scrollable within the bubble */
-.markdown-content table {
+/* Raw markdown tables from chat messages should read as defined data blocks. */
+.markdown-content table:not(.markdown-table) {
   display: block;
-  max-width: 100%;
   width: max-content; /* allow table to exceed bubble width so scrolling engages */
+  max-width: 100%;
+  margin: 0.875rem 0;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  border-collapse: collapse;
+  border: 1px solid var(--border);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: var(--shadow-paper);
+}
+
+.markdown-content table:not(.markdown-table) thead {
+  background: color-mix(in oklch, var(--muted) 82%, var(--primary) 18%);
+}
+
+.markdown-content table:not(.markdown-table) th,
+.markdown-content table:not(.markdown-table) td {
+  min-width: 9rem;
+  padding: 0.625rem 0.75rem;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+.markdown-content table:not(.markdown-table) th {
+  color: var(--foreground);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.markdown-content table:not(.markdown-table) td {
+  color: var(--foreground);
+}
+
+.markdown-content table:not(.markdown-table) tbody tr:nth-child(even) td {
+  background: color-mix(in oklch, var(--muted) 28%, transparent);
+}
+
+.markdown-content table:not(.markdown-table) tr:last-child td {
+  border-bottom: 0;
+}
+
+.markdown-content table:not(.markdown-table) th:last-child,
+.markdown-content table:not(.markdown-table) td:last-child {
+  border-right: 0;
+}
+
+.dark .markdown-content table:not(.markdown-table) {
+  background: color-mix(in oklch, var(--card) 88%, var(--background) 12%);
 }
 
 /* Consolidated scrollbar styles for better performance */
