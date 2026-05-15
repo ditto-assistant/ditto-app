@@ -68,6 +68,7 @@ const PROVIDER_ORDER = [
 const EXPENSIVE_OUTPUT_COST_THRESHOLD = 50
 const DEFAULT_DITTO_PICK_IDS = [
   "google/gemini-3.1-flash-lite",
+  "google/gemini-3.1-pro-preview-customtools",
   "openai/gpt-5.4-mini",
   "kimi-k2.6",
   "grok-4.3",

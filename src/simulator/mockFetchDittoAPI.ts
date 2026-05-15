@@ -831,6 +831,12 @@ const handleSimulatorRequest = (
             metadata: { reason: "Simulator pick" },
           },
           {
+            modelId: "google/gemini-3.1-pro-preview-customtools",
+            rank: 15,
+            label: "Gemini frontier",
+            metadata: { reason: "Simulator pick" },
+          },
+          {
             modelId: "openai/gpt-5.4-mini",
             rank: 20,
             label: "Balanced",
