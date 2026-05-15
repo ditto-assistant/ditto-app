@@ -3271,10 +3271,7 @@ export const ArtifactsWorkspace: Component<{
                       </Show>
                       <div
                         class={cn(
-                          "flex h-8 shrink-0 items-center gap-0.5 rounded-md border border-border bg-muted/20 px-0.5 md:gap-1 md:p-1",
-                          isSidebarContext()
-                            ? "md:min-w-0 md:flex-1 md:justify-between"
-                            : "shrink-0"
+                          "flex h-8 w-fit shrink-0 items-center gap-0.5 rounded-md border border-border bg-muted/20 px-0.5 md:gap-1 md:p-1"
                         )}
                       >
                         <Show when={!isReaderMode() && artifact.editable}>
@@ -3511,7 +3508,7 @@ export const ArtifactsWorkspace: Component<{
                           }
                           onClick={() => handleDelete(artifact)}
                           disabled={deleteArtifact.isPending}
-                          class="hidden md:inline-flex md:ml-5"
+                          class="hidden md:ml-1 md:inline-flex"
                         >
                           <Trash2 class="h-4 w-4 text-destructive" />
                         </ArtifactHeaderAction>
