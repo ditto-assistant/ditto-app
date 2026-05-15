@@ -1,5 +1,10 @@
-import { Component, createMemo, For, Show } from "solid-js"
+import { Component, createMemo, createResource, For, Show } from "solid-js"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import {
+  getComprehensivePairDetails,
+  type ComprehensivePairDetails,
+  type PairSubject,
+} from "@/api/kg"
 
 interface MindMapMemory {
   pairID: string
@@ -23,12 +28,11 @@ function nodeColor(mem: MindMapMemory): string {
   const cos = mem.cosineSim ?? 0
   const rec = mem.recencyScore ?? 0
   const freq = mem.frequencyScore ?? 0
-  if (cos >= rec && cos >= freq) return "#3b82f6" // blue — meaning
-  if (rec >= cos && rec >= freq) return "#f59e0b" // amber — recency
-  return "#10b981" // emerald — connections
+  if (cos >= rec && cos >= freq) return "#3b82f6" // blue
+  if (rec >= cos && rec >= freq) return "#f59e0b" // amber
+  return "#10b981" // emerald
 }
 
-/** Lighter version for node fill */
 function nodeFill(mem: MindMapMemory): string {
   const cos = mem.cosineSim ?? 0
   const rec = mem.recencyScore ?? 0
@@ -38,13 +42,11 @@ function nodeFill(mem: MindMapMemory): string {
   return "rgba(16,185,129,0.15)"
 }
 
-/** Truncate text for node labels */
 function truncate(s: string | undefined, max: number): string {
   if (!s) return ""
   return s.length <= max ? s : s.slice(0, max) + "..."
 }
 
-/** Format short date from timestamp string */
 function shortDate(ts: string | undefined): string {
   if (!ts) return ""
   try {
@@ -60,32 +62,84 @@ interface LayoutNode {
   x: number
   y: number
   radius: number
-  mem: MindMapMemory
+  type: "query" | "memory" | "subject"
   label: string
-  date: string
-  score: string
+  secondLabel?: string
+  color: string
+  fill: string
+  pairID?: string // for memory nodes — clickable
+  pairCount?: number // for subject nodes
+}
+
+interface LayoutEdge {
+  fromX: number
+  fromY: number
+  toX: number
+  toY: number
+  dashed: boolean
+  color: string
 }
 
 export const MindMapView: Component<MindMapProps> = (props) => {
   const { viewMemory, isLoading } = useMemoryViewer()
 
+  // Fetch subjects for all memory pair IDs
+  const pairIDs = createMemo(() => props.memories.map((m) => m.pairID))
+
+  const [pairDetails] = createResource(pairIDs, async (ids) => {
+    if (ids.length === 0) return {}
+    const result = await getComprehensivePairDetails({ pairIDs: ids })
+    if (result.err) return {}
+    return result.ok
+  })
+
+  // Collect unique subjects across all memories
+  const subjectMap = createMemo(() => {
+    const details = pairDetails()
+    if (!details)
+      return {
+        subjects: new Map<string, PairSubject>(),
+        pairSubjects: new Map<string, string[]>(),
+      }
+
+    const subjects = new Map<string, PairSubject>()
+    const pairSubjects = new Map<string, string[]>() // pairID -> subjectIDs
+
+    for (const [pairID, detail] of Object.entries(details)) {
+      const subjectIds: string[] = []
+      for (const subj of detail.subjects) {
+        if (!subjects.has(subj.id)) {
+          subjects.set(subj.id, subj)
+        }
+        subjectIds.push(subj.id)
+      }
+      pairSubjects.set(pairID, subjectIds)
+    }
+
+    return { subjects, pairSubjects }
+  })
+
   const layout = createMemo(() => {
     const mems = props.memories
     if (mems.length === 0)
-      return { nodes: [] as LayoutNode[], width: 0, height: 0 }
+      return {
+        nodes: [] as LayoutNode[],
+        edges: [] as LayoutEdge[],
+        width: 0,
+        height: 0,
+      }
 
-    const centerX = 200
-    const centerY = 160
-    const baseRadius = 100
+    const { subjects, pairSubjects } = subjectMap()
+
+    const centerX = 250
+    const centerY = 200
     const nodeMinR = 18
     const nodeMaxR = 30
 
-    // Sort by composite score descending
     const sorted = [...mems].sort(
       (a, b) => (b.compositeScore ?? 0) - (a.compositeScore ?? 0)
     )
 
-    // Find parent-child groups
     const parentIds = new Set(
       mems.filter((m) => !m.parent).map((m) => m.pairID)
     )
@@ -102,33 +156,48 @@ export const MindMapView: Component<MindMapProps> = (props) => {
     const maxScore = Math.max(...mems.map((m) => m.compositeScore ?? 0), 0.01)
 
     const nodes: LayoutNode[] = []
+    const edges: LayoutEdge[] = []
+    const memoryPositions = new Map<string, { x: number; y: number }>()
 
-    // Place root nodes in a circle around center
+    // Place memory nodes in inner ring
+    const memoryOrbit = 100 + roots.length * 10
     const angleStep = (2 * Math.PI) / Math.max(roots.length, 1)
-    const orbitRadius = baseRadius + roots.length * 8
 
     roots.forEach((mem, i) => {
       const angle = -Math.PI / 2 + i * angleStep
       const scoreNorm = (mem.compositeScore ?? 0) / maxScore
       const r = nodeMinR + scoreNorm * (nodeMaxR - nodeMinR)
-      const x = centerX + orbitRadius * Math.cos(angle)
-      const y = centerY + orbitRadius * Math.sin(angle)
+      const x = centerX + memoryOrbit * Math.cos(angle)
+      const y = centerY + memoryOrbit * Math.sin(angle)
 
+      memoryPositions.set(mem.pairID, { x, y })
       nodes.push({
         id: mem.pairID,
         x,
         y,
         radius: r,
-        mem,
-        label: truncate(mem.preview, 28),
-        date: shortDate(mem.timestamp),
-        score: `${((mem.compositeScore ?? 0) * 100).toFixed(0)}%`,
+        type: "memory",
+        label: truncate(mem.preview, 24),
+        secondLabel: `${((mem.compositeScore ?? 0) * 100).toFixed(0)}% ${shortDate(mem.timestamp)}`,
+        color: nodeColor(mem),
+        fill: nodeFill(mem),
+        pairID: mem.pairID,
       })
 
-      // Place children in a smaller arc around the parent
+      // Query -> memory edge
+      edges.push({
+        fromX: centerX,
+        fromY: centerY,
+        toX: x,
+        toY: y,
+        dashed: false,
+        color: nodeColor(mem),
+      })
+
+      // Place children
       const children = childrenOf.get(mem.pairID) || []
-      const childOrbit = r + 40
-      const childAngleSpan = Math.min(Math.PI * 0.6, children.length * 0.4)
+      const childOrbit = r + 35
+      const childAngleSpan = Math.min(Math.PI * 0.5, children.length * 0.35)
       children.forEach((child, ci) => {
         const childAngle =
           angle -
@@ -138,42 +207,126 @@ export const MindMapView: Component<MindMapProps> = (props) => {
             : 0)
         const childScoreNorm = (child.compositeScore ?? 0) / maxScore
         const cr = nodeMinR * 0.7 + childScoreNorm * (nodeMaxR - nodeMinR) * 0.5
+        const cx = x + childOrbit * Math.cos(childAngle)
+        const cy = y + childOrbit * Math.sin(childAngle)
+
+        memoryPositions.set(child.pairID, { x: cx, y: cy })
         nodes.push({
           id: child.pairID,
-          x: x + childOrbit * Math.cos(childAngle),
-          y: y + childOrbit * Math.sin(childAngle),
+          x: cx,
+          y: cy,
           radius: cr,
-          mem: child,
-          label: truncate(child.preview, 20),
-          date: shortDate(child.timestamp),
-          score: `${((child.compositeScore ?? 0) * 100).toFixed(0)}%`,
+          type: "memory",
+          label: truncate(child.preview, 18),
+          secondLabel: `${((child.compositeScore ?? 0) * 100).toFixed(0)}%`,
+          color: nodeColor(child),
+          fill: nodeFill(child),
+          pairID: child.pairID,
+        })
+
+        edges.push({
+          fromX: x,
+          fromY: y,
+          toX: cx,
+          toY: cy,
+          dashed: true,
+          color: "currentColor",
         })
       })
     })
 
-    // Compute bounding box
-    const pad = 60
-    const xs = nodes.map((n) => n.x)
-    const ys = nodes.map((n) => n.y)
-    const minX = Math.min(centerX, ...xs) - pad
-    const maxX = Math.max(centerX, ...xs) + pad
-    const minY = Math.min(centerY, ...ys) - pad
-    const maxY = Math.max(centerY, ...ys) + pad
+    // Place subject nodes in outer ring, connected to their memories
+    if (subjects.size > 0) {
+      // Dedupe: find which subjects connect to multiple memories (shared subjects)
+      const subjectMemories = new Map<string, string[]>() // subjectID -> pairIDs
+      for (const [pairID, subjIds] of pairSubjects.entries()) {
+        for (const sid of subjIds) {
+          const arr = subjectMemories.get(sid) || []
+          arr.push(pairID)
+          subjectMemories.set(sid, arr)
+        }
+      }
 
-    // Shift all nodes so viewBox starts near 0
+      // Only show subjects linked to 1+ recalled memories, prioritize shared ones
+      const subjectEntries = Array.from(subjectMemories.entries())
+        .filter(([, pids]) => pids.length > 0)
+        .sort((a, b) => b[1].length - a[1].length)
+        .slice(0, 15) // cap at 15 subjects to avoid clutter
+
+      const subjectOrbit = memoryOrbit + 90
+      const subjectAngleStep =
+        (2 * Math.PI) / Math.max(subjectEntries.length, 1)
+
+      subjectEntries.forEach(([subjId, linkedPairIds], i) => {
+        const subj = subjects.get(subjId)
+        if (!subj) return
+
+        const angle = -Math.PI / 2 + i * subjectAngleStep + subjectAngleStep / 3
+        const r = 12 + Math.min(linkedPairIds.length, 4) * 3
+        const sx = centerX + subjectOrbit * Math.cos(angle)
+        const sy = centerY + subjectOrbit * Math.sin(angle)
+
+        const isShared = linkedPairIds.length > 1
+
+        nodes.push({
+          id: `subj-${subjId}`,
+          x: sx,
+          y: sy,
+          radius: r,
+          type: "subject",
+          label: truncate(subj.subjectText, 20),
+          secondLabel: isShared
+            ? `${linkedPairIds.length} memories`
+            : undefined,
+          color: "#a855f7", // purple
+          fill: "rgba(168,85,247,0.1)",
+          pairCount: subj.pairCount,
+        })
+
+        // Connect subject to its memories
+        for (const pid of linkedPairIds) {
+          const memPos = memoryPositions.get(pid)
+          if (memPos) {
+            edges.push({
+              fromX: memPos.x,
+              fromY: memPos.y,
+              toX: sx,
+              toY: sy,
+              dashed: false,
+              color: isShared ? "#a855f7" : "rgba(168,85,247,0.3)",
+            })
+          }
+        }
+      })
+    }
+
+    // Compute bounding box
+    const pad = 70
+    const allX = [centerX, ...nodes.map((n) => n.x)]
+    const allY = [centerY, ...nodes.map((n) => n.y)]
+    const minX = Math.min(...allX) - pad
+    const maxX = Math.max(...allX) + pad
+    const minY = Math.min(...allY) - pad
+    const maxY = Math.max(...allY) + pad
+
     const offsetX = -minX
     const offsetY = -minY
     for (const n of nodes) {
       n.x += offsetX
       n.y += offsetY
     }
-    const adjCenterX = centerX + offsetX
-    const adjCenterY = centerY + offsetY
+    for (const e of edges) {
+      e.fromX += offsetX
+      e.fromY += offsetY
+      e.toX += offsetX
+      e.toY += offsetY
+    }
 
     return {
       nodes,
-      centerX: adjCenterX,
-      centerY: adjCenterY,
+      edges,
+      centerX: centerX + offsetX,
+      centerY: centerY + offsetY,
       width: maxX - minX,
       height: maxY - minY,
     }
@@ -191,39 +344,31 @@ export const MindMapView: Component<MindMapProps> = (props) => {
       <div class="overflow-x-auto">
         <svg
           viewBox={`0 0 ${layout().width} ${layout().height}`}
-          class="w-full min-w-[360px]"
-          style={{ "max-height": "340px" }}
+          class="w-full min-w-[400px]"
+          style={{ "max-height": "400px" }}
         >
-          {/* Connection lines from center to each root node */}
-          <For each={layout().nodes}>
-            {(node) => {
-              const parentNode = () => {
-                if (!node.mem.parent) return null
-                return layout().nodes.find((n) => n.id === node.mem.parent)
-              }
-              const fromX = () => parentNode()?.x ?? layout().centerX
-              const fromY = () => parentNode()?.y ?? layout().centerY
-              return (
-                <line
-                  x1={fromX()}
-                  y1={fromY()}
-                  x2={node.x}
-                  y2={node.y}
-                  stroke="currentColor"
-                  stroke-opacity="0.12"
-                  stroke-width="1.5"
-                  stroke-dasharray={node.mem.parent ? "3,3" : undefined}
-                />
-              )
-            }}
+          {/* Edges */}
+          <For each={layout().edges}>
+            {(edge) => (
+              <line
+                x1={edge.fromX}
+                y1={edge.fromY}
+                x2={edge.toX}
+                y2={edge.toY}
+                stroke={edge.color}
+                stroke-opacity="0.2"
+                stroke-width="1.5"
+                stroke-dasharray={edge.dashed ? "3,3" : undefined}
+              />
+            )}
           </For>
 
           {/* Center query node */}
           <circle
             cx={layout().centerX}
             cy={layout().centerY}
-            r={14}
-            fill="rgba(147,51,234,0.2)"
+            r={16}
+            fill="rgba(147,51,234,0.15)"
             stroke="#9333ea"
             stroke-width="2"
           />
@@ -239,71 +384,128 @@ export const MindMapView: Component<MindMapProps> = (props) => {
             Query
           </text>
 
-          {/* Memory nodes */}
+          {/* Nodes */}
           <For each={layout().nodes}>
             {(node) => (
               <g
-                class="cursor-pointer"
-                onClick={() => viewMemory(node.id)}
-                role="button"
-                aria-label={`View memory: ${node.label}`}
+                class={node.type === "memory" ? "cursor-pointer" : ""}
+                onClick={() => {
+                  if (node.pairID) viewMemory(node.pairID)
+                }}
+                role={node.type === "memory" ? "button" : undefined}
+                aria-label={
+                  node.type === "memory" ? `View: ${node.label}` : node.label
+                }
               >
-                {/* Node circle */}
-                <circle
-                  cx={node.x}
-                  cy={node.y}
-                  r={node.radius}
-                  fill={nodeFill(node.mem)}
-                  stroke={nodeColor(node.mem)}
-                  stroke-width="1.5"
-                  class="transition-all duration-150 hover:stroke-[2.5]"
-                />
-
-                {/* Score badge */}
-                <text
-                  x={node.x}
-                  y={node.y - 3}
-                  text-anchor="middle"
-                  dominant-baseline="central"
-                  fill={nodeColor(node.mem)}
-                  font-size="9"
-                  font-weight="700"
-                  font-family="monospace"
+                {/* Node shape */}
+                <Show
+                  when={node.type === "subject"}
+                  fallback={
+                    <circle
+                      cx={node.x}
+                      cy={node.y}
+                      r={node.radius}
+                      fill={node.fill}
+                      stroke={node.color}
+                      stroke-width="1.5"
+                      class="transition-all duration-150 hover:stroke-[2.5]"
+                    />
+                  }
                 >
-                  {node.score}
-                </text>
+                  {/* Subject nodes: rounded rect (pill) */}
+                  <rect
+                    x={node.x - node.radius * 1.8}
+                    y={node.y - node.radius}
+                    width={node.radius * 3.6}
+                    height={node.radius * 2}
+                    rx={node.radius}
+                    fill={node.fill}
+                    stroke={node.color}
+                    stroke-width="1"
+                    stroke-dasharray="4,2"
+                    class="transition-all duration-150"
+                  />
+                </Show>
 
-                {/* Date */}
-                <Show when={node.date}>
+                {/* Inner text */}
+                <Show
+                  when={node.type === "memory"}
+                  fallback={
+                    /* Subject label inside pill */
+                    <>
+                      <text
+                        x={node.x}
+                        y={node.y - (node.secondLabel ? 3 : 0)}
+                        text-anchor="middle"
+                        dominant-baseline="central"
+                        fill={node.color}
+                        font-size="7"
+                        font-weight="600"
+                        class="pointer-events-none"
+                      >
+                        {node.label}
+                      </text>
+                      <Show when={node.secondLabel}>
+                        <text
+                          x={node.x}
+                          y={node.y + 8}
+                          text-anchor="middle"
+                          dominant-baseline="central"
+                          fill={node.color}
+                          fill-opacity="0.6"
+                          font-size="6"
+                          class="pointer-events-none"
+                        >
+                          {node.secondLabel}
+                        </text>
+                      </Show>
+                    </>
+                  }
+                >
+                  {/* Memory: score inside circle */}
+                  <text
+                    x={node.x}
+                    y={node.y - 2}
+                    text-anchor="middle"
+                    dominant-baseline="central"
+                    fill={node.color}
+                    font-size="9"
+                    font-weight="700"
+                    font-family="monospace"
+                  >
+                    {node.secondLabel?.split(" ")[0] ?? ""}
+                  </text>
                   <text
                     x={node.x}
                     y={node.y + 8}
                     text-anchor="middle"
                     dominant-baseline="central"
                     fill="currentColor"
-                    fill-opacity="0.4"
-                    font-size="7"
+                    fill-opacity="0.35"
+                    font-size="6"
                   >
-                    {node.date}
+                    {node.secondLabel?.split(" ")[1] ?? ""}
                   </text>
                 </Show>
 
-                {/* Label below node */}
-                <text
-                  x={node.x}
-                  y={node.y + node.radius + 10}
-                  text-anchor="middle"
-                  dominant-baseline="hanging"
-                  fill="currentColor"
-                  fill-opacity="0.6"
-                  font-size="7"
-                  class="pointer-events-none"
-                >
-                  {node.label}
-                </text>
+                {/* Label below node (memory only) */}
+                <Show when={node.type === "memory"}>
+                  <text
+                    x={node.x}
+                    y={node.y + node.radius + 10}
+                    text-anchor="middle"
+                    dominant-baseline="hanging"
+                    fill="currentColor"
+                    fill-opacity="0.5"
+                    font-size="7"
+                    class="pointer-events-none"
+                  >
+                    {node.label}
+                  </text>
+                </Show>
 
                 {/* Loading overlay */}
-                <Show when={isLoading(node.id)}>
+                <Show when={node.pairID && isLoading(node.pairID)}>
                   <circle
                     cx={node.x}
                     cy={node.y}
@@ -319,7 +521,7 @@ export const MindMapView: Component<MindMapProps> = (props) => {
       </div>
 
       {/* Legend */}
-      <div class="flex items-center justify-center gap-3 mt-1 text-[9px] text-muted-foreground">
+      <div class="flex items-center justify-center gap-3 mt-1 text-[9px] text-muted-foreground flex-wrap">
         <span class="flex items-center gap-1">
           <span class="inline-block w-2 h-2 rounded-full bg-blue-500" />
           relevance
@@ -332,7 +534,13 @@ export const MindMapView: Component<MindMapProps> = (props) => {
           <span class="inline-block w-2 h-2 rounded-full bg-emerald-500" />
           connections
         </span>
-        <span class="text-muted-foreground/50">node size = score</span>
+        <span class="flex items-center gap-1">
+          <span
+            class="inline-block w-3 h-2 rounded-full border border-purple-500 border-dashed"
+            style={{ "border-width": "1px" }}
+          />
+          subject
+        </span>
       </div>
     </Show>
   )
