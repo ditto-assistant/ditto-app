@@ -137,19 +137,19 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setTranscripts([
       {
         role: "user",
-        text: "Turn the launch plan into an owner-by-owner checklist.",
+        text: "Turn the Drive access plan into a board update.",
         timestamp: Date.now() - 6_000,
       },
       {
         role: "assistant",
-        text: "I found the launch notes, customer calls, and security questionnaire.",
+        text: "I found the CASA notes, launch checklist, and investor memo.",
         timestamp: Date.now() - 3_000,
       },
     ])
     setActiveToolCall({
       id: "snapshot-tool-call",
       name: "search_memories",
-      args: { query: "launch plan customer calls security questionnaire" },
+      args: { query: "Drive access CASA launch checklist investor memo" },
     })
   })
 

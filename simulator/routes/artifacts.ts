@@ -38,73 +38,75 @@ const now = "2026-04-29T18:45:00Z"
 
 const contents = new Map<string, string>([
   [
-    "artifact-study-plan",
-    `# Finals Study Plan
+    "artifact-drive-rollout",
+    `# Google Drive Access Rollout Memo
 
-## This week
-- Review distributed systems lecture 7
-- Rework the Paxos problem set
-- Finish ML project evaluation notes
+## Recommendation
+Start with selected-file workflows, then graduate to folder and workspace search after launch-partner evidence is strong enough for restricted-scope verification.
 
-## Open questions
-- Should the recommender baseline use implicit or explicit ratings?
-- Ask Ditto to compare NDCG and MAP examples before the writeup.`,
+## Proof to collect
+- Picker flow screenshots
+- File deletion and retention behavior
+- Partner workflows that cannot work with drive.file
+- CASA/security budget estimate`,
   ],
   [
-    "artifact-ml-notes",
-    `# Music Recommender Notes
+    "artifact-launch-notes",
+    `# Launch Partner Notes
 
-Collaborative filtering is still the most defensible baseline. The current plan is to keep the model simple, document cold-start behavior, and use content features only as a fallback.
+Keep every partner note tied to a next action.
 
-## Metrics
-- NDCG@10 for ranking quality
-- MAP for comparison with prior papers
-- Coverage so the playlist output does not collapse to popular tracks`,
+## Tracker columns
+- Owner
+- Current ask
+- Proof point
+- Blocker
+- Follow-up date`,
   ],
 ])
 
 const artifacts: Artifact[] = [
   {
-    id: "artifact-study-plan",
+    id: "artifact-drive-rollout",
     agentId: "main",
-    path: "notes/finals-study-plan.md",
-    title: "Finals Study Plan",
+    path: "reports/google-drive-access-rollout.md",
+    title: "Google Drive Access Rollout Memo",
     artifactType: "markdown",
     fileType: "markdown",
     contentType: "text/markdown",
     revision: 3,
     editable: true,
-    sizeBytes: contents.get("artifact-study-plan")!.length,
-    totalLines: contents.get("artifact-study-plan")!.split("\n").length,
+    sizeBytes: contents.get("artifact-drive-rollout")!.length,
+    totalLines: contents.get("artifact-drive-rollout")!.split("\n").length,
     messageRole: "output",
     contentIndex: 0,
     createdAt: now,
     updatedAt: now,
   },
   {
-    id: "artifact-ml-notes",
+    id: "artifact-launch-notes",
     agentId: "main",
-    path: "projects/music-recommender/notes.md",
-    title: "Music Recommender Notes",
+    path: "plans/launch-partner-notes.md",
+    title: "Launch Partner Notes",
     artifactType: "markdown",
     fileType: "markdown",
     contentType: "text/markdown",
     revision: 1,
     editable: true,
-    sizeBytes: contents.get("artifact-ml-notes")!.length,
-    totalLines: contents.get("artifact-ml-notes")!.split("\n").length,
+    sizeBytes: contents.get("artifact-launch-notes")!.length,
+    totalLines: contents.get("artifact-launch-notes")!.split("\n").length,
     createdAt: now,
     updatedAt: now,
   },
   {
     id: "artifact-diagram",
     agentId: "main",
-    path: "messages/output-1/recommender-architecture.png",
-    title: "Recommender Architecture",
+    path: "messages/output-1/memory-map-sketch.png",
+    title: "Memory Map Sketch",
     artifactType: "image_generation",
     fileType: "png",
     contentType: "image/png",
-    downloadURL: "https://placehold.co/1200x800/png?text=Architecture",
+    downloadURL: "https://placehold.co/1200x800/png?text=Memory+Map",
     revision: 1,
     editable: false,
     sizeBytes: 428512,

@@ -144,7 +144,7 @@ async function preparePage(
   await page.setViewportSize(spec.viewport)
   await page.goto(
     `${BASE_URL}/?snapshot=${encodeURIComponent(spec.snapshot)}&snapshotTheme=${theme}`,
-    { waitUntil: "networkidle" }
+    { waitUntil: "domcontentloaded" }
   )
   await page.waitForFunction(
     () => document.documentElement.dataset.snapshotReady === "true",
