@@ -2886,7 +2886,7 @@ export const ArtifactsWorkspace: Component<{
                 class={cn(
                   "flex shrink-0 border-b border-border/70 px-3 py-0 md:h-[52px] md:items-center md:px-4",
                   isSidebarContext() &&
-                    "md:h-auto md:min-h-[76px] md:items-stretch md:py-2"
+                    "md:h-auto md:min-h-[88px] md:items-stretch md:py-2"
                 )}
               >
                 <div
@@ -2949,7 +2949,7 @@ export const ArtifactsWorkspace: Component<{
                             </Show>
                           }
                         >
-                          <div class="mt-2 flex min-w-0 items-center gap-2">
+                          <div class="flex min-w-0 items-center gap-2">
                             <div class="min-w-0 flex-1 overflow-hidden">
                               <Show
                                 when={editingArtifactPath()}
@@ -3180,7 +3180,13 @@ export const ArtifactsWorkspace: Component<{
                             onClick={() => handleDelete(artifact)}
                             disabled={deleteArtifact.isPending}
                           >
-                            <Trash2 class="h-4 w-4 text-destructive" />
+                            <Trash2
+                              class={cn(
+                                "h-4 w-4",
+                                confirmDeleteId() !== artifact.id &&
+                                  "text-destructive"
+                              )}
+                            />
                             <span class="hidden md:inline">
                               {confirmDeleteId() === artifact.id
                                 ? "Confirm"
@@ -3271,10 +3277,7 @@ export const ArtifactsWorkspace: Component<{
                       </Show>
                       <div
                         class={cn(
-                          "flex h-8 shrink-0 items-center gap-0.5 rounded-md border border-border bg-muted/20 px-0.5 md:gap-1 md:p-1",
-                          isSidebarContext()
-                            ? "md:min-w-0 md:flex-1 md:justify-between"
-                            : "shrink-0"
+                          "flex h-8 w-fit shrink-0 items-center gap-0.5 rounded-md border border-border bg-muted/20 px-0.5 md:gap-1 md:p-1"
                         )}
                       >
                         <Show when={!isReaderMode() && artifact.editable}>
@@ -3511,9 +3514,15 @@ export const ArtifactsWorkspace: Component<{
                           }
                           onClick={() => handleDelete(artifact)}
                           disabled={deleteArtifact.isPending}
-                          class="hidden md:inline-flex md:ml-5"
+                          class="hidden md:ml-1 md:inline-flex"
                         >
-                          <Trash2 class="h-4 w-4 text-destructive" />
+                          <Trash2
+                            class={cn(
+                              "h-4 w-4",
+                              confirmDeleteId() !== artifact.id &&
+                                "text-destructive"
+                            )}
+                          />
                         </ArtifactHeaderAction>
                         <Show when={confirmDeleteId() === artifact.id}>
                           <ArtifactHeaderAction

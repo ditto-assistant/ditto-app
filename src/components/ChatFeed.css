@@ -165,7 +165,7 @@
 .home-compose-floating {
   position: absolute;
   left: 50%;
-  top: min(calc(50% + 120px), calc(100% - 248px));
+  top: min(clamp(23rem, 46vh, 31rem), calc(100% - 248px));
   transform: translateX(-50%);
   width: min(calc(100% - 48px), 46rem);
   z-index: 20;
@@ -199,7 +199,7 @@
 
 @media (min-width: 640px) {
   .home-compose-floating {
-    top: min(calc(50% + 132px), calc(100% - 260px));
+    top: min(clamp(24rem, 48vh, 32rem), calc(100% - 260px));
     width: min(calc(100% - 72px), 48rem);
   }
 
