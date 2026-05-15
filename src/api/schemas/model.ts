@@ -53,6 +53,8 @@ export const LLMModelSchema = BaseModelCapabilitiesSchema.extend({
   costPerMillionOutputTokens: z.number(),
   maxReasoningLevel: z.number().optional().default(0),
   zeroDataRetentionSupported: z.boolean().optional(),
+  recommended: z.boolean().optional(),
+  releaseTimestamp: z.number().optional(),
 })
 
 export type LLMModel = z.infer<typeof LLMModelSchema>

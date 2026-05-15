@@ -32,7 +32,7 @@ const sections: Section[] = [
         type: "improved",
         title: "Enhanced User Profile",
         description:
-          "User profiles now include subscription status and token balance information.",
+          "User profiles now include subscription status and account balance information.",
       },
       {
         type: "improved",

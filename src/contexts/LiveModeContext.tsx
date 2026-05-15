@@ -281,9 +281,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     // Show tasteful notice for free tier users
     const user = userQuery.data
     if (user && user.subscriptionStatus === "free") {
-      toast.info("Live mode will use your token balance", {
+      toast.info("Live mode will use your subscription balance", {
         description:
-          "You're on the free plan. This session will draw from your available tokens.",
+          "You're on the free plan. This session will draw from your available dollar balance.",
         duration: 5000,
       })
     }

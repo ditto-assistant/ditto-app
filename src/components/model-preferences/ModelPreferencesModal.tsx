@@ -26,6 +26,7 @@ export const ModelPreferencesModal: Component = () => {
     refetchPromptModels,
     promptFilters,
     setPromptFilters,
+    filterOptions,
   } = useAllServices()
 
   return (
@@ -40,6 +41,7 @@ export const ModelPreferencesModal: Component = () => {
             setActiveFilters={setPromptFilters}
             filterType="prompt"
             groupedModels={groupedPromptModels()}
+            filterOptions={filterOptions()}
             orientation="vertical"
           />
         </div>
@@ -118,6 +120,7 @@ export const ModelPreferencesModal: Component = () => {
               setActiveFilters={setPromptFilters}
               filterType="prompt"
               groupedModels={groupedPromptModels()}
+              filterOptions={filterOptions()}
               orientation="horizontal"
             />
           </div>
@@ -170,6 +173,7 @@ export const ModelPreferencesModal: Component = () => {
                       imageSupport: false,
                       vendor: null,
                       modelFamily: null,
+                      capability: null,
                     })
                   }
                 />

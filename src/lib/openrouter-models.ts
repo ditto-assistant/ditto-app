@@ -44,6 +44,8 @@ export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
     ),
     maxReasoningLevel: supportsReasoning(model) ? 3 : 0,
     zeroDataRetentionSupported: model.zeroDataRetentionSupported,
+    recommended: model.recommended,
+    releaseTimestamp: model.created,
   }
 }
 

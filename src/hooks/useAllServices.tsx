@@ -1,4 +1,5 @@
 import { Accessor, createMemo, createSignal } from "solid-js"
+import type { OpenRouterModelFilterOption } from "@/api/openRouterModels"
 import { LLMModel } from "@/api/services"
 import { openRouterModelToLLMModel } from "@/lib/openrouter-models"
 import { useOpenRouterModels } from "./useOpenRouterModels"
@@ -14,6 +15,18 @@ export interface FilterValues {
   imageSupport: boolean
   vendor: string | null
   modelFamily: string | null
+  capability: string | null
+}
+
+export interface ModelFilterOption {
+  id: string
+  label: string
+  count: number
+}
+
+export interface ModelFilterOptions {
+  providers: ModelFilterOption[]
+  capabilities: ModelFilterOption[]
 }
 
 /**
@@ -29,6 +42,9 @@ interface AllServicesData {
   // Filtered data (Accessors from createMemo)
   filteredPromptModels: Accessor<LLMModel[]>
 
+  // Filter options derived from backend model metadata and local catalog rows.
+  filterOptions: Accessor<ModelFilterOptions>
+
   // Loading states (Accessors from createMemo)
   isLoadingPromptModels: Accessor<boolean>
 
@@ -43,11 +59,21 @@ interface AllServicesData {
 }
 
 /**
- * Compares two models by their family version in descending order
+ * Sorts newest OpenRouter releases first, then falls back to family version.
  */
-function compareModelsByFamily<
-  T extends { modelFamilyDisplayName?: string; provider: string },
+function compareModelsByDefaultOrder<
+  T extends {
+    modelFamilyDisplayName?: string
+    provider: string
+    releaseTimestamp?: number
+  },
 >(a: T, b: T): number {
+  const releaseA = a.releaseTimestamp ?? 0
+  const releaseB = b.releaseTimestamp ?? 0
+  if (releaseA !== releaseB) {
+    return releaseB - releaseA
+  }
+
   const familyA = a.modelFamilyDisplayName || a.provider
   const familyB = b.modelFamilyDisplayName || b.provider
 
@@ -85,6 +111,7 @@ export function useAllServices(): AllServicesData {
     imageSupport: false,
     vendor: null,
     modelFamily: null,
+    capability: null,
   })
 
   // Only true while genuinely fetching — `!data` would stay true after a
@@ -122,6 +149,24 @@ export function useAllServices(): AllServicesData {
       acc[key].push(model)
       return acc
     }, {})
+  })
+
+  const filterOptions = createMemo<ModelFilterOptions>(() => {
+    const models = allPromptModels()
+    const openRouterOptions = openRouterModelsQuery.data?.filterOptions
+    return {
+      providers: mergeFilterOptions(
+        optionsFromModels(models, (model) => ({
+          id: model.provider.toLowerCase(),
+          label: providerLabel(model.provider),
+        })),
+        openRouterOptions?.providers ?? []
+      ),
+      capabilities: mergeFilterOptions(
+        capabilityOptionsFromModels(models),
+        openRouterOptions?.flags ?? []
+      ),
+    }
   })
 
   // Filter prompt models based on active filters
@@ -172,6 +217,12 @@ export function useAllServices(): AllServicesData {
       filtered = filtered.filter((model) => model.attachableImageCount > 0)
     }
 
+    if (filters.capability) {
+      filtered = filtered.filter((model) =>
+        modelMatchesCapability(model, filters.capability || "")
+      )
+    }
+
     if (filters.vendor) {
       filtered = filtered.filter(
         (model) => model.provider.toLowerCase() === filters.vendor
@@ -200,7 +251,7 @@ export function useAllServices(): AllServicesData {
       })
     }
 
-    filtered.sort(compareModelsByFamily)
+    filtered.sort(compareModelsByDefaultOrder)
 
     return filtered
   })
@@ -209,6 +260,7 @@ export function useAllServices(): AllServicesData {
     promptModels: allPromptModels,
     groupedPromptModels,
     filteredPromptModels,
+    filterOptions,
     isLoadingPromptModels,
     isErrorPromptModels,
     refetchPromptModels,
@@ -221,16 +273,157 @@ function mergePromptModels(
   catalogModels: LLMModel[],
   openRouterModels: LLMModel[]
 ) {
-  const existing = new Set<string>()
-  for (const model of catalogModels) {
-    existing.add(model.name)
-    if (model.openrouterName) existing.add(model.openrouterName)
+  const openRouterById = new Map<string, LLMModel>()
+  for (const model of openRouterModels) {
+    openRouterById.set(model.openrouterName || model.name, model)
   }
+
+  const existing = new Set<string>()
+  const enrichedCatalogModels = catalogModels.map((model) => {
+    const openRouterModel = model.openrouterName
+      ? openRouterById.get(model.openrouterName)
+      : undefined
+    const enrichedModel = openRouterModel
+      ? {
+          ...model,
+          recommended: openRouterModel.recommended,
+          releaseTimestamp: openRouterModel.releaseTimestamp,
+          zeroDataRetentionSupported:
+            openRouterModel.zeroDataRetentionSupported ??
+            model.zeroDataRetentionSupported,
+        }
+      : model
+
+    existing.add(enrichedModel.name)
+    if (enrichedModel.openrouterName) existing.add(enrichedModel.openrouterName)
+    return enrichedModel
+  })
 
   const customModels = openRouterModels.filter((model) => {
     const openRouterName = model.openrouterName || model.name
     return !existing.has(model.name) && !existing.has(openRouterName)
   })
 
-  return [...catalogModels, ...customModels]
+  return [...enrichedCatalogModels, ...customModels]
+}
+
+function optionsFromModels(
+  models: LLMModel[],
+  getOption: (model: LLMModel) => { id: string; label: string } | null
+): ModelFilterOption[] {
+  const counts = new Map<string, ModelFilterOption>()
+  for (const model of models) {
+    const option = getOption(model)
+    if (!option || !option.id) continue
+    const existing = counts.get(option.id)
+    if (existing) {
+      existing.count += 1
+      continue
+    }
+    counts.set(option.id, { ...option, count: 1 })
+  }
+  return sortFilterOptions([...counts.values()])
+}
+
+function capabilityOptionsFromModels(models: LLMModel[]): ModelFilterOption[] {
+  const options: ModelFilterOption[] = []
+  const push = (
+    id: string,
+    label: string,
+    predicate: (model: LLMModel) => boolean
+  ) => {
+    const count = models.filter(predicate).length
+    if (count > 0) options.push({ id, label, count })
+  }
+
+  push("free", "Free", isFreeModel)
+  push("recommended", "Ditto picks", (model) => model.recommended === true)
+  push("image", "Image input", (model) => model.attachableImageCount > 0)
+  push("reasoning", "Reasoning", (model) => (model.maxReasoningLevel ?? 0) > 0)
+  push(
+    "zero_data_retention",
+    "Zero data retention",
+    (model) => model.zeroDataRetentionSupported === true
+  )
+
+  return options
+}
+
+function mergeFilterOptions(
+  localOptions: ModelFilterOption[],
+  upstreamOptions: OpenRouterModelFilterOption[]
+): ModelFilterOption[] {
+  const merged = new Map<string, ModelFilterOption>()
+  for (const option of upstreamOptions) {
+    merged.set(option.id, { ...option })
+  }
+  for (const option of localOptions) {
+    const existing = merged.get(option.id)
+    if (existing) {
+      existing.count = Math.max(existing.count, option.count)
+      if (!existing.label) existing.label = option.label
+      continue
+    }
+    merged.set(option.id, { ...option })
+  }
+  return sortFilterOptions([...merged.values()])
+}
+
+function sortFilterOptions(options: ModelFilterOption[]) {
+  return options.sort((a, b) => {
+    if (a.count !== b.count) return b.count - a.count
+    return a.label.localeCompare(b.label)
+  })
+}
+
+function modelMatchesCapability(model: LLMModel, capability: string) {
+  switch (capability) {
+    case "free":
+      return isFreeModel(model)
+    case "recommended":
+      return model.recommended === true
+    case "image":
+      return model.attachableImageCount > 0
+    case "reasoning":
+      return (model.maxReasoningLevel ?? 0) > 0
+    case "zero_data_retention":
+      return model.zeroDataRetentionSupported === true
+    default:
+      return true
+  }
+}
+
+function isFreeModel(model: LLMModel) {
+  return (
+    model.costPerMillionInputTokens === 0 &&
+    model.costPerMillionOutputTokens === 0
+  )
+}
+
+function providerLabel(provider: string) {
+  switch (provider.toLowerCase()) {
+    case "openai":
+      return "OpenAI"
+    case "anthropic":
+      return "Anthropic"
+    case "google":
+      return "Google"
+    case "xai":
+      return "xAI"
+    case "mistral":
+    case "mistralai":
+      return "Mistral"
+    case "moonshotai":
+      return "Moonshot"
+    case "deepseek":
+      return "DeepSeek"
+    case "qwen":
+      return "Qwen"
+    case "nvidia":
+      return "NVIDIA"
+    case "meta":
+      return "Meta"
+    default:
+      return provider
+  }
 }

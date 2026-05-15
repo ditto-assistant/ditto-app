@@ -54,7 +54,7 @@ export function useUserPreferences() {
     },
     onError: (error) => {
       if (isPaymentRequiredError(error)) {
-        toast.error("Please add more tokens to your account")
+        toast.error("Please add funds to your account balance")
         return
       }
 

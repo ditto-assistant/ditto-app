@@ -69,6 +69,13 @@ export const UserSchema = z.object({
   planTier: z.number(),
   stripeCustomerID: z.string().optional(),
   openRouterKey: BYOKKeyStatusSchema.optional(),
+  braveSearchKey: BYOKKeyStatusSchema.optional(),
+  googleSearchKey: BYOKKeyStatusSchema.optional(),
+  parallelKey: BYOKKeyStatusSchema.optional(),
+  exaKey: BYOKKeyStatusSchema.optional(),
+  perplexityKey: BYOKKeyStatusSchema.optional(),
+  jinaKey: BYOKKeyStatusSchema.optional(),
+  firecrawlKey: BYOKKeyStatusSchema.optional(),
   preferences: UserPreferencesSchema,
 })
 

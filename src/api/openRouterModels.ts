@@ -11,6 +11,7 @@ export const OpenRouterModelSchema = z.object({
   id: z.string(),
   canonicalSlug: z.string().optional(),
   name: z.string(),
+  created: z.number().optional(),
   description: z.string().optional(),
   contextLength: z.number().optional(),
   maxCompletionTokens: z.number().optional(),
@@ -23,9 +24,34 @@ export const OpenRouterModelSchema = z.object({
   zeroDataRetentionSupported: z.boolean().optional(),
 })
 
+export const OpenRouterModelFilterOptionSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  count: z.number(),
+})
+
+export const OpenRouterModelFilterOptionsSchema = z.object({
+  providers: z.array(OpenRouterModelFilterOptionSchema),
+  inputModalities: z.array(OpenRouterModelFilterOptionSchema),
+  supportedParameters: z.array(OpenRouterModelFilterOptionSchema),
+  flags: z.array(OpenRouterModelFilterOptionSchema),
+})
+
 export const OpenRouterModelsResponseSchema = z.object({
   models: z.array(OpenRouterModelSchema),
   recommendedModelIds: z.array(z.string()),
+  filterOptions: OpenRouterModelFilterOptionsSchema.optional().default({
+    providers: [],
+    inputModalities: [],
+    supportedParameters: [],
+    flags: [],
+  }),
 })
 
 export type OpenRouterModel = z.infer<typeof OpenRouterModelSchema>
+export type OpenRouterModelFilterOption = z.infer<
+  typeof OpenRouterModelFilterOptionSchema
+>
+export type OpenRouterModelFilterOptions = z.infer<
+  typeof OpenRouterModelFilterOptionsSchema
+>

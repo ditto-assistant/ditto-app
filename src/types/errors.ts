@@ -68,7 +68,7 @@ export class ResponseValidationError extends Error {
 
 export const ErrorPaymentRequired = new DittoBackendError(
   { status: 402, message: "payment required" },
-  { userMessage: "Payment Required. Please check your token balance." }
+  { userMessage: "Payment Required. Please check your account balance." }
 )
 
 /**

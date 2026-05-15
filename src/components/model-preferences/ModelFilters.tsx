@@ -1,34 +1,28 @@
-import { Component, For, JSX, Show } from "solid-js"
-import { FilterValues } from "@/hooks/useAllServices"
 import {
-  SiAnthropic,
-  SiDeepseek,
-  SiGoogle,
-  SiMistral,
-  SiMoonshot,
-  SiNvidia,
-  SiOpenai,
-  SiQwen,
-  SiX,
-} from "@/lib/brand-icons"
+  BadgeDollarSign,
+  Brain,
+  Image,
+  ShieldCheck,
+  Sparkles,
+} from "lucide-solid"
+import { Component, For, Show } from "solid-js"
+import {
+  FilterValues,
+  ModelFilterOption,
+  ModelFilterOptions,
+} from "@/hooks/useAllServices"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
-import { Badge } from "../ui/badge"
+import { getModelIcon } from "@/lib/vendor-utils"
+import { Vendor } from "@/types/llm"
 
 interface ModelFiltersProps {
   activeFilters: FilterValues
   setActiveFilters: (filters: FilterValues) => void
   filterType: "prompt"
   groupedModels: Record<string, unknown>
+  filterOptions: ModelFilterOptions
   orientation?: "vertical" | "horizontal"
-}
-
-interface NavItem {
-  id: string
-  label: string
-  icon: JSX.Element
-  isActive: boolean
-  onClick: () => void
 }
 
 export const ModelFilters: Component<ModelFiltersProps> = (props) => {
@@ -58,38 +52,31 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     })
   }
 
-  // Define navigation items ("Playlists")
-  const navItems: NavItem[] = []
-
-  const providers = [
-    { id: "openai", label: "OpenAI", icon: <SiOpenai class="w-4 h-4" /> },
-    {
-      id: "anthropic",
-      label: "Anthropic",
-      icon: <SiAnthropic class="w-4 h-4" />,
-    },
-    { id: "google", label: "Google", icon: <SiGoogle class="w-4 h-4" /> },
-    { id: "xai", label: "xAI", icon: <SiX class="w-4 h-4" /> },
-    {
-      id: "mistral",
-      label: "Mistral",
-      icon: <SiMistral class="w-4 h-4" />,
-    },
-    {
-      id: "moonshotai",
-      label: "Moonshot",
-      icon: <SiMoonshot class="w-4 h-4" />,
-    },
-    {
-      id: "deepseek",
-      label: "DeepSeek",
-      icon: <SiDeepseek class="w-4 h-4" />,
-    },
-    { id: "qwen", label: "Qwen", icon: <SiQwen class="w-4 h-4" /> },
-    { id: "nvidia", label: "NVIDIA", icon: <SiNvidia class="w-4 h-4" /> },
-  ]
-
   const orientation = () => props.orientation ?? "vertical"
+  const providerOptions = () => props.filterOptions.providers
+  const capabilityOptions = () => props.filterOptions.capabilities
+
+  const renderProviderIcon = (provider: ModelFilterOption) =>
+    getModelIcon(provider.id, provider.id as Vendor, "w-4 h-4") ?? (
+      <Sparkles class="w-4 h-4" />
+    )
+
+  const renderCapabilityIcon = (id: string) => {
+    switch (id) {
+      case "free":
+        return <BadgeDollarSign class="w-4 h-4" />
+      case "recommended":
+        return <Sparkles class="w-4 h-4" />
+      case "image":
+        return <Image class="w-4 h-4" />
+      case "reasoning":
+        return <Brain class="w-4 h-4" />
+      case "zero_data_retention":
+        return <ShieldCheck class="w-4 h-4" />
+      default:
+        return <Sparkles class="w-4 h-4" />
+    }
+  }
 
   return (
     <Show
@@ -97,7 +84,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
       fallback={
         // Horizontal Layout (Mobile)
         <div class="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-2 pb-4 mask-linear-x">
-          <For each={providers}>
+          <For each={providerOptions()}>
             {(provider) => (
               <button
                 onClick={() => toggleFilter("vendor", provider.id)}
@@ -110,29 +97,34 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                   "data-[selected]:bg-primary data-[selected]:text-primary-foreground data-[selected]:border-primary"
                 )}
               >
-                {provider.icon}
+                {renderProviderIcon(provider)}
                 {provider.label}
+                <span class="text-[10px] opacity-70">{provider.count}</span>
               </button>
             )}
           </For>
 
-          <Show when={navItems.length > 0}>
+          <Show when={capabilityOptions().length > 0}>
             <div class="w-px h-6 bg-border mx-1 shrink-0" />
 
-            <For each={navItems}>
+            <For each={capabilityOptions()}>
               {(item) => (
-                <Badge
-                  variant={item.isActive ? "default" : "secondary"}
+                <button
+                  type="button"
                   class={cn(
-                    "flex items-center gap-2 h-9 px-4 whitespace-nowrap transition-all cursor-pointer",
-                    !item.isActive &&
-                      "bg-muted hover:bg-muted/80 font-normal text-muted-foreground"
+                    "flex items-center gap-2 h-9 px-4 whitespace-nowrap cursor-pointer rounded-full border transition-colors",
+                    "text-muted-foreground hover:text-foreground hover:bg-muted/50 border-border",
+                    "data-[selected]:bg-primary data-[selected]:text-primary-foreground data-[selected]:border-primary"
                   )}
-                  onClick={item.onClick}
+                  data-selected={
+                    props.activeFilters.capability === item.id ? "" : undefined
+                  }
+                  onClick={() => toggleFilter("capability", item.id)}
                 >
-                  {item.icon}
+                  {renderCapabilityIcon(item.id)}
                   {item.label}
-                </Badge>
+                  <span class="text-[10px] opacity-70">{item.count}</span>
+                </button>
               )}
             </For>
           </Show>
@@ -145,7 +137,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
           <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
             Providers
           </h3>
-          <For each={providers}>
+          <For each={providerOptions()}>
             {(provider) => (
               <button
                 onClick={() => toggleFilter("vendor", provider.id)}
@@ -158,12 +150,47 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                   "data-[selected]:bg-muted data-[selected]:text-foreground"
                 )}
               >
-                {provider.icon}
-                {provider.label}
+                {renderProviderIcon(provider)}
+                <span class="min-w-0 flex-1 text-left">{provider.label}</span>
+                <span class="text-xs font-normal text-muted-foreground">
+                  {provider.count}
+                </span>
               </button>
             )}
           </For>
         </div>
+
+        <Show when={capabilityOptions().length > 0}>
+          <div class="space-y-1">
+            <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+              Capabilities
+            </h3>
+            <For each={capabilityOptions()}>
+              {(option) => (
+                <button
+                  type="button"
+                  onClick={() => toggleFilter("capability", option.id)}
+                  data-selected={
+                    props.activeFilters.capability === option.id
+                      ? ""
+                      : undefined
+                  }
+                  class={cn(
+                    "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+                    "text-muted-foreground hover:text-foreground hover:bg-muted/50",
+                    "data-[selected]:bg-muted data-[selected]:text-foreground"
+                  )}
+                >
+                  {renderCapabilityIcon(option.id)}
+                  <span class="min-w-0 flex-1 text-left">{option.label}</span>
+                  <span class="text-xs font-normal text-muted-foreground">
+                    {option.count}
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
       </div>
     </Show>
   )

@@ -389,6 +389,7 @@ const simulatorOpenRouterModels = [
     id: "openai/gpt-5.4-mini",
     canonicalSlug: "openai/gpt-5.4-mini",
     name: "GPT-5.4 Mini",
+    created: 1800000000,
     description: "Fast tool-capable simulator model.",
     contextLength: 256000,
     maxCompletionTokens: 16000,
@@ -404,6 +405,7 @@ const simulatorOpenRouterModels = [
     id: "openai/gpt-5.5",
     canonicalSlug: "openai/gpt-5.5",
     name: "GPT-5.5",
+    created: 1810000000,
     description: "High capability OpenRouter simulator model.",
     contextLength: 1050000,
     maxCompletionTokens: 128000,
@@ -419,6 +421,7 @@ const simulatorOpenRouterModels = [
     id: "google/gemma-3n-e2b-it:free",
     canonicalSlug: "google/gemma-3n-e2b-it",
     name: "Gemma 3n E2B Free",
+    created: 1790000000,
     description: "Free OpenRouter model with tool support.",
     contextLength: 32000,
     maxCompletionTokens: 4096,
@@ -814,6 +817,33 @@ const handleSimulatorRequest = (
       body: {
         models,
         recommendedModelIds: ["openai/gpt-5.4-mini"],
+        filterOptions: {
+          providers: [
+            { id: "openai", label: "OpenAI", count: 2 },
+            { id: "google", label: "Google", count: 1 },
+          ],
+          inputModalities: [
+            { id: "text", label: "Text", count: 3 },
+            { id: "image", label: "Image", count: 2 },
+            { id: "file", label: "File", count: 1 },
+          ],
+          supportedParameters: [
+            { id: "tools", label: "Tools", count: 3 },
+            { id: "reasoning", label: "Reasoning", count: 1 },
+            { id: "temperature", label: "Temperature", count: 1 },
+          ],
+          flags: [
+            { id: "recommended", label: "Ditto picks", count: 2 },
+            { id: "image", label: "Image input", count: 2 },
+            { id: "free", label: "Free", count: 1 },
+            { id: "reasoning", label: "Reasoning", count: 1 },
+            {
+              id: "zero_data_retention",
+              label: "Zero data retention",
+              count: 1,
+            },
+          ],
+        },
       },
     }
   }

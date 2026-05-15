@@ -21,7 +21,7 @@ const sections: Section[] = [
         type: "new",
         title: "Usage-Based Voice Billing",
         description:
-          "Live mode only charges for actual audio time — idle silence is free. Your token balance is checked in real time, and free-tier users get a friendly heads-up before starting.",
+          "Live mode only charges for actual audio time — idle silence is free. Your account balance is checked in real time, and free-tier users get a friendly heads-up before starting.",
       },
     ],
   },
