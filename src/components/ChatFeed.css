@@ -193,6 +193,19 @@
   padding-inline: 16px;
 }
 
+body.platform-ios .home-compose-shell [data-testid="model-button-slot"],
+body.platform-android .home-compose-shell [data-testid="model-button-slot"] {
+  margin-inline: 0;
+}
+
+body.platform-ios .home-compose-shell [data-testid="model-button-slot"] button,
+body.platform-android
+  .home-compose-shell
+  [data-testid="model-button-slot"]
+  button {
+  padding-inline: 10px;
+}
+
 .home-compose-shell .relative.w-full.mb-2 {
   margin-bottom: 12px;
 }
