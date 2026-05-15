@@ -3176,7 +3176,13 @@ export const ArtifactsWorkspace: Component<{
                             onClick={() => handleDelete(artifact)}
                             disabled={deleteArtifact.isPending}
                           >
-                            <Trash2 class="h-4 w-4 text-destructive" />
+                            <Trash2
+                              class={cn(
+                                "h-4 w-4",
+                                confirmDeleteId() !== artifact.id &&
+                                  "text-destructive"
+                              )}
+                            />
                             <span class="hidden md:inline">
                               {confirmDeleteId() === artifact.id
                                 ? "Confirm"
@@ -3509,7 +3515,13 @@ export const ArtifactsWorkspace: Component<{
                           disabled={deleteArtifact.isPending}
                           class="hidden md:inline-flex md:ml-5"
                         >
-                          <Trash2 class="h-4 w-4 text-destructive" />
+                          <Trash2
+                            class={cn(
+                              "h-4 w-4",
+                              confirmDeleteId() !== artifact.id &&
+                                "text-destructive"
+                            )}
+                          />
                         </ArtifactHeaderAction>
                         <Show when={confirmDeleteId() === artifact.id}>
                           <ArtifactHeaderAction
