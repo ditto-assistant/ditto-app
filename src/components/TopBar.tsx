@@ -19,6 +19,7 @@ import {
 import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
+import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -36,6 +37,7 @@ import {
   mainSurface,
   requestNewChat,
   requestSettings,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import {
   requestArtifactWorkspaceMode,
@@ -157,6 +159,8 @@ const TopBar: Component = () => {
   const hideDesktopTopBar = () => isWidescreen() && mainSurface() === "files"
   const showNativeSettingsTitle = () =>
     !isWidescreen() && isNativePlatform() && mainSurface() === "settings"
+  const settingsSurfaceTitle = () =>
+    settingsNavTitleForTab(settingsSurfaceTab())
   const FilesSelectionIcon = () => {
     const kind = filesSurfaceSelection().kind.toLowerCase()
     if (kind.includes("image")) return FileImage
@@ -210,7 +214,7 @@ const TopBar: Component = () => {
                     Settings
                   </p>
                   <h1 class="truncate font-serif text-xl font-bold leading-tight text-foreground">
-                    Account controls
+                    {settingsSurfaceTitle()}
                   </h1>
                 </div>
               </div>

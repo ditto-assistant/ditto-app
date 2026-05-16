@@ -28,11 +28,13 @@ import {
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
+import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
   returnFromSettings,
   setMainSurface,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import {
   filesSurfaceWorkspaceId,
@@ -534,6 +536,8 @@ const FilesSurface: Component<{
 const SettingsSurface: Component = () => {
   const modal = useModal()
   const showInlineSettingsHeader = () => !isNativePlatform()
+  const settingsSurfaceTitle = () =>
+    settingsNavTitleForTab(settingsSurfaceTab())
 
   const closeSettingsSurface = (entry: string) => {
     track("settings", {
@@ -586,7 +590,7 @@ const SettingsSurface: Component = () => {
                 Settings
               </p>
               <h1 class="truncate font-serif text-xl font-bold text-foreground">
-                Account controls
+                {settingsSurfaceTitle()}
               </h1>
             </div>
           </div>
