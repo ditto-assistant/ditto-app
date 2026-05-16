@@ -187,14 +187,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
 
         {/* Initial load states */}
         <Show when={isPending()}>
-          <div class="space-y-1 px-1 mt-1">
-            <div class="px-2 py-1 text-xs text-muted-foreground">
-              {isLoading() ? "Loading agents..." : "Preparing agents..."}
-            </div>
-            <Skeleton class="h-10 w-full rounded-md" />
-            <Skeleton class="h-10 w-full rounded-md" />
-            <Skeleton class="h-10 w-full rounded-md" />
-          </div>
+          <SidebarLoadingState
+            compact={props.compact}
+            label={isLoading() ? "Loading agents" : "Preparing agents"}
+          />
         </Show>
 
         {/* Background refresh state */}
@@ -296,6 +292,51 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         </Show>
       </div>
     </div>
+  )
+}
+
+function SidebarLoadingState(props: { compact?: boolean; label: string }) {
+  return (
+    <Show
+      when={!props.compact}
+      fallback={
+        <div
+          class="grid auto-rows-[44px] gap-1 px-0 py-1"
+          role="status"
+          aria-label={props.label}
+        >
+          <For each={[0, 1, 2, 3]}>
+            {() => (
+              <div class="flex items-center justify-center">
+                <Skeleton class="h-9 w-9 rounded-md" />
+              </div>
+            )}
+          </For>
+        </div>
+      }
+    >
+      <div class="space-y-1.5 px-2 py-2" role="status" aria-label={props.label}>
+        <div class="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+          {props.label}
+        </div>
+        <For each={[0, 1, 2]}>
+          {(_, index) => (
+            <div class="flex items-center gap-3 rounded-md px-2 py-2">
+              <Skeleton class="h-8 w-8 shrink-0 rounded-md" />
+              <div class="min-w-0 flex-1 space-y-2">
+                <Skeleton
+                  class={cn(
+                    "h-3 rounded-full",
+                    index() === 1 ? "w-3/4" : "w-5/6"
+                  )}
+                />
+                <Skeleton class="h-2.5 w-1/2 rounded-full" />
+              </div>
+            </div>
+          )}
+        </For>
+      </div>
+    </Show>
   )
 }
 

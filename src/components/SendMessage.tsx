@@ -1251,7 +1251,24 @@ export default function SendMessage(props: SendMessageProps) {
     toast.success(`Attached ${file.name} as Markdown`)
   }
 
+  const isFileDragEvent = (event: DragEvent) =>
+    Array.from(event.dataTransfer?.types ?? []).includes("Files")
+
+  const showFileDropTarget = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!isUploading() && !isWaitingForResponse()) {
+      setIsDragOver(true)
+    }
+  }
+
+  const handleDragEnter = (event: DragEvent) => {
+    showFileDropTarget(event)
+  }
+
   const handleDragOver = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     if (!isUploading() && !isWaitingForResponse()) {
@@ -1260,6 +1277,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleDragLeave = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     const nextTarget = event.relatedTarget
@@ -1270,6 +1288,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleDrop = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     setIsDragOver(false)
@@ -1389,8 +1408,17 @@ export default function SendMessage(props: SendMessageProps) {
     debounceMs: 100,
   })
 
+  const shouldAutoFocusTextarea = () => !isMobile || isPWA
+  const shouldUseMobilePwaAutofocus = () => (isMobile || isTablet) && isPWA
+
   const focusTextarea = () => {
-    if (isMobile || !textAreaRef || isUploading() || showSalesPitch()) return
+    if (
+      !shouldAutoFocusTextarea() ||
+      !textAreaRef ||
+      isUploading() ||
+      showSalesPitch()
+    )
+      return
     if (document.visibilityState === "hidden") return
     textAreaRef.focus({ preventScroll: true })
   }
@@ -1403,7 +1431,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const scheduleTextareaFocus = () => {
-    if (isMobile || !textAreaRef) return
+    if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     requestAnimationFrame(focusTextarea)
     for (const delay of [0, 120, 320]) {
@@ -1423,9 +1451,10 @@ export default function SendMessage(props: SendMessageProps) {
     textAreaRef.blur()
   }
 
-  // Auto-focus textarea on desktop for mount, reload, BFCache restore, and tab/app foregrounding.
+  // Auto-focus textarea on desktop and installed mobile PWAs for mount,
+  // reload, BFCache restore, and tab/app foregrounding.
   onMount(() => {
-    if (isMobile || !textAreaRef) return
+    if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
@@ -1454,6 +1483,20 @@ export default function SendMessage(props: SendMessageProps) {
     clearPendingFocusTimeouts()
   })
 
+  onMount(() => {
+    window.addEventListener("dragenter", handleDragEnter)
+    window.addEventListener("dragover", handleDragOver)
+    window.addEventListener("dragleave", handleDragLeave)
+    window.addEventListener("drop", handleDrop)
+
+    onCleanup(() => {
+      window.removeEventListener("dragenter", handleDragEnter)
+      window.removeEventListener("dragover", handleDragOver)
+      window.removeEventListener("dragleave", handleDragLeave)
+      window.removeEventListener("drop", handleDrop)
+    })
+  })
+
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
 
   return (
@@ -1463,6 +1506,7 @@ export default function SendMessage(props: SendMessageProps) {
         background: "var(--footer-background)",
       }}
       onPaste={handlePaste}
+      onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -1601,6 +1645,7 @@ export default function SendMessage(props: SendMessageProps) {
               <div class="relative w-full mb-2">
                 <Textarea
                   ref={textAreaRef}
+                  autofocus={shouldUseMobilePwaAutofocus()}
                   onKeyDown={handleKeyDown}
                   value={message()}
                   onInput={handleTextareaChange}
