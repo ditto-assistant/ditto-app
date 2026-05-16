@@ -246,7 +246,7 @@ const AppsTabContent: Component = () => {
   }
 
   return (
-    <div class="p-4 space-y-6 h-full overflow-y-auto">
+    <div class="settings-apps-content p-4 space-y-6 h-full overflow-y-auto">
       {/* Free User CTA */}
       <Show when={!isPaid() && !isUserProfileInitialLoading()}>
         <Card class="border-primary/30 bg-linear-to-r from-primary/5 to-primary/10">

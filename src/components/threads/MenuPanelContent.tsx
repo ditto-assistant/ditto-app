@@ -187,6 +187,9 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
               compact={props.compact}
               persistent={props.persistent}
               onCloseControl={closeControl}
+              onNavigate={() => {
+                if (!props.persistent) props.onClose()
+              }}
             />
           </Match>
           <Match when={true}>
@@ -295,7 +298,17 @@ function SettingsSidebarNav(props: {
   compact?: boolean
   persistent?: boolean
   onCloseControl?: () => void
+  onNavigate?: () => void
 }) {
+  const navigateToSettingsItem = (item: SettingsNavItem) => {
+    setSettingsSurfaceTab(item.id)
+    track("settings", {
+      action: "navigate",
+      context: item.id,
+    })
+    props.onNavigate?.()
+  }
+
   return (
     <>
       <Show when={props.persistent && !props.compact}>
@@ -332,13 +345,7 @@ function SettingsSidebarNav(props: {
                 fallback={
                   <button
                     type="button"
-                    onClick={() => {
-                      setSettingsSurfaceTab(item.id)
-                      track("settings", {
-                        action: "navigate",
-                        context: item.id,
-                      })
-                    }}
+                    onClick={() => navigateToSettingsItem(item)}
                     class={cn(
                       "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
                       settingsSurfaceTab() === item.id
@@ -354,7 +361,10 @@ function SettingsSidebarNav(props: {
                   </button>
                 }
               >
-                <SettingsNavIconButton item={item} />
+                <SettingsNavIconButton
+                  item={item}
+                  onSelect={navigateToSettingsItem}
+                />
               </Show>
             )}
           </For>
@@ -522,19 +532,16 @@ function SidebarIconButton(props: SidebarIconButtonProps) {
   )
 }
 
-function SettingsNavIconButton(props: { item: SettingsNavItem }) {
+function SettingsNavIconButton(props: {
+  item: SettingsNavItem
+  onSelect: (item: SettingsNavItem) => void
+}) {
   return (
     <Tooltip placement="right">
       <TooltipTrigger asChild>
         <button
           type="button"
-          onClick={() => {
-            setSettingsSurfaceTab(props.item.id)
-            track("settings", {
-              action: "navigate",
-              context: props.item.id,
-            })
-          }}
+          onClick={() => props.onSelect(props.item)}
           class={cn(
             "mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35",
             settingsSurfaceTab() === props.item.id &&

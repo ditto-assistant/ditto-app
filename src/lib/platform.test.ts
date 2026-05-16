@@ -735,6 +735,7 @@ describe("platform detection utilities", () => {
       document.body.classList.add(
         "platform-ios",
         "platform-android",
+        "platform-native",
         "platform-pwa",
         "platform-mobile"
       )
@@ -753,6 +754,7 @@ describe("platform detection utilities", () => {
       // All should be removed for desktop
       expect(document.body.classList.contains("platform-ios")).toBe(false)
       expect(document.body.classList.contains("platform-android")).toBe(false)
+      expect(document.body.classList.contains("platform-native")).toBe(false)
       expect(document.body.classList.contains("platform-pwa")).toBe(false)
       expect(document.body.classList.contains("platform-mobile")).toBe(false)
     })

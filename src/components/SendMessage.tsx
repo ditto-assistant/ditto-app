@@ -346,7 +346,8 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
-  const { isMobile, isTablet, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
+  const { isMobile, isTablet, isIOS, isAndroid, isPWA, safeAreaBottom } =
+    getPlatformInfo()
   const {
     setRollbackData,
     addOptimisticMessage,
@@ -385,6 +386,9 @@ export default function SendMessage(props: SendMessageProps) {
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
+  const shouldAdaptPhoneModelButton = createMemo(
+    () => isPhoneComposer() && (isIOS || isAndroid)
+  )
   const composerStaticActionCount = createMemo(() =>
     isPhoneComposer() && hasCamera()
       ? COMPOSER_STATIC_ACTION_COUNT_WITH_CAMERA
@@ -1236,7 +1240,24 @@ export default function SendMessage(props: SendMessageProps) {
     toast.success(`Attached ${file.name} as Markdown`)
   }
 
+  const isFileDragEvent = (event: DragEvent) =>
+    Array.from(event.dataTransfer?.types ?? []).includes("Files")
+
+  const showFileDropTarget = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!isUploading() && !isWaitingForResponse()) {
+      setIsDragOver(true)
+    }
+  }
+
+  const handleDragEnter = (event: DragEvent) => {
+    showFileDropTarget(event)
+  }
+
   const handleDragOver = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     if (!isUploading() && !isWaitingForResponse()) {
@@ -1245,6 +1266,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleDragLeave = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     const nextTarget = event.relatedTarget
@@ -1255,6 +1277,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleDrop = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     setIsDragOver(false)
@@ -1374,8 +1397,17 @@ export default function SendMessage(props: SendMessageProps) {
     debounceMs: 100,
   })
 
+  const shouldAutoFocusTextarea = () => !isMobile || isPWA
+  const shouldUseMobilePwaAutofocus = () => (isMobile || isTablet) && isPWA
+
   const focusTextarea = () => {
-    if (isMobile || !textAreaRef || isUploading() || showSalesPitch()) return
+    if (
+      !shouldAutoFocusTextarea() ||
+      !textAreaRef ||
+      isUploading() ||
+      showSalesPitch()
+    )
+      return
     if (document.visibilityState === "hidden") return
     textAreaRef.focus({ preventScroll: true })
   }
@@ -1388,7 +1420,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const scheduleTextareaFocus = () => {
-    if (isMobile || !textAreaRef) return
+    if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     requestAnimationFrame(focusTextarea)
     for (const delay of [0, 120, 320]) {
@@ -1408,9 +1440,10 @@ export default function SendMessage(props: SendMessageProps) {
     textAreaRef.blur()
   }
 
-  // Auto-focus textarea on desktop for mount, reload, BFCache restore, and tab/app foregrounding.
+  // Auto-focus textarea on desktop and installed mobile PWAs for mount,
+  // reload, BFCache restore, and tab/app foregrounding.
   onMount(() => {
-    if (isMobile || !textAreaRef) return
+    if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
@@ -1439,6 +1472,20 @@ export default function SendMessage(props: SendMessageProps) {
     clearPendingFocusTimeouts()
   })
 
+  onMount(() => {
+    window.addEventListener("dragenter", handleDragEnter)
+    window.addEventListener("dragover", handleDragOver)
+    window.addEventListener("dragleave", handleDragLeave)
+    window.addEventListener("drop", handleDrop)
+
+    onCleanup(() => {
+      window.removeEventListener("dragenter", handleDragEnter)
+      window.removeEventListener("dragover", handleDragOver)
+      window.removeEventListener("dragleave", handleDragLeave)
+      window.removeEventListener("drop", handleDrop)
+    })
+  })
+
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
 
   return (
@@ -1448,6 +1495,7 @@ export default function SendMessage(props: SendMessageProps) {
         background: "var(--footer-background)",
       }}
       onPaste={handlePaste}
+      onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
@@ -1545,6 +1593,7 @@ export default function SendMessage(props: SendMessageProps) {
               <div class="relative w-full mb-2">
                 <Textarea
                   ref={textAreaRef}
+                  autofocus={shouldUseMobilePwaAutofocus()}
                   onKeyDown={handleKeyDown}
                   value={message()}
                   onInput={handleTextareaChange}
@@ -1673,12 +1722,22 @@ export default function SendMessage(props: SendMessageProps) {
                     data-testid="model-button-slot"
                     class={cn(
                       "min-w-0",
-                      isPhoneComposer() ? "flex-1" : "flex-none"
+                      shouldAdaptPhoneModelButton()
+                        ? "flex-[0_1_auto]"
+                        : isPhoneComposer()
+                          ? "flex-1"
+                          : "flex-none"
                     )}
                     style={{ "max-width": modelButtonMaxWidth() }}
                   >
                     <Tooltip>
-                      <TooltipTrigger asChild class="block w-full">
+                      <TooltipTrigger
+                        as="div"
+                        class={cn(
+                          "block max-w-full",
+                          shouldAdaptPhoneModelButton() ? "w-auto" : "w-full"
+                        )}
+                      >
                         <Button
                           variant="ghost"
                           onClick={(event) => {
@@ -1693,7 +1752,10 @@ export default function SendMessage(props: SendMessageProps) {
                           disabled={isUploading()}
                           aria-label={currentModelAriaLabel()}
                           class={cn(
-                            "h-10 w-full min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card px-3 ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
+                            "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
+                            shouldAdaptPhoneModelButton()
+                              ? "w-auto max-w-full px-2.5"
+                              : "w-full px-3",
                             currentModelButtonState() === "loading" &&
                               "text-muted-foreground",
                             currentModelButtonState() === "error" &&
