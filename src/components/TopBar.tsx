@@ -14,10 +14,12 @@ import {
   LucideIcon,
   Menu,
   Pencil,
+  Settings as SettingsIcon,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
+import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -35,6 +37,7 @@ import {
   mainSurface,
   requestNewChat,
   requestSettings,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import {
   requestArtifactWorkspaceMode,
@@ -53,6 +56,7 @@ import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
+import { isNativePlatform } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
@@ -153,6 +157,10 @@ const TopBar: Component = () => {
   }
 
   const hideDesktopTopBar = () => isWidescreen() && mainSurface() === "files"
+  const showNativeSettingsTitle = () =>
+    !isWidescreen() && isNativePlatform() && mainSurface() === "settings"
+  const settingsSurfaceTitle = () =>
+    settingsNavTitleForTab(settingsSurfaceTab())
   const FilesSelectionIcon = () => {
     const kind = filesSurfaceSelection().kind.toLowerCase()
     if (kind.includes("image")) return FileImage
@@ -172,7 +180,8 @@ const TopBar: Component = () => {
         role="banner"
         class={cn(
           "top-bar w-full",
-          "px-3 h-[var(--header-height)] flex items-center relative z-10"
+          "px-3 h-[var(--header-height)] flex items-center relative z-10",
+          showNativeSettingsTitle() && "border-b border-border"
         )}
         style={{
           background: "var(--header-background, var(--background))",
@@ -193,6 +202,22 @@ const TopBar: Component = () => {
                 data-modal-return-focus-default="true"
                 iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
               />
+            </Show>
+            <Show when={showNativeSettingsTitle()}>
+              <div class="flex min-w-0 items-center gap-2 pl-1">
+                <SettingsIcon
+                  class="h-5 w-5 shrink-0 text-primary"
+                  aria-hidden="true"
+                />
+                <div class="min-w-0">
+                  <p class="text-[10px] font-semibold uppercase leading-none tracking-wide text-muted-foreground">
+                    Settings
+                  </p>
+                  <h1 class="truncate font-serif text-xl font-bold leading-tight text-foreground">
+                    {settingsSurfaceTitle()}
+                  </h1>
+                </div>
+              </div>
             </Show>
             <Show when={!isWidescreen() && mainSurface() === "files"}>
               <div class="flex min-w-0 items-center gap-2 pl-1">
