@@ -1,12 +1,13 @@
 // scroll-preservation.ts
 // Shared scroll preservation utility for sidebar/layout changes
 
-import { SCROLL_CONSTANTS } from "@/components/ChatFeed/constants"
+import {
+  captureChatScrollState,
+  DEFAULT_CHAT_SCROLL_SELECTOR,
+  restoreChatScrollState,
+} from "@/lib/chat-scroll"
 
 let transitionTimeoutId: ReturnType<typeof setTimeout> | null = null
-
-/** Matches CustomScrollToBottom — user "following" the newest messages within this gap. */
-const BOTTOM_NEAR_DISTANCE_PX = SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
 
 /**
  * Preserves scroll position during layout changes that affect viewport width.
@@ -29,7 +30,7 @@ const BOTTOM_NEAR_DISTANCE_PX = SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
  */
 export function withScrollPreservation(
   action: () => void,
-  scrollSelector: string = ".messages-scroll-view"
+  scrollSelector: string = DEFAULT_CHAT_SCROLL_SELECTOR
 ): void {
   // Clear any pending transition timeout
   if (transitionTimeoutId !== null) {
@@ -38,33 +39,10 @@ export function withScrollPreservation(
 
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      const scrollContainer = document.querySelector(
-        scrollSelector
-      ) as HTMLElement | null
-
-      let scrollRatio = 0
-      let wasAtBottom = false
-      // If we could not read the scroll container before the layout action, default
-      // ratio (0) + wasAtBottom (false) would restore scrollTop to 0 and jump the
-      // user to the top. Skip programmatic restore and let the browser keep whatever
-      // position it had after reflow.
-      let capturedScrollState = false
-
-      if (scrollContainer) {
-        capturedScrollState = true
-        const { scrollTop, scrollHeight, clientHeight } = scrollContainer
-        const maxScroll = Math.max(0, scrollHeight - clientHeight)
-
-        // Normal column flow: at bottom when scrollTop is near maxScroll
-        const distanceFromBottom = maxScroll - scrollTop
-        wasAtBottom = distanceFromBottom < BOTTOM_NEAR_DISTANCE_PX
-
-        // Save scroll ratio for relative position restoration
-        // This handles content reflow when width changes
-        if (maxScroll > 0) {
-          scrollRatio = scrollTop / maxScroll
-        }
-      }
+      // If we could not read the scroll container before the layout action,
+      // skip programmatic restore and let the browser keep whatever position
+      // it had after reflow.
+      const snapshot = captureChatScrollState(scrollSelector)
 
       action()
 
@@ -73,32 +51,17 @@ export function withScrollPreservation(
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
-            if (!capturedScrollState) {
+            if (!snapshot) {
               transitionTimeoutId = setTimeout(() => {
                 transitionTimeoutId = null
               }, 100)
               return
             }
 
-            const container = document.querySelector(
-              scrollSelector
-            ) as HTMLElement | null
-            if (container) {
-              const newMaxScroll = Math.max(
-                0,
-                container.scrollHeight - container.clientHeight
-              )
-
-              if (wasAtBottom) {
-                // User was at bottom, keep them at bottom
-                // Normal column flow: scrollTop = maxScroll is at bottom
-                container.scrollTop = newMaxScroll
-              } else {
-                // User was scrolled up, restore relative position
-                // This accounts for content height changes due to width reflow
-                container.scrollTop = scrollRatio * newMaxScroll
-              }
-            }
+            restoreChatScrollState(snapshot, {
+              selector: scrollSelector,
+              mode: "ratio",
+            })
 
             // Clear timeout reference after restoration
             transitionTimeoutId = setTimeout(() => {
