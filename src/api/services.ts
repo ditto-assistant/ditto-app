@@ -17,8 +17,20 @@ export const PromptModelsCatalogResponseSchema = z.object({
   models: z.array(LLMModelSchema),
 })
 
+export const PromptModelsPageResponseSchema =
+  PromptModelsCatalogResponseSchema.extend({
+    page: z.number().optional().default(1),
+    nextPage: z.number().optional().default(0),
+    prevPage: z.number().optional(),
+    pageSize: z.number().optional().default(50),
+  })
+
 export type PromptModelsCatalogResponse = z.infer<
   typeof PromptModelsCatalogResponseSchema
+>
+
+export type PromptModelsPageResponse = z.infer<
+  typeof PromptModelsPageResponseSchema
 >
 
 export async function getPromptModelCatalog(): Promise<Result<LLMModel[]>> {
@@ -48,15 +60,34 @@ export async function getPromptModelCatalogOrThrow(): Promise<LLMModel[]> {
 export async function getPromptModels(
   params: PageParams = { page: 1, pageSize: 50 }
 ): Promise<Result<PaginatedLLMModels>> {
-  // Validate and parse input parameters
   const validParams = PageParamsSchema.parse(params)
-
-  const result = await getPromptModelCatalog()
-  if (result.err) return { err: result.err }
-
-  const items = result.ok
-  const page = validParams.page
+  const page = validParams.page <= 0 ? 1 : validParams.page
   const pageSize = validParams.pageSize
+  const query = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  })
+
+  const result = await fetchDittoAPI(
+    `/api/v5/models/prompt-catalog?${query.toString()}`,
+    PromptModelsPageResponseSchema
+  )
+  if (result.ok) {
+    return {
+      ok: {
+        items: result.ok.models,
+        page: result.ok.page,
+        nextPage: result.ok.nextPage,
+        prevPage: result.ok.prevPage,
+        pageSize: result.ok.pageSize,
+      },
+    }
+  }
+
+  const fallback = await fetchDittoAPI("/api/v4/models", ModelsV4ResponseSchema)
+  if (fallback.err) return { err: result.err }
+
+  const items = fallback.ok.families.flatMap((family) => family.flavors)
   const offset = page <= 1 ? 0 : (page - 1) * pageSize
   const pageItems = items.slice(offset, offset + pageSize)
   const nextPage = offset + pageSize < items.length ? page + 1 : 0

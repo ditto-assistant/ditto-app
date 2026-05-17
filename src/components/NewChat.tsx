@@ -59,7 +59,8 @@ const NewChat: Component = () => {
   )
 
   const firstName = createMemo(() => {
-    return userQuery.data?.firstName || user()?.displayName?.split(" ")[0] || ""
+    const profile = userQuery.isLoading ? undefined : userQuery.data
+    return profile?.firstName || user()?.displayName?.split(" ")[0] || ""
   })
 
   const greeting = createMemo(() => {

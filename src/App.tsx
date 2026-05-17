@@ -180,6 +180,6 @@ export default App
 function ShowDevtools() {
   if (import.meta.env.VITE_SIMULATOR) return null
   return (
-    <SolidQueryDevtools initialIsOpen={false} buttonPosition="bottom-left" />
+    <SolidQueryDevtools initialIsOpen={false} buttonPosition="bottom-right" />
   )
 }

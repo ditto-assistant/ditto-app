@@ -1,6 +1,12 @@
-import { CreditCard, UserCircle } from "lucide-solid"
-import { Component, Show } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
+import { Check, CreditCard, Edit3, LogOut, UserCircle, X } from "lucide-solid"
+import { Component, createSignal, Show } from "solid-js"
+import { toast } from "sonner-solid"
+import { User } from "@/api/getUser"
+import { updateUserName } from "@/api/updateUserName"
+import { DittoHandleForm } from "@/components/DittoHandleForm"
 import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
+import { Button } from "@/components/ui/button"
 import {
   Card,
   CardContent,
@@ -8,8 +14,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { useUserAvatar } from "@/hooks/useUserAvatar"
+import { getErrorMessage } from "@/types/errors"
 
 function formatStatus(status?: string) {
   if (!status) return "Free"
@@ -30,22 +40,116 @@ function formatDollarBalance(balance?: number) {
   }).format((balance ?? 0) / INFERENCE_TOKENS_PER_DOLLAR)
 }
 
-const ProfileField: Component<{ label: string; value?: string }> = (props) => (
-  <div class="rounded-md border bg-background/60 p-3">
-    <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-      {props.label}
-    </div>
-    <div class="mt-1 truncate text-sm font-medium">
-      {props.value || <span class="text-muted-foreground">Not set</span>}
-    </div>
-  </div>
-)
+interface NameEditFormProps {
+  user: User & {
+    uid: string
+    displayName: string | null
+  }
+  onCancel: () => void
+  onSuccess: () => void
+}
 
-const AccountTabContent: Component = () => {
+const NameEditForm: Component<NameEditFormProps> = (props) => {
+  const queryClient = useQueryClient()
+  const [pending, setPending] = createSignal(false)
+
+  const currentFirstName = () =>
+    props.user.firstName || props.user.displayName?.split(" ")[0] || ""
+  const currentLastName = () =>
+    props.user.lastName || props.user.displayName?.split(" ")[1] || ""
+
+  const updateNameAction = async (event: Event) => {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget as HTMLFormElement)
+    const firstName = (formData.get("firstName") as string).trim()
+    const lastName = (formData.get("lastName") as string).trim()
+    if (!firstName || !lastName) {
+      toast.error("Both first and last name are required")
+      return
+    }
+
+    setPending(true)
+    try {
+      const result = await updateUserName({ firstName, lastName })
+      if (result.err) {
+        toast.error(`Failed to update name: ${getErrorMessage(result.err)}`)
+        return
+      }
+      queryClient.setQueryData(["user", props.user.uid], result.ok)
+      toast.success("Name updated")
+      props.onSuccess()
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <form onSubmit={updateNameAction} class="space-y-3">
+      <div class="grid gap-3 sm:grid-cols-2">
+        <Input
+          name="firstName"
+          placeholder="First name"
+          aria-label="First name"
+          value={currentFirstName()}
+          required
+          class="h-9"
+        />
+        <Input
+          name="lastName"
+          placeholder="Last name"
+          aria-label="Last name"
+          value={currentLastName()}
+          required
+          class="h-9"
+        />
+      </div>
+      <div class="flex gap-2">
+        <Button type="submit" size="sm" disabled={pending()}>
+          <Show
+            when={pending()}
+            fallback={
+              <>
+                <Check class="h-4 w-4" />
+                Save
+              </>
+            }
+          >
+            <Skeleton class="h-3 w-3 rounded-full" />
+            Saving
+          </Show>
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={props.onCancel}
+        >
+          <X class="h-4 w-4" />
+          Cancel
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+interface AccountTabContentProps {
+  onLogout: () => void
+}
+
+const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   const { user: authUser } = useAuth()
   const userQuery = useUser()
-  const user = () => userQuery.data
+  const userAvatar = useUserAvatar()
+  const [isEditingName, setIsEditingName] = createSignal(false)
+  const user = () => (userQuery.isLoading ? undefined : userQuery.data)
   const username = () => user()?.handle || user()?.username || ""
+  const displayName = () => {
+    const profile = user()
+    if (profile?.firstName && profile.lastName) {
+      return `${profile.firstName} ${profile.lastName}`
+    }
+    return authUser()?.displayName || "No name"
+  }
   const hasSubscriptionState = () => {
     const status = user()?.subscriptionStatus
     return (
@@ -67,10 +171,75 @@ const AccountTabContent: Component = () => {
               {authUser()?.email || user()?.email || "Signed in"}
             </CardDescription>
           </CardHeader>
-          <CardContent class="grid gap-3 sm:grid-cols-3">
-            <ProfileField label="First name" value={user()?.firstName} />
-            <ProfileField label="Last name" value={user()?.lastName} />
-            <ProfileField label="Username" value={username()} />
+          <CardContent class="space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-4">
+              <div class="flex min-w-0 items-center gap-3">
+                <img
+                  src={userAvatar || undefined}
+                  alt="User avatar"
+                  class="h-10 w-10 rounded-full bg-muted"
+                />
+                <div class="min-w-0">
+                  <Show
+                    when={isEditingName() && user() && authUser()}
+                    fallback={
+                      <div class="flex items-center gap-2">
+                        <span class="truncate text-sm font-medium">
+                          {displayName()}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setIsEditingName(true)}
+                          class="h-7 w-7 p-0"
+                          title="Edit name"
+                          aria-label="Edit display name"
+                        >
+                          <Edit3 class="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    }
+                  >
+                    <NameEditForm
+                      user={{
+                        ...user()!,
+                        uid: authUser()!.uid,
+                        displayName: authUser()!.displayName,
+                      }}
+                      onCancel={() => setIsEditingName(false)}
+                      onSuccess={() => setIsEditingName(false)}
+                    />
+                  </Show>
+                  <Show when={!isEditingName()}>
+                    <p class="truncate text-sm text-muted-foreground">
+                      {authUser()?.email || user()?.email}
+                    </p>
+                  </Show>
+                </div>
+              </div>
+              <Button variant="outline" size="sm" onClick={props.onLogout}>
+                <LogOut class="h-4 w-4" />
+                Log Out
+              </Button>
+            </div>
+
+            <Show when={user()}>
+              <div class="border-t pt-4">
+                <div class="mb-3">
+                  <p class="text-sm font-medium">Ditto handle</p>
+                  <p class="text-xs text-muted-foreground">
+                    {username()
+                      ? `@${username()}`
+                      : "Claim a public handle for shared files."}
+                  </p>
+                </div>
+                <DittoHandleForm
+                  initialHandle={username()}
+                  submitLabel={username() ? "Change handle" : "Claim handle"}
+                  class="max-w-sm"
+                />
+              </div>
+            </Show>
           </CardContent>
         </Card>
       </div>

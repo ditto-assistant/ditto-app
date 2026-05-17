@@ -114,7 +114,7 @@ function useSettingsContent() {
   // Create the account tab content.
   const generalTabContent = (
     <div class="h-full">
-      <AccountTabContent />
+      <AccountTabContent onLogout={handleLogout} />
     </div>
   )
 

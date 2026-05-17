@@ -46,9 +46,16 @@ export const OpenRouterModelsResponseSchema = z.object({
     supportedParameters: [],
     flags: [],
   }),
+  page: z.number().optional().default(1),
+  nextPage: z.number().optional().default(0),
+  prevPage: z.number().optional(),
+  pageSize: z.number().optional().default(50),
 })
 
 export type OpenRouterModel = z.infer<typeof OpenRouterModelSchema>
+export type OpenRouterModelsResponse = z.infer<
+  typeof OpenRouterModelsResponseSchema
+>
 export type OpenRouterModelFilterOption = z.infer<
   typeof OpenRouterModelFilterOptionSchema
 >

@@ -54,16 +54,18 @@ export function useModelPreferences() {
     // Return defaults only before the first profile payload arrives. During
     // background refetches, keep deriving from cached user data so the model
     // picker and handle-gated surfaces do not briefly fall back.
-    if (!userQuery.data) {
+    if (userQuery.isLoading) {
       return DEFAULT_PREFERENCES
     }
+    const profile = userQuery.data
+    if (!profile) return DEFAULT_PREFERENCES
 
     // Start with defaults
     let modelPreferences = { ...DEFAULT_PREFERENCES }
 
     // Add API preferences if available
-    if (userQuery.data.preferences) {
-      const prefs = userQuery.data.preferences
+    if (profile.preferences) {
+      const prefs = profile.preferences
 
       if (prefs.preferredModels) {
         // Update main model
@@ -181,7 +183,8 @@ export function useModelPreferences() {
     },
     updatePreferences: mutation.mutate,
     get isLoading() {
-      return !userQuery.data && userQuery.isLoading
+      if (userQuery.isLoading) return !userQuery.data
+      return false
     },
     get isError() {
       return userQuery.isError

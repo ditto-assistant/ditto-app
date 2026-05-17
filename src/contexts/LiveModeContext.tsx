@@ -279,7 +279,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
 
     // Show tasteful notice for free tier users
-    const user = userQuery.data
+    const user = userQuery.isLoading ? undefined : userQuery.data
     if (user && user.subscriptionStatus === "free") {
       toast.info("Live mode will use your subscription balance", {
         description:

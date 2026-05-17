@@ -28,6 +28,16 @@ const formatDescription = (text: string): string => {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+const formatReleaseDate = (timestamp?: number): string => {
+  if (!timestamp) return ""
+  const millis = timestamp > 1_000_000_000_000 ? timestamp : timestamp * 1000
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(millis))
+}
+
 // Meter colors are theme-aware to keep model details readable in both themes.
 const SPEED_COLORS: Record<number, string> = {
   1: "var(--destructive)",
@@ -204,6 +214,19 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                     <h4 class="text-sm font-medium">Version</h4>
                     <p class="text-sm">{model().version}</p>
                   </div>
+                  <Show
+                    when={
+                      "releaseTimestamp" in model() &&
+                      formatReleaseDate((model() as LLMModel).releaseTimestamp)
+                    }
+                  >
+                    {(releaseDate) => (
+                      <div>
+                        <h4 class="text-sm font-medium">Release Date</h4>
+                        <p class="text-sm">{releaseDate()}</p>
+                      </div>
+                    )}
+                  </Show>
                   <div>
                     <h4 class="text-sm font-medium">Strengths</h4>
                     <p class="text-sm">{model().strengths}</p>

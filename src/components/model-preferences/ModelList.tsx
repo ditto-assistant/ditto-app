@@ -1,4 +1,4 @@
-import { SearchX } from "lucide-solid"
+import { Loader2, SearchX } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
@@ -16,6 +16,7 @@ import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { getBestFlavor, groupIntoFamilies } from "@/lib/model-families"
+import { requiresOpenRouterAPIKey } from "@/lib/openrouter-models"
 import { FamilyCard } from "./FamilyCard"
 import { ModelDetails } from "./ModelDetails"
 import { ModelRow } from "./ModelRow"
@@ -25,6 +26,9 @@ interface ModelListProps {
   activeTab: "main"
   groupedModels: Record<string, unknown>
   viewMode?: "grid" | "list"
+  hasMore?: boolean
+  isFetchingMore?: boolean
+  onLoadMore?: () => void
   onResetFilters?: () => void
 }
 
@@ -40,11 +44,14 @@ export const ModelList = (props: ModelListProps) => {
     LLMModel | ImageModel | null
   >(null)
 
-  const user = () => userQuery.data
+  const user = () => (userQuery.isLoading ? undefined : userQuery.data)
   const openRouterKeyQuery = useUserKeyStorage("openrouter")
   const hasEnabledOpenRouterKey = () =>
     !!user()?.openRouterKey?.enabled ||
-    (openRouterKeyQuery.data?.keys ?? []).some(
+    (openRouterKeyQuery.isLoading
+      ? []
+      : (openRouterKeyQuery.data?.keys ?? [])
+    ).some(
       (key) => key.provider === "openrouter" && key.configured && key.enabled
     )
 
@@ -70,8 +77,19 @@ export const ModelList = (props: ModelListProps) => {
   const accessTier = () => effectivePlanTier(user())
   const flavorTierLimit = () =>
     hasEnabledOpenRouterKey() ? Number.MAX_SAFE_INTEGER : accessTier()
+  const isLLMModelAccessible = (model: LLMModel) => {
+    if (requiresOpenRouterAPIKey(model)) {
+      return hasEnabledOpenRouterKey()
+    }
+    return hasEnabledOpenRouterKey() || model.minimumTier <= accessTier()
+  }
   const starredModelIdSet = createMemo(
-    () => new Set(modelCuration.data?.starredModelIds ?? [])
+    () =>
+      new Set(
+        modelCuration.isLoading
+          ? []
+          : (modelCuration.data?.starredModelIds ?? [])
+      )
   )
 
   const isModelStarred = (model: LLMModel) =>
@@ -173,69 +191,79 @@ export const ModelList = (props: ModelListProps) => {
                       />
                     )}
                   </For>
+                  <LoadMoreModelsButton
+                    hasMore={props.hasMore}
+                    isFetchingMore={props.isFetchingMore}
+                    onLoadMore={props.onLoadMore}
+                  />
                 </div>
               }
             >
               {/* Family-based grid — fewer, richer cards */}
-              <div class="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-8">
-                <For each={sortedFamilies()}>
-                  {(family) => (
-                    <FamilyCard
-                      family={family}
-                      currentModelName={modelPrefs.preferences?.mainModel}
-                      userTier={accessTier()}
-                      openRouterBYOK={hasEnabledOpenRouterKey()}
-                      isPending={modelPrefs.isPending}
-                      pendingModel={modelPrefs.pendingModel}
-                      onSelectModel={(name) => {
-                        if (name === modelPrefs.preferences?.mainModel) return
-                        const model = family.flavors.find(
-                          (f) => f.name === name
-                        )
-                        if (
-                          model &&
-                          !hasEnabledOpenRouterKey() &&
-                          model.minimumTier > accessTier()
-                        ) {
+              <div class="pb-8">
+                <div class="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  <For each={sortedFamilies()}>
+                    {(family) => (
+                      <FamilyCard
+                        family={family}
+                        currentModelName={modelPrefs.preferences?.mainModel}
+                        userTier={accessTier()}
+                        openRouterBYOK={hasEnabledOpenRouterKey()}
+                        isPending={modelPrefs.isPending}
+                        pendingModel={modelPrefs.pendingModel}
+                        onSelectModel={(name) => {
+                          if (name === modelPrefs.preferences?.mainModel) return
+                          const model = family.flavors.find(
+                            (f) => f.name === name
+                          )
+                          if (model && !isLLMModelAccessible(model)) {
+                            redirectToAPIKeysTab()
+                            return
+                          }
+                          if (model) selectLLMModel(model)
+                        }}
+                        onSelectDefault={() => {
+                          const tier = flavorTierLimit()
+                          const accessibleFlavors =
+                            family.flavors.filter(isLLMModelAccessible)
+                          if (accessibleFlavors.length === 0) {
+                            redirectToAPIKeysTab()
+                            return
+                          }
+                          const best = getBestFlavor(
+                            { ...family, flavors: accessibleFlavors },
+                            tier
+                          )
+                          if (best.name === modelPrefs.preferences?.mainModel)
+                            return
+                          selectLLMModel(best)
+                        }}
+                        onInaccessibleSelect={() => {
+                          track("model_preferences", {
+                            action: "upgrade_prompt",
+                            context: family.name,
+                          })
+                          triggerHaptic(VibrationPatterns.Warning)
                           redirectToAPIKeysTab()
-                          return
-                        }
-                        if (model) selectLLMModel(model)
-                      }}
-                      onSelectDefault={() => {
-                        const tier = flavorTierLimit()
-                        const best = getBestFlavor(family, tier)
-                        if (
-                          !hasEnabledOpenRouterKey() &&
-                          best.minimumTier > accessTier()
-                        ) {
-                          redirectToAPIKeysTab()
-                          return
-                        }
-                        if (best.name === modelPrefs.preferences?.mainModel)
-                          return
-                        selectLLMModel(best)
-                      }}
-                      onInaccessibleSelect={() => {
-                        track("model_preferences", {
-                          action: "upgrade_prompt",
-                          context: family.name,
-                        })
-                        triggerHaptic(VibrationPatterns.Warning)
-                        redirectToAPIKeysTab()
-                      }}
-                      onShowDetails={(model) => {
-                        track("model_preferences", {
-                          action: "view_details",
-                          context: model.name,
-                        })
-                        setSelectedModelDetails(model)
-                      }}
-                      isStarred={isModelStarred}
-                      onToggleStar={toggleStar}
-                    />
-                  )}
-                </For>
+                        }}
+                        onShowDetails={(model) => {
+                          track("model_preferences", {
+                            action: "view_details",
+                            context: model.name,
+                          })
+                          setSelectedModelDetails(model)
+                        }}
+                        isStarred={isModelStarred}
+                        onToggleStar={toggleStar}
+                      />
+                    )}
+                  </For>
+                </div>
+                <LoadMoreModelsButton
+                  hasMore={props.hasMore}
+                  isFetchingMore={props.isFetchingMore}
+                  onLoadMore={props.onLoadMore}
+                />
               </div>
             </Show>
           </div>
@@ -247,6 +275,31 @@ export const ModelList = (props: ModelListProps) => {
           />
         </div>
       </Show>
+    </Show>
+  )
+}
+
+function LoadMoreModelsButton(props: {
+  hasMore?: boolean
+  isFetchingMore?: boolean
+  onLoadMore?: () => void
+}) {
+  return (
+    <Show when={props.hasMore}>
+      <div class="flex justify-center pt-6">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={props.isFetchingMore}
+          onClick={() => props.onLoadMore?.()}
+        >
+          <Show when={props.isFetchingMore} fallback="Load more models">
+            <Loader2 class="h-4 w-4 animate-spin" />
+            Loading
+          </Show>
+        </Button>
+      </div>
     </Show>
   )
 }

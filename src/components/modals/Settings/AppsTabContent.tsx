@@ -182,6 +182,7 @@ const AppsTabContent: Component = () => {
   const modal = useModal()
 
   const isPaid = createMemo(() => {
+    if (userQuery.isLoading) return false
     return (userQuery.data?.planTier ?? 0) >= 1
   })
   const isUserProfileInitialLoading = () =>

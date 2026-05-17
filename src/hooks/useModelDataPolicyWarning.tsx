@@ -24,6 +24,7 @@ export function useModelDataPolicyWarning() {
 
   const hasAcknowledgement = (model: LLMModel) => {
     const key = modelDataPolicyAcknowledgementKey(model)
+    if (acknowledgements.isLoading || acknowledgements.isPending) return false
     return (acknowledgements.data?.acknowledgements ?? []).some(
       (item) => item.acknowledgementKey === key
     )

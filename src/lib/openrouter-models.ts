@@ -8,6 +8,10 @@ export function isOpenRouterModelId(modelId: string) {
   return parts.length === 2 && parts.every((part) => part.length > 0)
 }
 
+export function requiresOpenRouterAPIKey(model: LLMModel) {
+  return model.characterClass === "openrouter"
+}
+
 export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
   const provider = openRouterProviderFromModelId(model.id)
   const displayName = model.name || model.id

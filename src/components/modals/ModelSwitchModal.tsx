@@ -41,6 +41,7 @@ import {
   groupIntoFamilies,
   ModelFamily,
 } from "@/lib/model-families"
+import { requiresOpenRouterAPIKey } from "@/lib/openrouter-models"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
@@ -109,6 +110,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { isMobile } = getPlatformInfo()
   const openSettingsAPIKeys = createOpenHandler(ModalId.settings, "general")
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
+  let contentRef: HTMLDivElement | undefined
 
   const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)
   const [detailReturnFocusTo, setDetailReturnFocusTo] =
@@ -117,17 +119,24 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
   const [search, setSearch] = createSignal("")
 
+  const userProfile = () => (userQuery.isLoading ? undefined : userQuery.data)
+  const openRouterKeys = () =>
+    openRouterKeyQuery.isLoading ? [] : (openRouterKeyQuery.data?.keys ?? [])
   const hasEnabledOpenRouterKey = () =>
-    !!userQuery.data?.openRouterKey?.enabled ||
-    (openRouterKeyQuery.data?.keys ?? []).some(
+    !!userProfile()?.openRouterKey?.enabled ||
+    openRouterKeys().some(
       (key) => key.provider === "openrouter" && key.configured && key.enabled
     )
-  const accessTier = () => effectivePlanTier(userQuery.data)
+  const accessTier = () => effectivePlanTier(userProfile())
   const currentModelName = () => modelPrefs.preferences?.mainModel
   // BYOK routes via OpenRouter using COALESCE(service.openrouter_name, service.name)
   // (see GetUserForPromptV2); tier gates should not block the catalog when a key is set.
-  const isModelAccessible = (model: LLMModel) =>
-    hasEnabledOpenRouterKey() || model.minimumTier <= accessTier()
+  const isModelAccessible = (model: LLMModel) => {
+    if (requiresOpenRouterAPIKey(model)) {
+      return hasEnabledOpenRouterKey()
+    }
+    return hasEnabledOpenRouterKey() || model.minimumTier <= accessTier()
+  }
 
   const modelById = createMemo(() => {
     const byId = new Map<string, LLMModel>()
@@ -138,14 +147,16 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     return byId
   })
 
-  const starredModelIds = createMemo(
-    () => modelCuration.data?.starredModelIds ?? []
+  const starredModelIds = createMemo(() =>
+    modelCuration.isLoading ? [] : (modelCuration.data?.starredModelIds ?? [])
   )
 
   const starredModelIdSet = createMemo(() => new Set(starredModelIds()))
 
   const dittoPickModelIds = createMemo(() => {
-    const picks = modelCuration.data?.dittoPicks ?? []
+    const picks = modelCuration.isLoading
+      ? []
+      : (modelCuration.data?.dittoPicks ?? [])
     if (picks.length === 0) return DEFAULT_DITTO_PICK_IDS
     return [...picks]
       .sort((a, b) => a.rank - b.rank)
@@ -302,7 +313,16 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
         onOpenChange={(open) => !open && props.onClose()}
       >
         <DialogContent
+          ref={(element: HTMLDivElement) => {
+            contentRef = element
+          }}
           hideCloseButton={isMobile}
+          tabIndex={-1}
+          onOpenAutoFocus={(event) => {
+            if (!isMobile) return
+            event.preventDefault()
+            requestAnimationFrame(() => contentRef?.focus())
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             restoreFocusAfterModalClose(props.returnFocusTo)
@@ -310,12 +330,17 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           class={cn(
             "flex flex-col gap-0 p-0 overflow-hidden",
             isMobile
-              ? "fixed bottom-0 left-0 right-0 top-auto max-h-[70vh] w-full max-w-none rounded-t-2xl rounded-b-none border-t translate-x-0 translate-y-0"
+              ? "fixed bottom-0 left-0 right-0 top-auto max-h-[70dvh] w-full max-w-none rounded-t-2xl rounded-b-none border-t translate-x-0 translate-y-0"
               : "max-w-lg max-h-[60vh]"
           )}
           style={
             isMobile
-              ? { "padding-bottom": "env(safe-area-inset-bottom)" }
+              ? {
+                  "max-height":
+                    "min(70dvh, calc(100dvh - env(keyboard-inset-height, 0px) - env(safe-area-inset-top, 0px) - 12px))",
+                  "padding-bottom":
+                    "calc(env(safe-area-inset-bottom) + env(keyboard-inset-height, 0px))",
+                }
               : undefined
           }
         >
@@ -329,6 +354,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 value={search()}
                 onInput={(event) => setSearch(event.currentTarget.value)}
                 placeholder="Search models"
+                autocomplete="off"
+                autocapitalize="none"
+                inputmode="search"
                 class="h-9 pl-9"
               />
             </div>

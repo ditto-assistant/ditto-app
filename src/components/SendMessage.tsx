@@ -406,7 +406,8 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
-  const hasOpenRouterBYOK = () => !!user.data?.openRouterKey?.enabled
+  const hasOpenRouterBYOK = () =>
+    user.isLoading ? false : !!user.data?.openRouterKey?.enabled
   const showSalesPitch = createMemo(() => {
     if (hasOpenRouterBYOK()) return false
     return (

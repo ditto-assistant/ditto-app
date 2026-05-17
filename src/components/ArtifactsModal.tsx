@@ -2378,11 +2378,12 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const currentHandle = createMemo<string>((previous) => {
-    const user = userQuery.data
+    const user = userQuery.isLoading ? undefined : userQuery.data
     if (!user) return previous ?? ""
     return user.handle.trim()
   })
   const selectedShare = () => {
+    if (shareQuery.isLoading || shareQuery.isPending) return null
     const share = shareQuery.data
     const artifactId = selectedArtifactId()
     if (!share || !artifactId || share.artifactId !== artifactId) return null

@@ -24,6 +24,9 @@ export const ModelPreferencesModal: Component = () => {
     isLoadingPromptModels,
     isErrorPromptModels,
     refetchPromptModels,
+    hasNextPromptModels,
+    isFetchingNextPromptModels,
+    fetchNextPromptModels,
     promptFilters,
     setPromptFilters,
     filterOptions,
@@ -165,6 +168,9 @@ export const ModelPreferencesModal: Component = () => {
                   activeTab="main"
                   groupedModels={groupedPromptModels()}
                   viewMode={viewMode()}
+                  hasMore={hasNextPromptModels()}
+                  isFetchingMore={isFetchingNextPromptModels()}
+                  onLoadMore={fetchNextPromptModels}
                   onResetFilters={() =>
                     setPromptFilters({
                       search: "",

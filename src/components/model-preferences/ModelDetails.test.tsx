@@ -31,6 +31,7 @@ const baseModel: LLMModel = {
   costPerMillionInputTokens: 0.039,
   costPerMillionOutputTokens: 0.18,
   zeroDataRetentionSupported: false,
+  releaseTimestamp: 1_800_000_000,
 }
 
 describe("ModelDetails", () => {
@@ -72,5 +73,7 @@ describe("ModelDetails", () => {
     ).toBeInTheDocument()
     expect(screen.getByText("OpenRouter ID")).toBeInTheDocument()
     expect(screen.getByText("openai/gpt-oss-120b")).toBeInTheDocument()
+    expect(screen.getByText("Release Date")).toBeInTheDocument()
+    expect(screen.getByText("Jan 15, 2027")).toBeInTheDocument()
   })
 })

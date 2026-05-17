@@ -19,7 +19,8 @@ const FreeUsernamePrompt: Component<FreeUsernamePromptProps> = (props) => {
   const userQuery = useUser()
   const [dismissedThisSession, setDismissedThisSession] = createSignal(false)
 
-  const currentHandle = () => userQuery.data?.handle?.trim() ?? ""
+  const currentHandle = () =>
+    userQuery.isLoading ? "" : (userQuery.data?.handle?.trim() ?? "")
   const shouldOpen = () =>
     !props.blocked &&
     !dismissedThisSession() &&

@@ -507,7 +507,8 @@ const MCPServersTabContent: Component = () => {
     null
   )
 
-  const servers = () => serversQuery.data?.servers || []
+  const servers = () =>
+    serversQuery.isLoading ? [] : serversQuery.data?.servers || []
 
   const handleCreateServer = async (request: CreateMCPServerRequest) => {
     try {

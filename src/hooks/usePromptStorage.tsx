@@ -54,6 +54,7 @@ export function usePromptStorage(): PromptStorageData {
     get promptData() {
       // Return undefined when not loaded (don't coerce to null)
       // ComposeContext checks `data !== undefined` to know when query has loaded
+      if (query.isLoading || query.isPending) return undefined
       return query.data
     },
     get isLoading() {

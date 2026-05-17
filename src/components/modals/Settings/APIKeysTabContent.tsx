@@ -100,10 +100,12 @@ const APIKeysTabContent: Component = () => {
   const [keyDraft, setKeyDraft] = createSignal("")
   const [enabledDraft, setEnabledDraft] = createSignal(true)
 
-  const providers = () => providersQuery.data?.providers ?? []
+  const providers = () =>
+    providersQuery.isLoading ? [] : (providersQuery.data?.providers ?? [])
   const statusesByProvider = createMemo(() => {
     const statuses = new Map<string, KeyStorageStatus>()
-    for (const status of keysQuery.data?.keys ?? []) {
+    const keys = keysQuery.isLoading ? [] : (keysQuery.data?.keys ?? [])
+    for (const status of keys) {
       statuses.set(status.provider, status)
     }
     return statuses

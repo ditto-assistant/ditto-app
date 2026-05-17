@@ -17,7 +17,8 @@ export const SelectedModel: Component = () => {
   // Pass accessor, not value, for reactivity
   const modelQuery = useLLMModelDetails(selectedModelId)
 
-  const selectedModel = () => modelQuery.data
+  const selectedModel = () =>
+    modelQuery.isLoading || modelQuery.isPending ? undefined : modelQuery.data
 
   const provider = () => {
     const model = selectedModel()

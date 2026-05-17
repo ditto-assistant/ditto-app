@@ -5,6 +5,7 @@ import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailShee
 import { ModelQuickPeek } from "@/components/model-preferences/ModelQuickPeek"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getBestFlavor, ModelFamily } from "@/lib/model-families"
+import { requiresOpenRouterAPIKey } from "@/lib/openrouter-models"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
@@ -46,9 +47,17 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
 
   const hasFlavors = () => props.family.flavors.length > 1
 
+  const isFlavorAccessible = (flavor: LLMModel) => {
+    if (requiresOpenRouterAPIKey(flavor)) {
+      return props.openRouterBYOK ?? false
+    }
+    return (
+      (props.openRouterBYOK ?? false) || flavor.minimumTier <= props.userTier
+    )
+  }
+
   const isFamilyAccessible = () =>
-    (props.openRouterBYOK ?? false) ||
-    props.family.flavors.some((f) => f.minimumTier <= props.userTier)
+    props.family.flavors.some((flavor) => isFlavorAccessible(flavor))
 
   const isPendingInFamily = () =>
     props.isPending &&
@@ -207,9 +216,7 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
                 const isSelected = () => flavor.name === props.currentModelName
                 const isPending = () =>
                   props.isPending && props.pendingModel === flavor.name
-                const accessible = () =>
-                  (props.openRouterBYOK ?? false) ||
-                  flavor.minimumTier <= props.userTier
+                const accessible = () => isFlavorAccessible(flavor)
 
                 return (
                   <button

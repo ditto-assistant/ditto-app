@@ -2,8 +2,8 @@ import { Accessor, createMemo, createSignal } from "solid-js"
 import type { OpenRouterModelFilterOption } from "@/api/openRouterModels"
 import { LLMModel } from "@/api/services"
 import { openRouterModelToLLMModel } from "@/lib/openrouter-models"
-import { useOpenRouterModels } from "./useOpenRouterModels"
-import { useModelsV4 } from "./useModelsV4"
+import { useOpenRouterModelsInfinite } from "./useOpenRouterModels"
+import { usePromptModelsInfinite } from "./useModelsV4"
 
 /**
  * Interface for filter values
@@ -52,6 +52,9 @@ interface AllServicesData {
   // transient fetch failures rather than displaying an empty picker.
   isErrorPromptModels: Accessor<boolean>
   refetchPromptModels: () => void
+  hasNextPromptModels: Accessor<boolean>
+  isFetchingNextPromptModels: Accessor<boolean>
+  fetchNextPromptModels: () => void
 
   // Filter handling (Signal accessors and setters)
   promptFilters: Accessor<FilterValues>
@@ -93,15 +96,12 @@ function extractVersionNumber(modelName: string): number {
 }
 
 /**
- * Hook that fetches all models data from the v4 API and provides
- * pre-processed data with filtering, grouping and other data manipulations.
- *
- * Uses the v4 models endpoint which returns all models in a single call,
- * pre-grouped by family — no pagination needed.
+ * Hook that fetches loaded model pages and provides pre-processed data with
+ * filtering, grouping and other data manipulations.
  */
 export function useAllServices(): AllServicesData {
-  const modelsQuery = useModelsV4()
-  const openRouterModelsQuery = useOpenRouterModels()
+  const modelsQuery = usePromptModelsInfinite()
+  const openRouterModelsQuery = useOpenRouterModelsInfinite()
 
   // Filter states
   const [promptFilters, setPromptFilters] = createSignal<FilterValues>({
@@ -116,7 +116,9 @@ export function useAllServices(): AllServicesData {
 
   // Only true while genuinely fetching — `!data` would stay true after a
   // failed fetch and trap the UI in a perpetual spinner.
-  const isLoadingPromptModels = createMemo(() => modelsQuery.isLoading)
+  const isLoadingPromptModels = createMemo(
+    () => modelsQuery.isLoading || openRouterModelsQuery.isLoading
+  )
 
   const isErrorPromptModels = createMemo(
     () => modelsQuery.isError && !modelsQuery.data
@@ -124,15 +126,37 @@ export function useAllServices(): AllServicesData {
 
   const refetchPromptModels = () => {
     modelsQuery.refetch()
+    openRouterModelsQuery.refetch()
+  }
+
+  const hasNextPromptModels = createMemo(
+    () => !!modelsQuery.hasNextPage || !!openRouterModelsQuery.hasNextPage
+  )
+
+  const isFetchingNextPromptModels = createMemo(
+    () =>
+      modelsQuery.isFetchingNextPage || openRouterModelsQuery.isFetchingNextPage
+  )
+
+  const fetchNextPromptModels = () => {
+    if (modelsQuery.hasNextPage) void modelsQuery.fetchNextPage()
+    if (openRouterModelsQuery.hasNextPage) {
+      void openRouterModelsQuery.fetchNextPage()
+    }
   }
 
   // Flatten all families into a flat model list
   const allPromptModels = createMemo(() => {
-    if (modelsQuery.isLoading || !modelsQuery.data) return []
-    const catalogModels = modelsQuery.data.families.flatMap((f) => f.flavors)
-    const openRouterModels = (openRouterModelsQuery.data?.models ?? []).map(
-      openRouterModelToLLMModel
-    )
+    const catalogModels =
+      modelsQuery.isLoading || !modelsQuery.data
+        ? []
+        : modelsQuery.data.pages.flatMap((page) => page.items ?? [])
+    const openRouterModels =
+      openRouterModelsQuery.isLoading || !openRouterModelsQuery.data
+        ? []
+        : openRouterModelsQuery.data.pages
+            .flatMap((page) => page.models)
+            .map(openRouterModelToLLMModel)
     return mergePromptModels(catalogModels, openRouterModels)
   })
 
@@ -153,7 +177,12 @@ export function useAllServices(): AllServicesData {
 
   const filterOptions = createMemo<ModelFilterOptions>(() => {
     const models = allPromptModels()
-    const openRouterOptions = openRouterModelsQuery.data?.filterOptions
+    const openRouterOptions =
+      openRouterModelsQuery.isLoading || !openRouterModelsQuery.data
+        ? undefined
+        : mergeOpenRouterFilterOptions(
+            openRouterModelsQuery.data.pages.map((page) => page.filterOptions)
+          )
     return {
       providers: mergeFilterOptions(
         optionsFromModels(models, (model) => ({
@@ -264,6 +293,9 @@ export function useAllServices(): AllServicesData {
     isLoadingPromptModels,
     isErrorPromptModels,
     refetchPromptModels,
+    hasNextPromptModels,
+    isFetchingNextPromptModels,
+    fetchNextPromptModels,
     promptFilters,
     setPromptFilters,
   }
@@ -362,6 +394,35 @@ function mergeFilterOptions(
     if (existing) {
       existing.count = Math.max(existing.count, option.count)
       if (!existing.label) existing.label = option.label
+      continue
+    }
+    merged.set(option.id, { ...option })
+  }
+  return sortFilterOptions([...merged.values()])
+}
+
+function mergeOpenRouterFilterOptions(
+  pages: {
+    providers: OpenRouterModelFilterOption[]
+    flags: OpenRouterModelFilterOption[]
+  }[]
+) {
+  return {
+    providers: mergeUpstreamOnlyFilterOptions(
+      pages.flatMap((page) => page.providers)
+    ),
+    flags: mergeUpstreamOnlyFilterOptions(pages.flatMap((page) => page.flags)),
+  }
+}
+
+function mergeUpstreamOnlyFilterOptions(
+  options: OpenRouterModelFilterOption[]
+): OpenRouterModelFilterOption[] {
+  const merged = new Map<string, OpenRouterModelFilterOption>()
+  for (const option of options) {
+    const existing = merged.get(option.id)
+    if (existing) {
+      existing.count += option.count
       continue
     }
     merged.set(option.id, { ...option })

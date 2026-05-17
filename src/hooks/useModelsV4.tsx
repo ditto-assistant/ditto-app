@@ -1,46 +1,28 @@
-import { useQuery } from "@tanstack/solid-query"
-import { getPromptModelCatalogOrThrow, LLMModel } from "@/api/services"
+import { useInfiniteQuery } from "@tanstack/solid-query"
+import { getPromptModels } from "@/api/services"
+import type { PaginatedLLMModels } from "@/api/schemas/model"
 
 /**
- * Fetches all prompt models, preferring the v5 catalog and falling back to v4.
- * Single call, no pagination — the catalog is small enough.
- *
- * No fallback: a silent empty fallback would mask transient failures as a
- * successful empty response, blocking solid-query's retry. Errors are allowed
- * to propagate so the UI can show an error state with a retry button.
+ * Fetches prompt models in pages.
+ * The Settings Models page consumes loaded pages only and explicitly asks for
+ * the next page instead of pulling the whole catalog into the browser.
  */
-export function useModelsV4() {
-  return useQuery(() => ({
-    queryKey: ["modelsV4"],
-    queryFn: async () => ({
-      families: groupModelsByFamily(await getPromptModelCatalogOrThrow()),
-    }),
+export function usePromptModelsInfinite(pageSize = 50) {
+  return useInfiniteQuery<PaginatedLLMModels, Error>(() => ({
+    queryKey: ["modelsV5", "infinite", pageSize],
+    queryFn: async ({ pageParam = 1 }) => {
+      const result = await getPromptModels({
+        page: Number(pageParam) || 1,
+        pageSize,
+      })
+      if (result.err) throw result.err
+      return result.ok
+    },
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => lastPage.nextPage || undefined,
     staleTime: 5 * 60 * 1000,
     retry: 3,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
   }))
-}
-
-function groupModelsByFamily(models: LLMModel[]) {
-  const families = new Map<
-    string,
-    { name: string; provider: string; flavors: LLMModel[] }
-  >()
-
-  for (const model of models) {
-    const key = model.modelFamilyDisplayName || model.displayName
-    const existing = families.get(key)
-    if (existing) {
-      existing.flavors.push(model)
-      continue
-    }
-    families.set(key, {
-      name: key,
-      provider: model.provider,
-      flavors: [model],
-    })
-  }
-
-  return Array.from(families.values())
 }

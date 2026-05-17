@@ -265,7 +265,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Access query.data inside createMemo, only including visible pages
   // Guard with isLoading to prevent Suspense blocking
   const messages = createMemo(() => {
-    const pages = query.isLoading ? [] : (query.data?.pages ?? [])
+    const pages =
+      query.isLoading || query.isPending ? [] : (query.data?.pages ?? [])
     const visiblePages = pages.slice(0, visiblePageCount())
     const items = visiblePages.flatMap((page) => page.items)
     const pendingId = streamingStore.pendingMessageId
@@ -295,7 +296,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Helper to check if there are more cached pages to reveal
   // Not a memo - computed fresh each call to ensure reactive tracking
   const checkHasUnrevealedPages = () => {
-    if (query.isLoading) return false
+    if (query.isLoading || query.isPending) return false
     const totalPages = query.data?.pages.length ?? 0
     return visiblePageCount() < totalPages
   }
@@ -1139,11 +1140,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server
+      if (query.isLoading || query.isPending) return false
       const totalPages = query.data?.pages.length ?? 0
       return visiblePageCount() < totalPages || query.hasNextPage
     },
     hasUnrevealedPages: () => {
       // More cached pages than currently visible
+      if (query.isLoading || query.isPending) return false
       const totalPages = query.data?.pages.length ?? 0
       return visiblePageCount() < totalPages
     },
