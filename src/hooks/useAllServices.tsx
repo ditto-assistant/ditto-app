@@ -393,6 +393,7 @@ function mergePromptModels(
           recommended: openRouterModel.recommended,
           releaseTimestamp: openRouterModel.releaseTimestamp,
           contextLength: openRouterModel.contextLength,
+          attachableImageCount: openRouterModel.attachableImageCount,
           attachableAudioFiles: openRouterModel.attachableAudioFiles,
           zeroDataRetentionSupported:
             openRouterModel.zeroDataRetentionSupported ??
