@@ -14,6 +14,7 @@ import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
 import { prefetchModals } from "@/lib/prefetchModals"
+import { PENDING_NEW_ACCOUNT_TOS_KEY } from "@/lib/tosStorage"
 import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
@@ -25,6 +26,8 @@ export default function HomeScreen() {
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
+  const isNewAccountPendingTOS = () =>
+    localStorage.getItem(PENDING_NEW_ACCOUNT_TOS_KEY) === user()?.uid
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
   // Prefetch lazy-loaded modal chunks after app is interactive
@@ -165,6 +168,7 @@ export default function HomeScreen() {
       <TermsOfServiceDialog
         open={showTOS}
         onOpenChange={setShowTOS}
+        isNewAccount={isNewAccountPendingTOS()}
         requiresAcceptance
       />
 

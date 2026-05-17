@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
 import { track } from "@/lib/analytics"
+import { PENDING_NEW_ACCOUNT_TOS_KEY } from "@/lib/tosStorage"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
 
@@ -80,6 +81,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
         if (props.isNewAccount) {
           // Set hasSeenTOS in localStorage when accepting during account creation
           localStorage.setItem("hasSeenTOS", "true")
+          localStorage.removeItem(PENDING_NEW_ACCOUNT_TOS_KEY)
 
           // Call the onAccept callback if provided (for sign-up process)
           if (props.onAccept) {
@@ -119,9 +121,9 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
               console.error("Error deleting user account:", result)
             }
           }
-          // Clear local storage
-          localStorage.clear()
           await signOut()
+          // Clear local storage after Firebase has completed sign-out.
+          localStorage.clear()
           // Navigate to login page
           navigate("/login")
         },

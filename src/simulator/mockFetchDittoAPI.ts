@@ -679,7 +679,7 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         has_accepted: simulatorTOSAccepted,
-        tos_version: "2.0-simulator",
+        tos_version: simulatorTOSAccepted ? "2.0-simulator" : undefined,
         accepted_at: simulatorTOSAccepted ? simulatorTimestamp : undefined,
       },
     }
