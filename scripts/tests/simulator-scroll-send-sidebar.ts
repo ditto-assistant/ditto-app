@@ -139,12 +139,132 @@ function assertSharedVisibleNodesRetained(
   }
 }
 
+function assertScrollExtentStable(
+  label: string,
+  before: GoodScrollReading,
+  after: GoodScrollReading,
+  maxDelta = 2
+) {
+  const delta = Math.abs(before.maxScroll - after.maxScroll)
+  if (delta > maxDelta) {
+    throw new Error(
+      `${label}: scroll extent changed by ${delta.toFixed(
+        1
+      )}px while delayed images loaded`
+    )
+  }
+}
+
+function assertImageFrameHeightsStable(
+  label: string,
+  before: number[],
+  after: number[],
+  maxDelta = 1
+) {
+  if (before.length === 0) {
+    throw new Error(`${label}: no chat image frames were rendered`)
+  }
+  if (before.length !== after.length) {
+    throw new Error(
+      `${label}: image frame count changed ${before.length} -> ${after.length}`
+    )
+  }
+  before.forEach((height, index) => {
+    const delta = Math.abs(height - after[index]!)
+    if (delta > maxDelta) {
+      throw new Error(
+        `${label}: image frame ${index} height changed by ${delta.toFixed(1)}px`
+      )
+    }
+  })
+}
+
+async function readImageFrameHeights(page: Page) {
+  return await page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>("[data-chat-image-frame]")
+    )
+      .map((node) => node.getBoundingClientRect().height)
+      .filter((height) => height > 0)
+  )
+}
+
+async function installSlowImageGate(page: Page) {
+  let released = false
+  let releaseGate!: () => void
+  const gate = new Promise<void>((resolve) => {
+    releaseGate = resolve
+  })
+  let pendingCount = 0
+
+  await page.route("**/assets/simulator/slow-*", async (route) => {
+    pendingCount += 1
+    if (!released) {
+      await gate
+    }
+    try {
+      await route.continue()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (
+        !message.includes("Target page, context or browser has been closed")
+      ) {
+        throw error
+      }
+    }
+  })
+
+  return {
+    pendingCount: () => pendingCount,
+    releaseAll: () => {
+      if (released) return
+      released = true
+      releaseGate()
+    },
+  }
+}
+
+async function waitForPendingSlowImages(
+  page: Page,
+  slowImages: { pendingCount: () => number },
+  minCount: number
+) {
+  const startedAt = Date.now()
+  while (slowImages.pendingCount() < minCount) {
+    if (Date.now() - startedAt > 15_000) {
+      throw new Error(
+        `Timed out waiting for ${minCount} delayed image requests; saw ${slowImages.pendingCount()}`
+      )
+    }
+    await page.waitForTimeout(50)
+  }
+}
+
+async function waitForCompletedSlowImages(page: Page, minCount: number) {
+  await page.waitForFunction(
+    (expected) => {
+      const images = Array.from(
+        document.querySelectorAll<HTMLImageElement>(
+          'img[src*="/assets/simulator/slow-"]'
+        )
+      )
+      const loaded = images.filter(
+        (image) => image.complete && image.naturalWidth > 0
+      )
+      return loaded.length >= expected
+    },
+    minCount,
+    { timeout: 45_000 }
+  )
+}
+
 async function main() {
   const url = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
   const browser = await chromium.launch({ headless: true })
   const page = await browser.newPage({
     viewport: { width: 1600, height: 900 },
   })
+  const slowImages = await installSlowImageGate(page)
   page.on("console", (message) => {
     if (message.type() === "error") {
       console.error(`[browser console] ${message.text()}`)
@@ -213,6 +333,82 @@ async function main() {
       afterReset
     )
     results.reset = { beforeReset, afterReset }
+
+    await page.evaluate(() => {
+      window.__dittoSimulator!.openThread("sim-images-gallery")
+    })
+    await page.locator('[data-message-id="sim-image-gallery-8"]').waitFor({
+      state: "attached",
+      timeout: 45_000,
+    })
+    await waitForScrollableFeed(page)
+    await waitForPendingSlowImages(page, slowImages, 2)
+    const beforeImageThreadSwitch = await setScrollFraction(page, 0.42)
+
+    await page.evaluate(() => {
+      window.__dittoSimulator!.openThread("sim-history-long")
+    })
+    await page.locator('[data-message-id="sim-long-40"]').waitFor({
+      state: "attached",
+      timeout: 45_000,
+    })
+    await waitForScrollableFeed(page)
+
+    await page.evaluate(() => {
+      window.__dittoSimulator!.openThread("sim-images-gallery")
+    })
+    await page.locator('[data-message-id="sim-image-gallery-8"]').waitFor({
+      state: "attached",
+      timeout: 45_000,
+    })
+    await waitForScrollableFeed(page)
+    const beforeSlowImages = await readScroll(page, "before slow images")
+    const frameHeightsBeforeImages = await readImageFrameHeights(page)
+
+    slowImages.releaseAll()
+    await waitForCompletedSlowImages(page, 2)
+    await page.waitForTimeout(500)
+
+    const afterSlowImages = await readScroll(page, "after slow images")
+    const frameHeightsAfterImages = await readImageFrameHeights(page)
+    assertAnchorPreserved(
+      "thread switch with pending image attachments",
+      beforeImageThreadSwitch,
+      beforeSlowImages
+    )
+    assertScrollExtentStable(
+      "slow image attachment load",
+      beforeSlowImages,
+      afterSlowImages
+    )
+    assertImageFrameHeightsStable(
+      "slow image attachment load",
+      frameHeightsBeforeImages,
+      frameHeightsAfterImages
+    )
+    assertAnchorPreserved(
+      "slow image attachment load",
+      beforeSlowImages,
+      afterSlowImages,
+      4
+    )
+    results.slowImages = {
+      beforeImageThreadSwitch,
+      beforeSlowImages,
+      afterSlowImages,
+      frameHeightsBeforeImages,
+      frameHeightsAfterImages,
+      delayedRequests: slowImages.pendingCount(),
+    }
+
+    await page.evaluate(() => {
+      window.__dittoSimulator!.openThread("sim-history-long")
+    })
+    await page.locator('[data-message-id="sim-long-40"]').waitFor({
+      state: "attached",
+      timeout: 45_000,
+    })
+    await waitForScrollableFeed(page)
 
     const beforeGhost = await setScrollFraction(page, 0.5)
     const ghost = await page.evaluate(async () => {
