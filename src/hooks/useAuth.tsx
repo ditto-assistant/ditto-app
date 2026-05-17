@@ -10,6 +10,7 @@ import {
   useContext,
 } from "solid-js"
 import { auth } from "../lib/firebase"
+import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "../lib/apiBase"
 import { prefetchQueries } from "../lib/prefetchQueries"
 import { clearQueryCaches } from "../lib/queryClient"
 import { preloadAvatar } from "./useUserAvatar"
@@ -23,6 +24,24 @@ type AuthContextType = {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
+const LOGOUT_STORAGE_KEYS_TO_PRESERVE = [
+  "hasSeenTOS",
+  DEV_API_BASE_LOCAL_STORAGE_KEY,
+]
+
+function clearLogoutStorage() {
+  const preserved: Record<string, string> = {}
+  for (const key of LOGOUT_STORAGE_KEYS_TO_PRESERVE) {
+    const value = localStorage.getItem(key)
+    if (value !== null) preserved[key] = value
+  }
+
+  localStorage.clear()
+
+  for (const [key, value] of Object.entries(preserved)) {
+    localStorage.setItem(key, value)
+  }
+}
 
 /**
  * Access the authentication state.
@@ -67,6 +86,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
   onCleanup(() => unsubscribe())
 
   const signOut = async () => {
+    clearLogoutStorage()
+
     if (Capacitor.isNativePlatform()) {
       await FirebaseAuthentication.signOut().catch((err) => {
         console.error("Error signing out native Firebase session:", err)
