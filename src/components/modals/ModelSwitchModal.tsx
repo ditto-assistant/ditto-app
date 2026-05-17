@@ -1,5 +1,6 @@
 import {
   Check,
+  ChevronDown,
   CircleAlert,
   KeyRound,
   Loader2,
@@ -97,6 +98,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     isLoadingPromptModels,
     isErrorPromptModels,
     refetchPromptModels,
+    hasNextPromptModels,
+    isFetchingNextPromptModels,
+    fetchNextPromptModels,
+    legacyModelsVisible,
+    showLegacyModels,
   } = useAllServices()
   const modelPrefs = useModelPreferences()
   const modelCuration = useModelCuration()
@@ -205,24 +211,26 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
         ? modelsForIds([mainModel.name], modelById())
         : []
 
-    return [
-      ...(inUseModels.length > 0
-        ? [
-            {
-              title: "In use",
-              families: sortedFamiliesForModels(inUseModels),
-            },
-          ]
-        : []),
-      {
-        title: "Favorites",
-        families: sortedFamiliesForModels(favorites),
-      },
-      {
-        title: "Ditto Picks",
-        families: sortedFamiliesForModels(dittoPicks),
-      },
-    ].filter((section) => section.families.length > 0)
+    const sections: Array<{ title: string; families: ModelFamily[] }> = []
+    const listedModelIds = new Set<string>()
+    const appendSection = (title: string, sectionModels: LLMModel[]) => {
+      const unlistedModels = sectionModels.filter(
+        (model) => !listedModelIds.has(model.name)
+      )
+      for (const model of unlistedModels) listedModelIds.add(model.name)
+      const families = sortedFamiliesForModels(unlistedModels)
+      if (families.length > 0) sections.push({ title, families })
+    }
+
+    appendSection("In use", inUseModels)
+    appendSection("Favorites", favorites)
+    appendSection("Ditto Picks", dittoPicks)
+    appendSection(
+      legacyModelsVisible() ? "Legacy Models" : "Newest",
+      models.filter((model) => !listedModelIds.has(model.name))
+    )
+
+    return sections
   })
 
   const isModelStarred = (model: LLMModel) =>
@@ -473,6 +481,41 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         </section>
                       )}
                     </For>
+                    <Show
+                      when={legacyModelsVisible()}
+                      fallback={
+                        <button
+                          type="button"
+                          class="mx-1 mt-1 flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent/40 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          onClick={() => showLegacyModels()}
+                        >
+                          <ChevronDown class="h-4 w-4" />
+                          Show legacy models
+                        </button>
+                      }
+                    >
+                      <Show when={hasNextPromptModels()}>
+                        <button
+                          type="button"
+                          disabled={isFetchingNextPromptModels()}
+                          class="mx-1 mt-1 flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent/40 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                          onClick={() => fetchNextPromptModels()}
+                        >
+                          <Show
+                            when={isFetchingNextPromptModels()}
+                            fallback={
+                              <>
+                                <ChevronDown class="h-4 w-4" />
+                                Load more legacy models
+                              </>
+                            }
+                          >
+                            <Loader2 class="h-4 w-4 animate-spin" />
+                            Loading
+                          </Show>
+                        </button>
+                      </Show>
+                    </Show>
                   </div>
                   <Show when={hasLockedModels() && !hasEnabledOpenRouterKey()}>
                     <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">

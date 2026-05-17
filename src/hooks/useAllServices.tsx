@@ -1,6 +1,8 @@
 import { Accessor, createMemo, createSignal } from "solid-js"
 import type { OpenRouterModelFilterOption } from "@/api/openRouterModels"
 import { LLMModel } from "@/api/services"
+import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useUser } from "@/hooks/useUser"
 import { openRouterModelToLLMModel } from "@/lib/openrouter-models"
 import { useOpenRouterModelsInfinite } from "./useOpenRouterModels"
 import { usePromptModelsInfinite } from "./useModelsV4"
@@ -55,6 +57,8 @@ interface AllServicesData {
   hasNextPromptModels: Accessor<boolean>
   isFetchingNextPromptModels: Accessor<boolean>
   fetchNextPromptModels: () => void
+  legacyModelsVisible: Accessor<boolean>
+  showLegacyModels: () => void
 
   // Filter handling (Signal accessors and setters)
   promptFilters: Accessor<FilterValues>
@@ -100,8 +104,23 @@ function extractVersionNumber(modelName: string): number {
  * filtering, grouping and other data manipulations.
  */
 export function useAllServices(): AllServicesData {
-  const modelsQuery = usePromptModelsInfinite()
-  const openRouterModelsQuery = useOpenRouterModelsInfinite()
+  const [legacyModelsVisible, setLegacyModelsVisible] = createSignal(false)
+  const modelsQuery = usePromptModelsInfinite(50, legacyModelsVisible)
+  const openRouterModelsQuery = useOpenRouterModelsInfinite(
+    50,
+    legacyModelsVisible
+  )
+  const userQuery = useUser()
+  const openRouterKeyQuery = useUserKeyStorage("openrouter")
+  const user = () => (userQuery.isLoading ? undefined : userQuery.data)
+  const hasEnabledOpenRouterKey = () =>
+    !!user()?.openRouterKey?.enabled ||
+    (openRouterKeyQuery.isLoading
+      ? []
+      : (openRouterKeyQuery.data?.keys ?? [])
+    ).some(
+      (key) => key.provider === "openrouter" && key.configured && key.enabled
+    )
 
   // Filter states
   const [promptFilters, setPromptFilters] = createSignal<FilterValues>({
@@ -145,6 +164,10 @@ export function useAllServices(): AllServicesData {
     }
   }
 
+  const showLegacyModels = () => {
+    setLegacyModelsVisible(true)
+  }
+
   // Flatten all families into a flat model list
   const allPromptModels = createMemo(() => {
     const catalogModels =
@@ -157,7 +180,10 @@ export function useAllServices(): AllServicesData {
         : openRouterModelsQuery.data.pages
             .flatMap((page) => page.models)
             .map(openRouterModelToLLMModel)
-    return mergePromptModels(catalogModels, openRouterModels)
+    return mergePromptModels(catalogModels, openRouterModels, {
+      compactByProvider: !legacyModelsVisible(),
+      preferOpenRouterModels: hasEnabledOpenRouterKey(),
+    })
   })
 
   // Group prompt models by family — derived from API's pre-grouped response
@@ -296,6 +322,8 @@ export function useAllServices(): AllServicesData {
     hasNextPromptModels,
     isFetchingNextPromptModels,
     fetchNextPromptModels,
+    legacyModelsVisible,
+    showLegacyModels,
     promptFilters,
     setPromptFilters,
   }
@@ -303,7 +331,11 @@ export function useAllServices(): AllServicesData {
 
 function mergePromptModels(
   catalogModels: LLMModel[],
-  openRouterModels: LLMModel[]
+  openRouterModels: LLMModel[],
+  options: {
+    compactByProvider: boolean
+    preferOpenRouterModels: boolean
+  }
 ) {
   const openRouterById = new Map<string, LLMModel>()
   for (const model of openRouterModels) {
@@ -336,7 +368,31 @@ function mergePromptModels(
     return !existing.has(model.name) && !existing.has(openRouterName)
   })
 
-  return [...enrichedCatalogModels, ...customModels]
+  const mergedModels = [...enrichedCatalogModels, ...customModels]
+  if (!options.compactByProvider) return mergedModels
+
+  return latestModelsByProvider(mergedModels, options.preferOpenRouterModels)
+}
+
+function latestModelsByProvider(
+  models: LLMModel[],
+  preferOpenRouterModels: boolean
+) {
+  const candidates = preferOpenRouterModels
+    ? models
+    : models.filter((model) => model.characterClass !== "openrouter")
+  const source = candidates.length > 0 ? candidates : models
+  const latestByProvider = new Map<string, LLMModel>()
+
+  for (const model of source) {
+    const provider = model.provider.toLowerCase()
+    const current = latestByProvider.get(provider)
+    if (!current || compareModelsByDefaultOrder(model, current) < 0) {
+      latestByProvider.set(provider, model)
+    }
+  }
+
+  return [...latestByProvider.values()].sort(compareModelsByDefaultOrder)
 }
 
 function optionsFromModels(

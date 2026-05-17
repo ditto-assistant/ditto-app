@@ -33,6 +33,10 @@ export type PromptModelsPageResponse = z.infer<
   typeof PromptModelsPageResponseSchema
 >
 
+export interface PromptModelsParams extends PageParams {
+  includeLegacy?: boolean
+}
+
 export async function getPromptModelCatalog(): Promise<Result<LLMModel[]>> {
   const v5Result = await fetchDittoAPI(
     "/api/v5/models/prompt-catalog",
@@ -58,7 +62,7 @@ export async function getPromptModelCatalogOrThrow(): Promise<LLMModel[]> {
  * Fetches available prompt (LLM) models with pagination support
  */
 export async function getPromptModels(
-  params: PageParams = { page: 1, pageSize: 50 }
+  params: PromptModelsParams = { page: 1, pageSize: 50, includeLegacy: false }
 ): Promise<Result<PaginatedLLMModels>> {
   const validParams = PageParamsSchema.parse(params)
   const page = validParams.page <= 0 ? 1 : validParams.page
@@ -66,6 +70,7 @@ export async function getPromptModels(
   const query = new URLSearchParams({
     page: String(page),
     pageSize: String(pageSize),
+    includeLegacy: params.includeLegacy ? "true" : "false",
   })
 
   const result = await fetchDittoAPI(
@@ -87,7 +92,11 @@ export async function getPromptModels(
   const fallback = await fetchDittoAPI("/api/v4/models", ModelsV4ResponseSchema)
   if (fallback.err) return { err: result.err }
 
-  const items = fallback.ok.families.flatMap((family) => family.flavors)
+  const items = params.includeLegacy
+    ? fallback.ok.families.flatMap((family) => family.flavors)
+    : latestModelsByProvider(
+        fallback.ok.families.flatMap((family) => family.flavors)
+      )
   const offset = page <= 1 ? 0 : (page - 1) * pageSize
   const pageItems = items.slice(offset, offset + pageSize)
   const nextPage = offset + pageSize < items.length ? page + 1 : 0
@@ -101,4 +110,36 @@ export async function getPromptModels(
       pageSize,
     },
   }
+}
+
+function latestModelsByProvider(models: LLMModel[]) {
+  const latestByProvider = new Map<string, LLMModel>()
+  for (const model of models) {
+    const provider = model.provider.toLowerCase()
+    const current = latestByProvider.get(provider)
+    if (!current || compareModelFreshness(model, current) < 0) {
+      latestByProvider.set(provider, model)
+    }
+  }
+  return [...latestByProvider.values()].sort(compareModelFreshness)
+}
+
+function compareModelFreshness(a: LLMModel, b: LLMModel) {
+  const releaseA = a.releaseTimestamp ?? 0
+  const releaseB = b.releaseTimestamp ?? 0
+  if (releaseA !== releaseB) return releaseB - releaseA
+
+  const versionA = extractVersionNumber(a.modelFamilyDisplayName || a.name)
+  const versionB = extractVersionNumber(b.modelFamilyDisplayName || b.name)
+  if (versionA !== versionB) return versionB - versionA
+
+  if (a.intelligenceLevel !== b.intelligenceLevel) {
+    return b.intelligenceLevel - a.intelligenceLevel
+  }
+  return a.displayName.localeCompare(b.displayName)
+}
+
+function extractVersionNumber(value: string) {
+  const match = value.match(/\d+(\.\d+)?/)
+  return match ? Number.parseFloat(match[0]) : 0
 }

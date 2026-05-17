@@ -1,4 +1,4 @@
-import { Loader2, SearchX } from "lucide-solid"
+import { ChevronDown, Loader2, SearchX } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
@@ -29,6 +29,8 @@ interface ModelListProps {
   hasMore?: boolean
   isFetchingMore?: boolean
   onLoadMore?: () => void
+  legacyModelsVisible?: boolean
+  onShowLegacyModels?: () => void
   onResetFilters?: () => void
 }
 
@@ -192,6 +194,8 @@ export const ModelList = (props: ModelListProps) => {
                     )}
                   </For>
                   <LoadMoreModelsButton
+                    legacyModelsVisible={props.legacyModelsVisible}
+                    onShowLegacyModels={props.onShowLegacyModels}
                     hasMore={props.hasMore}
                     isFetchingMore={props.isFetchingMore}
                     onLoadMore={props.onLoadMore}
@@ -260,6 +264,8 @@ export const ModelList = (props: ModelListProps) => {
                   </For>
                 </div>
                 <LoadMoreModelsButton
+                  legacyModelsVisible={props.legacyModelsVisible}
+                  onShowLegacyModels={props.onShowLegacyModels}
                   hasMore={props.hasMore}
                   isFetchingMore={props.isFetchingMore}
                   onLoadMore={props.onLoadMore}
@@ -283,24 +289,42 @@ function LoadMoreModelsButton(props: {
   hasMore?: boolean
   isFetchingMore?: boolean
   onLoadMore?: () => void
+  legacyModelsVisible?: boolean
+  onShowLegacyModels?: () => void
 }) {
   return (
-    <Show when={props.hasMore}>
-      <div class="flex justify-center pt-6">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={props.isFetchingMore}
-          onClick={() => props.onLoadMore?.()}
-        >
-          <Show when={props.isFetchingMore} fallback="Load more models">
-            <Loader2 class="h-4 w-4 animate-spin" />
-            Loading
-          </Show>
-        </Button>
-      </div>
-    </Show>
+    <div class="flex justify-center pt-6">
+      <Show
+        when={props.legacyModelsVisible}
+        fallback={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => props.onShowLegacyModels?.()}
+            class="text-muted-foreground hover:text-foreground"
+          >
+            <ChevronDown class="h-4 w-4" />
+            Show legacy models
+          </Button>
+        }
+      >
+        <Show when={props.hasMore}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={props.isFetchingMore}
+            onClick={() => props.onLoadMore?.()}
+          >
+            <Show when={props.isFetchingMore} fallback="Load more models">
+              <Loader2 class="h-4 w-4 animate-spin" />
+              Loading
+            </Show>
+          </Button>
+        </Show>
+      </Show>
+    </div>
   )
 }
 

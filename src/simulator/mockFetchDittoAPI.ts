@@ -465,6 +465,57 @@ const simulatorMainModel = {
   zeroDataRetentionSupported: true,
 }
 
+function latestSimulatorModelsByProvider<
+  T extends {
+    provider?: string
+    id?: string
+    releaseTimestamp?: number
+    created?: number
+    intelligenceLevel?: number
+    displayName?: string
+    name: string
+  },
+>(models: T[]) {
+  const latestByProvider = new Map<string, T>()
+  for (const model of models) {
+    const provider = (
+      model.provider ||
+      model.id?.split("/")[0] ||
+      "openrouter"
+    ).toLowerCase()
+    const current = latestByProvider.get(provider)
+    if (!current || compareSimulatorModelFreshness(model, current) < 0) {
+      latestByProvider.set(provider, model)
+    }
+  }
+  return [...latestByProvider.values()].sort(compareSimulatorModelFreshness)
+}
+
+function compareSimulatorModelFreshness(
+  a: {
+    releaseTimestamp?: number
+    created?: number
+    intelligenceLevel?: number
+    displayName?: string
+    name: string
+  },
+  b: {
+    releaseTimestamp?: number
+    created?: number
+    intelligenceLevel?: number
+    displayName?: string
+    name: string
+  }
+) {
+  const releaseA = a.releaseTimestamp ?? a.created ?? 0
+  const releaseB = b.releaseTimestamp ?? b.created ?? 0
+  if (releaseA !== releaseB) return releaseB - releaseA
+  if ((a.intelligenceLevel ?? 0) !== (b.intelligenceLevel ?? 0)) {
+    return (b.intelligenceLevel ?? 0) - (a.intelligenceLevel ?? 0)
+  }
+  return (a.displayName || a.name).localeCompare(b.displayName || b.name)
+}
+
 const requestPathFor = (url: string | ((userId: string) => string)) => {
   const rawURL = typeof url === "function" ? url(SIMULATOR_USER_ID) : url
   if (rawURL.startsWith("http")) {
@@ -742,44 +793,58 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (method === "GET" && path === "/api/v5/models/prompt-catalog") {
+  if (method === "GET" && path.startsWith("/api/v5/models/prompt-catalog")) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const includeLegacy = params.get("includeLegacy") === "true"
+    const page = Number(params.get("page") || "1")
+    const pageSize = Number(params.get("pageSize") || "50")
+    const catalogModels = [
+      simulatorMainModel,
+      {
+        ...simulatorMainModel,
+        name: "google/gemini-3.1-flash-lite",
+        openrouterName: "google/gemini-3.1-flash-lite",
+        displayName: "Gemini 3.1 Lite",
+        provider: "google",
+        modelFamily: "gemini-3",
+        modelFamilyDisplayName: "Gemini 3.1",
+        modelFlavor: "Lite",
+        speedLevel: 10,
+        intelligenceLevel: 7,
+        minimumTier: 0,
+        zeroDataRetentionSupported: true,
+      },
+      {
+        ...simulatorMainModel,
+        name: "google/gemma-3n-e2b-it:free",
+        openrouterName: "google/gemma-3n-e2b-it:free",
+        displayName: "Gemma 3n E2B Free",
+        provider: "google",
+        modelFamily: "gemma",
+        modelFamilyDisplayName: "Gemma",
+        modelFlavor: "Free",
+        speedLevel: 4,
+        intelligenceLevel: 4,
+        minimumTier: 1,
+        costPerMillionInputTokens: 0,
+        costPerMillionOutputTokens: 0,
+        zeroDataRetentionSupported: false,
+      },
+    ]
+    const models = includeLegacy
+      ? catalogModels
+      : latestSimulatorModelsByProvider(catalogModels)
+    const offset = Math.max(page - 1, 0) * pageSize
+    const pageModels = models.slice(offset, offset + pageSize)
     return {
       handled: true,
       status: 200,
       body: {
-        models: [
-          simulatorMainModel,
-          {
-            ...simulatorMainModel,
-            name: "google/gemini-3.1-flash-lite",
-            openrouterName: "google/gemini-3.1-flash-lite",
-            displayName: "Gemini 3.1 Lite",
-            provider: "google",
-            modelFamily: "gemini-3",
-            modelFamilyDisplayName: "Gemini 3.1",
-            modelFlavor: "Lite",
-            speedLevel: 10,
-            intelligenceLevel: 7,
-            minimumTier: 0,
-            zeroDataRetentionSupported: true,
-          },
-          {
-            ...simulatorMainModel,
-            name: "google/gemma-3n-e2b-it:free",
-            openrouterName: "google/gemma-3n-e2b-it:free",
-            displayName: "Gemma 3n E2B Free",
-            provider: "google",
-            modelFamily: "gemma",
-            modelFamilyDisplayName: "Gemma",
-            modelFlavor: "Free",
-            speedLevel: 4,
-            intelligenceLevel: 4,
-            minimumTier: 1,
-            costPerMillionInputTokens: 0,
-            costPerMillionOutputTokens: 0,
-            zeroDataRetentionSupported: false,
-          },
-        ],
+        models: pageModels,
+        page,
+        nextPage: offset + pageSize < models.length ? page + 1 : 0,
+        prevPage: page > 1 ? page - 1 : 0,
+        pageSize,
       },
     }
   }
@@ -803,7 +868,10 @@ const handleSimulatorRequest = (
   if (method === "GET" && path.startsWith("/api/v5/models/openrouter")) {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     const query = params.get("q")?.toLowerCase() ?? ""
-    const models = simulatorOpenRouterModels.filter((model) => {
+    const includeLegacy = params.get("includeLegacy") === "true"
+    const page = Number(params.get("page") || "1")
+    const pageSize = Number(params.get("pageSize") || "50")
+    const filteredModels = simulatorOpenRouterModels.filter((model) => {
       if (!query) return true
       return (
         model.id.toLowerCase().includes(query) ||
@@ -811,11 +879,16 @@ const handleSimulatorRequest = (
         model.description.toLowerCase().includes(query)
       )
     })
+    const models = includeLegacy
+      ? filteredModels
+      : latestSimulatorModelsByProvider(filteredModels)
+    const offset = Math.max(page - 1, 0) * pageSize
+    const pageModels = models.slice(offset, offset + pageSize)
     return {
       handled: true,
       status: 200,
       body: {
-        models,
+        models: pageModels,
         recommendedModelIds: ["openai/gpt-5.4-mini"],
         filterOptions: {
           providers: [
@@ -844,6 +917,10 @@ const handleSimulatorRequest = (
             },
           ],
         },
+        page,
+        nextPage: offset + pageSize < models.length ? page + 1 : 0,
+        prevPage: page > 1 ? page - 1 : 0,
+        pageSize,
       },
     }
   }

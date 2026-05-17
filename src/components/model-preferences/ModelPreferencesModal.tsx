@@ -27,6 +27,8 @@ export const ModelPreferencesModal: Component = () => {
     hasNextPromptModels,
     isFetchingNextPromptModels,
     fetchNextPromptModels,
+    legacyModelsVisible,
+    showLegacyModels,
     promptFilters,
     setPromptFilters,
     filterOptions,
@@ -171,6 +173,8 @@ export const ModelPreferencesModal: Component = () => {
                   hasMore={hasNextPromptModels()}
                   isFetchingMore={isFetchingNextPromptModels()}
                   onLoadMore={fetchNextPromptModels}
+                  legacyModelsVisible={legacyModelsVisible()}
+                  onShowLegacyModels={showLegacyModels}
                   onResetFilters={() =>
                     setPromptFilters({
                       search: "",

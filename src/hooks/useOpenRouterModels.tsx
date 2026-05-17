@@ -3,18 +3,29 @@ import type { OpenRouterModelsResponse } from "@/api/openRouterModels"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { useInfiniteQuery } from "@tanstack/solid-query"
+import type { Accessor } from "solid-js"
 
-export function useOpenRouterModelsInfinite(pageSize = 50) {
+export function useOpenRouterModelsInfinite(
+  pageSize = 50,
+  includeLegacy: Accessor<boolean> = () => false
+) {
   const { user } = useAuth()
 
   return useInfiniteQuery<OpenRouterModelsResponse, Error>(() => {
     const userId = user()?.uid
     return {
-      queryKey: ["openRouterModels", "infinite", userId, pageSize],
+      queryKey: [
+        "openRouterModels",
+        "infinite",
+        userId,
+        pageSize,
+        includeLegacy(),
+      ],
       queryFn: async ({ pageParam = 1 }) => {
         const query = new URLSearchParams({
           page: String(Number(pageParam) || 1),
           pageSize: String(pageSize),
+          includeLegacy: includeLegacy() ? "true" : "false",
         })
         return fetchDittoAPIOrThrow(
           `/api/v5/models/openrouter?${query.toString()}`,
@@ -31,7 +42,7 @@ export function useOpenRouterModelsInfinite(pageSize = 50) {
 }
 
 export function useOpenRouterModels() {
-  const query = useOpenRouterModelsInfinite()
+  const query = useOpenRouterModelsInfinite(50, () => true)
 
   return {
     get data() {
