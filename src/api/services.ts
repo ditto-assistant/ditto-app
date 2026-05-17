@@ -23,6 +23,8 @@ export const PromptModelsPageResponseSchema =
     nextPage: z.number().optional().default(0),
     prevPage: z.number().optional(),
     pageSize: z.number().optional().default(50),
+    releaseWindowMonths: z.number().optional(),
+    releaseCutoff: z.number().optional(),
   })
 
 export type PromptModelsCatalogResponse = z.infer<
@@ -85,6 +87,8 @@ export async function getPromptModels(
         nextPage: result.ok.nextPage,
         prevPage: result.ok.prevPage,
         pageSize: result.ok.pageSize,
+        releaseWindowMonths: result.ok.releaseWindowMonths,
+        releaseCutoff: result.ok.releaseCutoff,
       },
     }
   }
@@ -108,6 +112,7 @@ export async function getPromptModels(
       nextPage,
       prevPage: page > 0 ? page - 1 : undefined,
       pageSize,
+      releaseWindowMonths: params.includeLegacy ? undefined : 12,
     },
   }
 }

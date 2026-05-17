@@ -297,16 +297,37 @@ function LoadMoreModelsButton(props: {
       <Show
         when={props.legacyModelsVisible}
         fallback={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => props.onShowLegacyModels?.()}
-            class="text-muted-foreground hover:text-foreground"
+          <Show
+            when={props.hasMore}
+            fallback={
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => props.onShowLegacyModels?.()}
+                class="text-muted-foreground hover:text-foreground"
+              >
+                <ChevronDown class="h-4 w-4" />
+                Show older models
+              </Button>
+            }
           >
-            <ChevronDown class="h-4 w-4" />
-            Show legacy models
-          </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={props.isFetchingMore}
+              onClick={() => props.onLoadMore?.()}
+            >
+              <Show
+                when={props.isFetchingMore}
+                fallback="Load more recent models"
+              >
+                <Loader2 class="h-4 w-4 animate-spin" />
+                Loading
+              </Show>
+            </Button>
+          </Show>
         }
       >
         <Show when={props.hasMore}>
@@ -317,7 +338,7 @@ function LoadMoreModelsButton(props: {
             disabled={props.isFetchingMore}
             onClick={() => props.onLoadMore?.()}
           >
-            <Show when={props.isFetchingMore} fallback="Load more models">
+            <Show when={props.isFetchingMore} fallback="Load more older models">
               <Loader2 class="h-4 w-4 animate-spin" />
               Loading
             </Show>

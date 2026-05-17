@@ -344,6 +344,40 @@ export default function SendMessage(props: SendMessageProps) {
     if (state === "error") return "Model failed to load. Click to choose one"
     return "Switch model"
   })
+  const supportsImageInput = createMemo(
+    () => (currentModelDetails()?.attachableImageCount ?? 0) > 0
+  )
+  const supportsAudioInput = createMemo(
+    () => (currentModelDetails()?.attachableAudioFiles ?? 0) > 0
+  )
+  const imageInputDisabledReason = createMemo(() => {
+    if (isUploading()) return "Uploading files..."
+    if (isCurrentModelLoading()) return "Loading selected model"
+    if (!supportsImageInput()) {
+      return `${currentModelLabel()} does not support image input`
+    }
+    return ""
+  })
+  const audioInputDisabledReason = createMemo(() => {
+    if (isUploading()) return "Uploading files..."
+    if (isCurrentModelLoading()) return "Loading selected model"
+    if (!supportsAudioInput()) {
+      return `${currentModelLabel()} does not support audio input`
+    }
+    return ""
+  })
+  const rejectUnsupportedImageInput = () => {
+    const reason = imageInputDisabledReason()
+    if (!reason) return false
+    toast.error(reason)
+    return true
+  }
+  const rejectUnsupportedAudioInput = () => {
+    const reason = audioInputDisabledReason()
+    if (!reason) return false
+    toast.error(reason)
+    return true
+  }
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
   const { isMobile, isTablet, isIOS, isAndroid, isPWA, safeAreaBottom } =
@@ -1055,6 +1089,7 @@ export default function SendMessage(props: SendMessageProps) {
   // Register image capture handler with parent
   createEffect(() => {
     const handleImageCapture = (imageDataURL: string) => {
+      if (rejectUnsupportedImageInput()) return
       setImages((prev) => {
         // Check if this image is already in the array to prevent duplicates
         const isAlreadyAdded = prev.some(
@@ -1082,6 +1117,10 @@ export default function SendMessage(props: SendMessageProps) {
   const handleImageUpload = (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
+    if (rejectUnsupportedImageInput()) {
+      event.currentTarget.value = ""
+      return
+    }
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
@@ -1110,6 +1149,10 @@ export default function SendMessage(props: SendMessageProps) {
   const handleAudioUpload = (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
+    if (rejectUnsupportedAudioInput()) {
+      event.currentTarget.value = ""
+      return
+    }
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
@@ -1202,6 +1245,7 @@ export default function SendMessage(props: SendMessageProps) {
         const blob = items[i].getAsFile()
         if (blob) {
           event.preventDefault()
+          if (rejectUnsupportedImageInput()) return
           // Create a File object with a default name for validation
           const file = new File([blob], "pasted-image.png", {
             type: blob.type,
@@ -1296,6 +1340,8 @@ export default function SendMessage(props: SendMessageProps) {
     const documentFiles: File[] = []
     const audioFiles: File[] = []
     const unsupportedFiles: File[] = []
+    let unsupportedImageCount = 0
+    let unsupportedAudioCount = 0
 
     Array.from(files).forEach((file) => {
       if (!validateFileSizeCallback(file)) {
@@ -1303,11 +1349,19 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       if (isImageFile(file)) {
-        imageFiles.push(file)
+        if (supportsImageInput()) {
+          imageFiles.push(file)
+        } else {
+          unsupportedImageCount += 1
+        }
       } else if (isPDFFile(file) || isMarkdownFile(file)) {
         documentFiles.push(file)
       } else if (isAudioFile(file)) {
-        audioFiles.push(file)
+        if (supportsAudioInput()) {
+          audioFiles.push(file)
+        } else {
+          unsupportedAudioCount += 1
+        }
       } else {
         unsupportedFiles.push(file)
       }
@@ -1327,6 +1381,13 @@ export default function SendMessage(props: SendMessageProps) {
       setAudios((prev) => [...prev, ...audioFiles])
     }
 
+    if (unsupportedImageCount > 0) {
+      toast.error(`${currentModelLabel()} does not support image input`)
+    }
+    if (unsupportedAudioCount > 0) {
+      toast.error(`${currentModelLabel()} does not support audio input`)
+    }
+
     // Show toast for unsupported files
     if (unsupportedFiles.length > 0) {
       toast.error(
@@ -1337,6 +1398,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleGalleryClick = () => {
     if (isSimulator) return gate()
+    if (rejectUnsupportedImageInput()) return
     document.getElementById("image-upload")?.click()
   }
 
@@ -1347,11 +1409,13 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleAudioClick = () => {
     if (isSimulator) return gate()
+    if (rejectUnsupportedAudioInput()) return
     document.getElementById("audio-upload")?.click()
   }
 
   const handleVoiceAttachAudio = (audioFile: File) => {
     setIsVoiceRecording(false)
+    if (rejectUnsupportedAudioInput()) return
     if (!validateFileSizeCallback(audioFile)) return
     track("compose", { action: "attach", context: "voice_recording" })
     setAudios((prev) => [...prev, audioFile])
@@ -1638,13 +1702,14 @@ export default function SendMessage(props: SendMessageProps) {
                           size="icon"
                           onClick={() => {
                             if (isSimulator) return gate()
+                            if (rejectUnsupportedImageInput()) return
                             track("media", {
                               action: "view",
                               context: "camera",
                             })
                             props.onCameraOpen()
                           }}
-                          disabled={isUploading()}
+                          disabled={!!imageInputDisabledReason()}
                           aria-label="Open camera"
                           class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
@@ -1653,7 +1718,7 @@ export default function SendMessage(props: SendMessageProps) {
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Camera"}
+                        {imageInputDisabledReason() || "Camera"}
                       </TooltipContent>
                     </Tooltip>
                   </Show>
@@ -1678,12 +1743,14 @@ export default function SendMessage(props: SendMessageProps) {
                         <DropdownMenuItem
                           onClick={() => {
                             if (isSimulator) return gate()
+                            if (rejectUnsupportedImageInput()) return
                             track("media", {
                               action: "view",
                               context: "camera",
                             })
                             props.onCameraOpen()
                           }}
+                          disabled={!!imageInputDisabledReason()}
                           onPointerDown={vibrateLight}
                           class="h-12"
                         >
@@ -1693,6 +1760,7 @@ export default function SendMessage(props: SendMessageProps) {
                       </Show>
                       <DropdownMenuItem
                         onClick={handleGalleryClick}
+                        disabled={!!imageInputDisabledReason()}
                         onPointerDown={vibrateLight}
                         class="h-12"
                       >
@@ -1709,6 +1777,7 @@ export default function SendMessage(props: SendMessageProps) {
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         onClick={handleAudioClick}
+                        disabled={!!audioInputDisabledReason()}
                         onPointerDown={vibrateLight}
                         class="h-12"
                       >
@@ -1923,6 +1992,7 @@ export default function SendMessage(props: SendMessageProps) {
                 multiple
                 accept="image/*"
                 style={{ display: "none" }}
+                disabled={!!imageInputDisabledReason()}
                 onInput={handleImageUpload}
                 aria-label="Upload image"
               />
@@ -1941,6 +2011,7 @@ export default function SendMessage(props: SendMessageProps) {
                 multiple
                 accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mpga, audio/mp4, audio/x-m4a, audio/m4a, audio/ogg, audio/flac, audio/aac, audio/x-aac, audio/pcm, audio/webm"
                 style={{ display: "none" }}
+                disabled={!!audioInputDisabledReason()}
                 onInput={handleAudioUpload}
                 aria-label="Upload audio"
               />

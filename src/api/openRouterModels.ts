@@ -50,6 +50,8 @@ export const OpenRouterModelsResponseSchema = z.object({
   nextPage: z.number().optional().default(0),
   prevPage: z.number().optional(),
   pageSize: z.number().optional().default(50),
+  releaseWindowMonths: z.number().optional(),
+  releaseCutoff: z.number().optional(),
 })
 
 export type OpenRouterModel = z.infer<typeof OpenRouterModelSchema>

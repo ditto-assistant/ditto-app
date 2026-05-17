@@ -409,7 +409,7 @@ const simulatorOpenRouterModels = [
     description: "High capability OpenRouter simulator model.",
     contextLength: 1050000,
     maxCompletionTokens: 128000,
-    inputModalities: ["text", "image", "file"],
+    inputModalities: ["text", "image", "audio", "file"],
     outputModalities: ["text"],
     supportedParameters: ["tools", "reasoning"],
     pricing: { prompt: "0.00003", completion: "0.00018", request: "0" },
@@ -459,61 +459,11 @@ const simulatorMainModel = {
   supportsTools: true,
   isDateTagged: false,
   attachableImageCount: 4,
+  attachableAudioFiles: 0,
   costPerMillionInputTokens: 0,
   costPerMillionOutputTokens: 0,
   maxReasoningLevel: 3,
   zeroDataRetentionSupported: true,
-}
-
-function latestSimulatorModelsByProvider<
-  T extends {
-    provider?: string
-    id?: string
-    releaseTimestamp?: number
-    created?: number
-    intelligenceLevel?: number
-    displayName?: string
-    name: string
-  },
->(models: T[]) {
-  const latestByProvider = new Map<string, T>()
-  for (const model of models) {
-    const provider = (
-      model.provider ||
-      model.id?.split("/")[0] ||
-      "openrouter"
-    ).toLowerCase()
-    const current = latestByProvider.get(provider)
-    if (!current || compareSimulatorModelFreshness(model, current) < 0) {
-      latestByProvider.set(provider, model)
-    }
-  }
-  return [...latestByProvider.values()].sort(compareSimulatorModelFreshness)
-}
-
-function compareSimulatorModelFreshness(
-  a: {
-    releaseTimestamp?: number
-    created?: number
-    intelligenceLevel?: number
-    displayName?: string
-    name: string
-  },
-  b: {
-    releaseTimestamp?: number
-    created?: number
-    intelligenceLevel?: number
-    displayName?: string
-    name: string
-  }
-) {
-  const releaseA = a.releaseTimestamp ?? a.created ?? 0
-  const releaseB = b.releaseTimestamp ?? b.created ?? 0
-  if (releaseA !== releaseB) return releaseB - releaseA
-  if ((a.intelligenceLevel ?? 0) !== (b.intelligenceLevel ?? 0)) {
-    return (b.intelligenceLevel ?? 0) - (a.intelligenceLevel ?? 0)
-  }
-  return (a.displayName || a.name).localeCompare(b.displayName || b.name)
 }
 
 const requestPathFor = (url: string | ((userId: string) => string)) => {
@@ -789,6 +739,17 @@ const handleSimulatorRequest = (
         zeroDataRetentionSupported:
           openRouterModel?.zeroDataRetentionSupported ??
           simulatorMainModel.zeroDataRetentionSupported,
+        attachableImageCount: openRouterModel
+          ? openRouterModel.inputModalities.includes("image")
+            ? 5
+            : 0
+          : simulatorMainModel.attachableImageCount,
+        attachableAudioFiles: openRouterModel
+          ? openRouterModel.inputModalities.includes("audio")
+            ? 5
+            : 0
+          : simulatorMainModel.attachableAudioFiles,
+        contextLength: openRouterModel?.contextLength,
       },
     }
   }
@@ -831,9 +792,7 @@ const handleSimulatorRequest = (
         zeroDataRetentionSupported: false,
       },
     ]
-    const models = includeLegacy
-      ? catalogModels
-      : latestSimulatorModelsByProvider(catalogModels)
+    const models = catalogModels
     const offset = Math.max(page - 1, 0) * pageSize
     const pageModels = models.slice(offset, offset + pageSize)
     return {
@@ -845,6 +804,7 @@ const handleSimulatorRequest = (
         nextPage: offset + pageSize < models.length ? page + 1 : 0,
         prevPage: page > 1 ? page - 1 : 0,
         pageSize,
+        releaseWindowMonths: includeLegacy ? undefined : 12,
       },
     }
   }
@@ -869,19 +829,39 @@ const handleSimulatorRequest = (
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     const query = params.get("q")?.toLowerCase() ?? ""
     const includeLegacy = params.get("includeLegacy") === "true"
+    const pricing = params.get("pricing")
+    const zdrOnly = params.get("zdr") === "true"
+    const inputModality = params.get("inputModality")
+    const minContextLength = Number(params.get("minContextLength") || "0")
+    const sort = params.get("sort") || "release_desc"
     const page = Number(params.get("page") || "1")
     const pageSize = Number(params.get("pageSize") || "50")
     const filteredModels = simulatorOpenRouterModels.filter((model) => {
-      if (!query) return true
-      return (
-        model.id.toLowerCase().includes(query) ||
-        model.name.toLowerCase().includes(query) ||
-        model.description.toLowerCase().includes(query)
-      )
+      if (
+        query &&
+        !(
+          model.id.toLowerCase().includes(query) ||
+          model.name.toLowerCase().includes(query) ||
+          model.description.toLowerCase().includes(query)
+        )
+      ) {
+        return false
+      }
+      if (pricing === "free" && !model.free) return false
+      if (pricing === "paid" && model.free) return false
+      if (zdrOnly && !model.zeroDataRetentionSupported) return false
+      if (inputModality && !model.inputModalities.includes(inputModality)) {
+        return false
+      }
+      if (minContextLength > 0 && model.contextLength < minContextLength) {
+        return false
+      }
+      return true
     })
-    const models = includeLegacy
-      ? filteredModels
-      : latestSimulatorModelsByProvider(filteredModels)
+    const models = [...filteredModels].sort((a, b) => {
+      if (sort === "release_asc") return a.created - b.created
+      return b.created - a.created
+    })
     const offset = Math.max(page - 1, 0) * pageSize
     const pageModels = models.slice(offset, offset + pageSize)
     return {
@@ -898,6 +878,7 @@ const handleSimulatorRequest = (
           inputModalities: [
             { id: "text", label: "Text", count: 3 },
             { id: "image", label: "Image", count: 2 },
+            { id: "audio", label: "Audio", count: 1 },
             { id: "file", label: "File", count: 1 },
           ],
           supportedParameters: [
@@ -908,6 +889,7 @@ const handleSimulatorRequest = (
           flags: [
             { id: "recommended", label: "Ditto picks", count: 2 },
             { id: "image", label: "Image input", count: 2 },
+            { id: "audio", label: "Audio input", count: 1 },
             { id: "free", label: "Free", count: 1 },
             { id: "reasoning", label: "Reasoning", count: 1 },
             {
@@ -921,6 +903,7 @@ const handleSimulatorRequest = (
         nextPage: offset + pageSize < models.length ? page + 1 : 0,
         prevPage: page > 1 ? page - 1 : 0,
         pageSize,
+        releaseWindowMonths: includeLegacy ? undefined : 12,
       },
     }
   }
@@ -1018,7 +1001,37 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { tiers: [] },
+      body: {
+        tiers: [
+          {
+            name: "Starter",
+            description: "Simulator subscription tier",
+            features: ["Monthly inference balance"],
+            prices: [
+              {
+                lookupKey: "ditto_starter_monthly_simulator",
+                amount: 500,
+                currency: "usd",
+                interval: "month",
+              },
+            ],
+            mostPopular: true,
+            planTier: 1,
+          },
+        ],
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    (path.endsWith("/billing/subscription-checkout") ||
+      path.endsWith("/billing/portal"))
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { url: window.location.href },
     }
   }
 

@@ -1,11 +1,15 @@
 import {
+  ArrowDownWideNarrow,
+  ArrowUpWideNarrow,
+  AudioLines,
   BadgeDollarSign,
   Brain,
+  Gauge,
   Image,
   ShieldCheck,
   Sparkles,
 } from "lucide-solid"
-import { Component, For, Show } from "solid-js"
+import { Component, For, JSX, Show } from "solid-js"
 import {
   FilterValues,
   ModelFilterOption,
@@ -55,6 +59,12 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
   const orientation = () => props.orientation ?? "vertical"
   const providerOptions = () => props.filterOptions.providers
   const capabilityOptions = () => props.filterOptions.capabilities
+  const inputModalityOptions = () => props.filterOptions.inputModalities
+  const contextOptions = [
+    { id: "32000", label: "32k+" },
+    { id: "128000", label: "128k+" },
+    { id: "1000000", label: "1M+" },
+  ]
 
   const renderProviderIcon = (provider: ModelFilterOption) =>
     getModelIcon(provider.id, provider.id as Vendor, "w-4 h-4") ?? (
@@ -69,6 +79,8 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
         return <Sparkles class="w-4 h-4" />
       case "image":
         return <Image class="w-4 h-4" />
+      case "audio":
+        return <AudioLines class="w-4 h-4" />
       case "reasoning":
         return <Brain class="w-4 h-4" />
       case "zero_data_retention":
@@ -78,12 +90,64 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     }
   }
 
+  const renderModalityIcon = (id: string) => {
+    switch (id) {
+      case "image":
+        return <Image class="w-4 h-4" />
+      case "audio":
+        return <AudioLines class="w-4 h-4" />
+      default:
+        return <Sparkles class="w-4 h-4" />
+    }
+  }
+
+  const FilterChip: Component<{
+    selected: boolean
+    onClick: () => void
+    children: JSX.Element
+  }> = (chipProps) => (
+    <button
+      type="button"
+      onClick={chipProps.onClick}
+      data-selected={chipProps.selected ? "" : undefined}
+      class={cn(
+        "flex h-9 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm transition-colors",
+        "border-border text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+        "data-[selected]:border-primary data-[selected]:bg-primary data-[selected]:text-primary-foreground"
+      )}
+    >
+      {chipProps.children}
+    </button>
+  )
+
   return (
     <Show
       when={orientation() === "vertical"}
       fallback={
         // Horizontal Layout (Mobile)
         <div class="flex items-center gap-2 overflow-x-auto no-scrollbar px-4 py-2 pb-4 mask-linear-x">
+          <FilterChip
+            selected={props.activeFilters.pricing === "free"}
+            onClick={() => toggleFilter("pricing", "free")}
+          >
+            <BadgeDollarSign class="w-4 h-4" />
+            Free
+          </FilterChip>
+          <FilterChip
+            selected={props.activeFilters.pricing === "paid"}
+            onClick={() => toggleFilter("pricing", "paid")}
+          >
+            <BadgeDollarSign class="w-4 h-4" />
+            Paid
+          </FilterChip>
+          <FilterChip
+            selected={props.activeFilters.zdrOnly}
+            onClick={() => toggleFilter("zdrOnly", true)}
+          >
+            <ShieldCheck class="w-4 h-4" />
+            ZDR
+          </FilterChip>
+
           <For each={providerOptions()}>
             {(provider) => (
               <button
@@ -103,6 +167,23 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
               </button>
             )}
           </For>
+
+          <Show when={inputModalityOptions().length > 0}>
+            <div class="w-px h-6 bg-border mx-1 shrink-0" />
+
+            <For each={inputModalityOptions()}>
+              {(item) => (
+                <FilterChip
+                  selected={props.activeFilters.inputModality === item.id}
+                  onClick={() => toggleFilter("inputModality", item.id)}
+                >
+                  {renderModalityIcon(item.id)}
+                  {item.label}
+                  <span class="text-[10px] opacity-70">{item.count}</span>
+                </FilterChip>
+              )}
+            </For>
+          </Show>
 
           <Show when={capabilityOptions().length > 0}>
             <div class="w-px h-6 bg-border mx-1 shrink-0" />
@@ -128,10 +209,193 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
               )}
             </For>
           </Show>
+          <FilterChip
+            selected={props.activeFilters.releaseSort === "release_asc"}
+            onClick={() =>
+              props.setActiveFilters({
+                ...props.activeFilters,
+                releaseSort:
+                  props.activeFilters.releaseSort === "release_asc"
+                    ? "release_desc"
+                    : "release_asc",
+              })
+            }
+          >
+            <ArrowUpWideNarrow class="w-4 h-4" />
+            Oldest
+          </FilterChip>
         </div>
       }
     >
       <div class="flex flex-col gap-6 py-4 pr-2 h-full">
+        <div class="space-y-2 px-4">
+          <h3 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            Pricing
+          </h3>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              data-selected={
+                props.activeFilters.pricing === "free" ? "" : undefined
+              }
+              onClick={() => toggleFilter("pricing", "free")}
+              class={cn(
+                "flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors",
+                "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                "data-[selected]:border-primary data-[selected]:bg-muted data-[selected]:text-foreground"
+              )}
+            >
+              <BadgeDollarSign class="h-4 w-4" />
+              Free
+            </button>
+            <button
+              type="button"
+              data-selected={
+                props.activeFilters.pricing === "paid" ? "" : undefined
+              }
+              onClick={() => toggleFilter("pricing", "paid")}
+              class={cn(
+                "flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors",
+                "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                "data-[selected]:border-primary data-[selected]:bg-muted data-[selected]:text-foreground"
+              )}
+            >
+              <BadgeDollarSign class="h-4 w-4" />
+              Paid
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-2 px-4">
+          <h3 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            Release
+          </h3>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              data-selected={
+                props.activeFilters.releaseSort === "release_desc"
+                  ? ""
+                  : undefined
+              }
+              onClick={() =>
+                props.setActiveFilters({
+                  ...props.activeFilters,
+                  releaseSort: "release_desc",
+                })
+              }
+              class={cn(
+                "flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors",
+                "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                "data-[selected]:border-primary data-[selected]:bg-muted data-[selected]:text-foreground"
+              )}
+            >
+              <ArrowDownWideNarrow class="h-4 w-4" />
+              Newest
+            </button>
+            <button
+              type="button"
+              data-selected={
+                props.activeFilters.releaseSort === "release_asc"
+                  ? ""
+                  : undefined
+              }
+              onClick={() =>
+                props.setActiveFilters({
+                  ...props.activeFilters,
+                  releaseSort: "release_asc",
+                })
+              }
+              class={cn(
+                "flex items-center justify-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors",
+                "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                "data-[selected]:border-primary data-[selected]:bg-muted data-[selected]:text-foreground"
+              )}
+            >
+              <ArrowUpWideNarrow class="h-4 w-4" />
+              Oldest
+            </button>
+          </div>
+        </div>
+
+        <Show when={inputModalityOptions().length > 0}>
+          <div class="space-y-1">
+            <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+              Input
+            </h3>
+            <For each={inputModalityOptions()}>
+              {(option) => (
+                <button
+                  type="button"
+                  onClick={() => toggleFilter("inputModality", option.id)}
+                  data-selected={
+                    props.activeFilters.inputModality === option.id
+                      ? ""
+                      : undefined
+                  }
+                  class={cn(
+                    "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+                    "text-muted-foreground hover:text-foreground hover:bg-muted/50",
+                    "data-[selected]:bg-muted data-[selected]:text-foreground"
+                  )}
+                >
+                  {renderModalityIcon(option.id)}
+                  <span class="min-w-0 flex-1 text-left">{option.label}</span>
+                  <span class="text-xs font-normal text-muted-foreground">
+                    {option.count}
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+
+        <div class="space-y-1">
+          <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+            Context
+          </h3>
+          <For each={contextOptions}>
+            {(option) => (
+              <button
+                type="button"
+                onClick={() => toggleFilter("minContextLength", option.id)}
+                data-selected={
+                  props.activeFilters.minContextLength === option.id
+                    ? ""
+                    : undefined
+                }
+                class={cn(
+                  "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+                  "text-muted-foreground hover:text-foreground hover:bg-muted/50",
+                  "data-[selected]:bg-muted data-[selected]:text-foreground"
+                )}
+              >
+                <Gauge class="h-4 w-4" />
+                <span class="min-w-0 flex-1 text-left">{option.label}</span>
+              </button>
+            )}
+          </For>
+        </div>
+
+        <div class="space-y-1">
+          <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
+            Privacy
+          </h3>
+          <button
+            type="button"
+            onClick={() => toggleFilter("zdrOnly", true)}
+            data-selected={props.activeFilters.zdrOnly ? "" : undefined}
+            class={cn(
+              "w-full flex items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-md",
+              "text-muted-foreground hover:text-foreground hover:bg-muted/50",
+              "data-[selected]:bg-muted data-[selected]:text-foreground"
+            )}
+          >
+            <ShieldCheck class="h-4 w-4" />
+            <span class="min-w-0 flex-1 text-left">ZDR only</span>
+          </button>
+        </div>
+
         {/* Providers */}
         <div class="space-y-1">
           <h3 class="px-4 text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">

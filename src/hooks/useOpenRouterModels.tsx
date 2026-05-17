@@ -5,9 +5,19 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { useInfiniteQuery } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 
+export interface OpenRouterModelQueryFilters {
+  search?: string
+  pricing?: string | null
+  zdrOnly?: boolean
+  minContextLength?: string | null
+  inputModality?: string | null
+  releaseSort?: string | null
+}
+
 export function useOpenRouterModelsInfinite(
   pageSize = 50,
-  includeLegacy: Accessor<boolean> = () => false
+  includeLegacy: Accessor<boolean> = () => false,
+  filters: Accessor<OpenRouterModelQueryFilters> = () => ({})
 ) {
   const { user } = useAuth()
 
@@ -20,13 +30,36 @@ export function useOpenRouterModelsInfinite(
         userId,
         pageSize,
         includeLegacy(),
+        filters().search?.trim() ?? "",
+        filters().pricing ?? "",
+        filters().zdrOnly === true,
+        filters().minContextLength ?? "",
+        filters().inputModality ?? "",
+        filters().releaseSort ?? "release_desc",
       ],
       queryFn: async ({ pageParam = 1 }) => {
+        const activeFilters = filters()
         const query = new URLSearchParams({
           page: String(Number(pageParam) || 1),
           pageSize: String(pageSize),
           includeLegacy: includeLegacy() ? "true" : "false",
+          sort: activeFilters.releaseSort || "release_desc",
         })
+        const search = activeFilters.search?.trim()
+        if (search) query.set("q", search)
+        if (
+          activeFilters.pricing === "free" ||
+          activeFilters.pricing === "paid"
+        ) {
+          query.set("pricing", activeFilters.pricing)
+        }
+        if (activeFilters.zdrOnly) query.set("zdr", "true")
+        if (activeFilters.minContextLength) {
+          query.set("minContextLength", activeFilters.minContextLength)
+        }
+        if (activeFilters.inputModality) {
+          query.set("inputModality", activeFilters.inputModality)
+        }
         return fetchDittoAPIOrThrow(
           `/api/v5/models/openrouter?${query.toString()}`,
           OpenRouterModelsResponseSchema

@@ -103,6 +103,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     fetchNextPromptModels,
     legacyModelsVisible,
     showLegacyModels,
+    releaseWindowMonths,
   } = useAllServices()
   const modelPrefs = useModelPreferences()
   const modelCuration = useModelCuration()
@@ -226,7 +227,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     appendSection("Favorites", favorites)
     appendSection("Ditto Picks", dittoPicks)
     appendSection(
-      legacyModelsVisible() ? "Legacy Models" : "Newest",
+      legacyModelsVisible()
+        ? "Older Models"
+        : `Recent Models (${releaseWindowMonths()} months)`,
       models.filter((model) => !listedModelIds.has(model.name))
     )
 
@@ -484,14 +487,39 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                     <Show
                       when={legacyModelsVisible()}
                       fallback={
-                        <button
-                          type="button"
-                          class="mx-1 mt-1 flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent/40 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                          onClick={() => showLegacyModels()}
+                        <Show
+                          when={hasNextPromptModels()}
+                          fallback={
+                            <button
+                              type="button"
+                              class="mx-1 mt-1 flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent/40 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                              onClick={() => showLegacyModels()}
+                            >
+                              <ChevronDown class="h-4 w-4" />
+                              Show older models
+                            </button>
+                          }
                         >
-                          <ChevronDown class="h-4 w-4" />
-                          Show legacy models
-                        </button>
+                          <button
+                            type="button"
+                            disabled={isFetchingNextPromptModels()}
+                            class="mx-1 mt-1 flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent/40 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                            onClick={() => fetchNextPromptModels()}
+                          >
+                            <Show
+                              when={isFetchingNextPromptModels()}
+                              fallback={
+                                <>
+                                  <ChevronDown class="h-4 w-4" />
+                                  Load more recent models
+                                </>
+                              }
+                            >
+                              <Loader2 class="h-4 w-4 animate-spin" />
+                              Loading
+                            </Show>
+                          </button>
+                        </Show>
                       }
                     >
                       <Show when={hasNextPromptModels()}>
@@ -506,7 +534,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                             fallback={
                               <>
                                 <ChevronDown class="h-4 w-4" />
-                                Load more legacy models
+                                Load more older models
                               </>
                             }
                           >

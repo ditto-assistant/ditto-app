@@ -23,9 +23,59 @@ export const SubscriptionResponseSchema = z.object({
 
 export type SubscriptionTier = z.infer<typeof SubscriptionTierSchema>
 
+const SessionURLResponseSchema = z.object({
+  url: z.string().url(),
+})
+
+export interface CreateSubscriptionCheckoutSessionParams {
+  email?: string
+  lookupKey: string
+  planTier: number
+}
+
+export interface CreateBillingPortalSessionParams {
+  stripeCustomerID?: string
+  sessionID?: string
+}
+
 export function getSubscriptionTiers() {
   return fetchDittoAPIOrThrow(
     "/api/v2/subscriptions",
     SubscriptionResponseSchema
+  )
+}
+
+export function createSubscriptionCheckoutSession(
+  params: CreateSubscriptionCheckoutSessionParams
+) {
+  return fetchDittoAPIOrThrow(
+    (userId) => `/api/v2/users/${userId}/billing/subscription-checkout`,
+    SessionURLResponseSchema,
+    {
+      method: "POST",
+      body: {
+        email: params.email,
+        lookupKey: params.lookupKey,
+        planTier: params.planTier,
+        baseURL: `${window.location.origin}${window.location.pathname}`,
+      },
+    }
+  )
+}
+
+export function createBillingPortalSession(
+  params: CreateBillingPortalSessionParams = {}
+) {
+  return fetchDittoAPIOrThrow(
+    (userId) => `/api/v2/users/${userId}/billing/portal`,
+    SessionURLResponseSchema,
+    {
+      method: "POST",
+      body: {
+        baseURL: `${window.location.origin}${window.location.pathname}`,
+        stripeCustomerID: params.stripeCustomerID,
+        sessionID: params.sessionID,
+      },
+    }
   )
 }

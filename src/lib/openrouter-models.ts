@@ -42,6 +42,7 @@ export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
     isDateTagged: false,
     isDisabled: false,
     attachableImageCount: model.inputModalities?.includes("image") ? 5 : 0,
+    attachableAudioFiles: model.inputModalities?.includes("audio") ? 5 : 0,
     costPerMillionInputTokens: openRouterPricePerMillion(model.pricing.prompt),
     costPerMillionOutputTokens: openRouterPricePerMillion(
       model.pricing.completion
@@ -50,6 +51,7 @@ export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
     zeroDataRetentionSupported: model.zeroDataRetentionSupported,
     recommended: model.recommended,
     releaseTimestamp: model.created,
+    contextLength: model.contextLength,
   }
 }
 
