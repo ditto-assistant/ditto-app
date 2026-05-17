@@ -590,10 +590,30 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         id: 1,
-        content: "Simulator terms of service.",
-        version: "simulator",
+        content:
+          "# Terms of Service\n\nSimulator terms of service. You must be at least 18 years old to use Ditto.",
+        version: "2.0-simulator",
         published_at: simulatorTimestamp,
       },
+    }
+  }
+
+  if (path === "/api/v2/terms-of-service/accept") {
+    if (method !== "POST") return { handled: true, status: 405 }
+
+    const body = (options.body ?? {}) as { ageAcknowledged?: boolean }
+    if (!body.ageAcknowledged) {
+      return {
+        handled: true,
+        status: 400,
+        body: { error: "Age acknowledgement is required" },
+      }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: { success: true },
     }
   }
 
@@ -657,7 +677,7 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         has_accepted: true,
-        tos_version: "simulator",
+        tos_version: "2.0-simulator",
         accepted_at: simulatorTimestamp,
       },
     }

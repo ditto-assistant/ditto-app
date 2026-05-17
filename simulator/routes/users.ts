@@ -94,7 +94,7 @@ export function registerUserRoutes() {
   route("GET", "/api/v2/users/:user_id/tos-status", () => {
     return Response.json({
       has_accepted: true,
-      tos_version: "1.0",
+      tos_version: "2.0",
       accepted_at: "2026-01-01T00:00:00.000Z",
     })
   })

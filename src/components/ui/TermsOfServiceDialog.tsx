@@ -1,5 +1,5 @@
 import { useNavigate } from "@solidjs/router"
-import { Accessor } from "solid-js"
+import { Accessor, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { deleteUserAccount } from "@/api/userContent"
 import { Button } from "@/components/ui/button"
@@ -31,6 +31,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const [ageAcknowledged, setAgeAcknowledged] = createSignal(false)
 
   // Helper to get open value (handles both Accessor and boolean)
   const isOpen = () =>
@@ -47,6 +48,11 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
   const hasError = () => tosService.error
 
   const handleAccept = async () => {
+    if (!ageAcknowledged()) {
+      toast.error("Please confirm that you are at least 18 years old.")
+      return
+    }
+
     const currentUser = user()
     if (!currentUser?.uid) {
       console.error("Missing user ID")
@@ -61,7 +67,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
     }
 
     try {
-      const success = await acceptTOS(tosService.tos.id)
+      const success = await acceptTOS(tosService.tos.id, ageAcknowledged())
 
       if (success) {
         track("tos_accepted", {
@@ -78,6 +84,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
           }
         }
 
+        setAgeAcknowledged(false)
         props.onOpenChange(false)
       } else {
         toast.error("Failed to record terms acceptance")
@@ -180,6 +187,30 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
           </div>
         )}
 
+        {props.isNewAccount && !isLoading() && !hasError() && (
+          <label
+            for="tos-age-acknowledgement"
+            class={cn(
+              "flex items-start gap-3 rounded border bg-muted/30 p-3",
+              "text-sm leading-5 text-foreground/90"
+            )}
+          >
+            <input
+              id="tos-age-acknowledgement"
+              type="checkbox"
+              checked={ageAcknowledged()}
+              onChange={(event) =>
+                setAgeAcknowledged(event.currentTarget.checked)
+              }
+              class="mt-1 h-4 w-4 shrink-0 accent-primary"
+            />
+            <span>
+              I confirm that I am at least 18 years old and agree to the Terms
+              of Service.
+            </span>
+          </label>
+        )}
+
         <DialogFooter class="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
           {props.isNewAccount ? (
             <>
@@ -193,7 +224,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
               <Button
                 variant="default"
                 onClick={handleAccept}
-                disabled={isLoading() || !tosService.tos}
+                disabled={isLoading() || !tosService.tos || !ageAcknowledged()}
               >
                 Accept
               </Button>
