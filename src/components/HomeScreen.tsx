@@ -165,7 +165,7 @@ export default function HomeScreen() {
       <TermsOfServiceDialog
         open={showTOS}
         onOpenChange={setShowTOS}
-        isNewAccount={true} // Always show Accept/Decline for users who haven't accepted TOS
+        requiresAcceptance
       />
 
       <FreeUsernamePrompt blocked={showTOS()} />
