@@ -42,6 +42,13 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
+import {
+  CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
+  CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
+  CHAT_GENERATED_IMAGE_FRAME_CLASS,
+  CHAT_GENERATED_IMAGE_FRAME_STYLE,
+  CHAT_IMAGE_OBJECT_CLASS,
+} from "./chatImageLayout"
 import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
@@ -665,7 +672,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <Show
                     when={imageURL()}
                     fallback={
-                      <div class="rounded-md border border-border max-w-md aspect-square bg-muted/50 flex flex-col items-center justify-center gap-3 animate-pulse">
+                      <div
+                        data-chat-image-frame
+                        class={cn(
+                          CHAT_GENERATED_IMAGE_FRAME_CLASS,
+                          "flex-col gap-3 animate-pulse"
+                        )}
+                        style={CHAT_GENERATED_IMAGE_FRAME_STYLE}
+                      >
                         <div class="relative">
                           <ImageIcon
                             size={32}
@@ -684,17 +698,23 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       </div>
                     }
                   >
-                    <img
-                      src={imageURL()!}
-                      alt={metadata?.title || "Generated image"}
-                      class="rounded-md border border-border max-w-md w-full object-contain cursor-pointer hover:opacity-90 transition-opacity"
-                      style={{ "aspect-ratio": "1 / 1" }}
-                      draggable={false}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleImageClick(imageURL()!)
-                      }}
-                    />
+                    <div
+                      data-chat-image-frame
+                      class={CHAT_GENERATED_IMAGE_FRAME_CLASS}
+                      style={CHAT_GENERATED_IMAGE_FRAME_STYLE}
+                    >
+                      <img
+                        src={imageURL()!}
+                        alt={metadata?.title || "Generated image"}
+                        loading="lazy"
+                        class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+                        draggable={false}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleImageClick(imageURL()!)
+                        }}
+                      />
+                    </div>
                   </Show>
                 </div>
               </CollapsibleContent>
@@ -1368,19 +1388,24 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   }
 
   // Render a single image (used when there's only one image)
-  // Uses aspect-ratio to reserve space before load, preventing CLS (layout shift)
   const renderSingleImage = (image: ContentV2) => (
-    <img
-      src={image.content}
-      alt={image.alt || `${props.keyPrefix} image`}
-      class="rounded-md border border-border max-w-md w-full object-contain cursor-pointer hover:opacity-90 transition-opacity"
-      style={{ "aspect-ratio": "4 / 3" }}
-      draggable={false}
-      onClick={(e) => {
-        e.stopPropagation()
-        handleImageClick(image.content)
-      }}
-    />
+    <div
+      data-chat-image-frame
+      class={CHAT_ATTACHMENT_IMAGE_FRAME_CLASS}
+      style={CHAT_ATTACHMENT_IMAGE_FRAME_STYLE}
+    >
+      <img
+        src={image.content}
+        alt={image.alt || `${props.keyPrefix} image`}
+        loading="lazy"
+        class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+        draggable={false}
+        onClick={(e) => {
+          e.stopPropagation()
+          handleImageClick(image.content)
+        }}
+      />
+    </div>
   )
 
   const ActivityGroup: Component<{
