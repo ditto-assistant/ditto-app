@@ -33,18 +33,20 @@ type TOSAcceptanceStatus = z.infer<typeof TOSAcceptanceStatusSchema>
  * Accepts the Terms of Service for a user
  * @param userId - The user ID accepting the TOS
  * @param tosId - The ID of the Terms of Service being accepted
+ * @param ageAcknowledged - Whether the user confirmed the required age
  * @returns Result indicating success or error
  */
 function acceptTermsOfService(
   userId: string,
-  tosId: number
+  tosId: number,
+  ageAcknowledged: boolean
 ): Promise<Result<{ success: boolean }>> {
   return fetchDittoAPI(
     `/api/v2/terms-of-service/accept`,
     AcceptTOSResponseSchema,
     {
       method: "POST",
-      body: { userID: userId, tosID: tosId },
+      body: { userID: userId, tosID: tosId, ageAcknowledged },
     }
   )
 }
@@ -55,7 +57,7 @@ interface UseTermsOfServiceResult {
   tosLoading: boolean
   statusLoading: boolean
   error: string | null
-  acceptTOS: (tosId: number) => Promise<boolean>
+  acceptTOS: (tosId: number, ageAcknowledged: boolean) => Promise<boolean>
 }
 
 /**
@@ -74,8 +76,9 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       : `/api/v2/terms-of-service`,
     schema: TermsOfServiceSchema,
     requiresAuth: false,
-    staleTime: 24 * 60 * 60 * 1000, // 24 hours - TOS documents are immutable
+    staleTime: version ? 24 * 60 * 60 * 1000 : 0,
     gcTime: 24 * 60 * 60 * 1000,
+    refetchOnMount: version ? false : "always",
   })
 
   const statusQuery = useDittoQuery({
@@ -83,13 +86,22 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     url: (userId) => `/api/v2/users/${userId}/tos-status`,
     schema: TOSAcceptanceStatusSchema,
     refetchOnWindowFocus: false,
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    refetchOnMount: "always",
+    staleTime: 0,
   })
 
   // Mutation to accept the Terms of Service
   const acceptMutation = useMutation(() => ({
-    mutationFn: async ({ uid, tosId }: { uid: string; tosId: number }) => {
-      const result = await acceptTermsOfService(uid, tosId)
+    mutationFn: async ({
+      uid,
+      tosId,
+      ageAcknowledged,
+    }: {
+      uid: string
+      tosId: number
+      ageAcknowledged: boolean
+    }) => {
+      const result = await acceptTermsOfService(uid, tosId, ageAcknowledged)
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to accept Terms of Service")
       }
@@ -112,12 +124,19 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
   }))
 
   // Helper function to accept TOS
-  const handleAcceptTOS = async (tosId: number): Promise<boolean> => {
+  const handleAcceptTOS = async (
+    tosId: number,
+    ageAcknowledged: boolean
+  ): Promise<boolean> => {
     const userId = user()?.uid
-    if (!userId) return false
+    if (!userId || !ageAcknowledged) return false
 
     try {
-      return await acceptMutation.mutateAsync({ uid: userId, tosId })
+      return await acceptMutation.mutateAsync({
+        uid: userId,
+        tosId,
+        ageAcknowledged,
+      })
     } catch (error) {
       console.error(`Error accepting TOS: ${error}`)
       return false
