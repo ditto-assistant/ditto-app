@@ -42,6 +42,12 @@ let demoBookmarks = [
   },
 ]
 
+export let simulatorTOSAccepted = false
+
+export function setSimulatorTOSAccepted(accepted: boolean) {
+  simulatorTOSAccepted = accepted
+}
+
 export function registerMiscRoutes() {
   // Health check
   route("GET", "/api/v4/health", () => {
@@ -83,6 +89,7 @@ export function registerMiscRoutes() {
       )
     }
 
+    setSimulatorTOSAccepted(true)
     return Response.json({ success: true })
   })
 

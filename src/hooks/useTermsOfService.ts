@@ -76,8 +76,9 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       : `/api/v2/terms-of-service`,
     schema: TermsOfServiceSchema,
     requiresAuth: false,
-    staleTime: 24 * 60 * 60 * 1000, // 24 hours - TOS documents are immutable
+    staleTime: version ? 24 * 60 * 60 * 1000 : 0,
     gcTime: 24 * 60 * 60 * 1000,
+    refetchOnMount: version ? false : "always",
   })
 
   const statusQuery = useDittoQuery({
@@ -85,7 +86,8 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     url: (userId) => `/api/v2/users/${userId}/tos-status`,
     schema: TOSAcceptanceStatusSchema,
     refetchOnWindowFocus: false,
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    refetchOnMount: "always",
+    staleTime: 0,
   })
 
   // Mutation to accept the Terms of Service

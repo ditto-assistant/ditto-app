@@ -212,6 +212,7 @@ let simulatorArtifacts = [
 ]
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
+let simulatorTOSAccepted = false
 
 let simulatorBookmarks = [
   {
@@ -610,6 +611,7 @@ const handleSimulatorRequest = (
       }
     }
 
+    simulatorTOSAccepted = true
     return {
       handled: true,
       status: 200,
@@ -676,9 +678,9 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        has_accepted: true,
+        has_accepted: simulatorTOSAccepted,
         tos_version: "2.0-simulator",
-        accepted_at: simulatorTimestamp,
+        accepted_at: simulatorTOSAccepted ? simulatorTimestamp : undefined,
       },
     }
   }

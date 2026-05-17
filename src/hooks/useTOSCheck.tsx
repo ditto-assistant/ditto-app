@@ -1,4 +1,4 @@
-import { Accessor, createSignal } from "solid-js"
+import { Accessor, createEffect, createSignal } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { useTermsOfService } from "./useTermsOfService"
 
@@ -18,26 +18,32 @@ export function useTOSCheck(): UseTOSCheckResult {
   const { user } = useAuth()
   const [showTOS, setShowTOS] = createSignal(false)
 
-  const { tos, status, tosLoading, statusLoading } = useTermsOfService()
+  const tosService = useTermsOfService()
 
-  // Check if the user has already accepted the current TOS
-  if (
-    user()?.uid &&
-    !tosLoading &&
-    !statusLoading &&
-    status &&
-    tos &&
-    !status.has_accepted &&
-    !showTOS()
-  ) {
-    setShowTOS(true)
-  }
+  createEffect(() => {
+    const status = tosService.status
+    const tos = tosService.tos
+
+    if (
+      user()?.uid &&
+      !tosService.tosLoading &&
+      !tosService.statusLoading &&
+      status &&
+      tos &&
+      (!status.has_accepted || status.tos_version !== tos.version) &&
+      !showTOS()
+    ) {
+      setShowTOS(true)
+    }
+  })
 
   return {
     showTOS,
     setShowTOS,
-    tos,
-    hasAccepted: status?.has_accepted || false,
-    loading: tosLoading || statusLoading,
+    tos: tosService.tos,
+    hasAccepted:
+      tosService.status?.has_accepted === true &&
+      tosService.status.tos_version === tosService.tos?.version,
+    loading: tosService.tosLoading || tosService.statusLoading,
   }
 }

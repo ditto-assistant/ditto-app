@@ -21,6 +21,7 @@ export interface TermsOfServiceProps {
   open: Accessor<boolean> | boolean
   onOpenChange: (open: boolean) => void
   isNewAccount?: boolean
+  requiresAcceptance?: boolean
   onAccept?: () => void
   // Used when fetching from backend (future implementation)
   tosVersion?: string
@@ -29,13 +30,15 @@ export interface TermsOfServiceProps {
 
 export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { signOut, user } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [ageAcknowledged, setAgeAcknowledged] = createSignal(false)
 
   // Helper to get open value (handles both Accessor and boolean)
   const isOpen = () =>
     typeof props.open === "function" ? props.open() : props.open
+  const requiresAcceptance = () =>
+    props.requiresAcceptance ?? props.isNewAccount ?? false
 
   // Don't destructure tos/tosLoading/statusLoading/error - access via object to maintain getter reactivity
   const tosService = useTermsOfService(props.tosVersion)
@@ -100,18 +103,17 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
       new_account: props.isNewAccount ? "true" : "false",
     })
 
-    if (props.isNewAccount) {
+    if (requiresAcceptance()) {
       showConfirmationDialog({
-        title: "Delete Account",
-        content:
-          "By declining the Terms of Service, your account will be permanently deleted. Are you sure you want to continue?",
-        confirmLabel: "Yes, Delete Account",
-        cancelLabel: "No, Keep Account",
+        title: props.isNewAccount ? "Delete Account" : "Sign Out",
+        content: props.isNewAccount
+          ? "By declining the Terms of Service, your account will be permanently deleted. Are you sure you want to continue?"
+          : "You need to accept the updated Terms of Service to keep using Ditto. You can sign out instead.",
+        confirmLabel: props.isNewAccount ? "Yes, Delete Account" : "Sign Out",
+        cancelLabel: props.isNewAccount ? "No, Keep Account" : "Keep Reviewing",
         variant: "destructive",
         onConfirm: async () => {
-          // Delete the user's account
-          const currentUser = user()
-          if (currentUser?.uid) {
+          if (props.isNewAccount && user()?.uid) {
             const result = await deleteUserAccount()
             if (result instanceof Error) {
               console.error("Error deleting user account:", result)
@@ -119,6 +121,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
           }
           // Clear local storage
           localStorage.clear()
+          await signOut()
           // Navigate to login page
           navigate("/login")
         },
@@ -134,7 +137,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
   return (
     <Dialog
       open={isOpen()}
-      onOpenChange={props.isNewAccount ? () => {} : props.onOpenChange}
+      onOpenChange={requiresAcceptance() ? () => {} : props.onOpenChange}
       modal
     >
       <DialogContent class="max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
@@ -187,7 +190,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
           </div>
         )}
 
-        {props.isNewAccount && !isLoading() && !hasError() && (
+        {requiresAcceptance() && !isLoading() && !hasError() && (
           <label
             for="tos-age-acknowledgement"
             class={cn(
@@ -212,7 +215,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
         )}
 
         <DialogFooter class="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
-          {props.isNewAccount ? (
+          {requiresAcceptance() ? (
             <>
               <Button
                 variant="destructive"
