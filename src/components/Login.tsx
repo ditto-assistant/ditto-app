@@ -33,7 +33,6 @@ import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { auth } from "@/lib/firebase"
 import { getPlatformInfo } from "@/lib/platform"
-import { PENDING_NEW_ACCOUNT_TOS_KEY } from "@/lib/tosStorage"
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: "Please verify your email before signing in.",
@@ -230,7 +229,6 @@ const Login = () => {
 
     if (isNewUser) {
       track("signup_completed", { method })
-      localStorage.setItem(PENDING_NEW_ACCOUNT_TOS_KEY, user.uid)
       setIsNewSocialUser(true)
       setShowTOS(true)
       return
@@ -675,7 +673,6 @@ const Login = () => {
       track("signup_completed", { method: "email" })
 
       // Now show TOS - user.uid will be available since account is created
-      localStorage.setItem(PENDING_NEW_ACCOUNT_TOS_KEY, user.uid)
       setShowTOS(true)
       setIsViewingTOS(false)
     } catch (error) {

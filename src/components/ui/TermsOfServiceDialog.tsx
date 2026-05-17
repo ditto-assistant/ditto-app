@@ -1,7 +1,6 @@
 import { useNavigate } from "@solidjs/router"
 import { Accessor, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
-import { deleteUserAccount } from "@/api/userContent"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -14,7 +13,6 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
 import { track } from "@/lib/analytics"
-import { PENDING_NEW_ACCOUNT_TOS_KEY } from "@/lib/tosStorage"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
 
@@ -81,7 +79,6 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
         if (props.isNewAccount) {
           // Set hasSeenTOS in localStorage when accepting during account creation
           localStorage.setItem("hasSeenTOS", "true")
-          localStorage.removeItem(PENDING_NEW_ACCOUNT_TOS_KEY)
 
           // Call the onAccept callback if provided (for sign-up process)
           if (props.onAccept) {
@@ -107,20 +104,13 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
 
     if (requiresAcceptance()) {
       showConfirmationDialog({
-        title: props.isNewAccount ? "Delete Account" : "Sign Out",
-        content: props.isNewAccount
-          ? "By declining the Terms of Service, your account will be permanently deleted. Are you sure you want to continue?"
-          : "You need to accept the updated Terms of Service to keep using Ditto. You can sign out instead.",
-        confirmLabel: props.isNewAccount ? "Yes, Delete Account" : "Sign Out",
-        cancelLabel: props.isNewAccount ? "No, Keep Account" : "Keep Reviewing",
+        title: "Sign Out",
+        content:
+          "You need to accept the Terms of Service to keep using Ditto. You can sign out instead.",
+        confirmLabel: "Sign Out",
+        cancelLabel: "Keep Reviewing",
         variant: "destructive",
         onConfirm: async () => {
-          if (props.isNewAccount && user()?.uid) {
-            const result = await deleteUserAccount()
-            if (result instanceof Error) {
-              console.error("Error deleting user account:", result)
-            }
-          }
           await signOut()
           // Clear local storage after Firebase has completed sign-out.
           localStorage.clear()
