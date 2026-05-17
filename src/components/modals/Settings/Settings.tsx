@@ -28,7 +28,6 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
-import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "@/lib/apiBase"
 import { cn } from "@/lib/utils"
 import { settingsNavItems } from "./settingsNav"
 
@@ -56,17 +55,6 @@ function useSettingsContent() {
   const closeModal = createCloseHandler(ModalId.settings)
 
   const handleLogout = () => {
-    // Preserve keys that should survive logout (user prefs and local-only data)
-    const keysToPreserve = ["hasSeenTOS", DEV_API_BASE_LOCAL_STORAGE_KEY]
-    const preserved: Record<string, string> = {}
-    for (const key of keysToPreserve) {
-      const value = localStorage.getItem(key)
-      if (value !== null) preserved[key] = value
-    }
-    localStorage.clear()
-    for (const [key, value] of Object.entries(preserved)) {
-      localStorage.setItem(key, value)
-    }
     signOut()
     closeModal()
   }
