@@ -749,7 +749,7 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { prompt: "" },
+      body: options.method === "PATCH" ? undefined : { prompt: "" },
     }
   }
 

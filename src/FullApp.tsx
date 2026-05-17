@@ -48,6 +48,9 @@ import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
+import { queryClient } from "@/lib/queryClient"
+import { installSimulatorControls } from "@/simulator/simulatorControls"
+import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
 
 const Login = lazy(() => import("@/components/Login"))
@@ -359,6 +362,8 @@ function SimulatorSnapshotController() {
   const threads = useThreads()
 
   onMount(() => {
+    installSimulatorScrollProbe()
+    installSimulatorControls(threads, queryClient)
     installSimulatorSnapshotController(threads)
   })
 

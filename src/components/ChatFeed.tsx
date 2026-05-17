@@ -239,6 +239,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
   })
   const hasContent = () => hasContentLatch() || hasContentRaw()
+  const showLoadingSkeleton = createMemo(
+    () =>
+      switchingThread() ||
+      ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent())
+  )
 
   // Main surfaces are first-class views, not side effects of the chat feed.
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
@@ -373,9 +378,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             }}
             role="log"
             aria-label="Chat messages"
+            scrollStabilityKey={activeThreadId() ?? "main"}
           >
             <Switch>
-              <Match when={isLoading()}>
+              <Match when={showLoadingSkeleton()}>
                 <ConversationSkeleton />
               </Match>
 

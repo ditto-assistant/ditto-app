@@ -1,0 +1,173 @@
+import { afterEach, describe, expect, it } from "vitest"
+import {
+  captureChatScrollState,
+  readChatScrollMetrics,
+  restoreChatScrollState,
+} from "./chat-scroll"
+
+function createScrollContainer(state: {
+  scrollTop: number
+  scrollHeight: number
+  clientHeight: number
+}) {
+  const el = document.createElement("div")
+  el.className = "messages-scroll-view"
+
+  Object.defineProperty(el, "scrollTop", {
+    get: () => state.scrollTop,
+    set: (value: number) => {
+      state.scrollTop = value
+    },
+    configurable: true,
+  })
+  Object.defineProperty(el, "scrollHeight", {
+    get: () => state.scrollHeight,
+    configurable: true,
+  })
+  Object.defineProperty(el, "clientHeight", {
+    get: () => state.clientHeight,
+    configurable: true,
+  })
+  el.getBoundingClientRect = () =>
+    ({
+      top: 0,
+      bottom: state.clientHeight,
+      height: state.clientHeight,
+      left: 0,
+      right: 800,
+      width: 800,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect
+
+  document.body.appendChild(el)
+  return el
+}
+
+function addMessageRow(
+  container: HTMLElement,
+  state: { scrollTop: number },
+  messageId: string,
+  contentTop: () => number,
+  height = 180
+) {
+  const row = document.createElement("div")
+  row.className = "message-pair"
+  row.dataset.messageId = messageId
+  row.getBoundingClientRect = () => {
+    const top = contentTop() - state.scrollTop
+    return {
+      top,
+      bottom: top + height,
+      height,
+      left: 0,
+      right: 800,
+      width: 800,
+      x: 0,
+      y: top,
+      toJSON: () => ({}),
+    } as DOMRect
+  }
+  container.appendChild(row)
+  return row
+}
+
+describe("chat-scroll", () => {
+  afterEach(() => {
+    document.body.innerHTML = ""
+  })
+
+  it("reads normalized scroll metrics", () => {
+    createScrollContainer({
+      scrollTop: 300,
+      scrollHeight: 1200,
+      clientHeight: 600,
+    })
+
+    expect(readChatScrollMetrics()).toMatchObject({
+      scrollTop: 300,
+      scrollHeight: 1200,
+      clientHeight: 600,
+      maxScroll: 600,
+      distanceFromBottom: 300,
+      fractionFromTop: 0.5,
+      wasAtTop: false,
+    })
+  })
+
+  it("captures the visible message closest to the top of the viewport", () => {
+    const state = {
+      scrollTop: 500,
+      scrollHeight: 2200,
+      clientHeight: 600,
+    }
+    const container = createScrollContainer(state)
+    addMessageRow(container, state, "above", () => 200)
+    addMessageRow(container, state, "visible-top", () => 520)
+    addMessageRow(container, state, "visible-lower", () => 760)
+
+    expect(captureChatScrollState()?.anchor).toEqual({
+      messageId: "visible-top",
+      offsetTop: 20,
+    })
+  })
+
+  it("restores by message anchor when content is inserted above the viewport", () => {
+    const state = {
+      scrollTop: 500,
+      scrollHeight: 2200,
+      clientHeight: 600,
+    }
+    let insertedAbove = 0
+    const container = createScrollContainer(state)
+    addMessageRow(container, state, "m1", () => 200 + insertedAbove)
+    addMessageRow(container, state, "m2", () => 800 + insertedAbove)
+    addMessageRow(container, state, "m3", () => 1200 + insertedAbove)
+
+    const snapshot = captureChatScrollState()
+    insertedAbove = 300
+    state.scrollHeight += insertedAbove
+
+    expect(
+      restoreChatScrollState(snapshot, { container, mode: "prepend" })
+    ).toBe(true)
+    expect(state.scrollTop).toBe(800)
+  })
+
+  it("falls back to prepend height delta when the anchor is gone", () => {
+    const state = {
+      scrollTop: 500,
+      scrollHeight: 2200,
+      clientHeight: 600,
+    }
+    const container = createScrollContainer(state)
+    const row = addMessageRow(container, state, "m2", () => 800)
+    const snapshot = captureChatScrollState()
+    row.remove()
+    state.scrollHeight = 2500
+
+    expect(
+      restoreChatScrollState(snapshot, { container, mode: "prepend" })
+    ).toBe(true)
+    expect(state.scrollTop).toBe(800)
+  })
+
+  it("does not use fallback math in anchor-only mode", () => {
+    const state = {
+      scrollTop: 500,
+      scrollHeight: 2200,
+      clientHeight: 600,
+    }
+    const container = createScrollContainer(state)
+    const row = addMessageRow(container, state, "m2", () => 800)
+    const snapshot = captureChatScrollState()
+    row.remove()
+    state.scrollHeight = 2500
+
+    expect(
+      restoreChatScrollState(snapshot, { container, mode: "anchor-only" })
+    ).toBe(false)
+    expect(state.scrollTop).toBe(500)
+  })
+})
