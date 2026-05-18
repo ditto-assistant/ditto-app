@@ -1489,9 +1489,6 @@ const MarkdownWysiwygEditor: Component<{
 const ArtifactChatBox: Component<{
   disabled: boolean
   isBusy: boolean
-  isOpen: boolean
-  hasPendingEdit: boolean
-  onToggleOpen: () => void
   onSubmit: (instruction: string) => Promise<void>
 }> = (props) => {
   const [instruction, setInstruction] = createSignal("")
@@ -1507,93 +1504,94 @@ const ArtifactChatBox: Component<{
   }
 
   return (
-    <div class={cn("relative w-full", props.isOpen ? "pt-7" : "h-7")}>
-      <button
-        type="button"
-        class={cn(
-          "absolute left-3 z-10 flex h-7 items-center gap-1.5 rounded-t-md border border-border bg-card/95 px-2.5 text-xs font-medium text-foreground shadow-paper backdrop-blur transition-colors hover:bg-accent",
-          props.isOpen ? "top-0 border-b-0" : "bottom-0 rounded-b-md"
-        )}
-        onClick={(event) => {
-          event.preventDefault()
-          event.stopPropagation()
-          props.onToggleOpen()
-        }}
-        aria-expanded={props.isOpen}
-        aria-label={props.isOpen ? "Hide document chat" : "Show document chat"}
-      >
-        <Show
-          when={props.isBusy}
-          fallback={<Sparkles class="h-3.5 w-3.5 text-primary" />}
-        >
-          <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
-        </Show>
-        <span>{props.isOpen ? "Hide chat" : "Show chat"}</span>
-        <Show when={props.hasPendingEdit}>
-          <span class="h-1.5 w-1.5 rounded-full bg-primary" />
-        </Show>
-        <ChevronDown
-          class={cn(
-            "h-3.5 w-3.5 transition-transform",
-            !props.isOpen && "rotate-180"
-          )}
-        />
-      </button>
-      <Show when={props.isOpen}>
-        <form
-          class="w-full"
-          onSubmit={(event) => {
+    <form
+      class="w-full"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void submitInstruction()
+      }}
+    >
+      <div class="flex w-full items-end gap-2 rounded-lg border border-border bg-card/95 p-1.5 shadow-paper backdrop-blur">
+        <span class="mb-2 hidden h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary sm:flex">
+          <Sparkles class="h-4 w-4" />
+        </span>
+        <Textarea
+          value={instruction()}
+          onInput={(event) => setInstruction(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey) return
             event.preventDefault()
             void submitInstruction()
           }}
-        >
-          <div class="flex w-full items-end gap-2 rounded-lg border border-border bg-card/95 p-1.5 shadow-paper backdrop-blur">
-            <span class="mb-2 hidden h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary sm:flex">
-              <Sparkles class="h-4 w-4" />
-            </span>
-            <Textarea
-              value={instruction()}
-              onInput={(event) => setInstruction(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || event.shiftKey) return
-                event.preventDefault()
-                void submitInstruction()
-              }}
-              disabled={props.disabled || props.isBusy}
-              rows={1}
-              placeholder={
-                props.isBusy
-                  ? "Ditto is thinking..."
-                  : "Message Ditto about this file"
-              }
-              aria-label="Message Ditto about this file"
-              class="max-h-28 min-h-10 resize-none border-0 bg-transparent px-2 py-2 text-sm shadow-none focus-visible:ring-0"
-            />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="submit"
-                  size="icon"
-                  class="h-10 w-10 shrink-0"
-                  disabled={!canSubmit()}
-                  aria-label="Send file chat message"
-                >
-                  <Show
-                    when={props.isBusy}
-                    fallback={<SendHorizonal class="h-4 w-4" />}
-                  >
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                  </Show>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top">Send message</TooltipContent>
-            </Tooltip>
-          </div>
-        </form>
-      </Show>
-    </div>
+          disabled={props.disabled || props.isBusy}
+          rows={1}
+          placeholder={
+            props.isBusy
+              ? "Ditto is thinking..."
+              : "Message Ditto about this file"
+          }
+          aria-label="Message Ditto about this file"
+          class="max-h-28 min-h-10 resize-none border-0 bg-transparent px-2 py-2 text-sm shadow-none focus-visible:ring-0"
+        />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="submit"
+              size="icon"
+              class="h-10 w-10 shrink-0"
+              disabled={!canSubmit()}
+              aria-label="Send file chat message"
+            >
+              <Show
+                when={props.isBusy}
+                fallback={<SendHorizonal class="h-4 w-4" />}
+              >
+                <Loader2 class="h-4 w-4 animate-spin" />
+              </Show>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">Send message</TooltipContent>
+        </Tooltip>
+      </div>
+    </form>
   )
 }
+
+const ArtifactChatToggle: Component<{
+  isBusy: boolean
+  isOpen: boolean
+  hasPendingEdit: boolean
+  onToggleOpen: () => void
+}> = (props) => (
+  <button
+    type="button"
+    class="absolute left-3 top-[-1px] z-10 flex h-7 items-center gap-1.5 rounded-b-md border border-t-0 border-border bg-card/95 px-2.5 text-xs font-medium text-foreground shadow-paper backdrop-blur transition-colors hover:bg-accent"
+    onClick={(event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      props.onToggleOpen()
+    }}
+    aria-expanded={props.isOpen}
+    aria-label={props.isOpen ? "Hide document chat" : "Show document chat"}
+  >
+    <Show
+      when={props.isBusy}
+      fallback={<Sparkles class="h-3.5 w-3.5 text-primary" />}
+    >
+      <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
+    </Show>
+    <span>{props.isOpen ? "Hide chat" : "Show chat"}</span>
+    <Show when={props.hasPendingEdit}>
+      <span class="h-1.5 w-1.5 rounded-full bg-primary" />
+    </Show>
+    <ChevronDown
+      class={cn(
+        "h-3.5 w-3.5 transition-transform",
+        !props.isOpen && "rotate-180"
+      )}
+    />
+  </button>
+)
 
 const ArtifactAssistantPanel: Component<{
   messages: ArtifactAssistantMessage[]
@@ -4533,7 +4531,15 @@ ${instruction}`
                     }
                   >
                     <div class="shrink-0 border-t border-border/60 bg-background/95 px-4 pb-4 pt-3 backdrop-blur">
-                      <div class="mx-auto flex w-full max-w-2xl flex-col gap-2">
+                      <div class="relative mx-auto flex w-full max-w-2xl flex-col gap-2 pt-7">
+                        <ArtifactChatToggle
+                          isBusy={artifactAssistantBusy()}
+                          isOpen={artifactAssistantOpen()}
+                          hasPendingEdit={!!pendingArtifactAssistantEdit()}
+                          onToggleOpen={() =>
+                            setArtifactAssistantOpen((isOpen) => !isOpen)
+                          }
+                        />
                         <Show when={artifactAssistantOpen()}>
                           <Show
                             when={
@@ -4550,21 +4556,18 @@ ${instruction}`
                             />
                           </Show>
                         </Show>
-                        <ArtifactChatBox
-                          disabled={
-                            readQuery.isLoading ||
-                            readQuery.isFetching ||
-                            isSaving() ||
-                            artifactAssistantApplying()
-                          }
-                          isBusy={artifactAssistantBusy()}
-                          isOpen={artifactAssistantOpen()}
-                          hasPendingEdit={!!pendingArtifactAssistantEdit()}
-                          onToggleOpen={() =>
-                            setArtifactAssistantOpen((isOpen) => !isOpen)
-                          }
-                          onSubmit={submitArtifactAssistantInstruction}
-                        />
+                        <Show when={artifactAssistantOpen()}>
+                          <ArtifactChatBox
+                            disabled={
+                              readQuery.isLoading ||
+                              readQuery.isFetching ||
+                              isSaving() ||
+                              artifactAssistantApplying()
+                            }
+                            isBusy={artifactAssistantBusy()}
+                            onSubmit={submitArtifactAssistantInstruction}
+                          />
+                        </Show>
                       </div>
                     </div>
                   </Show>
