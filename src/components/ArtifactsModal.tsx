@@ -1286,13 +1286,13 @@ const ArtifactChatBox: Component<{
 
   return (
     <form
-      class="pointer-events-none absolute inset-x-0 bottom-4 z-20 px-4"
+      class="w-full"
       onSubmit={(event) => {
         event.preventDefault()
         void submitInstruction()
       }}
     >
-      <div class="pointer-events-auto mx-auto flex w-full max-w-2xl items-end gap-2 rounded-lg border border-border bg-card/95 p-1.5 shadow-paper backdrop-blur">
+      <div class="flex w-full items-end gap-2 rounded-lg border border-border bg-card/95 p-1.5 shadow-paper backdrop-blur">
         <span class="mb-2 hidden h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary sm:flex">
           <Sparkles class="h-4 w-4" />
         </span>
@@ -1345,93 +1345,91 @@ const ArtifactAssistantPanel: Component<{
   onApply: () => Promise<void>
   onDiscard: () => void
 }> = (props) => (
-  <div class="pointer-events-none absolute inset-x-0 bottom-20 z-20 px-4 sm:bottom-24">
-    <div class="pointer-events-auto mx-auto max-h-[44vh] w-full max-w-2xl overflow-auto rounded-lg border border-border bg-card/95 p-3 shadow-paper backdrop-blur">
-      <div class="space-y-2">
-        <For each={props.messages}>
-          {(message) => (
+  <div class="max-h-[44vh] w-full overflow-auto rounded-lg border border-border bg-card/95 p-3 shadow-paper backdrop-blur">
+    <div class="space-y-2">
+      <For each={props.messages}>
+        {(message) => (
+          <div
+            class={cn(
+              "flex",
+              message.role === "user" ? "justify-end" : "justify-start"
+            )}
+          >
             <div
               class={cn(
-                "flex",
-                message.role === "user" ? "justify-end" : "justify-start"
+                "max-w-[85%] whitespace-pre-wrap rounded-md px-3 py-2 text-sm leading-5",
+                message.role === "user"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-background text-foreground"
               )}
             >
-              <div
-                class={cn(
-                  "max-w-[85%] whitespace-pre-wrap rounded-md px-3 py-2 text-sm leading-5",
-                  message.role === "user"
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-background text-foreground"
-                )}
-              >
-                {message.content}
-              </div>
-            </div>
-          )}
-        </For>
-      </div>
-      <Show when={props.pending}>
-        {(pending) => (
-          <div class="mt-3 rounded-md border border-border/70 bg-background/70 p-3">
-            <div class="mb-2 flex items-start justify-between gap-3">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2 text-sm font-medium text-foreground">
-                  <Sparkles class="h-4 w-4 text-primary" />
-                  <span>{pending().plan.summary || "Review Ditto's edit"}</span>
-                </div>
-                <p class="mt-1 text-xs text-muted-foreground">
-                  Ditto prepared {pending().plan.operations.length} structured
-                  change{pending().plan.operations.length === 1 ? "" : "s"}.
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                class="h-8 w-8 shrink-0"
-                disabled={props.isApplying}
-                onClick={props.onDiscard}
-                aria-label="Discard Ditto edit"
-              >
-                <X class="h-4 w-4" />
-              </Button>
-            </div>
-            <div class="max-h-32 space-y-1 overflow-auto rounded-md border border-border/70 bg-card/70 p-2">
-              <For each={pending().changes}>
-                {(change) => (
-                  <div class="flex gap-2 text-xs text-foreground">
-                    <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                    <span class="min-w-0 break-words">{change}</span>
-                  </div>
-                )}
-              </For>
-            </div>
-            <div class="mt-3 flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={props.isApplying}
-                onClick={props.onDiscard}
-              >
-                Discard
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                disabled={props.isApplying}
-                onClick={() => void props.onApply()}
-              >
-                <Show when={props.isApplying}>
-                  <Loader2 class="mr-2 h-3.5 w-3.5 animate-spin" />
-                </Show>
-                Apply
-              </Button>
+              {message.content}
             </div>
           </div>
         )}
-      </Show>
+      </For>
     </div>
+    <Show when={props.pending}>
+      {(pending) => (
+        <div class="mt-3 rounded-md border border-border/70 bg-background/70 p-3">
+          <div class="mb-2 flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+                <Sparkles class="h-4 w-4 text-primary" />
+                <span>{pending().plan.summary || "Review Ditto's edit"}</span>
+              </div>
+              <p class="mt-1 text-xs text-muted-foreground">
+                Ditto prepared {pending().plan.operations.length} structured
+                change{pending().plan.operations.length === 1 ? "" : "s"}.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="h-8 w-8 shrink-0"
+              disabled={props.isApplying}
+              onClick={props.onDiscard}
+              aria-label="Discard Ditto edit"
+            >
+              <X class="h-4 w-4" />
+            </Button>
+          </div>
+          <div class="max-h-32 space-y-1 overflow-auto rounded-md border border-border/70 bg-card/70 p-2">
+            <For each={pending().changes}>
+              {(change) => (
+                <div class="flex gap-2 text-xs text-foreground">
+                  <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                  <span class="min-w-0 break-words">{change}</span>
+                </div>
+              )}
+            </For>
+          </div>
+          <div class="mt-3 flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={props.isApplying}
+              onClick={props.onDiscard}
+            >
+              Discard
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={props.isApplying}
+              onClick={() => void props.onApply()}
+            >
+              <Show when={props.isApplying}>
+                <Loader2 class="mr-2 h-3.5 w-3.5 animate-spin" />
+              </Show>
+              Apply
+            </Button>
+          </div>
+        </div>
+      )}
+    </Show>
   </div>
 )
 
@@ -1553,6 +1551,7 @@ export const ArtifactsWorkspace: Component<{
     createSignal<PendingArtifactAssistantEdit | null>(null)
   const [artifactAssistantApplying, setArtifactAssistantApplying] =
     createSignal(false)
+  const [artifactAssistantOpen, setArtifactAssistantOpen] = createSignal(false)
   const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
   const [newDocumentPromptOpen, setNewDocumentPromptOpen] = createSignal(false)
   const [newDocumentPath, setNewDocumentPath] = createSignal("new-document.md")
@@ -2715,6 +2714,7 @@ ${instruction}`
     if (!artifact || !read || artifactAssistantBusy()) return
     if (!canReadArtifactContent(artifact) || !artifact.editable) return
 
+    setArtifactAssistantOpen(true)
     setPendingArtifactAssistantEdit(null)
     const conversation = artifactAssistantMessages()
     appendArtifactAssistantMessage("user", instruction)
@@ -2768,6 +2768,7 @@ ${instruction}`
         nextContent,
         changes: describeArtifactAssistantChanges(submittedContent, plan),
       })
+      setArtifactAssistantOpen(true)
       appendArtifactAssistantMessage(
         "assistant",
         plan.summary || "I prepared a structured edit for review."
@@ -4116,30 +4117,67 @@ ${instruction}`
                       !readQuery.error
                     }
                   >
-                    <Show
-                      when={
-                        artifactAssistantMessages().length > 0 ||
-                        pendingArtifactAssistantEdit()
-                      }
-                    >
-                      <ArtifactAssistantPanel
-                        messages={artifactAssistantMessages()}
-                        pending={pendingArtifactAssistantEdit()}
-                        isApplying={artifactAssistantApplying()}
-                        onApply={applyPendingArtifactAssistantEdit}
-                        onDiscard={discardPendingArtifactAssistantEdit}
-                      />
-                    </Show>
-                    <ArtifactChatBox
-                      disabled={
-                        readQuery.isLoading ||
-                        readQuery.isFetching ||
-                        isSaving() ||
-                        artifactAssistantApplying()
-                      }
-                      isBusy={artifactAssistantBusy()}
-                      onSubmit={submitArtifactAssistantInstruction}
-                    />
+                    <div class="pointer-events-none absolute inset-x-0 bottom-4 z-20 px-4">
+                      <div class="pointer-events-auto mx-auto flex w-full max-w-2xl flex-col gap-2">
+                        <Show when={artifactAssistantOpen()}>
+                          <Show
+                            when={
+                              artifactAssistantMessages().length > 0 ||
+                              pendingArtifactAssistantEdit()
+                            }
+                          >
+                            <ArtifactAssistantPanel
+                              messages={artifactAssistantMessages()}
+                              pending={pendingArtifactAssistantEdit()}
+                              isApplying={artifactAssistantApplying()}
+                              onApply={applyPendingArtifactAssistantEdit}
+                              onDiscard={discardPendingArtifactAssistantEdit}
+                            />
+                          </Show>
+                          <ArtifactChatBox
+                            disabled={
+                              readQuery.isLoading ||
+                              readQuery.isFetching ||
+                              isSaving() ||
+                              artifactAssistantApplying()
+                            }
+                            isBusy={artifactAssistantBusy()}
+                            onSubmit={submitArtifactAssistantInstruction}
+                          />
+                        </Show>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          class="ml-auto h-9 gap-2 rounded-lg border-border bg-card/95 px-3 shadow-paper backdrop-blur"
+                          onClick={() =>
+                            setArtifactAssistantOpen((isOpen) => !isOpen)
+                          }
+                          aria-expanded={artifactAssistantOpen()}
+                          aria-label={
+                            artifactAssistantOpen()
+                              ? "Hide document chat"
+                              : "Show document chat"
+                          }
+                        >
+                          <Show
+                            when={artifactAssistantBusy()}
+                            fallback={<Sparkles class="h-4 w-4 text-primary" />}
+                          >
+                            <Loader2 class="h-4 w-4 animate-spin text-primary" />
+                          </Show>
+                          <span class="text-sm">Ditto</span>
+                          <Show when={pendingArtifactAssistantEdit()}>
+                            <span class="h-2 w-2 rounded-full bg-primary" />
+                          </Show>
+                          <ChevronDown
+                            class={cn(
+                              "h-4 w-4 transition-transform",
+                              !artifactAssistantOpen() && "rotate-180"
+                            )}
+                          />
+                        </Button>
+                      </div>
+                    </div>
                   </Show>
                 </div>
               </div>
