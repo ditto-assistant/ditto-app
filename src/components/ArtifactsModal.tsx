@@ -47,11 +47,12 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import type {
-  AgentArtifact,
-  AgentArtifactAttachment,
+import {
+  AgentArtifactSchema,
+  type AgentArtifact,
+  type AgentArtifactAttachment,
 } from "@/api/agentArtifacts"
-import { prompt } from "@/api/LLM"
+import { prompt, type ArtifactPresentedEventData } from "@/api/LLM"
 import { DittoHandleForm } from "@/components/DittoHandleForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
@@ -96,6 +97,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import { parseDittoLink } from "@/lib/ditto-links"
 import { getPlatformInfo } from "@/lib/platform"
 import {
   downloadBlob,
@@ -531,6 +533,7 @@ const escapeEditableHtml = (value: string) =>
 const underlineOpenTag = "<" + "u>"
 const underlineCloseTag = "<" + "/u>"
 const inlineCaretBoundaryText = "\u200b"
+type ArtifactImageURLResolver = (href: string) => string | undefined
 
 const inlineMarkdownToEditableHtml = (value: string) => {
   const protectedHtml: string[] = []
@@ -573,6 +576,33 @@ const markdownTaskToEditableHtml = (value: string) => {
   return `<input type="checkbox" data-markdown-task="true" contenteditable="false" aria-label="Toggle task" ${
     checked ? "checked" : ""
   }> ${inlineMarkdownToEditableHtml(task[2])}`
+}
+
+const markdownImageToEditableHtml = (
+  alt: string,
+  href: string,
+  title: string | undefined,
+  resolveArtifactImageURL?: ArtifactImageURLResolver
+) => {
+  const displaySrc = resolveArtifactImageURL?.(href) || href
+  const titleAttr = title
+    ? ` title="${escapeEditableHtml(title)}" data-markdown-title="${escapeEditableHtml(title)}"`
+    : ""
+  return `<figure data-markdown-image="true" contenteditable="false" class="my-4 overflow-hidden rounded-md border border-border bg-muted/20"><img src="${escapeEditableHtml(displaySrc)}" data-markdown-src="${escapeEditableHtml(href)}" alt="${escapeEditableHtml(alt)}"${titleAttr} class="block max-h-96 w-full object-contain" loading="lazy"></figure>`
+}
+
+const rewriteArtifactImageMarkdown = (
+  markdown: string,
+  resolveArtifactImageURL?: ArtifactImageURLResolver
+) => {
+  if (!resolveArtifactImageURL) return markdown
+  return markdown.replace(
+    /!\[([^\]]*)\]\((\S+?)(\s+"[^"]+")?\)/g,
+    (match, alt: string, href: string, title = "") => {
+      const displaySrc = resolveArtifactImageURL(href)
+      return displaySrc ? `![${alt}](${displaySrc}${title})` : match
+    }
+  )
 }
 
 const splitMarkdownTableRow = (line: string) => {
@@ -642,7 +672,10 @@ const markdownTableToEditableHtml = (rows: string[]) => {
 
 const emptyEditableParagraphHtml = "<p>" + "<br>" + "</p>"
 
-const markdownToEditableHtml = (markdown: string) => {
+const markdownToEditableHtml = (
+  markdown: string,
+  resolveArtifactImageURL?: ArtifactImageURLResolver
+) => {
   if (markdown.trim() === "") return emptyEditableParagraphHtml
 
   const lines = markdown.replace(/\r\n/g, "\n").split("\n")
@@ -659,6 +692,19 @@ const markdownToEditableHtml = (markdown: string) => {
       }
       html.push(
         `<pre><code>${escapeEditableHtml(codeLines.join("\n"))}</code></pre>`
+      )
+      continue
+    }
+
+    const image = /^!\[([^\]]*)\]\((\S+?)(?:\s+"([^"]+)")?\)$/.exec(line.trim())
+    if (image) {
+      html.push(
+        markdownImageToEditableHtml(
+          image[1],
+          image[2],
+          image[3],
+          resolveArtifactImageURL
+        )
       )
       continue
     }
@@ -758,6 +804,19 @@ const markdownTextFromNode = (node: Node): string => {
 
 const markdownTextFromElement = (element: Element) =>
   markdownTextFromNode(element).trimEnd()
+
+const markdownImageFromElement = (element: Element) => {
+  const image =
+    element instanceof HTMLImageElement && element.dataset.markdownSrc
+      ? element
+      : element.querySelector<HTMLImageElement>("img[data-markdown-src]")
+  if (!image) return null
+  const src = image.dataset.markdownSrc || image.getAttribute("src") || ""
+  if (!src) return null
+  const alt = image.getAttribute("alt") || ""
+  const title = image.dataset.markdownTitle || image.getAttribute("title") || ""
+  return `![${alt}](${src}${title ? ` "${title}"` : ""})`
+}
 
 const isEditableMarkdownBlockElement = (element: HTMLElement) => {
   const tagName = element.tagName.toLowerCase()
@@ -871,6 +930,11 @@ const editableElementToMarkdown = (root: HTMLElement) => {
 
   for (const child of Array.from(root.children)) {
     const tagName = child.tagName.toLowerCase()
+    const imageMarkdown = markdownImageFromElement(child)
+    if (imageMarkdown) {
+      blocks.push(imageMarkdown)
+      continue
+    }
     const tableElement =
       tagName === "div" &&
       child.classList.contains("table-wrapper") &&
@@ -957,6 +1021,7 @@ const MarkdownWysiwygEditor: Component<{
   restoreToken: number
   focusToken?: number
   canEdit: boolean
+  resolveArtifactImageURL?: ArtifactImageURLResolver
 }> = (props) => {
   const [renderedMarkdown, setRenderedMarkdown] = createSignal("")
   let appliedRestoreToken = props.restoreToken
@@ -1186,7 +1251,10 @@ const MarkdownWysiwygEditor: Component<{
           setRenderedMarkdown(editableElementToMarkdown(editorRef))
           return
         }
-        editorRef.innerHTML = markdownToEditableHtml(content)
+        editorRef.innerHTML = markdownToEditableHtml(
+          content,
+          props.resolveArtifactImageURL
+        )
         setRenderedMarkdown(content)
         appliedRestoreToken = restoreToken
         if (shouldRestore || shouldFocus) {
@@ -1587,6 +1655,9 @@ export const ArtifactsWorkspace: Component<{
     createSignal<ArtifactAssistantMessage[]>([])
   const [pendingArtifactAssistantEdit, setPendingArtifactAssistantEdit] =
     createSignal<PendingArtifactAssistantEdit | null>(null)
+  const [presentedArtifactImages, setPresentedArtifactImages] = createSignal<
+    Record<string, AgentArtifact>
+  >({})
   const [artifactAssistantApplying, setArtifactAssistantApplying] =
     createSignal(false)
   const [artifactAssistantOpen, setArtifactAssistantOpen] = createSignal(true)
@@ -1670,6 +1741,15 @@ export const ArtifactsWorkspace: Component<{
     const read = selectedRead()
     return read?.artifact.id === selectedArtifactId() ? read.artifact : null
   })
+  const resolveArtifactImageURL: ArtifactImageURLResolver = (href) => {
+    const parsed = parseDittoLink(href)
+    if (!parsed || parsed.kind !== "artifact") return undefined
+    const artifact =
+      presentedArtifactImages()[parsed.id] ||
+      loadedArtifacts().find((item) => item.id === parsed.id)
+    if (!artifact || !isImageArtifact(artifact)) return undefined
+    return getArtifactPreviewURL(artifact) || getArtifactOpenURL(artifact)
+  }
   createEffect(
     on(
       () => selectedArtifact()?.id ?? "",
@@ -2635,6 +2715,8 @@ Rules:
 - Do not use position numbers such as "1" as block_id unless no id is available.
 - For replace_block, insert_before, insert_after, and delete_block, put the selected block id in block_id.
 - For replace_block, insert_before, insert_after, and append, put markdown in content.
+- When adding an image from a generated or saved artifact, use markdown image syntax with the artifact URI: ![short alt text](ditto://artifact/{agentId}/{artifactId}).
+- Do not paste bare artifact links into the document.
 - Prefer the smallest set of operations that satisfies the user request.
 - Preserve markdown formatting unless the user asks to change it.
 - Set artifact_id/artifactId and base_revision/baseRevision exactly as provided.
@@ -2746,6 +2828,33 @@ ${instruction}`
     ])
   }
 
+  const handleArtifactAssistantArtifactPresented = (
+    data: ArtifactPresentedEventData
+  ) => {
+    const parsedArtifact = AgentArtifactSchema.safeParse(data.artifact)
+    if (!parsedArtifact.success) {
+      void artifactsQuery.refetch()
+      return
+    }
+
+    const artifact = {
+      ...parsedArtifact.data,
+      fileURL: data.fileURL || parsedArtifact.data.fileURL,
+      previewURL: data.previewURL || parsedArtifact.data.previewURL,
+    }
+    if (!isImageArtifact(artifact)) {
+      void artifactsQuery.refetch()
+      return
+    }
+
+    setPresentedArtifactImages((current) => ({
+      ...current,
+      [artifact.id]: artifact,
+    }))
+    setEditorRestoreToken((token) => token + 1)
+    void artifactsQuery.refetch()
+  }
+
   const submitArtifactAssistantInstruction = async (instruction: string) => {
     const artifact = selectedArtifact()
     const read = selectedRead()
@@ -2781,6 +2890,7 @@ ${instruction}`
         sessionId: agentId(),
         textCallback: (chunk) => responseChunks.push(chunk),
         onToolResult: (result) => toolOutputs.push(result.output),
+        onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
       const plan = parseFirstArtifactEditPlan([
         ...toolOutputs,
@@ -4137,6 +4247,7 @@ ${instruction}`
                       onSave={handleSave}
                       editorRestoreToken={editorRestoreToken()}
                       editorFocusToken={editorFocusToken()}
+                      resolveArtifactImageURL={resolveArtifactImageURL}
                       canEdit={
                         artifact.editable &&
                         !selectedIsTruncated() &&
@@ -4778,6 +4889,7 @@ const ArtifactBody: Component<{
   canEdit: boolean
   editorRestoreToken: number
   editorFocusToken: number
+  resolveArtifactImageURL?: ArtifactImageURLResolver
   twoPane: boolean
   readerMode?: boolean
 }> = (props) => {
@@ -4858,7 +4970,10 @@ const ArtifactBody: Component<{
                 )}
               >
                 <MarkdownRenderer class="artifact-markdown-preview">
-                  {props.content}
+                  {rewriteArtifactImageMarkdown(
+                    props.content,
+                    props.resolveArtifactImageURL
+                  )}
                 </MarkdownRenderer>
               </div>
             </div>
@@ -4871,6 +4986,7 @@ const ArtifactBody: Component<{
             restoreToken={props.editorRestoreToken}
             focusToken={props.editorFocusToken}
             canEdit={props.canEdit}
+            resolveArtifactImageURL={props.resolveArtifactImageURL}
           />
         </Show>
       </Match>
