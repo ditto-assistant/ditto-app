@@ -55,6 +55,7 @@ import {
   type StreamingAssistant,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
@@ -535,7 +536,8 @@ const FilesSurface: Component<{
 
 const SettingsSurface: Component = () => {
   const modal = useModal()
-  const showInlineSettingsHeader = () => !isNativePlatform()
+  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const showInlineSettingsHeader = () => !isWidescreen() && !isNativePlatform()
   const settingsSurfaceTitle = () =>
     settingsNavTitleForTab(settingsSurfaceTab())
 

@@ -157,8 +157,8 @@ const TopBar: Component = () => {
   }
 
   const hideDesktopTopBar = () => isWidescreen() && mainSurface() === "files"
-  const showNativeSettingsTitle = () =>
-    !isWidescreen() && isNativePlatform() && mainSurface() === "settings"
+  const showSettingsTopBarTitle = () =>
+    mainSurface() === "settings" && (isWidescreen() || isNativePlatform())
   const settingsSurfaceTitle = () =>
     settingsNavTitleForTab(settingsSurfaceTab())
   const FilesSelectionIcon = () => {
@@ -181,7 +181,7 @@ const TopBar: Component = () => {
         class={cn(
           "top-bar w-full",
           "px-3 h-[var(--header-height)] flex items-center relative z-10",
-          showNativeSettingsTitle() && "border-b border-border"
+          showSettingsTopBarTitle() && "border-b border-border"
         )}
         style={{
           background: "var(--header-background, var(--background))",
@@ -203,7 +203,7 @@ const TopBar: Component = () => {
                 iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
               />
             </Show>
-            <Show when={showNativeSettingsTitle()}>
+            <Show when={showSettingsTopBarTitle()}>
               <div class="flex min-w-0 items-center gap-2 pl-1">
                 <SettingsIcon
                   class="h-5 w-5 shrink-0 text-primary"
