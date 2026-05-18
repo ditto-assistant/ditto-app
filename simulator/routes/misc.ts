@@ -42,6 +42,12 @@ let demoBookmarks = [
   },
 ]
 
+export let simulatorTOSAccepted = false
+
+export function setSimulatorTOSAccepted(accepted: boolean) {
+  simulatorTOSAccepted = accepted
+}
+
 export function registerMiscRoutes() {
   // Health check
   route("GET", "/api/v4/health", () => {
@@ -65,13 +71,25 @@ export function registerMiscRoutes() {
   route("GET", "/api/v2/terms-of-service", () => {
     return Response.json({
       id: 1,
-      version: "1.0",
-      content: "Demo terms of service.",
+      version: "2.0",
+      content:
+        "# Terms of Service\n\nDemo terms of service. You must be at least 18 years old to use Ditto.",
       published_at: "2026-01-01T00:00:00.000Z",
     })
   })
 
-  route("POST", "/api/v2/terms-of-service/accept", () => {
+  route("POST", "/api/v2/terms-of-service/accept", async (req) => {
+    const body = (await req.json().catch(() => ({}))) as {
+      ageAcknowledged?: boolean
+    }
+    if (!body.ageAcknowledged) {
+      return Response.json(
+        { error: "Age acknowledgement is required" },
+        { status: 400 }
+      )
+    }
+
+    setSimulatorTOSAccepted(true)
     return Response.json({ success: true })
   })
 

@@ -83,10 +83,17 @@ const mockModelPreferences = {
 let mockModelPreferencesIsLoading = false
 let mockModelPreferencesIsError = false
 let mockModelDetailsData:
-  | { displayName: string; provider?: string }
+  | {
+      displayName: string
+      provider?: string
+      attachableImageCount?: number
+      attachableAudioFiles?: number
+    }
   | undefined = {
   displayName: "Claude Sonnet 4",
   provider: "anthropic",
+  attachableImageCount: 1,
+  attachableAudioFiles: 1,
 }
 let mockModelDetailsIsLoading = false
 let mockModelDetailsIsError = false
@@ -634,6 +641,8 @@ beforeEach(() => {
   mockModelDetailsData = {
     displayName: "Claude Sonnet 4",
     provider: "anthropic",
+    attachableImageCount: 1,
+    attachableAudioFiles: 1,
   }
   mockModelDetailsIsLoading = false
   mockModelDetailsIsError = false
@@ -714,7 +723,44 @@ describe("SendMessage", () => {
       expect(modelBtn).toHaveTextContent("Claude Sonnet 4")
     })
 
-    it("caps the phone model button from the available action-row width", () => {
+    it("groups composer actions so send aligns to the right edge", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+
+      const actionRow = screen.getByTestId("composer-action-row")
+      const leadingActions = screen.getByTestId("composer-leading-actions")
+      const trailingActions = screen.getByTestId("composer-trailing-actions")
+
+      expect(actionRow).toHaveClass("justify-between", "w-full")
+      expect(leadingActions).toHaveClass("flex-1")
+      expect(trailingActions).toHaveClass("shrink-0", "justify-end")
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Open camera")
+      )
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Add media")
+      )
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Switch model: Claude Sonnet 4")
+      )
+      expect(trailingActions).toContainElement(
+        screen.getByLabelText("Live mode")
+      )
+      expect(trailingActions).toContainElement(
+        screen.getByLabelText("Voice input")
+      )
+      expect(trailingActions).toContainElement(
+        screen.getByLabelText("Send message")
+      )
+    })
+
+    it("lets the phone model button fill the leading action group", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
@@ -728,16 +774,14 @@ describe("SendMessage", () => {
       expect(modelBtn).toHaveClass("justify-start")
       expect(modelBtn).toHaveClass("w-full")
       expect(modelSlot).toHaveClass("flex-1")
-      expect(modelSlot).toHaveStyle({
-        "max-width": "max(0rem, calc(100% - 12.5rem - 1.875rem))",
-      })
+      expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
     })
 
     it.each([
       ["iOS", { isIOS: true }],
       ["Android", { isAndroid: true }],
     ])(
-      "sizes the %s phone model button from its text up to the remaining action-row width",
+      "sizes the %s phone model button from its text within the leading action group",
       (_, platform) => {
         Object.assign(mockPlatformInfo, {
           isMobile: true,
@@ -756,9 +800,7 @@ describe("SendMessage", () => {
         expect(modelBtn).toHaveClass("px-2.5")
         expect(modelSlot).toHaveClass("flex-[0_1_auto]")
         expect(modelSlot.querySelectorAll("button")).toHaveLength(1)
-        expect(modelSlot).toHaveStyle({
-          "max-width": "max(0rem, calc(100% - 12.5rem - 1.875rem))",
-        })
+        expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
       }
     )
 

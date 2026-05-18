@@ -45,6 +45,7 @@ import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client
 import { persistOptions, queryClient } from "@/lib/queryClient"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { SimulatorGateProvider } from "./SimulatorGateDialog"
+import { installSimulatorControls } from "./simulatorControls"
 import { installSimulatorScrollProbe } from "./simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "./snapshotController"
 
@@ -172,7 +173,7 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                       <ModalProvider registry={modalRegistry}>
                                         <BookmarkProvider>
                                           <SimulatorGateProvider>
-                                            <SimulatorSnapshotController />
+                                            <SimulatorController />
                                             <MemoryLinkHandler />
                                             <ComposeModal />
                                             <Suspense
@@ -218,10 +219,11 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
 
 export default SimulatorEntry
 
-function SimulatorSnapshotController() {
+function SimulatorController() {
   const threads = useThreads()
 
   onMount(() => {
+    installSimulatorControls(threads, queryClient)
     installSimulatorSnapshotController(threads)
   })
 

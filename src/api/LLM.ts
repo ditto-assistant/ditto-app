@@ -158,10 +158,21 @@ export async function prompt(opts: {
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     opts.onOpen?.()
+    const simulatorStreamConfig =
+      typeof window === "undefined"
+        ? undefined
+        : (
+            window as typeof window & {
+              __dittoSimulatorStreamConfig?: {
+                paragraphs?: number
+                chunkMs?: number
+              }
+            }
+          ).__dittoSimulatorStreamConfig
     // Longer, slower chunks so QA can toggle the Files sidebar mid-stream and
     // watch scroll via `window.__dittoReadChatScroll` / `__dittoSampleScroll`.
-    const SIMULATOR_STREAM_PARAGRAPHS = 14
-    const SIMULATOR_STREAM_CHUNK_MS = 90
+    const SIMULATOR_STREAM_PARAGRAPHS = simulatorStreamConfig?.paragraphs ?? 14
+    const SIMULATOR_STREAM_CHUNK_MS = simulatorStreamConfig?.chunkMs ?? 90
     const text = Array.from(
       { length: SIMULATOR_STREAM_PARAGRAPHS },
       (_, index) =>

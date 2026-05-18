@@ -1,6 +1,6 @@
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
-import type { Memory } from "@/types/memory"
+import type { ContentV2, Memory } from "@/types/memory"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
@@ -8,6 +8,12 @@ export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
 const makeText = (content: string): PromptV2Content => ({
   type: "text",
   content,
+})
+
+const makeImage = (content: string, alt: string): ContentV2 => ({
+  type: "image",
+  content,
+  alt,
 })
 
 export const makeSimulatorMemory = (
@@ -25,6 +31,24 @@ export const makeSimulatorMemory = (
   output: [makeText(response)],
 })
 
+const makeSimulatorPartsMemory = (
+  id: string,
+  input: ContentV2[],
+  output: ContentV2[],
+  timestamp = simulatorTimestamp
+): Memory => ({
+  id,
+  score: 1,
+  timestamp: new Date(timestamp),
+  vector_distance: 0.82,
+  depth: 0,
+  input,
+  output,
+})
+
+const slowImage = (name: string, variant: string) =>
+  `/assets/simulator/${name}.svg?variant=${variant}`
+
 export const simulatorSessions: Session[] = [
   {
     id: "main",
@@ -34,6 +58,15 @@ export const simulatorSessions: Session[] = [
     metadata: null,
     createdAt: simulatorTimestamp,
     updatedAt: simulatorTimestamp,
+  },
+  {
+    id: "sim-images-gallery",
+    type: "chat",
+    title: "Image Gallery QA",
+    status: "active",
+    metadata: null,
+    createdAt: "2026-04-29T19:00:00.000Z",
+    updatedAt: "2026-04-30T01:10:00.000Z",
   },
   {
     id: "sim-history-long",
@@ -73,6 +106,139 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         "I need the investor update to explain why full Drive access is a staged rollout, not a blocker.",
         "Use the current milestone language: Ditto already captures and reuses context from chats, files, and published artifacts. Workspace-wide Drive search is the next trust layer, gated behind verification, user intent, and a security budget we can schedule deliberately.",
         "2026-04-30T00:30:00.000Z"
+      ),
+    ],
+  ],
+  [
+    "sim-images-gallery",
+    [
+      makeSimulatorPartsMemory(
+        "sim-image-gallery-8",
+        [
+          makeText(
+            "This gallery has three screenshots with different aspect ratios. Keep the message height fixed while they load."
+          ),
+          makeImage(
+            slowImage("slow-wide", "gallery-8-a"),
+            "Wide simulator screenshot"
+          ),
+          makeImage(
+            slowImage("slow-portrait", "gallery-8-b"),
+            "Portrait simulator screenshot"
+          ),
+          makeImage(
+            slowImage("slow-square", "gallery-8-c"),
+            "Square simulator screenshot"
+          ),
+        ],
+        [
+          makeText(
+            "The gallery should reserve one stable attachment frame. The wide, portrait, and square images should fit inside it without changing the chat feed height."
+          ),
+        ],
+        "2026-04-30T01:10:00.000Z"
+      ),
+      makeSimulatorPartsMemory(
+        "sim-image-gallery-7",
+        [
+          makeText(
+            "Here is a portrait reference that used to stretch the card after the resource finished loading."
+          ),
+          makeImage(
+            slowImage("slow-portrait", "gallery-7"),
+            "Tall portrait simulator reference"
+          ),
+        ],
+        [
+          makeText(
+            "This portrait should letterbox inside the fixed attachment frame instead of changing the message height."
+          ),
+        ],
+        "2026-04-30T01:08:00.000Z"
+      ),
+      makeSimulatorPartsMemory(
+        "sim-image-gallery-6",
+        [
+          makeText(
+            "A second gallery, again with mixed dimensions, so switching back to this thread exercises multiple pending image requests."
+          ),
+          makeImage(
+            slowImage("slow-square", "gallery-6-a"),
+            "Square simulator design tile"
+          ),
+          makeImage(
+            slowImage("slow-wide", "gallery-6-b"),
+            "Wide simulator design tile"
+          ),
+        ],
+        [
+          makeText(
+            "Both attachments should share the same carousel footprint before and after the images decode."
+          ),
+        ],
+        "2026-04-30T01:06:00.000Z"
+      ),
+      makeSimulatorPartsMemory(
+        "sim-image-gallery-5",
+        [
+          makeText(
+            "This single landscape reference should be stable even if it loads after we switch away and come back."
+          ),
+          makeImage(
+            slowImage("slow-wide", "gallery-5"),
+            "Wide simulator reference"
+          ),
+        ],
+        [
+          makeText(
+            "The reserved width and aspect-ratio frame should be enough for the browser to lay out the bubble without waiting for natural dimensions."
+          ),
+        ],
+        "2026-04-30T01:04:00.000Z"
+      ),
+      makeSimulatorPartsMemory(
+        "sim-image-gallery-4",
+        [
+          makeText(
+            "No attachment on this one; it keeps the thread long enough to verify mid-feed anchoring while nearby images are still loading."
+          ),
+        ],
+        [
+          makeText(
+            "A pure text pair between image-heavy messages helps catch cases where the anchor shifts because neighboring bubbles changed height. ".repeat(
+              3
+            )
+          ),
+        ],
+        "2026-04-30T01:02:00.000Z"
+      ),
+      makeSimulatorPartsMemory(
+        "sim-image-gallery-3",
+        [
+          makeText("Another portrait image lower in the loaded page."),
+          makeImage(
+            slowImage("slow-portrait", "gallery-3"),
+            "Lower portrait simulator reference"
+          ),
+        ],
+        [
+          makeText(
+            "This one is deliberately lower in the feed so lazy loading and scroll position interact during the regression script."
+          ),
+        ],
+        "2026-04-30T01:00:00.000Z"
+      ),
+      makeSimulatorMemory(
+        "sim-image-gallery-2",
+        "Summarize what could go wrong if attachment geometry depends on image natural dimensions.",
+        "The feed can appear stable until the resource decodes, then the bubble height changes, scrollHeight changes, and the user's visual anchor moves even though the data and DOM nodes were not recreated.",
+        "2026-04-30T00:58:00.000Z"
+      ),
+      makeSimulatorMemory(
+        "sim-image-gallery-1",
+        "Set up this thread as the slow-image regression case.",
+        "Use mixed image dimensions, delayed resource responses, and a second long thread for switching. The expected behavior is no message-height change when image bytes arrive.",
+        "2026-04-30T00:56:00.000Z"
       ),
     ],
   ],
