@@ -1565,7 +1565,7 @@ const ArtifactChatToggle: Component<{
 }> = (props) => (
   <button
     type="button"
-    class="absolute left-4 top-[-1px] z-10 flex h-7 items-center gap-1.5 rounded-b-md border border-t-0 border-border bg-background px-2.5 text-xs font-medium text-foreground shadow-paper transition-colors hover:bg-accent"
+    class="absolute left-4 top-[-1px] z-10 flex h-7 items-center gap-1.5 rounded-b-md border border-border bg-background px-2.5 text-xs font-medium text-foreground shadow-paper transition-colors hover:bg-accent"
     onClick={(event) => {
       event.preventDefault()
       event.stopPropagation()
