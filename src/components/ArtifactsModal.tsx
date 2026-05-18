@@ -1288,84 +1288,86 @@ const ArtifactChatBox: Component<{
   }
 
   return (
-    <form
-      class="w-full"
-      onSubmit={(event) => {
-        event.preventDefault()
-        void submitInstruction()
-      }}
-    >
-      <div class="flex w-full items-end gap-2 rounded-lg border border-border bg-card/95 p-1.5 shadow-paper backdrop-blur">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              class="mb-0.5 h-9 w-9 shrink-0 rounded-md bg-primary/10 text-primary hover:bg-primary/15"
-              onClick={props.onToggleOpen}
-              aria-expanded={props.isOpen}
-              aria-label={
-                props.isOpen ? "Hide document chat" : "Show document chat"
-              }
-            >
-              <Show when={props.isBusy} fallback={<Sparkles class="h-4 w-4" />}>
-                <Loader2 class="h-4 w-4 animate-spin" />
-              </Show>
-              <Show when={props.hasPendingEdit}>
-                <span class="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary" />
-              </Show>
-              <ChevronDown
-                class={cn(
-                  "absolute bottom-0.5 right-0.5 h-3 w-3 transition-transform",
-                  !props.isOpen && "rotate-180"
-                )}
-              />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="top">
-            {props.isOpen ? "Hide document chat" : "Show document chat"}
-          </TooltipContent>
-        </Tooltip>
-        <Textarea
-          value={instruction()}
-          onInput={(event) => setInstruction(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.shiftKey) return
-            event.preventDefault()
-            void submitInstruction()
-          }}
-          disabled={props.disabled || props.isBusy}
-          rows={1}
-          placeholder={
-            props.isBusy
-              ? "Ditto is thinking..."
-              : "Message Ditto about this file"
-          }
-          aria-label="Message Ditto about this file"
-          class="max-h-28 min-h-10 resize-none border-0 bg-transparent px-2 py-2 text-sm shadow-none focus-visible:ring-0"
+    <div class="relative w-full">
+      <button
+        type="button"
+        class="absolute -top-7 left-3 z-10 flex h-7 items-center gap-1.5 rounded-t-md border border-b-0 border-border bg-card/95 px-2.5 text-xs font-medium text-foreground shadow-paper backdrop-blur transition-colors hover:bg-accent"
+        onClick={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          props.onToggleOpen()
+        }}
+        aria-expanded={props.isOpen}
+        aria-label={props.isOpen ? "Hide document chat" : "Show document chat"}
+      >
+        <Show
+          when={props.isBusy}
+          fallback={<Sparkles class="h-3.5 w-3.5 text-primary" />}
+        >
+          <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
+        </Show>
+        <span>{props.isOpen ? "Hide chat" : "Show chat"}</span>
+        <Show when={props.hasPendingEdit}>
+          <span class="h-1.5 w-1.5 rounded-full bg-primary" />
+        </Show>
+        <ChevronDown
+          class={cn(
+            "h-3.5 w-3.5 transition-transform",
+            !props.isOpen && "rotate-180"
+          )}
         />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="submit"
-              size="icon"
-              class="h-10 w-10 shrink-0"
-              disabled={!canSubmit()}
-              aria-label="Send file chat message"
-            >
-              <Show
-                when={props.isBusy}
-                fallback={<SendHorizonal class="h-4 w-4" />}
+      </button>
+      <form
+        class="w-full"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submitInstruction()
+        }}
+      >
+        <div class="flex w-full items-end gap-2 rounded-lg border border-border bg-card/95 p-1.5 shadow-paper backdrop-blur">
+          <span class="mb-2 hidden h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary sm:flex">
+            <Sparkles class="h-4 w-4" />
+          </span>
+          <Textarea
+            value={instruction()}
+            onInput={(event) => setInstruction(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey) return
+              event.preventDefault()
+              void submitInstruction()
+            }}
+            disabled={props.disabled || props.isBusy}
+            rows={1}
+            placeholder={
+              props.isBusy
+                ? "Ditto is thinking..."
+                : "Message Ditto about this file"
+            }
+            aria-label="Message Ditto about this file"
+            class="max-h-28 min-h-10 resize-none border-0 bg-transparent px-2 py-2 text-sm shadow-none focus-visible:ring-0"
+          />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="submit"
+                size="icon"
+                class="h-10 w-10 shrink-0"
+                disabled={!canSubmit()}
+                aria-label="Send file chat message"
               >
-                <Loader2 class="h-4 w-4 animate-spin" />
-              </Show>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="top">Send message</TooltipContent>
-        </Tooltip>
-      </div>
-    </form>
+                <Show
+                  when={props.isBusy}
+                  fallback={<SendHorizonal class="h-4 w-4" />}
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">Send message</TooltipContent>
+          </Tooltip>
+        </div>
+      </form>
+    </div>
   )
 }
 
