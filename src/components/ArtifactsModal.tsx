@@ -86,11 +86,14 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import {
   clearArtifactViewerRequest,
+  requestArtifactViewer,
   requestArtifactWorkspaceMode,
+  setRightSidebarOpen,
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
 } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
+import { requestFiles } from "@/hooks/useHomeScreen"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
@@ -2110,6 +2113,17 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const selectArtifact = (artifact: AgentArtifact, shouldTrack = true) => {
+    if (isSidebarContext() && isMarkdownArtifact(artifact)) {
+      if (shouldTrack) {
+        track("artifacts", { action: "select", type: artifact.artifactType })
+        clearArtifactViewerRequest()
+      }
+      requestArtifactViewer(artifact.id)
+      requestFiles()
+      setRightSidebarOpen(false)
+      return
+    }
+
     preserveListScroll(() => {
       if (shouldTrack) {
         track("artifacts", { action: "select", type: artifact.artifactType })
