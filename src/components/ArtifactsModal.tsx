@@ -535,6 +535,7 @@ const underlineOpenTag = "<" + "u>"
 const underlineCloseTag = "<" + "/u>"
 const inlineCaretBoundaryText = "\u200b"
 type ArtifactImageURLResolver = (href: string) => string | undefined
+type ArtifactImageURLLoader = (href: string) => Promise<string | undefined>
 
 const inlineMarkdownToEditableHtml = (value: string) => {
   const protectedHtml: string[] = []
@@ -1073,6 +1074,7 @@ const MarkdownWysiwygEditor: Component<{
   focusToken?: number
   canEdit: boolean
   resolveArtifactImageURL?: ArtifactImageURLResolver
+  loadArtifactImageURL?: ArtifactImageURLLoader
 }> = (props) => {
   const [renderedMarkdown, setRenderedMarkdown] = createSignal("")
   let appliedRestoreToken = props.restoreToken
@@ -1278,6 +1280,34 @@ const MarkdownWysiwygEditor: Component<{
     return false
   }
 
+  const hydrateArtifactImages = () => {
+    if (!editorRef) return
+    const images = Array.from(
+      editorRef.querySelectorAll<HTMLImageElement>(
+        'img[data-markdown-src^="ditto://artifact/"]'
+      )
+    )
+    for (const image of images) {
+      const markdownSrc = image.dataset.markdownSrc
+      if (!markdownSrc) continue
+      const resolvedURL = props.resolveArtifactImageURL?.(markdownSrc)
+      if (resolvedURL) {
+        if (image.src !== resolvedURL) image.src = resolvedURL
+        continue
+      }
+      void props.loadArtifactImageURL?.(markdownSrc).then((loadedURL) => {
+        if (
+          !loadedURL ||
+          !editorRef?.contains(image) ||
+          image.dataset.markdownSrc !== markdownSrc
+        ) {
+          return
+        }
+        image.src = loadedURL
+      })
+    }
+  }
+
   createEffect(
     on(
       () =>
@@ -1306,6 +1336,7 @@ const MarkdownWysiwygEditor: Component<{
           content,
           props.resolveArtifactImageURL
         )
+        hydrateArtifactImages()
         setRenderedMarkdown(content)
         appliedRestoreToken = restoreToken
         if (shouldRestore || shouldFocus) {
@@ -1812,7 +1843,7 @@ export const ArtifactsWorkspace: Component<{
   const fetchLinkedArtifactImage = async (link: {
     id: string
     agentId?: string
-  }) => {
+  }): Promise<string | undefined> => {
     const candidates = uniqueStrings([
       link.agentId,
       selectedArtifact()?.agentId,
@@ -1832,13 +1863,23 @@ export const ArtifactsWorkspace: Component<{
           ...current,
           [result.artifact.id]: result.artifact,
         }))
-        setEditorRestoreToken((token) => token + 1)
-        return
+        return url
       } catch (error) {
         lastError = error
       }
     }
     console.error("Failed to resolve artifact image:", lastError)
+    return undefined
+  }
+  const loadArtifactImageURL: ArtifactImageURLLoader = async (href) => {
+    const resolvedURL = resolveArtifactImageURL(href)
+    if (resolvedURL) return resolvedURL
+    const parsed = parseDittoLink(href)
+    if (!parsed || parsed.kind !== "artifact") return undefined
+    return fetchLinkedArtifactImage({
+      id: parsed.id,
+      agentId: parsed.agentId,
+    })
   }
   createEffect(
     on(
@@ -4357,6 +4398,7 @@ ${instruction}`
                       editorRestoreToken={editorRestoreToken()}
                       editorFocusToken={editorFocusToken()}
                       resolveArtifactImageURL={resolveArtifactImageURL}
+                      loadArtifactImageURL={loadArtifactImageURL}
                       canEdit={
                         artifact.editable &&
                         !selectedIsTruncated() &&
@@ -4999,6 +5041,7 @@ const ArtifactBody: Component<{
   editorRestoreToken: number
   editorFocusToken: number
   resolveArtifactImageURL?: ArtifactImageURLResolver
+  loadArtifactImageURL?: ArtifactImageURLLoader
   twoPane: boolean
   readerMode?: boolean
 }> = (props) => {
@@ -5096,6 +5139,7 @@ const ArtifactBody: Component<{
             focusToken={props.editorFocusToken}
             canEdit={props.canEdit}
             resolveArtifactImageURL={props.resolveArtifactImageURL}
+            loadArtifactImageURL={props.loadArtifactImageURL}
           />
         </Show>
       </Match>
