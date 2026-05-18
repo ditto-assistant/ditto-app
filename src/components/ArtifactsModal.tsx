@@ -591,19 +591,52 @@ const markdownImageToEditableHtml = (
   return `<figure data-markdown-image="true" contenteditable="false" class="my-4 overflow-hidden rounded-md border border-border bg-muted/20"><img src="${escapeEditableHtml(displaySrc)}" data-markdown-src="${escapeEditableHtml(href)}" alt="${escapeEditableHtml(alt)}"${titleAttr} class="block max-h-96 w-full object-contain" loading="lazy"></figure>`
 }
 
+const parseMarkdownImageLine = (line: string) => {
+  const trimmed = line.trim()
+  const image =
+    /^!\[([^\]]*)\]\((\S+?)(?:\s+"([^"]+)")?\)$/.exec(trimmed) ||
+    /^!\[([^\]]*)\]\((\S+?)(?:\s+"([^"]+)")?$/.exec(trimmed)
+  if (!image) return null
+  return {
+    alt: image[1],
+    href: image[2],
+    title: image[3],
+  }
+}
+
 const rewriteArtifactImageMarkdown = (
   markdown: string,
   resolveArtifactImageURL?: ArtifactImageURLResolver
 ) => {
   if (!resolveArtifactImageURL) return markdown
-  return markdown.replace(
-    /!\[([^\]]*)\]\((\S+?)(\s+"[^"]+")?\)/g,
-    (match, alt: string, href: string, title = "") => {
-      const displaySrc = resolveArtifactImageURL(href)
-      return displaySrc ? `![${alt}](${displaySrc}${title})` : match
-    }
-  )
+  return markdown
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => {
+      const image = parseMarkdownImageLine(line)
+      if (!image) return line
+      const displaySrc = resolveArtifactImageURL(image.href)
+      if (!displaySrc) return line
+      return `![${image.alt}](${displaySrc}${image.title ? ` "${image.title}"` : ""})`
+    })
+    .join("\n")
 }
+
+const normalizeMarkdownImageLine = (line: string) => {
+  const image = parseMarkdownImageLine(line)
+  if (!image) return line
+  return `![${image.alt}](${image.href}${image.title ? ` "${image.title}"` : ""})`
+}
+
+const normalizeMarkdownImageLines = (markdown: string) =>
+  markdown
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => {
+      if (!line.trimStart().startsWith("![")) return line
+      return normalizeMarkdownImageLine(line)
+    })
+    .join("\n")
 
 const splitMarkdownTableRow = (line: string) => {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "")
@@ -696,13 +729,13 @@ const markdownToEditableHtml = (
       continue
     }
 
-    const image = /^!\[([^\]]*)\]\((\S+?)(?:\s+"([^"]+)")?\)$/.exec(line.trim())
+    const image = parseMarkdownImageLine(line)
     if (image) {
       html.push(
         markdownImageToEditableHtml(
-          image[1],
-          image[2],
-          image[3],
+          image.alt,
+          image.href,
+          image.title,
           resolveArtifactImageURL
         )
       )
