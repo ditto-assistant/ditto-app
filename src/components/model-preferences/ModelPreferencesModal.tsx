@@ -212,7 +212,7 @@ export const ModelPreferencesModal: Component = () => {
       </div>
 
       {/* Persistent Player Bar */}
-      <div class="flex-none border-t bg-background z-30">
+      <div class="flex-none bg-background z-30">
         <SelectedModel />
       </div>
     </div>
