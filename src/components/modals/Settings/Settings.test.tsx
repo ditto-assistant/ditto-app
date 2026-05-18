@@ -32,6 +32,7 @@ vi.mock("lucide-solid", () => {
     SlidersHorizontal: Icon,
     UserCheck: Icon,
     UserCircle: Icon,
+    Users: Icon,
     Volume2: Icon,
   }
 })
@@ -42,6 +43,10 @@ vi.mock("@/api/userContent", () => ({
 
 vi.mock("@/components/modals/Settings/AgentIntegrationsTabContent", () => ({
   default: () => <div>Agents settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/FriendsTabContent", () => ({
+  default: () => <div>Friends settings content</div>,
 }))
 
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
