@@ -1201,7 +1201,7 @@ const MarkdownWysiwygEditor: Component<{
 
   return (
     <div
-      class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 py-4 sm:px-8 sm:py-6"
+      class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-28 pt-4 sm:px-8 sm:pb-32 sm:pt-6"
       style={{
         "touch-action": "pan-y",
         "-webkit-overflow-scrolling": "touch",
@@ -1272,13 +1272,13 @@ const ArtifactChatBox: Component<{
 
   return (
     <form
-      class="shrink-0 border-t border-border/70 bg-background/95 px-3 py-2"
+      class="pointer-events-none absolute inset-x-0 bottom-4 z-20 px-4"
       onSubmit={(event) => {
         event.preventDefault()
         void submitInstruction()
       }}
     >
-      <div class="mx-auto flex w-full max-w-3xl items-end gap-2 rounded-lg border border-border bg-card p-1.5 shadow-paper">
+      <div class="pointer-events-auto mx-auto flex w-full max-w-2xl items-end gap-2 rounded-lg border border-border bg-card/95 p-1.5 shadow-paper backdrop-blur">
         <span class="mb-2 hidden h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary sm:flex">
           <Sparkles class="h-4 w-4" />
         </span>
@@ -3836,7 +3836,7 @@ ${instruction}`
 
               <div class="min-h-0 flex-1 overflow-hidden">
                 <div class="flex h-full min-h-0 flex-col">
-                  <div class="min-h-0 flex-1 overflow-hidden">
+                  <div class="relative min-h-0 flex-1 overflow-hidden">
                     <ArtifactBody
                       artifact={artifact}
                       readLoading={readQuery.isLoading || readQuery.isFetching}
@@ -3863,7 +3863,7 @@ ${instruction}`
                   </div>
                   <Show
                     when={
-                      artifact.editable &&
+                      isMarkdownArtifact(artifact) &&
                       canReadArtifactContent(artifact) &&
                       !selectedIsTruncated() &&
                       !isReaderMode() &&
