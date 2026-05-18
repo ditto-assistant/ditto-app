@@ -222,7 +222,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       >
         <div
           class={cn(
-            "flex items-center",
+            "flex w-full items-center",
             props.compact ? "flex-col gap-1" : "gap-2.5"
           )}
         >
