@@ -1270,6 +1270,9 @@ const MarkdownWysiwygEditor: Component<{
 const ArtifactChatBox: Component<{
   disabled: boolean
   isBusy: boolean
+  isOpen: boolean
+  hasPendingEdit: boolean
+  onToggleOpen: () => void
   onSubmit: (instruction: string) => Promise<void>
 }> = (props) => {
   const [instruction, setInstruction] = createSignal("")
@@ -1293,9 +1296,37 @@ const ArtifactChatBox: Component<{
       }}
     >
       <div class="flex w-full items-end gap-2 rounded-lg border border-border bg-card/95 p-1.5 shadow-paper backdrop-blur">
-        <span class="mb-2 hidden h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary sm:flex">
-          <Sparkles class="h-4 w-4" />
-        </span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              class="mb-0.5 h-9 w-9 shrink-0 rounded-md bg-primary/10 text-primary hover:bg-primary/15"
+              onClick={props.onToggleOpen}
+              aria-expanded={props.isOpen}
+              aria-label={
+                props.isOpen ? "Hide document chat" : "Show document chat"
+              }
+            >
+              <Show when={props.isBusy} fallback={<Sparkles class="h-4 w-4" />}>
+                <Loader2 class="h-4 w-4 animate-spin" />
+              </Show>
+              <Show when={props.hasPendingEdit}>
+                <span class="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary" />
+              </Show>
+              <ChevronDown
+                class={cn(
+                  "absolute bottom-0.5 right-0.5 h-3 w-3 transition-transform",
+                  !props.isOpen && "rotate-180"
+                )}
+              />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">
+            {props.isOpen ? "Hide document chat" : "Show document chat"}
+          </TooltipContent>
+        </Tooltip>
         <Textarea
           value={instruction()}
           onInput={(event) => setInstruction(event.currentTarget.value)}
@@ -4134,48 +4165,22 @@ ${instruction}`
                               onDiscard={discardPendingArtifactAssistantEdit}
                             />
                           </Show>
-                          <ArtifactChatBox
-                            disabled={
-                              readQuery.isLoading ||
-                              readQuery.isFetching ||
-                              isSaving() ||
-                              artifactAssistantApplying()
-                            }
-                            isBusy={artifactAssistantBusy()}
-                            onSubmit={submitArtifactAssistantInstruction}
-                          />
                         </Show>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          class="ml-auto h-9 gap-2 rounded-lg border-border bg-card/95 px-3 shadow-paper backdrop-blur"
-                          onClick={() =>
+                        <ArtifactChatBox
+                          disabled={
+                            readQuery.isLoading ||
+                            readQuery.isFetching ||
+                            isSaving() ||
+                            artifactAssistantApplying()
+                          }
+                          isBusy={artifactAssistantBusy()}
+                          isOpen={artifactAssistantOpen()}
+                          hasPendingEdit={!!pendingArtifactAssistantEdit()}
+                          onToggleOpen={() =>
                             setArtifactAssistantOpen((isOpen) => !isOpen)
                           }
-                          aria-expanded={artifactAssistantOpen()}
-                          aria-label={
-                            artifactAssistantOpen()
-                              ? "Hide document chat"
-                              : "Show document chat"
-                          }
-                        >
-                          <Show
-                            when={artifactAssistantBusy()}
-                            fallback={<Sparkles class="h-4 w-4 text-primary" />}
-                          >
-                            <Loader2 class="h-4 w-4 animate-spin text-primary" />
-                          </Show>
-                          <span class="text-sm">Ditto</span>
-                          <Show when={pendingArtifactAssistantEdit()}>
-                            <span class="h-2 w-2 rounded-full bg-primary" />
-                          </Show>
-                          <ChevronDown
-                            class={cn(
-                              "h-4 w-4 transition-transform",
-                              !artifactAssistantOpen() && "rotate-180"
-                            )}
-                          />
-                        </Button>
+                          onSubmit={submitArtifactAssistantInstruction}
+                        />
                       </div>
                     </div>
                   </Show>
