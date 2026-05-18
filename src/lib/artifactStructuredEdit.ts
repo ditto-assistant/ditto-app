@@ -173,31 +173,46 @@ export const serializeArtifactMarkdown = (
   document: ArtifactStructuredDocument
 ) => document.blocks.map((block) => block.markdown.trimEnd()).join("\n\n")
 
-export const ArtifactEditOperationSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("replace_block"),
-    blockId: z.string().min(1),
-    markdown: z.string(),
-  }),
-  z.object({
-    type: z.literal("insert_before"),
-    blockId: z.string().min(1),
-    markdown: z.string(),
-  }),
-  z.object({
-    type: z.literal("insert_after"),
-    blockId: z.string().min(1),
-    markdown: z.string(),
-  }),
-  z.object({
-    type: z.literal("delete_block"),
-    blockId: z.string().min(1),
-  }),
-  z.object({
-    type: z.literal("append"),
-    markdown: z.string(),
-  }),
-])
+const normalizeArtifactEditOperation = (value: unknown) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return value
+  }
+  const operation = value as Record<string, unknown>
+  return {
+    ...operation,
+    blockId: operation.blockId ?? operation.block_id,
+    markdown: operation.markdown ?? operation.content,
+  }
+}
+
+export const ArtifactEditOperationSchema = z.preprocess(
+  normalizeArtifactEditOperation,
+  z.discriminatedUnion("type", [
+    z.object({
+      type: z.literal("replace_block"),
+      blockId: z.string().min(1),
+      markdown: z.string(),
+    }),
+    z.object({
+      type: z.literal("insert_before"),
+      blockId: z.string().min(1),
+      markdown: z.string(),
+    }),
+    z.object({
+      type: z.literal("insert_after"),
+      blockId: z.string().min(1),
+      markdown: z.string(),
+    }),
+    z.object({
+      type: z.literal("delete_block"),
+      blockId: z.string().min(1),
+    }),
+    z.object({
+      type: z.literal("append"),
+      markdown: z.string(),
+    }),
+  ])
+)
 
 export const ArtifactEditPlanSchema = z.object({
   type: z.literal("artifact.edit_plan").optional(),

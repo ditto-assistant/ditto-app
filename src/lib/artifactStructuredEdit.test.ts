@@ -105,4 +105,30 @@ Add launch owner before shipping.
 
     expect(plan.operations[0]).toEqual({ type: "append", markdown: "Done" })
   })
+
+  it("normalizes backend tool edit plan operation fields", () => {
+    const plan = parseArtifactEditPlan(
+      JSON.stringify({
+        type: "artifact.edit_plan",
+        artifactId: "artifact-1",
+        baseRevision: 1,
+        operations: [
+          {
+            type: "replace_block",
+            block_id: "block-1",
+            content: "Updated",
+          },
+          {
+            type: "append",
+            content: "Tail",
+          },
+        ],
+      })
+    )
+
+    expect(plan.operations).toEqual([
+      { type: "replace_block", blockId: "block-1", markdown: "Updated" },
+      { type: "append", markdown: "Tail" },
+    ])
+  })
 })
