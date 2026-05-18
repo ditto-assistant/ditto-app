@@ -4530,7 +4530,7 @@ ${instruction}`
                       !readQuery.error
                     }
                   >
-                    <div class="shrink-0 border-t border-border/60 bg-background/95 px-4 pb-4 pt-3 backdrop-blur">
+                    <div class="shrink-0 border-t border-border/60 bg-background/95 px-4 pb-4 backdrop-blur">
                       <div class="relative mx-auto flex w-full max-w-2xl flex-col gap-2 pt-7">
                         <ArtifactChatToggle
                           isBusy={artifactAssistantBusy()}
