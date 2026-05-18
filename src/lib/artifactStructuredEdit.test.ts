@@ -93,6 +93,28 @@ Add launch owner before shipping.
     ).toThrow("unknown block")
   })
 
+  it("accepts numeric block positions from model edit plans", () => {
+    const document = parseArtifactMarkdown(`# Memo
+
+Old intro.`)
+
+    const updated = applyArtifactEditPlan(document, {
+      artifactId: "artifact-1",
+      baseRevision: 1,
+      operations: [
+        {
+          type: "replace_block",
+          blockId: "2",
+          markdown: "New intro.",
+        },
+      ],
+    })
+
+    expect(serializeArtifactMarkdown(updated)).toBe(`# Memo
+
+New intro.`)
+  })
+
   it("parses fenced JSON edit plans", () => {
     const plan = parseArtifactEditPlan(`\`\`\`json
 {

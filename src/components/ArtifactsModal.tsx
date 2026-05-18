@@ -122,6 +122,7 @@ import {
   serializeArtifactMarkdown,
   type ArtifactEditPlan,
 } from "@/lib/artifactStructuredEdit"
+import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
   type ArtifactWorkspaceFilter as ArtifactFilter,
   type ArtifactWorkspaceState,
@@ -2422,6 +2423,7 @@ You are editing a markdown artifact in Ditto. If the artifacts tool is available
 
 Rules:
 - Use the exact block IDs from the structured document.
+- Do not use position numbers such as "1" as block_id unless no id is available.
 - For replace_block, insert_before, insert_after, and delete_block, put the selected block id in block_id.
 - For replace_block, insert_before, insert_after, and append, put markdown in content.
 - Prefer the smallest set of operations that satisfies the user request.
@@ -2497,6 +2499,7 @@ ${instruction}`
     const toolOutputs: string[] = []
     const responseChunks: string[] = []
     setArtifactAssistantBusy(true)
+    setArtifactAssistantStreamActive(true)
 
     try {
       const responseText = await prompt({
@@ -2534,6 +2537,7 @@ ${instruction}`
       console.error("Failed to apply artifact assistant edit:", error)
       toast.error(getErrorMessage(error))
     } finally {
+      setArtifactAssistantStreamActive(false)
       setArtifactAssistantBusy(false)
     }
   }

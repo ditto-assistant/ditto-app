@@ -231,6 +231,23 @@ export const applyArtifactEditPlan = (
 ): ArtifactStructuredDocument => {
   let blocks = [...document.blocks]
 
+  const blockIndexForOperation = (blockId: string) => {
+    const exactIndex = blocks.findIndex((block) => block.id === blockId)
+    if (exactIndex >= 0) return exactIndex
+
+    if (/^\d+$/.test(blockId)) {
+      const numericIndex = Number(blockId)
+      if (numericIndex >= 1 && numericIndex <= blocks.length) {
+        return numericIndex - 1
+      }
+      if (numericIndex >= 0 && numericIndex < blocks.length) {
+        return numericIndex
+      }
+    }
+
+    return -1
+  }
+
   for (const operation of plan.operations) {
     if (operation.type === "append") {
       if (operation.markdown.trim()) {
@@ -247,9 +264,7 @@ export const applyArtifactEditPlan = (
       continue
     }
 
-    const blockIndex = blocks.findIndex(
-      (block) => block.id === operation.blockId
-    )
+    const blockIndex = blockIndexForOperation(operation.blockId)
     if (blockIndex < 0) {
       throw new Error(
         `Edit plan references an unknown block: ${operation.blockId}`
@@ -390,7 +405,8 @@ export const parseArtifactEditPlan = (value: unknown): ArtifactEditPlan => {
 export const artifactDocumentForPrompt = (
   document: ArtifactStructuredDocument
 ) => ({
-  blocks: document.blocks.map((block) => ({
+  blocks: document.blocks.map((block, index) => ({
+    position: index + 1,
     id: block.id,
     kind: block.kind,
     headingPath: block.headingPath,
