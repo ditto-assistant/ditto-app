@@ -657,6 +657,7 @@ const artifactImageLinksFromMarkdown = (markdown: string) => {
     if (!image) continue
     const parsed = parseDittoLink(image.href)
     if (!parsed || parsed.kind !== "artifact") continue
+    if (!isValidArtifactID(parsed.id)) continue
     links.set(parsed.id, { id: parsed.id, agentId: parsed.agentId })
   }
   return Array.from(links.values())
@@ -666,6 +667,11 @@ const uniqueStrings = (values: Array<string | undefined | null>) =>
   Array.from(
     new Set(values.map((value) => value?.trim()).filter(Boolean) as string[])
   )
+
+const validArtifactUUIDPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+const isValidArtifactID = (id: string) => validArtifactUUIDPattern.test(id)
 
 const splitMarkdownTableRow = (line: string) => {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "")
@@ -1303,7 +1309,10 @@ const MarkdownWysiwygEditor: Component<{
     if (figure) delete figure.dataset.artifactImagePending
   }
 
-  const showArtifactImageFallback = (image: HTMLImageElement) => {
+  const showArtifactImageFallback = (
+    image: HTMLImageElement,
+    message = "Image artifact preview is unavailable"
+  ) => {
     const figure = image.closest<HTMLElement>("figure[data-markdown-image]")
     const fallback = figure?.querySelector<HTMLElement>(
       "[data-artifact-image-fallback]"
@@ -1311,7 +1320,7 @@ const MarkdownWysiwygEditor: Component<{
     if (!fallback) return
     image.classList.add("hidden")
     image.classList.remove("block")
-    fallback.textContent = "Image artifact preview is unavailable"
+    fallback.textContent = message
     fallback.classList.remove("hidden")
     fallback.classList.add("flex")
     if (figure) delete figure.dataset.artifactImagePending
@@ -1332,6 +1341,15 @@ const MarkdownWysiwygEditor: Component<{
         showHydratedArtifactImage(image, resolvedURL)
         continue
       }
+      const parsed = parseDittoLink(markdownSrc)
+      if (
+        !parsed ||
+        parsed.kind !== "artifact" ||
+        !isValidArtifactID(parsed.id)
+      ) {
+        showArtifactImageFallback(image, "Image artifact link is invalid")
+        continue
+      }
       void props
         .loadArtifactImageURL?.(markdownSrc)
         .then((loadedURL) => {
@@ -1342,13 +1360,19 @@ const MarkdownWysiwygEditor: Component<{
             return
           }
           if (!loadedURL) {
-            showArtifactImageFallback(image)
+            showArtifactImageFallback(
+              image,
+              "Image artifact preview is unavailable"
+            )
             return
           }
           showHydratedArtifactImage(image, loadedURL)
         })
         .catch(() => {
-          showArtifactImageFallback(image)
+          showArtifactImageFallback(
+            image,
+            "Image artifact preview is unavailable"
+          )
         })
     }
   }
@@ -1889,6 +1913,7 @@ export const ArtifactsWorkspace: Component<{
     id: string
     agentId?: string
   }): Promise<string | undefined> => {
+    if (!isValidArtifactID(link.id)) return undefined
     const candidates = uniqueStrings([
       link.agentId,
       selectedArtifact()?.agentId,
@@ -1921,6 +1946,7 @@ export const ArtifactsWorkspace: Component<{
     if (resolvedURL) return resolvedURL
     const parsed = parseDittoLink(href)
     if (!parsed || parsed.kind !== "artifact") return undefined
+    if (!isValidArtifactID(parsed.id)) return undefined
     return fetchLinkedArtifactImage({
       id: parsed.id,
       agentId: parsed.agentId,
@@ -1929,6 +1955,7 @@ export const ArtifactsWorkspace: Component<{
   const persistedImageURLForMarkdown = (href: string) => {
     const parsed = parseDittoLink(href)
     if (!parsed || parsed.kind !== "artifact") return undefined
+    if (!isValidArtifactID(parsed.id)) return undefined
     const artifact =
       presentedArtifactImages()[parsed.id] ||
       linkedArtifactImages()[parsed.id] ||
