@@ -1589,7 +1589,7 @@ export const ArtifactsWorkspace: Component<{
     createSignal<PendingArtifactAssistantEdit | null>(null)
   const [artifactAssistantApplying, setArtifactAssistantApplying] =
     createSignal(false)
-  const [artifactAssistantOpen, setArtifactAssistantOpen] = createSignal(false)
+  const [artifactAssistantOpen, setArtifactAssistantOpen] = createSignal(true)
   const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
   const [newDocumentPromptOpen, setNewDocumentPromptOpen] = createSignal(false)
   const [newDocumentPath, setNewDocumentPath] = createSignal("new-document.md")
