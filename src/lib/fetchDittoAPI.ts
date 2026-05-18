@@ -20,6 +20,8 @@ export interface FetchDittoAPIOptions {
   body?: unknown
   /** Additional headers */
   headers?: Record<string, string>
+  /** Browser HTTP cache mode for this request */
+  cache?: RequestCache
 }
 
 /**
@@ -63,6 +65,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         : url
     const response = await fetchWithDittoHeaders(resolvedUrl, {
       method: options.method ?? "GET",
+      cache: options.cache,
       headers: {
         "Content-Type": "application/json",
         ...options.headers,

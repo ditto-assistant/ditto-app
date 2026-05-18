@@ -123,6 +123,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     staleTime: version ? 24 * 60 * 60 * 1000 : 0,
     gcTime: 24 * 60 * 60 * 1000,
     refetchOnMount: version ? false : "always",
+    cache: version ? undefined : "no-store",
   })
 
   const statusQuery = useDittoQuery({
