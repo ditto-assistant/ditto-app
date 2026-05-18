@@ -1,11 +1,4 @@
-import {
-  CircleAlert,
-  Info,
-  KeyRound,
-  Loader2,
-  ShieldCheck,
-  Star,
-} from "lucide-solid"
+import { Info, KeyRound, Loader2, Star } from "lucide-solid"
 import { Component, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
@@ -42,13 +35,6 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
       props.model.minimumTier <= props.userTier
     )
   }
-  const isOpenRouterModel = () =>
-    isLLMModel() &&
-    (llmModel().characterClass === "openrouter" || !!llmModel().openrouterName)
-  const isZeroDataRetention = () =>
-    isOpenRouterModel() && llmModel().zeroDataRetentionSupported === true
-  const showDataPolicyWarning = () =>
-    isOpenRouterModel() && !isZeroDataRetention()
 
   const handleRowClick = (e: MouseEvent) => {
     e.stopPropagation()
@@ -64,7 +50,7 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
   return (
     <div
       class={cn(
-        "grid grid-cols-[minmax(0,1fr)_76px] md:grid-cols-[minmax(0,1fr)_128px_92px] gap-3 px-4 py-2.5 items-center min-h-14 border-b cursor-pointer transition-colors",
+        "grid grid-cols-[minmax(0,1fr)_76px] md:grid-cols-[minmax(0,1fr)_92px] gap-3 px-4 py-2.5 items-center min-h-14 border-b cursor-pointer transition-colors",
         "hover:bg-muted/50",
         (props.isSelected || props.isPending) &&
           "bg-primary/15 ring-1 ring-primary/25",
@@ -101,40 +87,6 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
             <div class="model-subtitle">{props.model.provider}</div>
           </div>
         </div>
-      </div>
-
-      {/* Data Policy Column - Hidden on mobile */}
-      <div class="col-policy hidden md:flex">
-        <Show when={isLLMModel()}>
-          <Show
-            when={isOpenRouterModel()}
-            fallback={
-              <span class="text-[11px] text-muted-foreground">Ditto</span>
-            }
-          >
-            <span
-              class={cn(
-                "inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] font-medium",
-                showDataPolicyWarning()
-                  ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              )}
-              title={
-                showDataPolicyWarning()
-                  ? "Provider may retain or train on prompts"
-                  : "Zero data retention supported"
-              }
-            >
-              <Show
-                when={showDataPolicyWarning()}
-                fallback={<ShieldCheck class="h-3 w-3" />}
-              >
-                <CircleAlert class="h-3 w-3" />
-              </Show>
-              <span>{showDataPolicyWarning() ? "Review" : "ZDR"}</span>
-            </span>
-          </Show>
-        </Show>
       </div>
 
       {/* Actions Column */}

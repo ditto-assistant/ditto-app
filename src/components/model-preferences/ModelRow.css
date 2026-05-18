@@ -86,11 +86,6 @@
   white-space: nowrap;
 }
 
-.col-policy {
-  align-items: center;
-  justify-content: center;
-}
-
 /* Actions Column */
 .col-actions {
   display: flex;
