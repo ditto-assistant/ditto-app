@@ -2,6 +2,11 @@ import { Accessor, createEffect, createSignal } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { hasAcceptedCurrentTOS, useTermsOfService } from "./useTermsOfService"
 
+const shouldSkipTOSForLocalTesting = () => {
+  if (!import.meta.env.DEV || typeof window === "undefined") return false
+  return new URLSearchParams(window.location.search).get("skipTos") === "1"
+}
+
 interface UseTOSCheckResult {
   showTOS: Accessor<boolean>
   setShowTOS: (show: boolean) => void
@@ -19,8 +24,10 @@ export function useTOSCheck(): UseTOSCheckResult {
   const [showTOS, setShowTOS] = createSignal(false)
 
   const tosService = useTermsOfService()
+  const skipTOS = shouldSkipTOSForLocalTesting()
 
   createEffect(() => {
+    if (skipTOS) return
     const userId = user()?.uid
     const status = tosService.status
     const tos = tosService.tos
@@ -45,6 +52,7 @@ export function useTOSCheck(): UseTOSCheckResult {
       return tosService.tos
     },
     get hasAccepted() {
+      if (skipTOS) return true
       return hasAcceptedCurrentTOS(
         tosService.status,
         tosService.tos,
