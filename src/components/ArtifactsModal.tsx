@@ -1482,6 +1482,7 @@ const MarkdownWysiwygEditor: Component<{
           "[&_input[data-markdown-task]]:mr-2 [&_input[data-markdown-task]]:cursor-pointer [&_input[data-markdown-task]]:align-middle [&_li:has(input[data-markdown-task])]:list-none"
         )}
       />
+      <div class="h-36 shrink-0 sm:h-40" aria-hidden="true" />
     </div>
   )
 }
@@ -5244,6 +5245,7 @@ const ArtifactBody: Component<{
                     props.resolveArtifactImageURL
                   )}
                 </MarkdownRenderer>
+                <div class="h-36 sm:h-40" aria-hidden="true" />
               </div>
             </div>
           }
