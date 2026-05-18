@@ -5,10 +5,13 @@ import {
   BadgeDollarSign,
   Brain,
   ChevronDown,
+  FileText,
   Gauge,
   Image,
   ShieldCheck,
   Sparkles,
+  Type,
+  Video,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import {
@@ -106,12 +109,35 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
 
   const renderModalityIcon = (id: string) => {
     switch (id) {
+      case "text":
+        return <Type class="w-4 h-4" />
       case "image":
         return <Image class="w-4 h-4" />
+      case "video":
+        return <Video class="w-4 h-4" />
       case "audio":
         return <AudioLines class="w-4 h-4" />
+      case "file":
+        return <FileText class="w-4 h-4" />
       default:
         return <Sparkles class="w-4 h-4" />
+    }
+  }
+
+  const compactModalityLabel = (id: string, label: string) => {
+    switch (id) {
+      case "image":
+        return "Img"
+      case "video":
+        return "Vid"
+      case "audio":
+        return "Aud"
+      case "file":
+        return "File"
+      case "text":
+        return "Text"
+      default:
+        return label
     }
   }
 
@@ -134,189 +160,258 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     </button>
   )
 
+  const CompactFilterGroup: Component<{
+    label: string
+    children: JSX.Element
+  }> = (groupProps) => (
+    <div
+      role="group"
+      aria-label={groupProps.label}
+      class="inline-flex items-center rounded-lg border border-border bg-muted/20 p-0.5"
+    >
+      {groupProps.children}
+    </div>
+  )
+
+  const CompactSegment: Component<{
+    selected: boolean
+    onClick: () => void
+    children: JSX.Element
+    ariaLabel: string
+  }> = (segmentProps) => (
+    <button
+      type="button"
+      aria-label={segmentProps.ariaLabel}
+      aria-pressed={segmentProps.selected}
+      onClick={segmentProps.onClick}
+      data-selected={segmentProps.selected ? "" : undefined}
+      class={cn(
+        "flex h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium transition-colors",
+        "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+        "data-[selected]:bg-primary data-[selected]:text-primary-foreground"
+      )}
+    >
+      {segmentProps.children}
+    </button>
+  )
+
   return (
     <Show
       when={orientation() === "vertical"}
       fallback={
         // Wrapped Layout (Mobile)
-        <div class="space-y-2 px-4 py-2 pb-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <FilterChip
-              selected={props.activeFilters.pricing === "free"}
-              onClick={() => toggleFilter("pricing", "free")}
-            >
-              <BadgeDollarSign class="w-4 h-4" />
-              Free
-            </FilterChip>
-            <FilterChip
-              selected={props.activeFilters.pricing === "paid"}
-              onClick={() => toggleFilter("pricing", "paid")}
-            >
-              <BadgeDollarSign class="w-4 h-4" />
-              Paid
-            </FilterChip>
-            <FilterChip
-              selected={props.activeFilters.releaseSort === "release_desc"}
-              onClick={() =>
-                props.setActiveFilters({
-                  ...props.activeFilters,
-                  releaseSort: "release_desc",
-                })
-              }
-            >
-              <ArrowDownWideNarrow class="w-4 h-4" />
-              Newest
-            </FilterChip>
-            <FilterChip
-              selected={props.activeFilters.releaseSort === "release_asc"}
-              onClick={() =>
-                props.setActiveFilters({
-                  ...props.activeFilters,
-                  releaseSort: "release_asc",
-                })
-              }
-            >
-              <ArrowUpWideNarrow class="w-4 h-4" />
-              Oldest
-            </FilterChip>
-            <FilterChip
-              selected={props.activeFilters.zdrOnly}
-              onClick={() => toggleFilter("zdrOnly", true)}
-            >
-              <ShieldCheck class="w-4 h-4" />
-              ZDR
-            </FilterChip>
-          </div>
-
-          <Show when={inputModalityOptions().length > 0}>
-            <div class="flex flex-wrap items-center gap-2">
-              <For each={inputModalityOptions()}>
-                {(item) => (
-                  <FilterChip
-                    selected={props.activeFilters.inputModality === item.id}
-                    onClick={() => toggleFilter("inputModality", item.id)}
-                  >
-                    {renderModalityIcon(item.id)}
-                    {item.label}
-                    <span class="text-[10px] opacity-70">{item.count}</span>
-                  </FilterChip>
-                )}
-              </For>
-            </div>
-          </Show>
-
+        <div class="px-4 py-2 pb-3">
           <Collapsible
             open={filtersExpanded()}
             onOpenChange={setFiltersExpanded}
           >
-            <CollapsibleTrigger asChild>
-              <button
-                type="button"
-                class={cn(
-                  "flex h-8 items-center gap-1.5 rounded-full px-1.5 text-xs font-medium",
-                  "text-muted-foreground transition-colors hover:text-foreground"
-                )}
-                aria-label={
-                  filtersExpanded()
-                    ? "Hide model filters"
-                    : "Show more model filters"
-                }
-              >
-                <ChevronDown
-                  class={cn(
-                    "h-3.5 w-3.5 transition-transform",
-                    filtersExpanded() && "rotate-180"
-                  )}
-                />
-                <span>
-                  {filtersExpanded() ? "Fewer filters" : "More filters"}
-                </span>
-                <Show when={activeSecondaryFilterCount() > 0}>
-                  <span class="rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
-                    {activeSecondaryFilterCount()}
-                  </span>
-                </Show>
-              </button>
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <div class="max-h-48 space-y-2 overflow-y-auto overscroll-contain pt-1 pb-1">
-                <Show when={providerOptions().length > 0}>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <For each={providerOptions()}>
-                      {(provider) => (
-                        <button
-                          type="button"
-                          onClick={() => toggleFilter("vendor", provider.id)}
-                          data-selected={
-                            props.activeFilters.vendor === provider.id
-                              ? ""
-                              : undefined
-                          }
-                          class={cn(
-                            "flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors",
-                            "whitespace-nowrap text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                            "data-[selected]:border-primary data-[selected]:bg-primary data-[selected]:text-primary-foreground"
-                          )}
-                        >
-                          {renderProviderIcon(provider)}
-                          {provider.label}
-                          <span class="text-[10px] opacity-70">
-                            {provider.count}
-                          </span>
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </Show>
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <CompactFilterGroup label="Pricing">
+                  <CompactSegment
+                    selected={props.activeFilters.pricing === "free"}
+                    onClick={() => toggleFilter("pricing", "free")}
+                    ariaLabel="Show free models"
+                  >
+                    Free
+                  </CompactSegment>
+                  <CompactSegment
+                    selected={props.activeFilters.pricing === "paid"}
+                    onClick={() => toggleFilter("pricing", "paid")}
+                    ariaLabel="Show paid models"
+                  >
+                    Paid
+                  </CompactSegment>
+                </CompactFilterGroup>
 
-                <div class="flex flex-wrap items-center gap-2">
-                  <For each={contextOptions}>
-                    {(item) => (
-                      <FilterChip
-                        selected={
-                          props.activeFilters.minContextLength === item.id
-                        }
-                        onClick={() =>
-                          toggleFilter("minContextLength", item.id)
-                        }
-                      >
-                        <Gauge class="w-4 h-4" />
-                        {item.label}
-                      </FilterChip>
+                <CompactFilterGroup label="Release order">
+                  <CompactSegment
+                    selected={
+                      props.activeFilters.releaseSort === "release_desc"
+                    }
+                    onClick={() =>
+                      props.setActiveFilters({
+                        ...props.activeFilters,
+                        releaseSort: "release_desc",
+                      })
+                    }
+                    ariaLabel="Sort by newest models"
+                  >
+                    <ArrowDownWideNarrow class="h-3.5 w-3.5" />
+                    New
+                  </CompactSegment>
+                  <CompactSegment
+                    selected={props.activeFilters.releaseSort === "release_asc"}
+                    onClick={() =>
+                      props.setActiveFilters({
+                        ...props.activeFilters,
+                        releaseSort: "release_asc",
+                      })
+                    }
+                    ariaLabel="Sort by oldest models"
+                  >
+                    <ArrowUpWideNarrow class="h-3.5 w-3.5" />
+                    Old
+                  </CompactSegment>
+                </CompactFilterGroup>
+
+                <CompactFilterGroup label="Privacy">
+                  <CompactSegment
+                    selected={!props.activeFilters.zdrOnly}
+                    onClick={() =>
+                      props.setActiveFilters({
+                        ...props.activeFilters,
+                        zdrOnly: false,
+                      })
+                    }
+                    ariaLabel="Show all data retention policies"
+                  >
+                    All
+                  </CompactSegment>
+                  <CompactSegment
+                    selected={props.activeFilters.zdrOnly}
+                    onClick={() =>
+                      props.setActiveFilters({
+                        ...props.activeFilters,
+                        zdrOnly: true,
+                      })
+                    }
+                    ariaLabel="Show zero data retention models"
+                  >
+                    <ShieldCheck class="h-3.5 w-3.5" />
+                    ZDR
+                  </CompactSegment>
+                </CompactFilterGroup>
+
+                <CollapsibleTrigger asChild>
+                  <button
+                    type="button"
+                    class={cn(
+                      "flex h-8 items-center gap-1.5 rounded-lg border border-border px-2 text-xs font-medium",
+                      "text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
                     )}
-                  </For>
-                </div>
+                    aria-label={
+                      filtersExpanded()
+                        ? "Hide model filters"
+                        : "Show more model filters"
+                    }
+                  >
+                    <ChevronDown
+                      class={cn(
+                        "h-3.5 w-3.5 transition-transform",
+                        filtersExpanded() && "rotate-180"
+                      )}
+                    />
+                    <span>{filtersExpanded() ? "Less" : "More"}</span>
+                    <Show when={activeSecondaryFilterCount() > 0}>
+                      <span class="rounded-full bg-primary px-1.5 py-0.5 text-[10px] leading-none text-primary-foreground">
+                        {activeSecondaryFilterCount()}
+                      </span>
+                    </Show>
+                  </button>
+                </CollapsibleTrigger>
+              </div>
 
-                <Show when={capabilityOptions().length > 0}>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <For each={capabilityOptions()}>
+              <Show when={inputModalityOptions().length > 0}>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <CompactFilterGroup label="Input type">
+                    <For each={inputModalityOptions()}>
                       {(item) => (
-                        <button
-                          type="button"
-                          class={cn(
-                            "flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors",
-                            "whitespace-nowrap text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                            "data-[selected]:border-primary data-[selected]:bg-primary data-[selected]:text-primary-foreground"
-                          )}
-                          data-selected={
-                            props.activeFilters.capability === item.id
-                              ? ""
-                              : undefined
+                        <CompactSegment
+                          selected={
+                            props.activeFilters.inputModality === item.id
                           }
-                          onClick={() => toggleFilter("capability", item.id)}
+                          onClick={() => toggleFilter("inputModality", item.id)}
+                          ariaLabel={`Show ${item.label} input models`}
                         >
-                          {renderCapabilityIcon(item.id)}
+                          {compactModalityLabel(item.id, item.label)}
+                        </CompactSegment>
+                      )}
+                    </For>
+                  </CompactFilterGroup>
+                </div>
+              </Show>
+
+              <CollapsibleContent>
+                <div class="max-h-48 space-y-2 overflow-y-auto overscroll-contain pt-1 pb-1">
+                  <Show when={providerOptions().length > 0}>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <For each={providerOptions()}>
+                        {(provider) => (
+                          <button
+                            type="button"
+                            onClick={() => toggleFilter("vendor", provider.id)}
+                            data-selected={
+                              props.activeFilters.vendor === provider.id
+                                ? ""
+                                : undefined
+                            }
+                            class={cn(
+                              "flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors",
+                              "whitespace-nowrap text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                              "data-[selected]:border-primary data-[selected]:bg-primary data-[selected]:text-primary-foreground"
+                            )}
+                          >
+                            {renderProviderIcon(provider)}
+                            {provider.label}
+                            <span class="text-[10px] opacity-70">
+                              {provider.count}
+                            </span>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+
+                  <div class="flex flex-wrap items-center gap-2">
+                    <For each={contextOptions}>
+                      {(item) => (
+                        <FilterChip
+                          selected={
+                            props.activeFilters.minContextLength === item.id
+                          }
+                          onClick={() =>
+                            toggleFilter("minContextLength", item.id)
+                          }
+                        >
+                          <Gauge class="w-4 h-4" />
                           {item.label}
-                          <span class="text-[10px] opacity-70">
-                            {item.count}
-                          </span>
-                        </button>
+                        </FilterChip>
                       )}
                     </For>
                   </div>
-                </Show>
-              </div>
-            </CollapsibleContent>
+
+                  <Show when={capabilityOptions().length > 0}>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <For each={capabilityOptions()}>
+                        {(item) => (
+                          <button
+                            type="button"
+                            class={cn(
+                              "flex h-9 items-center gap-2 rounded-full border px-4 text-sm transition-colors",
+                              "whitespace-nowrap text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                              "data-[selected]:border-primary data-[selected]:bg-primary data-[selected]:text-primary-foreground"
+                            )}
+                            data-selected={
+                              props.activeFilters.capability === item.id
+                                ? ""
+                                : undefined
+                            }
+                            onClick={() => toggleFilter("capability", item.id)}
+                          >
+                            {renderCapabilityIcon(item.id)}
+                            {item.label}
+                            <span class="text-[10px] opacity-70">
+                              {item.count}
+                            </span>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </div>
+              </CollapsibleContent>
+            </div>
           </Collapsible>
         </div>
       }
