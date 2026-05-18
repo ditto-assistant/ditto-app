@@ -41,7 +41,11 @@ export const ModelPreferencesModal: Component = () => {
 
       <div class="flex-1 flex min-h-0 relative">
         {/* Sidebar (Desktop) */}
-        <div class={cn("hidden md:flex w-64 flex-col border-r bg-muted/10")}>
+        <div
+          class={cn(
+            "hidden min-h-0 w-64 flex-col border-r bg-muted/10 md:flex"
+          )}
+        >
           <ModelFilters
             activeFilters={promptFilters()}
             setActiveFilters={setPromptFilters}

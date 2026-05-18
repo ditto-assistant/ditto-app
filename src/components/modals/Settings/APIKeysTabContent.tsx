@@ -1,9 +1,7 @@
 import {
-  CheckCircle2,
   ExternalLink,
   KeyRound,
   Loader2,
-  Search,
   ShieldCheck,
   Trash2,
 } from "lucide-solid"
@@ -367,28 +365,6 @@ const APIKeysTabContent: Component = () => {
                           </Show>
                           Save
                         </Button>
-                      </div>
-                    </div>
-
-                    <div class="grid gap-3 sm:grid-cols-2">
-                      <div class="rounded-md border bg-background/60 p-3">
-                        <div class="flex items-center gap-2 text-sm font-medium">
-                          <CheckCircle2 class="h-4 w-4 text-muted-foreground" />
-                          Encrypted storage
-                        </div>
-                        <p class="mt-1 text-xs text-muted-foreground">
-                          The backend stores only an encrypted key and a
-                          redacted hint.
-                        </p>
-                      </div>
-                      <div class="rounded-md border bg-background/60 p-3">
-                        <div class="flex items-center gap-2 text-sm font-medium">
-                          <Search class="h-4 w-4 text-muted-foreground" />
-                          Tool routing
-                        </div>
-                        <p class="mt-1 text-xs text-muted-foreground">
-                          Search and reader providers can be enabled separately.
-                        </p>
                       </div>
                     </div>
                   </div>

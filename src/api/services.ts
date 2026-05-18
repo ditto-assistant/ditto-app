@@ -37,6 +37,14 @@ export type PromptModelsPageResponse = z.infer<
 
 export interface PromptModelsParams extends PageParams {
   includeLegacy?: boolean
+  search?: string
+  pricing?: string | null
+  zdrOnly?: boolean
+  minContextLength?: string | null
+  inputModality?: string | null
+  releaseSort?: string | null
+  vendor?: string | null
+  capability?: string | null
 }
 
 export async function getPromptModelCatalog(): Promise<Result<LLMModel[]>> {
@@ -73,7 +81,26 @@ export async function getPromptModels(
     page: String(page),
     pageSize: String(pageSize),
     includeLegacy: params.includeLegacy ? "true" : "false",
+    sort: params.releaseSort || "release_desc",
   })
+  const search = params.search?.trim()
+  if (search) query.set("q", search)
+  if (params.pricing === "free" || params.pricing === "paid") {
+    query.set("pricing", params.pricing)
+  }
+  if (params.zdrOnly) query.set("zdr", "true")
+  if (params.minContextLength) {
+    query.set("minContextLength", params.minContextLength)
+  }
+  if (params.inputModality) {
+    query.set("inputModality", params.inputModality)
+  }
+  if (params.vendor) {
+    query.set("provider", params.vendor)
+  }
+  if (params.capability) {
+    query.set("capability", params.capability)
+  }
 
   const result = await fetchDittoAPI(
     `/api/v5/models/prompt-catalog?${query.toString()}`,

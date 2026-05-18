@@ -12,6 +12,8 @@ export interface OpenRouterModelQueryFilters {
   minContextLength?: string | null
   inputModality?: string | null
   releaseSort?: string | null
+  vendor?: string | null
+  capability?: string | null
 }
 
 export function useOpenRouterModelsInfinite(
@@ -36,6 +38,8 @@ export function useOpenRouterModelsInfinite(
         filters().minContextLength ?? "",
         filters().inputModality ?? "",
         filters().releaseSort ?? "release_desc",
+        filters().vendor ?? "",
+        filters().capability ?? "",
       ],
       queryFn: async ({ pageParam = 1 }) => {
         const activeFilters = filters()
@@ -60,6 +64,12 @@ export function useOpenRouterModelsInfinite(
         if (activeFilters.inputModality) {
           query.set("inputModality", activeFilters.inputModality)
         }
+        if (activeFilters.vendor) {
+          query.set("provider", activeFilters.vendor)
+        }
+        if (activeFilters.capability) {
+          query.set("capability", activeFilters.capability)
+        }
         return fetchDittoAPIOrThrow(
           `/api/v5/models/openrouter?${query.toString()}`,
           OpenRouterModelsResponseSchema
@@ -67,6 +77,7 @@ export function useOpenRouterModelsInfinite(
       },
       initialPageParam: 1,
       getNextPageParam: (lastPage) => lastPage.nextPage || undefined,
+      placeholderData: (previousData) => previousData,
       enabled: !!userId,
       staleTime: 5 * 60 * 1000,
       retry: 2,

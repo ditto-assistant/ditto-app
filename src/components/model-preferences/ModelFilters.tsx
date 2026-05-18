@@ -227,7 +227,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
         </div>
       }
     >
-      <div class="flex flex-col gap-6 py-4 pr-2 h-full">
+      <div class="flex h-full min-h-0 flex-col gap-6 overflow-y-auto overscroll-contain py-4 pr-2 pb-8">
         <div class="space-y-2 px-4">
           <h3 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             Pricing

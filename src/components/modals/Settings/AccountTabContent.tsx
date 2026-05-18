@@ -184,12 +184,11 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
     }
     return authUser()?.displayName || "No name"
   }
-  const hasActiveBilling = () => {
+  const canManageSubscription = () => {
     const status = user()?.subscriptionStatus
     return (
       !!user()?.stripeCustomerID ||
-      (status && status !== "free" && status !== "canceled") ||
-      (user()?.balance ?? 0) > 0
+      (status && status !== "free" && status !== "canceled")
     )
   }
   const checkoutTier = createMemo(() => {
@@ -361,7 +360,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
             </div>
 
             <Show
-              when={hasActiveBilling()}
+              when={canManageSubscription()}
               fallback={
                 <Button
                   class="w-full"

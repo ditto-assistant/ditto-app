@@ -70,39 +70,15 @@ interface AllServicesData {
   setPromptFilters: (filters: FilterValues) => void
 }
 
-/**
- * Sorts newest OpenRouter releases first, then falls back to family version.
- */
-function compareModelsByDefaultOrder<
-  T extends {
-    modelFamilyDisplayName?: string
-    provider: string
-    releaseTimestamp?: number
-  },
->(a: T, b: T): number {
-  const releaseA = a.releaseTimestamp ?? 0
-  const releaseB = b.releaseTimestamp ?? 0
-  if (releaseA !== releaseB) {
-    return releaseB - releaseA
-  }
-
-  const familyA = a.modelFamilyDisplayName || a.provider
-  const familyB = b.modelFamilyDisplayName || b.provider
-
-  const versionA = extractVersionNumber(familyA)
-  const versionB = extractVersionNumber(familyB)
-
-  if (versionA === versionB) {
-    return familyA.localeCompare(familyB)
-  }
-
-  return versionB - versionA
-}
-
-function extractVersionNumber(modelName: string): number {
-  const matches = modelName.match(/\d+(\.\d+)?/)
-  return matches ? parseFloat(matches[0]) : 0
-}
+const INPUT_MODALITY_ORDER = ["text", "image", "video", "audio", "file"]
+const CAPABILITY_ORDER = [
+  "free",
+  "recommended",
+  "image",
+  "audio",
+  "reasoning",
+  "zero_data_retention",
+]
 
 /**
  * Hook that fetches loaded model pages and provides pre-processed data with
@@ -124,7 +100,11 @@ export function useAllServices(): AllServicesData {
     modelFamily: null,
     capability: null,
   })
-  const modelsQuery = usePromptModelsInfinite(50, legacyModelsVisible)
+  const modelsQuery = usePromptModelsInfinite(
+    50,
+    legacyModelsVisible,
+    promptFilters
+  )
   const openRouterModelsQuery = useOpenRouterModelsInfinite(
     50,
     legacyModelsVisible,
@@ -133,11 +113,15 @@ export function useAllServices(): AllServicesData {
   // Only true while genuinely fetching — `!data` would stay true after a
   // failed fetch and trap the UI in a perpetual spinner.
   const isLoadingPromptModels = createMemo(
-    () => modelsQuery.isLoading || openRouterModelsQuery.isLoading
+    () =>
+      (modelsQuery.isLoading && !modelsQuery.data) ||
+      (openRouterModelsQuery.isLoading && !openRouterModelsQuery.data)
   )
 
   const isErrorPromptModels = createMemo(
-    () => modelsQuery.isError && !modelsQuery.data
+    () =>
+      (modelsQuery.isError && !modelsQuery.data) ||
+      (openRouterModelsQuery.isError && !openRouterModelsQuery.data)
   )
 
   const refetchPromptModels = () => {
@@ -177,16 +161,14 @@ export function useAllServices(): AllServicesData {
 
   // Flatten all families into a flat model list
   const allPromptModels = createMemo(() => {
-    const catalogModels =
-      modelsQuery.isLoading || !modelsQuery.data
-        ? []
-        : modelsQuery.data.pages.flatMap((page) => page.items ?? [])
-    const openRouterModels =
-      openRouterModelsQuery.isLoading || !openRouterModelsQuery.data
-        ? []
-        : openRouterModelsQuery.data.pages
-            .flatMap((page) => page.models)
-            .map(openRouterModelToLLMModel)
+    const catalogModels = !modelsQuery.data
+      ? []
+      : modelsQuery.data.pages.flatMap((page) => page.items ?? [])
+    const openRouterModels = !openRouterModelsQuery.data
+      ? []
+      : openRouterModelsQuery.data.pages
+          .flatMap((page) => page.models)
+          .map(openRouterModelToLLMModel)
     return mergePromptModels(catalogModels, openRouterModels)
   })
 
@@ -207,12 +189,11 @@ export function useAllServices(): AllServicesData {
 
   const filterOptions = createMemo<ModelFilterOptions>(() => {
     const models = allPromptModels()
-    const openRouterOptions =
-      openRouterModelsQuery.isLoading || !openRouterModelsQuery.data
-        ? undefined
-        : mergeOpenRouterFilterOptions(
-            openRouterModelsQuery.data.pages.map((page) => page.filterOptions)
-          )
+    const openRouterOptions = !openRouterModelsQuery.data
+      ? undefined
+      : mergeOpenRouterFilterOptions(
+          openRouterModelsQuery.data.pages.map((page) => page.filterOptions)
+        )
     return {
       providers: mergeFilterOptions(
         optionsFromModels(models, (model) => ({
@@ -223,135 +204,20 @@ export function useAllServices(): AllServicesData {
       ),
       capabilities: mergeFilterOptions(
         capabilityOptionsFromModels(models),
-        openRouterOptions?.flags ?? []
+        openRouterOptions?.flags ?? [],
+        CAPABILITY_ORDER
       ),
       inputModalities: mergeFilterOptions(
         inputModalityOptionsFromModels(models),
-        openRouterOptions?.inputModalities ?? []
+        openRouterOptions?.inputModalities ?? [],
+        INPUT_MODALITY_ORDER
       ),
     }
   })
 
-  // Filter prompt models based on active filters
+  // Active filters are applied by the v5 catalog endpoints before pagination.
   const filteredPromptModels = createMemo(() => {
-    const models = allPromptModels()
-    const filters = promptFilters()
-    if (models.length === 0) return []
-
-    let filtered = [...models]
-
-    if (filters.search.trim()) {
-      const needle = filters.search.trim().toLowerCase()
-      filtered = filtered.filter((model) =>
-        [
-          model.name,
-          model.openrouterName || "",
-          model.displayName,
-          model.description,
-          model.provider,
-          model.modelFamilyDisplayName,
-          model.modelFlavor,
-        ]
-          .join(" ")
-          .toLowerCase()
-          .includes(needle)
-      )
-    }
-
-    if (filters.pricing === "free") {
-      filtered = filtered.filter((model) => {
-        return (
-          (model.costPerMillionInputTokens === 0 &&
-            model.costPerMillionOutputTokens === 0) ||
-          model.name.toLowerCase().includes("llama-4")
-        )
-      })
-    } else if (filters.pricing === "paid" || filters.pricing === "premium") {
-      filtered = filtered.filter((model) => {
-        return (
-          (model.costPerMillionInputTokens > 0 ||
-            model.costPerMillionOutputTokens > 0) &&
-          !model.name.toLowerCase().includes("llama-4")
-        )
-      })
-    }
-
-    if (filters.imageSupport) {
-      filtered = filtered.filter((model) => model.attachableImageCount > 0)
-    }
-
-    if (filters.audioSupport) {
-      filtered = filtered.filter(
-        (model) => (model.attachableAudioFiles ?? 0) > 0
-      )
-    }
-
-    if (filters.zdrOnly) {
-      filtered = filtered.filter(
-        (model) => model.zeroDataRetentionSupported === true
-      )
-    }
-
-    if (filters.inputModality) {
-      filtered = filtered.filter((model) =>
-        modelMatchesInputModality(model, filters.inputModality || "")
-      )
-    }
-
-    if (filters.minContextLength) {
-      const minimum = Number.parseInt(filters.minContextLength, 10)
-      if (Number.isFinite(minimum) && minimum > 0) {
-        filtered = filtered.filter(
-          (model) => (model.contextLength ?? 0) >= minimum
-        )
-      }
-    }
-
-    if (filters.capability) {
-      filtered = filtered.filter((model) =>
-        modelMatchesCapability(model, filters.capability || "")
-      )
-    }
-
-    if (filters.vendor) {
-      filtered = filtered.filter(
-        (model) => model.provider.toLowerCase() === filters.vendor
-      )
-    }
-
-    if (filters.modelFamily) {
-      filtered = filtered.filter(
-        (model) =>
-          (model.modelFamilyDisplayName || model.provider) ===
-          filters.modelFamily
-      )
-    }
-
-    if (filters.speed) {
-      const speedMap: Record<string, number[]> = {
-        slow: [1, 2],
-        medium: [3],
-        fast: [4],
-        insane: [5, 6, 7, 8, 9, 10],
-      }
-
-      filtered = filtered.filter((model) => {
-        if (!filters.speed) return true
-        return speedMap[filters.speed]?.includes(model.speedLevel) || false
-      })
-    }
-
-    filtered.sort((a, b) => {
-      const sort = filters.releaseSort
-      if (sort === "release_asc") {
-        const releaseA = a.releaseTimestamp ?? 0
-        const releaseB = b.releaseTimestamp ?? 0
-        if (releaseA !== releaseB) return releaseA - releaseB
-      }
-      return compareModelsByDefaultOrder(a, b)
-    })
-
-    return filtered
+    return allPromptModels()
   })
 
   return {
@@ -478,7 +344,8 @@ function inputModalityOptionsFromModels(
 
 function mergeFilterOptions(
   localOptions: ModelFilterOption[],
-  upstreamOptions: OpenRouterModelFilterOption[]
+  upstreamOptions: OpenRouterModelFilterOption[],
+  order: readonly string[] = []
 ): ModelFilterOption[] {
   const merged = new Map<string, ModelFilterOption>()
   for (const option of upstreamOptions) {
@@ -493,7 +360,7 @@ function mergeFilterOptions(
     }
     merged.set(option.id, { ...option })
   }
-  return sortFilterOptions([...merged.values()])
+  return sortFilterOptions([...merged.values()], order)
 }
 
 function mergeOpenRouterFilterOptions(
@@ -508,64 +375,48 @@ function mergeOpenRouterFilterOptions(
       pages.flatMap((page) => page.providers)
     ),
     inputModalities: mergeUpstreamOnlyFilterOptions(
-      pages.flatMap((page) => page.inputModalities)
+      pages.flatMap((page) => page.inputModalities),
+      INPUT_MODALITY_ORDER
     ),
-    flags: mergeUpstreamOnlyFilterOptions(pages.flatMap((page) => page.flags)),
+    flags: mergeUpstreamOnlyFilterOptions(
+      pages.flatMap((page) => page.flags),
+      CAPABILITY_ORDER
+    ),
   }
 }
 
 function mergeUpstreamOnlyFilterOptions(
-  options: OpenRouterModelFilterOption[]
+  options: OpenRouterModelFilterOption[],
+  order: readonly string[] = []
 ): OpenRouterModelFilterOption[] {
   const merged = new Map<string, OpenRouterModelFilterOption>()
   for (const option of options) {
     const existing = merged.get(option.id)
     if (existing) {
-      existing.count += option.count
+      existing.count = Math.max(existing.count, option.count)
       continue
     }
     merged.set(option.id, { ...option })
   }
-  return sortFilterOptions([...merged.values()])
+  return sortFilterOptions([...merged.values()], order)
 }
 
-function sortFilterOptions(options: ModelFilterOption[]) {
+function sortFilterOptions(
+  options: ModelFilterOption[],
+  order: readonly string[] = []
+) {
   return options.sort((a, b) => {
-    if (a.count !== b.count) return b.count - a.count
-    return a.label.localeCompare(b.label)
+    const indexA = order.indexOf(a.id)
+    const indexB = order.indexOf(b.id)
+    if (indexA !== indexB) {
+      if (indexA === -1) return 1
+      if (indexB === -1) return -1
+      return indexA - indexB
+    }
+    const labelOrder = a.label.localeCompare(b.label)
+    if (labelOrder !== 0) return labelOrder
+    return a.id.localeCompare(b.id)
   })
-}
-
-function modelMatchesCapability(model: LLMModel, capability: string) {
-  switch (capability) {
-    case "free":
-      return isFreeModel(model)
-    case "recommended":
-      return model.recommended === true
-    case "image":
-      return model.attachableImageCount > 0
-    case "audio":
-      return (model.attachableAudioFiles ?? 0) > 0
-    case "reasoning":
-      return (model.maxReasoningLevel ?? 0) > 0
-    case "zero_data_retention":
-      return model.zeroDataRetentionSupported === true
-    default:
-      return true
-  }
-}
-
-function modelMatchesInputModality(model: LLMModel, modality: string) {
-  switch (modality) {
-    case "image":
-      return model.attachableImageCount > 0
-    case "audio":
-      return (model.attachableAudioFiles ?? 0) > 0
-    case "text":
-      return true
-    default:
-      return true
-  }
 }
 
 function isFreeModel(model: LLMModel) {
