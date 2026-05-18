@@ -59,14 +59,32 @@ maestro test .maestro/flows/ --include-tags scroll
 APP_URL="https://staging.heyditto.com" maestro test .maestro/flows/smoke-test.yaml
 ```
 
+### Native iOS / Android keyboard test
+
+Build and install the Capacitor app, then run the native keyboard focus flow on
+either iOS Simulator or Android Emulator:
+
+```bash
+bun run cap:run:ios:fresh
+maestro test .maestro/flows/native-keyboard-agent-thread.yaml
+
+bun run cap:run:android:fresh
+maestro test .maestro/flows/native-keyboard-agent-thread.yaml
+```
+
+This flow verifies the closest thing to a real mobile keyboard in automation:
+text input lands in the composer immediately after app open, then still lands
+after jumping from the welcome screen into the main agent thread.
+
 ## Test Flows
 
-| Flow                     | Description                                       | Tags             |
-| ------------------------ | ------------------------------------------------- | ---------------- |
-| `smoke-test.yaml`        | Quick sanity check that app loads                 | smoke            |
-| `chatfeed-scroll.yaml`   | Tests ChatFeed scrolling behavior                 | scroll, smoke    |
-| `keyboard-scroll.yaml`   | Tests scrolling with keyboard open/closed         | keyboard, scroll |
-| `personality-modal.yaml` | Tests Personality modal and "Explore More" button | ui, modal        |
+| Flow                                | Description                                                              | Tags                           |
+| ----------------------------------- | ------------------------------------------------------------------------ | ------------------------------ |
+| `smoke-test.yaml`                   | Quick sanity check that app loads                                        | smoke                          |
+| `chatfeed-scroll.yaml`              | Tests ChatFeed scrolling behavior                                        | scroll, smoke                  |
+| `keyboard-scroll.yaml`              | Tests scrolling with keyboard open/closed                                | keyboard, scroll               |
+| `native-keyboard-agent-thread.yaml` | Tests native iOS/Android launch autofocus and agent-thread focus handoff | keyboard, native, ios, android |
+| `personality-modal.yaml`            | Tests Personality modal and "Explore More" button                        | ui, modal                      |
 
 ## Debugging
 
