@@ -288,4 +288,61 @@ describe("MessagePartsRenderer attachments", () => {
       screen.getByLabelText("Open Markdown file: notes.md")
     ).toBeInTheDocument()
   })
+
+  it("reserves a fixed frame for single image attachments", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "image",
+        content: "/assets/simulator/slow-portrait.svg",
+        alt: "Portrait attachment",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="single-image" />
+    ))
+
+    const image = screen.getByAltText("Portrait attachment")
+    const frame = image.closest("[data-chat-image-frame]")
+
+    expect(frame).toBeInTheDocument()
+    expect(frame).toHaveClass("w-72", "sm:w-[28rem]")
+    expect(frame?.getAttribute("style")).toContain("aspect-ratio: 4 / 3")
+    expect(image).toHaveClass("h-full", "w-full", "object-contain")
+  })
+
+  it("reserves one fixed frame for mixed-dimension image galleries", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "image",
+        content: "/assets/simulator/slow-wide.svg",
+        alt: "Wide attachment",
+      },
+      {
+        type: "image",
+        content: "/assets/simulator/slow-portrait.svg",
+        alt: "Portrait attachment",
+      },
+      {
+        type: "image",
+        content: "/assets/simulator/slow-square.svg",
+        alt: "Square attachment",
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="gallery-image" />
+    ))
+
+    expect(
+      screen.getByRole("region", { name: "Image carousel with 3 images" })
+    ).toBeInTheDocument()
+    const frames = container.querySelectorAll("[data-chat-image-frame]")
+    expect(frames).toHaveLength(1)
+    expect(frames[0]).toHaveClass("rounded-md", "border")
+    expect(frames[0]?.getAttribute("style")).toContain("aspect-ratio: 4 / 3")
+    for (const image of screen.getAllByRole("img")) {
+      expect(image).toHaveClass("h-full", "w-full", "object-contain")
+    }
+  })
 })

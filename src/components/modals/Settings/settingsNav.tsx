@@ -17,6 +17,7 @@ import { isDevAPIBaseSelectionEnabled } from "@/lib/apiBase"
 export interface SettingsNavItem {
   id: SettingsSurfaceTab
   label: string
+  pageTitle?: string
   icon: JSX.Element
   customClass?: "danger"
 }
@@ -25,6 +26,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "general",
     label: "Account",
+    pageTitle: "Account controls",
     icon: <Crown size={16} />,
   },
   {
@@ -78,3 +80,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     customClass: "danger",
   },
 ]
+
+export const settingsNavTitleForTab = (tab: SettingsSurfaceTab): string => {
+  const item = settingsNavItems().find((navItem) => navItem.id === tab)
+  return item?.pageTitle ?? item?.label ?? "Account controls"
+}

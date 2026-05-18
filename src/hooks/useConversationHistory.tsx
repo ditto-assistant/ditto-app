@@ -159,6 +159,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const { activeThreadId, touchSession } = useThreads()
   const getConversationSessionId = (sessionId?: string | null) =>
     sessionId ?? "main"
+  const currentConversationSessionId = () => activeThreadId() ?? "main"
 
   // Streaming assistant store - tracks only the streaming output,
   // the user message is already in the query cache
@@ -215,7 +216,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const query = useInfiniteQuery<ConversationResponse>(() => ({
     queryKey: conversationKeys.list(
       user()?.uid ?? "",
-      activeThreadId() ?? "main"
+      currentConversationSessionId()
     ),
     queryFn: async ({ pageParam }) => {
       const uid = user()?.uid
@@ -262,19 +263,54 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   )
 
-  // Access query.data inside createMemo, only including visible pages
-  // Guard with isLoading to prevent Suspense blocking
-  const messages = createMemo(() => {
-    const pages = query.isLoading ? [] : (query.data?.pages ?? [])
+  // Access query.data inside createMemo, only including visible pages.
+  const rawMessages = createMemo(() => {
+    const pages = query.data?.pages ?? []
     const visiblePages = pages.slice(0, visiblePageCount())
-    const items = visiblePages.flatMap((page) => page.items)
+    return visiblePages.flatMap((page) => page.items)
+  })
+
+  const [stableMessagesSessionId, setStableMessagesSessionId] = createSignal(
+    currentConversationSessionId()
+  )
+  const [stableMessages, setStableMessages] = createSignal<Memory[]>([])
+
+  createEffect(
+    on(currentConversationSessionId, (sessionId) => {
+      setStableMessagesSessionId(sessionId)
+      setStableMessages([])
+    })
+  )
+
+  createEffect(() => {
+    if (query.isLoading) return
+    if (
+      !query.data &&
+      stableMessagesSessionId() === currentConversationSessionId() &&
+      stableMessages().length > 0
+    ) {
+      return
+    }
+    setStableMessagesSessionId(currentConversationSessionId())
+    setStableMessages(rawMessages())
+  })
+
+  const messages = createMemo(() => {
+    const currentSessionId = currentConversationSessionId()
+    const items =
+      query.isLoading &&
+      stableMessagesSessionId() === currentSessionId &&
+      stableMessages().length > 0
+        ? stableMessages()
+        : query.isLoading
+          ? []
+          : rawMessages()
     const pendingId = streamingStore.pendingMessageId
     if (!pendingId) return items
 
     const pendingSessionId = getConversationSessionId(
       streamingStore.pendingSessionId
     )
-    const currentSessionId = activeThreadId() ?? "main"
     if (pendingSessionId !== currentSessionId) return items
     if (items.some((item) => item.id === pendingId)) return items
 

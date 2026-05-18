@@ -2,6 +2,10 @@ import { ChevronLeft, ChevronRight } from "lucide-solid"
 import { Component, createSignal, For, onCleanup, onMount } from "solid-js"
 import { ContentV2 } from "@/api/getMemories"
 import { cn } from "@/lib/utils"
+import {
+  CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
+  CHAT_IMAGE_OBJECT_CLASS,
+} from "./chatImageLayout"
 
 interface ImageCarouselProps {
   images: ContentV2[]
@@ -63,7 +67,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
 
   return (
     <div
-      class="relative group overflow-hidden max-w-full"
+      class="relative group w-72 max-w-full overflow-hidden sm:w-[28rem]"
       onKeyDown={handleKeyDown}
       tabIndex={0}
       role="region"
@@ -72,12 +76,14 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
       {/* Carousel Container */}
       <div
         ref={containerRef}
+        data-chat-image-frame
         class={cn(
           "flex overflow-x-auto snap-x snap-mandatory scroll-smooth",
           "scrollbar-none", // Hide scrollbar
-          "rounded-md"
+          "rounded-md border border-border bg-muted/30"
         )}
         style={{
+          ...CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
           /* Hide scrollbar for all browsers */
           "scrollbar-width": "none" /* Firefox */,
           "-ms-overflow-style": "none" /* IE/Edge */,
@@ -86,8 +92,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
         <For each={props.images}>
           {(image, index) => (
             <div
-              class="flex-shrink-0 w-full snap-center flex items-center justify-center p-1"
-              style={{ "aspect-ratio": "4 / 3" }}
+              class="flex h-full w-full flex-shrink-0 snap-center items-center justify-center p-1"
               aria-label={`Image ${index() + 1} of ${props.images.length}`}
             >
               <img
@@ -95,12 +100,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
                 alt={image.alt || `${props.keyPrefix} image ${index() + 1}`}
                 loading="lazy"
                 draggable={false}
-                class={cn(
-                  "rounded-md border border-border",
-                  "max-h-full max-w-full w-auto h-auto",
-                  "object-contain cursor-pointer",
-                  "hover:opacity-90 transition-opacity"
-                )}
+                class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
                 onClick={(e) => {
                   e.stopPropagation()
                   props.onImageClick(image.content)

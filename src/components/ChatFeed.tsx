@@ -28,11 +28,13 @@ import {
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
+import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
   returnFromSettings,
   setMainSurface,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import {
   filesSurfaceWorkspaceId,
@@ -41,6 +43,7 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import SubjectSurface from "@/components/SubjectSurface"
 import { LazyShow } from "@/lib/LazyShow"
+import { isNativePlatform } from "@/lib/platform"
 import {
   generateStarterPrompts,
   type StarterPrompt,
@@ -236,6 +239,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
   })
   const hasContent = () => hasContentLatch() || hasContentRaw()
+  const showLoadingSkeleton = createMemo(
+    () =>
+      switchingThread() ||
+      ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent())
+  )
 
   // Main surfaces are first-class views, not side effects of the chat feed.
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
@@ -370,9 +378,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             }}
             role="log"
             aria-label="Chat messages"
+            scrollStabilityKey={activeThreadId() ?? "main"}
           >
             <Switch>
-              <Match when={isLoading()}>
+              <Match when={showLoadingSkeleton()}>
                 <ConversationSkeleton />
               </Match>
 
@@ -532,6 +541,9 @@ const FilesSurface: Component<{
 
 const SettingsSurface: Component = () => {
   const modal = useModal()
+  const showInlineSettingsHeader = () => !isNativePlatform()
+  const settingsSurfaceTitle = () =>
+    settingsNavTitleForTab(settingsSurfaceTab())
 
   const closeSettingsSurface = (entry: string) => {
     track("settings", {
@@ -565,29 +577,31 @@ const SettingsSurface: Component = () => {
       aria-label="Settings"
       data-main-surface="settings"
     >
-      <div class="main-surface-header">
-        <div class="flex items-center gap-3 min-w-0">
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-9 w-9 rounded-full md:hidden"
-            onClick={() => closeSettingsSurface("settings_header")}
-            aria-label="Back to previous screen"
-            title="Back to previous screen"
-          >
-            <ArrowLeft class="h-4 w-4 text-primary" />
-          </Button>
-          <Settings class="h-5 w-5 text-primary" />
-          <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Settings
-            </p>
-            <h1 class="truncate font-serif text-xl font-bold text-foreground">
-              Account controls
-            </h1>
+      <Show when={showInlineSettingsHeader()}>
+        <div class="main-surface-header">
+          <div class="flex items-center gap-3 min-w-0">
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-9 w-9 rounded-full md:hidden"
+              onClick={() => closeSettingsSurface("settings_header")}
+              aria-label="Back to previous screen"
+              title="Back to previous screen"
+            >
+              <ArrowLeft class="h-4 w-4 text-primary" />
+            </Button>
+            <Settings class="h-5 w-5 text-primary" />
+            <div class="min-w-0">
+              <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Settings
+              </p>
+              <h1 class="truncate font-serif text-xl font-bold text-foreground">
+                {settingsSurfaceTitle()}
+              </h1>
+            </div>
           </div>
         </div>
-      </div>
+      </Show>
       <div class="main-surface-body">
         <LazyShow
           load={() =>
