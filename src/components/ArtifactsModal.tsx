@@ -1926,6 +1926,42 @@ export const ArtifactsWorkspace: Component<{
       agentId: parsed.agentId,
     })
   }
+  const persistedImageURLForMarkdown = (href: string) => {
+    const parsed = parseDittoLink(href)
+    if (!parsed || parsed.kind !== "artifact") return undefined
+    const artifact =
+      presentedArtifactImages()[parsed.id] ||
+      linkedArtifactImages()[parsed.id] ||
+      loadedArtifacts().find((item) => item.id === parsed.id)
+    if (!artifact) return undefined
+    return artifact.previewURL || artifact.downloadURL || artifact.fileURL
+  }
+  const rewritePlanImageEmbeds = (plan: ArtifactEditPlan): ArtifactEditPlan => {
+    let changed = false
+    const rewriteMarkdown = (markdown: string) =>
+      markdown
+        .replace(/\r\n/g, "\n")
+        .split("\n")
+        .map((line) => {
+          const image = parseMarkdownImageLine(line)
+          if (!image) return line
+          const nextHref = persistedImageURLForMarkdown(image.href)
+          if (!nextHref || nextHref === image.href) return line
+          changed = true
+          return `![${image.alt}](${nextHref}${image.title ? ` "${image.title}"` : ""})`
+        })
+        .join("\n")
+
+    const operations = plan.operations.map((operation) => {
+      if (operation.type === "delete_block") return operation
+      const markdown = rewriteMarkdown(operation.markdown)
+      return markdown === operation.markdown
+        ? operation
+        : { ...operation, markdown }
+    })
+
+    return changed ? { ...plan, operations } : plan
+  }
   createEffect(
     on(
       () => draftContent(),
@@ -2910,7 +2946,7 @@ Rules:
 - Do not use position numbers such as "1" as block_id unless no id is available.
 - For replace_block, insert_before, insert_after, and delete_block, put the selected block id in block_id.
 - For replace_block, insert_before, insert_after, and append, put markdown in content.
-- When adding an image from a generated or saved artifact, use markdown image syntax with the artifact URI: ![short alt text](ditto://artifact/{agentId}/{artifactId}).
+- When adding an image from a generated or saved artifact, use markdown image syntax with a browser-loadable image URL from the tool result when available. If no previewURL, fileURL, or downloadURL is available, use the artifact URI: ![short alt text](ditto://artifact/{agentId}/{artifactId}).
 - Do not paste bare artifact links into the document.
 - Prefer the smallest set of operations that satisfies the user request.
 - Preserve markdown formatting unless the user asks to change it.
@@ -3100,21 +3136,28 @@ ${instruction}`
         )
         return
       }
+      const rewrittenPlan = rewritePlanImageEmbeds(plan)
       const nextContent = serializeArtifactMarkdown(
-        applyArtifactEditPlan(parseArtifactMarkdown(submittedContent), plan)
+        applyArtifactEditPlan(
+          parseArtifactMarkdown(submittedContent),
+          rewrittenPlan
+        )
       )
       setPendingArtifactAssistantEdit({
-        plan,
+        plan: rewrittenPlan,
         submittedContent,
         submittedArtifactId,
         submittedRevision,
         nextContent,
-        changes: describeArtifactAssistantChanges(submittedContent, plan),
+        changes: describeArtifactAssistantChanges(
+          submittedContent,
+          rewrittenPlan
+        ),
       })
       setArtifactAssistantOpen(true)
       appendArtifactAssistantMessage(
         "assistant",
-        plan.summary || "I prepared a structured edit for review."
+        rewrittenPlan.summary || "I prepared a structured edit for review."
       )
       toast.success("Ditto prepared an edit to review")
     } catch (error) {
