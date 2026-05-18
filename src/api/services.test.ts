@@ -350,7 +350,7 @@ describe("API functions", () => {
       expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
       const [url] = mockFetchDittoAPI.mock.calls[0]
       expect(url).toBe(
-        "/api/v5/models/prompt-catalog?page=1&pageSize=50&includeLegacy=false"
+        "/api/v5/models/prompt-catalog?page=1&pageSize=50&includeLegacy=false&sort=release_desc"
       )
     })
 
@@ -375,7 +375,7 @@ describe("API functions", () => {
       expect(result.ok?.pageSize).toBe(25)
       expect(result.ok?.nextPage).toBe(0)
       expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
-        "/api/v5/models/prompt-catalog?page=3&pageSize=25&includeLegacy=false"
+        "/api/v5/models/prompt-catalog?page=3&pageSize=25&includeLegacy=false&sort=release_desc"
       )
     })
 
@@ -387,7 +387,7 @@ describe("API functions", () => {
       await getPromptModels({ page: 1, pageSize: 50, includeLegacy: true })
 
       expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
-        "/api/v5/models/prompt-catalog?page=1&pageSize=50&includeLegacy=true"
+        "/api/v5/models/prompt-catalog?page=1&pageSize=50&includeLegacy=true&sort=release_desc"
       )
     })
 
@@ -400,7 +400,7 @@ describe("API functions", () => {
 
       const [url] = mockFetchDittoAPI.mock.calls[0]
       expect(url).toBe(
-        "/api/v5/models/prompt-catalog?page=1&pageSize=10&includeLegacy=false"
+        "/api/v5/models/prompt-catalog?page=1&pageSize=10&includeLegacy=false&sort=release_desc"
       )
     })
 
@@ -461,7 +461,7 @@ describe("API functions", () => {
       >[0])
 
       expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
-        "/api/v5/models/prompt-catalog?page=5&pageSize=10&includeLegacy=false"
+        "/api/v5/models/prompt-catalog?page=5&pageSize=10&includeLegacy=false&sort=release_desc"
       )
     })
 
@@ -473,7 +473,7 @@ describe("API functions", () => {
       await getPromptModels({ page: 999, pageSize: 100 })
 
       expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
-        "/api/v5/models/prompt-catalog?page=999&pageSize=100&includeLegacy=false"
+        "/api/v5/models/prompt-catalog?page=999&pageSize=100&includeLegacy=false&sort=release_desc"
       )
     })
 
@@ -488,7 +488,7 @@ describe("API functions", () => {
       expect(result.ok?.items).toEqual([model])
       expect(mockFetchDittoAPI).toHaveBeenCalledTimes(2)
       expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
-        "/api/v5/models/prompt-catalog?page=1&pageSize=50&includeLegacy=false"
+        "/api/v5/models/prompt-catalog?page=1&pageSize=50&includeLegacy=false&sort=release_desc"
       )
       expect(mockFetchDittoAPI.mock.calls[1][0]).toBe("/api/v4/models")
     })
