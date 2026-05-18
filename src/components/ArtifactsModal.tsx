@@ -1565,7 +1565,7 @@ const ArtifactChatToggle: Component<{
 }> = (props) => (
   <button
     type="button"
-    class="absolute left-3 top-[-1px] z-10 flex h-7 items-center gap-1.5 rounded-b-md border border-t-0 border-border bg-card/95 px-2.5 text-xs font-medium text-foreground shadow-paper backdrop-blur transition-colors hover:bg-accent"
+    class="absolute left-4 top-[-1px] z-10 flex h-7 items-center gap-1.5 rounded-b-md border border-t-0 border-border bg-background px-2.5 text-xs font-medium text-foreground shadow-paper transition-colors hover:bg-accent"
     onClick={(event) => {
       event.preventDefault()
       event.stopPropagation()
@@ -4530,16 +4530,16 @@ ${instruction}`
                       !readQuery.error
                     }
                   >
-                    <div class="shrink-0 border-t border-border/60 bg-background/95 px-4 pb-4 backdrop-blur">
-                      <div class="relative mx-auto flex w-full max-w-2xl flex-col gap-2 pt-7">
-                        <ArtifactChatToggle
-                          isBusy={artifactAssistantBusy()}
-                          isOpen={artifactAssistantOpen()}
-                          hasPendingEdit={!!pendingArtifactAssistantEdit()}
-                          onToggleOpen={() =>
-                            setArtifactAssistantOpen((isOpen) => !isOpen)
-                          }
-                        />
+                    <div class="relative shrink-0 border-t border-border/60 bg-background/95 px-4 pb-4 pt-9 backdrop-blur">
+                      <ArtifactChatToggle
+                        isBusy={artifactAssistantBusy()}
+                        isOpen={artifactAssistantOpen()}
+                        hasPendingEdit={!!pendingArtifactAssistantEdit()}
+                        onToggleOpen={() =>
+                          setArtifactAssistantOpen((isOpen) => !isOpen)
+                        }
+                      />
+                      <div class="mx-auto flex w-full max-w-2xl flex-col gap-2">
                         <Show when={artifactAssistantOpen()}>
                           <Show
                             when={
