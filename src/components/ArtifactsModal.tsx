@@ -152,6 +152,11 @@ type PendingArtifactAssistantEdit = {
   nextContent: string
   changes: string[]
 }
+type ArtifactAssistantMessage = {
+  id: string
+  role: "user" | "assistant"
+  content: string
+}
 type ArtifactTreeNode =
   | {
       type: "folder"
@@ -1303,10 +1308,10 @@ const ArtifactChatBox: Component<{
           rows={1}
           placeholder={
             props.isBusy
-              ? "Ditto is editing this file..."
-              : "Ask Ditto to edit this file"
+              ? "Ditto is thinking..."
+              : "Message Ditto about this file"
           }
-          aria-label="Ask Ditto to edit this file"
+          aria-label="Message Ditto about this file"
           class="max-h-28 min-h-10 resize-none border-0 bg-transparent px-2 py-2 text-sm shadow-none focus-visible:ring-0"
         />
         <Tooltip>
@@ -1316,7 +1321,7 @@ const ArtifactChatBox: Component<{
               size="icon"
               class="h-10 w-10 shrink-0"
               disabled={!canSubmit()}
-              aria-label="Send file edit request"
+              aria-label="Send file chat message"
             >
               <Show
                 when={props.isBusy}
@@ -1326,76 +1331,106 @@ const ArtifactChatBox: Component<{
               </Show>
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="top">Send edit request</TooltipContent>
+          <TooltipContent side="top">Send message</TooltipContent>
         </Tooltip>
       </div>
     </form>
   )
 }
 
-const ArtifactEditReviewPanel: Component<{
-  pending: PendingArtifactAssistantEdit
+const ArtifactAssistantPanel: Component<{
+  messages: ArtifactAssistantMessage[]
+  pending: PendingArtifactAssistantEdit | null
   isApplying: boolean
   onApply: () => Promise<void>
   onDiscard: () => void
 }> = (props) => (
   <div class="pointer-events-none absolute inset-x-0 bottom-20 z-20 px-4 sm:bottom-24">
-    <div class="pointer-events-auto mx-auto w-full max-w-2xl rounded-lg border border-border bg-card/95 p-3 shadow-paper backdrop-blur">
-      <div class="mb-2 flex items-start justify-between gap-3">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2 text-sm font-medium text-foreground">
-            <Sparkles class="h-4 w-4 text-primary" />
-            <span>{props.pending.plan.summary || "Review Ditto's edit"}</span>
-          </div>
-          <p class="mt-1 text-xs text-muted-foreground">
-            Ditto prepared {props.pending.plan.operations.length} structured
-            change{props.pending.plan.operations.length === 1 ? "" : "s"}.
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          class="h-8 w-8 shrink-0"
-          disabled={props.isApplying}
-          onClick={props.onDiscard}
-          aria-label="Discard Ditto edit"
-        >
-          <X class="h-4 w-4" />
-        </Button>
-      </div>
-      <div class="max-h-32 space-y-1 overflow-auto rounded-md border border-border/70 bg-background/70 p-2">
-        <For each={props.pending.changes}>
-          {(change) => (
-            <div class="flex gap-2 text-xs text-foreground">
-              <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-              <span class="min-w-0 break-words">{change}</span>
+    <div class="pointer-events-auto mx-auto max-h-[44vh] w-full max-w-2xl overflow-auto rounded-lg border border-border bg-card/95 p-3 shadow-paper backdrop-blur">
+      <div class="space-y-2">
+        <For each={props.messages}>
+          {(message) => (
+            <div
+              class={cn(
+                "flex",
+                message.role === "user" ? "justify-end" : "justify-start"
+              )}
+            >
+              <div
+                class={cn(
+                  "max-w-[85%] whitespace-pre-wrap rounded-md px-3 py-2 text-sm leading-5",
+                  message.role === "user"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-background text-foreground"
+                )}
+              >
+                {message.content}
+              </div>
             </div>
           )}
         </For>
       </div>
-      <div class="mt-3 flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={props.isApplying}
-          onClick={props.onDiscard}
-        >
-          Discard
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          disabled={props.isApplying}
-          onClick={() => void props.onApply()}
-        >
-          <Show when={props.isApplying}>
-            <Loader2 class="mr-2 h-3.5 w-3.5 animate-spin" />
-          </Show>
-          Apply
-        </Button>
-      </div>
+      <Show when={props.pending}>
+        {(pending) => (
+          <div class="mt-3 rounded-md border border-border/70 bg-background/70 p-3">
+            <div class="mb-2 flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+                  <Sparkles class="h-4 w-4 text-primary" />
+                  <span>{pending().plan.summary || "Review Ditto's edit"}</span>
+                </div>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  Ditto prepared {pending().plan.operations.length} structured
+                  change{pending().plan.operations.length === 1 ? "" : "s"}.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="h-8 w-8 shrink-0"
+                disabled={props.isApplying}
+                onClick={props.onDiscard}
+                aria-label="Discard Ditto edit"
+              >
+                <X class="h-4 w-4" />
+              </Button>
+            </div>
+            <div class="max-h-32 space-y-1 overflow-auto rounded-md border border-border/70 bg-card/70 p-2">
+              <For each={pending().changes}>
+                {(change) => (
+                  <div class="flex gap-2 text-xs text-foreground">
+                    <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                    <span class="min-w-0 break-words">{change}</span>
+                  </div>
+                )}
+              </For>
+            </div>
+            <div class="mt-3 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={props.isApplying}
+                onClick={props.onDiscard}
+              >
+                Discard
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={props.isApplying}
+                onClick={() => void props.onApply()}
+              >
+                <Show when={props.isApplying}>
+                  <Loader2 class="mr-2 h-3.5 w-3.5 animate-spin" />
+                </Show>
+                Apply
+              </Button>
+            </div>
+          </div>
+        )}
+      </Show>
     </div>
   </div>
 )
@@ -1512,6 +1547,8 @@ export const ArtifactsWorkspace: Component<{
     string | null
   >(null)
   const [artifactAssistantBusy, setArtifactAssistantBusy] = createSignal(false)
+  const [artifactAssistantMessages, setArtifactAssistantMessages] =
+    createSignal<ArtifactAssistantMessage[]>([])
   const [pendingArtifactAssistantEdit, setPendingArtifactAssistantEdit] =
     createSignal<PendingArtifactAssistantEdit | null>(null)
   const [artifactAssistantApplying, setArtifactAssistantApplying] =
@@ -1599,7 +1636,10 @@ export const ArtifactsWorkspace: Component<{
   createEffect(
     on(
       () => selectedArtifact()?.id ?? "",
-      () => setPendingArtifactAssistantEdit(null),
+      () => {
+        setPendingArtifactAssistantEdit(null)
+        setArtifactAssistantMessages([])
+      },
       { defer: true }
     )
   )
@@ -2541,12 +2581,17 @@ export const ArtifactsWorkspace: Component<{
     artifact: AgentArtifact,
     revision: number,
     content: string,
-    instruction: string
+    instruction: string,
+    conversation: ArtifactAssistantMessage[]
   ) => {
     const document = parseArtifactMarkdown(content)
     return `${artifactEditPromptMarker}
 
-You are editing a markdown artifact in Ditto. If the artifacts tool is available, call it with operation="edit_plan" and include artifact_id, base_revision, operations, and summary. Each operation must use backend field names: type, block_id, and content. If tools are unavailable, return only a JSON artifact.edit_plan and do not include prose outside JSON.
+You are in a compact chat attached to a markdown artifact in Ditto. You can talk with the user about the document before proposing changes.
+
+If the user is asking a question, brainstorming, asking what you would change, or clarifying intent, answer conversationally in chat and do not call tools.
+
+When the user asks you to actually change the file or approves a direction, propose the edit by calling the artifacts tool with operation="edit_plan" and include artifact_id, base_revision, operations, and summary. Each operation must use backend field names: type, block_id, and content. If tools are unavailable and you are proposing an edit, return only a JSON artifact.edit_plan and do not include prose outside JSON.
 
 Rules:
 - Use the exact block IDs from the structured document.
@@ -2572,6 +2617,16 @@ ${JSON.stringify(
 
 Structured document:
 ${JSON.stringify(artifactDocumentForPrompt(document), null, 2)}
+
+Conversation so far:
+${JSON.stringify(
+  conversation.map((message) => ({
+    role: message.role,
+    content: message.content,
+  })),
+  null,
+  2
+)}
 
 User request:
 ${instruction}`
@@ -2628,6 +2683,7 @@ ${instruction}`
         pending.nextContent
       )
       setPendingArtifactAssistantEdit(null)
+      appendArtifactAssistantMessage("assistant", "Applied those changes.")
     } finally {
       setArtifactAssistantApplying(false)
     }
@@ -2635,7 +2691,22 @@ ${instruction}`
 
   const discardPendingArtifactAssistantEdit = () => {
     setPendingArtifactAssistantEdit(null)
+    appendArtifactAssistantMessage("assistant", "Discarded that draft.")
     track("artifacts", { action: "assistant_edit_discard" })
+  }
+
+  const appendArtifactAssistantMessage = (
+    role: ArtifactAssistantMessage["role"],
+    content: string
+  ) => {
+    setArtifactAssistantMessages((messages) => [
+      ...messages,
+      {
+        id: `${Date.now()}-${messages.length}`,
+        role,
+        content,
+      },
+    ])
   }
 
   const submitArtifactAssistantInstruction = async (instruction: string) => {
@@ -2645,6 +2716,8 @@ ${instruction}`
     if (!canReadArtifactContent(artifact) || !artifact.editable) return
 
     setPendingArtifactAssistantEdit(null)
+    const conversation = artifactAssistantMessages()
+    appendArtifactAssistantMessage("user", instruction)
     const submittedContent = draftContent()
     const submittedArtifactId = artifact.id
     const submittedRevision = read.revision
@@ -2662,7 +2735,8 @@ ${instruction}`
               artifact,
               submittedRevision,
               submittedContent,
-              instruction
+              instruction,
+              conversation
             ),
           },
         ],
@@ -2676,7 +2750,11 @@ ${instruction}`
         responseChunks.join(""),
       ])
       if (!plan) {
-        toast.error("Ditto did not return a structured file edit.")
+        const reply = (responseText || responseChunks.join("")).trim()
+        appendArtifactAssistantMessage(
+          "assistant",
+          reply || "I can help with that. Tell me what direction you want."
+        )
         return
       }
       const nextContent = serializeArtifactMarkdown(
@@ -2690,6 +2768,10 @@ ${instruction}`
         nextContent,
         changes: describeArtifactAssistantChanges(submittedContent, plan),
       })
+      appendArtifactAssistantMessage(
+        "assistant",
+        plan.summary || "I prepared a structured edit for review."
+      )
       toast.success("Ditto prepared an edit to review")
     } catch (error) {
       console.error("Failed to apply artifact assistant edit:", error)
@@ -4034,22 +4116,25 @@ ${instruction}`
                       !readQuery.error
                     }
                   >
-                    <Show when={pendingArtifactAssistantEdit()}>
-                      {(pending) => (
-                        <ArtifactEditReviewPanel
-                          pending={pending()}
-                          isApplying={artifactAssistantApplying()}
-                          onApply={applyPendingArtifactAssistantEdit}
-                          onDiscard={discardPendingArtifactAssistantEdit}
-                        />
-                      )}
+                    <Show
+                      when={
+                        artifactAssistantMessages().length > 0 ||
+                        pendingArtifactAssistantEdit()
+                      }
+                    >
+                      <ArtifactAssistantPanel
+                        messages={artifactAssistantMessages()}
+                        pending={pendingArtifactAssistantEdit()}
+                        isApplying={artifactAssistantApplying()}
+                        onApply={applyPendingArtifactAssistantEdit}
+                        onDiscard={discardPendingArtifactAssistantEdit}
+                      />
                     </Show>
                     <ArtifactChatBox
                       disabled={
                         readQuery.isLoading ||
                         readQuery.isFetching ||
                         isSaving() ||
-                        !!pendingArtifactAssistantEdit() ||
                         artifactAssistantApplying()
                       }
                       isBusy={artifactAssistantBusy()}
