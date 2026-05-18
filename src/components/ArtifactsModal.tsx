@@ -1434,7 +1434,7 @@ const MarkdownWysiwygEditor: Component<{
 
   return (
     <div
-      class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-28 pt-4 sm:px-8 sm:pb-32 sm:pt-6"
+      class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-44 pt-4 sm:px-8 sm:pb-48 sm:pt-6"
       style={{
         "touch-action": "pan-y",
         "-webkit-overflow-scrolling": "touch",
@@ -5223,7 +5223,9 @@ const ArtifactBody: Component<{
             <div
               class={cn(
                 "h-full min-h-0 overflow-auto overscroll-contain bg-background",
-                props.readerMode ? "p-3" : "px-5 py-4 sm:px-8 sm:py-6"
+                props.readerMode
+                  ? "p-3"
+                  : "px-5 pb-44 pt-4 sm:px-8 sm:pb-48 sm:pt-6"
               )}
               style={{
                 "touch-action": "pan-y",
