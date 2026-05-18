@@ -651,6 +651,11 @@ const artifactImageLinksFromMarkdown = (markdown: string) => {
   return Array.from(links.values())
 }
 
+const uniqueStrings = (values: Array<string | undefined | null>) =>
+  Array.from(
+    new Set(values.map((value) => value?.trim()).filter(Boolean) as string[])
+  )
+
 const splitMarkdownTableRow = (line: string) => {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "")
   const cells: string[] = []
@@ -1797,8 +1802,43 @@ export const ArtifactsWorkspace: Component<{
       presentedArtifactImages()[parsed.id] ||
       linkedArtifactImages()[parsed.id] ||
       loadedArtifacts().find((item) => item.id === parsed.id)
-    if (!artifact || !isImageArtifact(artifact)) return undefined
-    return getArtifactPreviewURL(artifact) || getArtifactOpenURL(artifact)
+    if (!artifact) return undefined
+    const url = getArtifactPreviewURL(artifact) || getArtifactOpenURL(artifact)
+    if (!url) return undefined
+    return isImageArtifact(artifact) || href.startsWith("ditto://artifact/")
+      ? url
+      : undefined
+  }
+  const fetchLinkedArtifactImage = async (link: {
+    id: string
+    agentId?: string
+  }) => {
+    const candidates = uniqueStrings([
+      link.agentId,
+      selectedArtifact()?.agentId,
+      agentId(),
+      "main",
+    ])
+
+    let lastError: unknown
+    for (const candidateAgentId of candidates) {
+      try {
+        const result = await readAgentArtifact(candidateAgentId, link.id)
+        const url =
+          getArtifactPreviewURL(result.artifact) ||
+          getArtifactOpenURL(result.artifact)
+        if (!url) continue
+        setLinkedArtifactImages((current) => ({
+          ...current,
+          [result.artifact.id]: result.artifact,
+        }))
+        setEditorRestoreToken((token) => token + 1)
+        return
+      } catch (error) {
+        lastError = error
+      }
+    }
+    console.error("Failed to resolve artifact image:", lastError)
   }
   createEffect(
     on(
@@ -1814,18 +1854,7 @@ export const ArtifactsWorkspace: Component<{
             continue
           }
 
-          void readAgentArtifact(link.agentId || agentId(), link.id)
-            .then((result) => {
-              if (!isImageArtifact(result.artifact)) return
-              setLinkedArtifactImages((current) => ({
-                ...current,
-                [result.artifact.id]: result.artifact,
-              }))
-              setEditorRestoreToken((token) => token + 1)
-            })
-            .catch((error) => {
-              console.error("Failed to resolve artifact image:", error)
-            })
+          void fetchLinkedArtifactImage(link)
         }
       }
     )
