@@ -536,6 +536,8 @@ const underlineCloseTag = "<" + "/u>"
 const inlineCaretBoundaryText = "\u200b"
 type ArtifactImageURLResolver = (href: string) => string | undefined
 type ArtifactImageURLLoader = (href: string) => Promise<string | undefined>
+const transparentImageDataURL =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
 
 const inlineMarkdownToEditableHtml = (value: string) => {
   const protectedHtml: string[] = []
@@ -586,11 +588,19 @@ const markdownImageToEditableHtml = (
   title: string | undefined,
   resolveArtifactImageURL?: ArtifactImageURLResolver
 ) => {
-  const displaySrc = resolveArtifactImageURL?.(href) || href
+  const resolvedSrc = resolveArtifactImageURL?.(href)
+  const isArtifactImage = href.startsWith("ditto://artifact/")
+  const displaySrc =
+    resolvedSrc || (isArtifactImage ? transparentImageDataURL : href)
   const titleAttr = title
     ? ` title="${escapeEditableHtml(title)}" data-markdown-title="${escapeEditableHtml(title)}"`
     : ""
-  return `<figure data-markdown-image="true" contenteditable="false" class="my-4 overflow-hidden rounded-md border border-border bg-muted/20"><img src="${escapeEditableHtml(displaySrc)}" data-markdown-src="${escapeEditableHtml(href)}" alt="${escapeEditableHtml(alt)}"${titleAttr} class="block max-h-96 w-full object-contain" loading="lazy"></figure>`
+  const pendingAttr =
+    isArtifactImage && !resolvedSrc ? ' data-artifact-image-pending="true"' : ""
+  const fallback = isArtifactImage
+    ? `<figcaption data-artifact-image-fallback="true" class="${resolvedSrc ? "hidden" : "flex"} min-h-24 items-center justify-center px-4 py-6 text-center text-sm text-muted-foreground">Loading image artifact...</figcaption>`
+    : ""
+  return `<figure data-markdown-image="true"${pendingAttr} contenteditable="false" class="my-4 overflow-hidden rounded-md border border-border bg-muted/20"><img src="${escapeEditableHtml(displaySrc)}" data-markdown-src="${escapeEditableHtml(href)}" alt="${escapeEditableHtml(alt)}"${titleAttr} class="${resolvedSrc || !isArtifactImage ? "block" : "hidden"} max-h-96 w-full object-contain" loading="lazy">${fallback}</figure>`
 }
 
 const parseMarkdownImageLine = (line: string) => {
@@ -1280,6 +1290,33 @@ const MarkdownWysiwygEditor: Component<{
     return false
   }
 
+  const showHydratedArtifactImage = (image: HTMLImageElement, url: string) => {
+    const figure = image.closest<HTMLElement>("figure[data-markdown-image]")
+    const fallback = figure?.querySelector<HTMLElement>(
+      "[data-artifact-image-fallback]"
+    )
+    image.src = url
+    image.classList.remove("hidden")
+    image.classList.add("block")
+    fallback?.classList.add("hidden")
+    fallback?.classList.remove("flex")
+    if (figure) delete figure.dataset.artifactImagePending
+  }
+
+  const showArtifactImageFallback = (image: HTMLImageElement) => {
+    const figure = image.closest<HTMLElement>("figure[data-markdown-image]")
+    const fallback = figure?.querySelector<HTMLElement>(
+      "[data-artifact-image-fallback]"
+    )
+    if (!fallback) return
+    image.classList.add("hidden")
+    image.classList.remove("block")
+    fallback.textContent = "Image artifact preview is unavailable"
+    fallback.classList.remove("hidden")
+    fallback.classList.add("flex")
+    if (figure) delete figure.dataset.artifactImagePending
+  }
+
   const hydrateArtifactImages = () => {
     if (!editorRef) return
     const images = Array.from(
@@ -1292,19 +1329,27 @@ const MarkdownWysiwygEditor: Component<{
       if (!markdownSrc) continue
       const resolvedURL = props.resolveArtifactImageURL?.(markdownSrc)
       if (resolvedURL) {
-        if (image.src !== resolvedURL) image.src = resolvedURL
+        showHydratedArtifactImage(image, resolvedURL)
         continue
       }
-      void props.loadArtifactImageURL?.(markdownSrc).then((loadedURL) => {
-        if (
-          !loadedURL ||
-          !editorRef?.contains(image) ||
-          image.dataset.markdownSrc !== markdownSrc
-        ) {
-          return
-        }
-        image.src = loadedURL
-      })
+      void props
+        .loadArtifactImageURL?.(markdownSrc)
+        .then((loadedURL) => {
+          if (
+            !editorRef?.contains(image) ||
+            image.dataset.markdownSrc !== markdownSrc
+          ) {
+            return
+          }
+          if (!loadedURL) {
+            showArtifactImageFallback(image)
+            return
+          }
+          showHydratedArtifactImage(image, loadedURL)
+        })
+        .catch(() => {
+          showArtifactImageFallback(image)
+        })
     }
   }
 
