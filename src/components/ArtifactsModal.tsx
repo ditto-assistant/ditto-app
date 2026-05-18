@@ -4556,18 +4556,16 @@ ${instruction}`
                             />
                           </Show>
                         </Show>
-                        <Show when={artifactAssistantOpen()}>
-                          <ArtifactChatBox
-                            disabled={
-                              readQuery.isLoading ||
-                              readQuery.isFetching ||
-                              isSaving() ||
-                              artifactAssistantApplying()
-                            }
-                            isBusy={artifactAssistantBusy()}
-                            onSubmit={submitArtifactAssistantInstruction}
-                          />
-                        </Show>
+                        <ArtifactChatBox
+                          disabled={
+                            readQuery.isLoading ||
+                            readQuery.isFetching ||
+                            isSaving() ||
+                            artifactAssistantApplying()
+                          }
+                          isBusy={artifactAssistantBusy()}
+                          onSubmit={submitArtifactAssistantInstruction}
+                        />
                       </div>
                     </div>
                   </Show>
