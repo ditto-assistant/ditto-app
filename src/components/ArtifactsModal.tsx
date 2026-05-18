@@ -2026,8 +2026,17 @@ export const ArtifactsWorkspace: Component<{
   const hasSelectedItem = createMemo(() => !!selectedArtifactId())
   const isReaderMode = () => props.variant === "reader"
   const isSidebarContext = () => props.context === "sidebar"
+  const usesFullDocumentFlow = () => {
+    const artifact = selectedArtifact()
+    return (
+      !!props.hideBrowserTitle && !!artifact && isMarkdownArtifact(artifact)
+    )
+  }
   const usesSinglePaneFlow = () =>
-    isSidebarContext() || isReaderMode() || !isWideViewport()
+    isSidebarContext() ||
+    isReaderMode() ||
+    !isWideViewport() ||
+    usesFullDocumentFlow()
   const usesMobilePublishedCopyAction = () =>
     !isWideViewport() && selectedShare()?.published
   const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
@@ -2110,7 +2119,10 @@ export const ArtifactsWorkspace: Component<{
       setSelectedArtifactId(artifact.id)
       setConfirmDeleteId(null)
       setViewMode("preview")
-      if (usesSinglePaneFlow()) {
+      if (
+        usesSinglePaneFlow() ||
+        (props.hideBrowserTitle && isMarkdownArtifact(artifact))
+      ) {
         setWorkspaceScreen("viewer")
       }
     })

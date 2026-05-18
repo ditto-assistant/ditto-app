@@ -43,7 +43,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   const { activeThreadId, sessions } = useThreads()
 
   // Right sidebar state
-  const [sidebarWidth, setSidebarWidth] = createSignal(600)
+  const [sidebarWidth, setSidebarWidth] = createSignal(760)
   const [isResizing, setIsResizing] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let sidebarRef!: HTMLElement
@@ -94,8 +94,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     if (!container) return
     const containerRect = container.getBoundingClientRect()
     const newWidth = containerRect.right - e.clientX
-    const minWidth = 350
-    const maxWidth = Math.min(1200, containerRect.width * 0.65)
+    const minWidth = 420
+    const maxWidth = Math.min(1280, containerRect.width * 0.8)
     const clampedWidth = Math.max(minWidth, Math.min(maxWidth, newWidth))
     setSidebarWidth(clampedWidth)
   }
