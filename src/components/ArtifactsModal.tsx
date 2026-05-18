@@ -24,7 +24,9 @@ import {
   Redo2,
   RefreshCw,
   Search,
+  SendHorizonal,
   SplitSquareHorizontal,
+  Sparkles,
   Trash2,
   Undo2,
   Volume2,
@@ -49,6 +51,7 @@ import type {
   AgentArtifact,
   AgentArtifactAttachment,
 } from "@/api/agentArtifacts"
+import { prompt } from "@/api/LLM"
 import { DittoHandleForm } from "@/components/DittoHandleForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
@@ -61,6 +64,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import {
   Tooltip,
   TooltipContent,
@@ -109,6 +113,15 @@ import {
   redoArtifactEdit,
   undoArtifactEdit,
 } from "@/lib/artifactEditHistory"
+import {
+  applyArtifactEditPlan,
+  artifactDocumentForPrompt,
+  artifactEditPromptMarker,
+  parseArtifactEditPlan,
+  parseArtifactMarkdown,
+  serializeArtifactMarkdown,
+  type ArtifactEditPlan,
+} from "@/lib/artifactStructuredEdit"
 import {
   type ArtifactWorkspaceFilter as ArtifactFilter,
   type ArtifactWorkspaceState,
@@ -1240,6 +1253,77 @@ const MarkdownWysiwygEditor: Component<{
   )
 }
 
+const ArtifactChatBox: Component<{
+  disabled: boolean
+  isBusy: boolean
+  onSubmit: (instruction: string) => Promise<void>
+}> = (props) => {
+  const [instruction, setInstruction] = createSignal("")
+
+  const canSubmit = () =>
+    !props.disabled && !props.isBusy && instruction().trim().length > 0
+
+  const submitInstruction = async () => {
+    const value = instruction().trim()
+    if (!value || !canSubmit()) return
+    setInstruction("")
+    await props.onSubmit(value)
+  }
+
+  return (
+    <form
+      class="shrink-0 border-t border-border/70 bg-background/95 px-3 py-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void submitInstruction()
+      }}
+    >
+      <div class="mx-auto flex w-full max-w-3xl items-end gap-2 rounded-lg border border-border bg-card p-1.5 shadow-paper">
+        <span class="mb-2 hidden h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary sm:flex">
+          <Sparkles class="h-4 w-4" />
+        </span>
+        <Textarea
+          value={instruction()}
+          onInput={(event) => setInstruction(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey) return
+            event.preventDefault()
+            void submitInstruction()
+          }}
+          disabled={props.disabled || props.isBusy}
+          rows={1}
+          placeholder={
+            props.isBusy
+              ? "Ditto is editing this file..."
+              : "Ask Ditto to edit this file"
+          }
+          aria-label="Ask Ditto to edit this file"
+          class="max-h-28 min-h-10 resize-none border-0 bg-transparent px-2 py-2 text-sm shadow-none focus-visible:ring-0"
+        />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="submit"
+              size="icon"
+              class="h-10 w-10 shrink-0"
+              disabled={!canSubmit()}
+              aria-label="Send file edit request"
+            >
+              <Show
+                when={props.isBusy}
+                fallback={<SendHorizonal class="h-4 w-4" />}
+              >
+                <Loader2 class="h-4 w-4 animate-spin" />
+              </Show>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">Send edit request</TooltipContent>
+        </Tooltip>
+      </div>
+    </form>
+  )
+}
+
 export const ArtifactsWorkspace: Component<{
   context?: "modal" | "sidebar"
   variant?: "workspace" | "reader"
@@ -1351,6 +1435,7 @@ export const ArtifactsWorkspace: Component<{
   const [handlePromptArtifactId, setHandlePromptArtifactId] = createSignal<
     string | null
   >(null)
+  const [artifactAssistantBusy, setArtifactAssistantBusy] = createSignal(false)
   const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
   const [newDocumentPromptOpen, setNewDocumentPromptOpen] = createSignal(false)
   const [newDocumentPath, setNewDocumentPath] = createSignal("new-document.md")
@@ -2264,7 +2349,10 @@ export const ArtifactsWorkspace: Component<{
     track("artifacts", { action: "download_pdf", type: artifact.artifactType })
   }
 
-  const handleSave = async (options?: { auto?: boolean }) => {
+  const handleSave = async (options?: {
+    auto?: boolean
+    baseRevision?: number
+  }) => {
     const artifact = selectedArtifact()
     const read = selectedRead()
     const signature = currentDraftSignature()
@@ -2279,6 +2367,7 @@ export const ArtifactsWorkspace: Component<{
       const nextTitle = titleFromPath(nextPath, draftTitle())
       const shouldSaveContent = contentIsDirty()
       const shouldSaveMetadata = metadataIsDirty()
+      const baseRevision = options?.baseRevision ?? read?.revision
       if (shouldSaveContent) {
         await updateContent.mutateAsync({
           agentId: agentId(),
@@ -2286,6 +2375,7 @@ export const ArtifactsWorkspace: Component<{
           content: draftContent(),
           path: shouldSaveMetadata ? nextPath : undefined,
           title: nextTitle,
+          baseRevision,
           silent: options?.auto,
         })
       }
@@ -2296,6 +2386,7 @@ export const ArtifactsWorkspace: Component<{
           artifactId: artifact.id,
           path: nextPath,
           title: nextTitle,
+          baseRevision,
           silent: options?.auto,
         })
       }
@@ -2304,6 +2395,144 @@ export const ArtifactsWorkspace: Component<{
       track("artifacts", { action: options?.auto ? "autosave" : "save" })
     } catch (error) {
       console.error("Failed to save artifact:", error)
+    }
+  }
+
+  const parseFirstArtifactEditPlan = (outputs: string[]) => {
+    for (const output of outputs) {
+      try {
+        return parseArtifactEditPlan(output)
+      } catch {
+        continue
+      }
+    }
+    return null
+  }
+
+  const buildArtifactEditPrompt = (
+    artifact: AgentArtifact,
+    revision: number,
+    content: string,
+    instruction: string
+  ) => {
+    const document = parseArtifactMarkdown(content)
+    return `${artifactEditPromptMarker}
+
+You are editing a markdown artifact in Ditto. If the artifacts tool is available, call it with operation="edit_plan" and include artifact_id, base_revision, operations, and summary. If tools are unavailable, return only a JSON artifact.edit_plan and do not include prose outside JSON.
+
+Rules:
+- Use the exact block IDs from the structured document.
+- Prefer the smallest set of operations that satisfies the user request.
+- Preserve markdown formatting unless the user asks to change it.
+- Set artifact_id/artifactId and base_revision/baseRevision exactly as provided.
+
+Artifact:
+${JSON.stringify(
+  {
+    artifactId: artifact.id,
+    agentId: artifact.agentId || agentId(),
+    path: artifact.path,
+    title: artifact.title,
+    baseRevision: revision,
+  },
+  null,
+  2
+)}
+
+Structured document:
+${JSON.stringify(artifactDocumentForPrompt(document), null, 2)}
+
+User request:
+${instruction}`
+  }
+
+  const applyAssistantEditPlan = async (
+    plan: ArtifactEditPlan,
+    submittedContent: string,
+    submittedArtifactId: string,
+    submittedRevision: number
+  ) => {
+    const artifact = selectedArtifact()
+    if (!artifact || artifact.id !== submittedArtifactId) {
+      toast.error("That file changed before Ditto finished. Try again.")
+      return
+    }
+    if (plan.artifactId !== submittedArtifactId) {
+      toast.error("Ditto returned an edit for a different file.")
+      return
+    }
+    if (plan.baseRevision !== submittedRevision) {
+      toast.error("Ditto edited an older file revision. Try again.")
+      return
+    }
+    if (draftContent() !== submittedContent) {
+      toast.error("The file changed while Ditto was editing. Try again.")
+      return
+    }
+
+    const nextDocument = applyArtifactEditPlan(
+      parseArtifactMarkdown(submittedContent),
+      plan
+    )
+    const nextContent = serializeArtifactMarkdown(nextDocument)
+    updateDraftContent(nextContent)
+    setEditorRestoreToken((token) => token + 1)
+    flushEditHistoryCommit()
+    await handleSave({ auto: true, baseRevision: plan.baseRevision })
+    toast.success(plan.summary || "Ditto updated the file")
+    track("artifacts", { action: "assistant_edit" })
+  }
+
+  const submitArtifactAssistantInstruction = async (instruction: string) => {
+    const artifact = selectedArtifact()
+    const read = selectedRead()
+    if (!artifact || !read || artifactAssistantBusy()) return
+    if (!canReadArtifactContent(artifact) || !artifact.editable) return
+
+    const submittedContent = draftContent()
+    const submittedArtifactId = artifact.id
+    const submittedRevision = read.revision
+    const toolOutputs: string[] = []
+    const responseChunks: string[] = []
+    setArtifactAssistantBusy(true)
+
+    try {
+      const responseText = await prompt({
+        input: [
+          {
+            type: "text",
+            content: buildArtifactEditPrompt(
+              artifact,
+              submittedRevision,
+              submittedContent,
+              instruction
+            ),
+          },
+        ],
+        sessionId: agentId(),
+        textCallback: (chunk) => responseChunks.push(chunk),
+        onToolResult: (result) => toolOutputs.push(result.output),
+      })
+      const plan = parseFirstArtifactEditPlan([
+        ...toolOutputs,
+        responseText,
+        responseChunks.join(""),
+      ])
+      if (!plan) {
+        toast.error("Ditto did not return a structured file edit.")
+        return
+      }
+      await applyAssistantEditPlan(
+        plan,
+        submittedContent,
+        submittedArtifactId,
+        submittedRevision
+      )
+    } catch (error) {
+      console.error("Failed to apply artifact assistant edit:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setArtifactAssistantBusy(false)
     }
   }
 
@@ -3606,27 +3835,52 @@ export const ArtifactsWorkspace: Component<{
               </Show>
 
               <div class="min-h-0 flex-1 overflow-hidden">
-                <ArtifactBody
-                  artifact={artifact}
-                  readLoading={readQuery.isLoading || readQuery.isFetching}
-                  readError={readQuery.error}
-                  viewMode={
-                    artifact.editable && !isReaderMode() ? "edit" : viewMode()
-                  }
-                  content={draftContent()}
-                  attachment={selectedRead()?.attachment}
-                  setContent={updateDraftContent}
-                  onSave={handleSave}
-                  editorRestoreToken={editorRestoreToken()}
-                  editorFocusToken={editorFocusToken()}
-                  canEdit={
-                    artifact.editable &&
-                    !selectedIsTruncated() &&
-                    !isReaderMode()
-                  }
-                  twoPane={!usesSinglePaneFlow()}
-                  readerMode={isReaderMode()}
-                />
+                <div class="flex h-full min-h-0 flex-col">
+                  <div class="min-h-0 flex-1 overflow-hidden">
+                    <ArtifactBody
+                      artifact={artifact}
+                      readLoading={readQuery.isLoading || readQuery.isFetching}
+                      readError={readQuery.error}
+                      viewMode={
+                        artifact.editable && !isReaderMode()
+                          ? "edit"
+                          : viewMode()
+                      }
+                      content={draftContent()}
+                      attachment={selectedRead()?.attachment}
+                      setContent={updateDraftContent}
+                      onSave={handleSave}
+                      editorRestoreToken={editorRestoreToken()}
+                      editorFocusToken={editorFocusToken()}
+                      canEdit={
+                        artifact.editable &&
+                        !selectedIsTruncated() &&
+                        !isReaderMode()
+                      }
+                      twoPane={!usesSinglePaneFlow()}
+                      readerMode={isReaderMode()}
+                    />
+                  </div>
+                  <Show
+                    when={
+                      artifact.editable &&
+                      canReadArtifactContent(artifact) &&
+                      !selectedIsTruncated() &&
+                      !isReaderMode() &&
+                      !readQuery.error
+                    }
+                  >
+                    <ArtifactChatBox
+                      disabled={
+                        readQuery.isLoading ||
+                        readQuery.isFetching ||
+                        isSaving()
+                      }
+                      isBusy={artifactAssistantBusy()}
+                      onSubmit={submitArtifactAssistantInstruction}
+                    />
+                  </Show>
+                </div>
               </div>
             </>
           )

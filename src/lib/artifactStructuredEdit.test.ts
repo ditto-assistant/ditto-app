@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest"
+import {
+  applyArtifactEditPlan,
+  parseArtifactEditPlan,
+  parseArtifactMarkdown,
+  serializeArtifactMarkdown,
+} from "@/lib/artifactStructuredEdit"
+
+describe("artifactStructuredEdit", () => {
+  it("parses markdown into operation-friendly blocks", () => {
+    const document = parseArtifactMarkdown(`# Title
+
+Intro text.
+
+## Plan
+
+- One
+- Two
+
+\`\`\`
+const value = 1
+\`\`\``)
+
+    expect(document.blocks.map((block) => block.kind)).toEqual([
+      "heading",
+      "paragraph",
+      "heading",
+      "list",
+      "code",
+    ])
+    expect(document.blocks[2].headingPath).toEqual(["Title", "Plan"])
+  })
+
+  it("applies replacement and insertion operations", () => {
+    const document = parseArtifactMarkdown(`# Memo
+
+Old intro.
+
+## Next Steps
+
+- Call partner`)
+    const intro = document.blocks.find(
+      (block) => block.markdown === "Old intro."
+    )
+    const heading = document.blocks.find((block) =>
+      block.markdown.startsWith("## Next Steps")
+    )
+
+    const updated = applyArtifactEditPlan(document, {
+      artifactId: "artifact-1",
+      baseRevision: 2,
+      operations: [
+        {
+          type: "replace_block",
+          blockId: intro!.id,
+          markdown: "Warmer intro.",
+        },
+        {
+          type: "insert_after",
+          blockId: heading!.id,
+          markdown: "Add launch owner before shipping.",
+        },
+      ],
+      summary: "Updated intro and next steps.",
+    })
+
+    expect(serializeArtifactMarkdown(updated)).toBe(`# Memo
+
+Warmer intro.
+
+## Next Steps
+
+Add launch owner before shipping.
+
+- Call partner`)
+  })
+
+  it("rejects operations against unknown block IDs", () => {
+    const document = parseArtifactMarkdown("Hello")
+
+    expect(() =>
+      applyArtifactEditPlan(document, {
+        artifactId: "artifact-1",
+        baseRevision: 1,
+        operations: [
+          {
+            type: "replace_block",
+            blockId: "missing",
+            markdown: "Nope",
+          },
+        ],
+      })
+    ).toThrow("unknown block")
+  })
+
+  it("parses fenced JSON edit plans", () => {
+    const plan = parseArtifactEditPlan(`\`\`\`json
+{
+  "type": "artifact.edit_plan",
+  "artifactId": "artifact-1",
+  "baseRevision": 1,
+  "operations": [{ "type": "append", "markdown": "Done" }]
+}
+\`\`\``)
+
+    expect(plan.operations[0]).toEqual({ type: "append", markdown: "Done" })
+  })
+})

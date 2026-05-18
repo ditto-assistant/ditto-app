@@ -4,6 +4,7 @@ import { routes } from "@/firebaseConfig"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
@@ -77,6 +78,36 @@ const getImageCompletionData = (value: unknown) => {
       artifact?.path,
       artifact?.originalFilename
     ),
+  }
+}
+
+const simulatorArtifactEditPlan = (inputText: string) => {
+  if (!inputText.includes(artifactEditPromptMarker)) return null
+  const artifactId = firstString(
+    /"artifactId"\s*:\s*"([^"]+)"/.exec(inputText)?.[1]
+  )
+  const agentId = firstString(/"agentId"\s*:\s*"([^"]+)"/.exec(inputText)?.[1])
+  const baseRevision = Number(
+    /"baseRevision"\s*:\s*(\d+)/.exec(inputText)?.[1] ?? 1
+  )
+  if (!artifactId || !Number.isFinite(baseRevision)) return null
+
+  const request =
+    /User request:\s*([\s\S]+)$/i.exec(inputText)?.[1]?.trim() ||
+    "Polish this file."
+
+  return {
+    type: "artifact.edit_plan",
+    artifactId,
+    agentId: agentId || "main",
+    baseRevision,
+    operations: [
+      {
+        type: "append",
+        markdown: `## Ditto Draft Note\n\n${request}`,
+      },
+    ],
+    summary: "Added a structured draft note to the file.",
   }
 }
 
@@ -158,6 +189,20 @@ export async function prompt(opts: {
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     opts.onOpen?.()
+    const inputText = opts.input
+      .map((part) => (typeof part.content === "string" ? part.content : ""))
+      .join("\n")
+    const editPlan = simulatorArtifactEditPlan(inputText)
+    if (editPlan) {
+      opts.onToolResult?.({
+        id: "sim-artifact-edit-plan",
+        output: JSON.stringify(editPlan),
+      })
+      const text = "I prepared a structured edit plan for this file."
+      opts.textCallback?.(text)
+      return text
+    }
+
     const simulatorStreamConfig =
       typeof window === "undefined"
         ? undefined
