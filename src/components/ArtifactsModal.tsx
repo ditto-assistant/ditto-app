@@ -2418,10 +2418,12 @@ export const ArtifactsWorkspace: Component<{
     const document = parseArtifactMarkdown(content)
     return `${artifactEditPromptMarker}
 
-You are editing a markdown artifact in Ditto. If the artifacts tool is available, call it with operation="edit_plan" and include artifact_id, base_revision, operations, and summary. If tools are unavailable, return only a JSON artifact.edit_plan and do not include prose outside JSON.
+You are editing a markdown artifact in Ditto. If the artifacts tool is available, call it with operation="edit_plan" and include artifact_id, base_revision, operations, and summary. Each operation must use backend field names: type, block_id, and content. If tools are unavailable, return only a JSON artifact.edit_plan and do not include prose outside JSON.
 
 Rules:
 - Use the exact block IDs from the structured document.
+- For replace_block, insert_before, insert_after, and delete_block, put the selected block id in block_id.
+- For replace_block, insert_before, insert_after, and append, put markdown in content.
 - Prefer the smallest set of operations that satisfies the user request.
 - Preserve markdown formatting unless the user asks to change it.
 - Set artifact_id/artifactId and base_revision/baseRevision exactly as provided.

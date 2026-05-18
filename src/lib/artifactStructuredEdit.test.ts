@@ -131,4 +131,37 @@ Add launch owner before shipping.
       { type: "append", markdown: "Tail" },
     ])
   })
+
+  it("parses edit plans from backend tool result envelopes", () => {
+    const plan = parseArtifactEditPlan({
+      data: {
+        id: "tool-call-1",
+        output: {
+          ok: true,
+          type: "artifact.edit_plan",
+          artifactId: "artifact-1",
+          baseRevision: 1,
+          operations: [{ type: "append", content: "Wrapped" }],
+        },
+      },
+    })
+
+    expect(plan.operations).toEqual([{ type: "append", markdown: "Wrapped" }])
+  })
+
+  it("parses edit plans embedded in response text", () => {
+    const plan = parseArtifactEditPlan(`Here is the edit plan:
+{
+  "type": "artifact.edit_plan",
+  "artifactId": "artifact-1",
+  "baseRevision": 1,
+  "operations": [{ "type": "append", "markdown": "From prose" }]
+}`)
+
+    expect(plan.summary).toBeUndefined()
+    expect(plan.operations[0]).toEqual({
+      type: "append",
+      markdown: "From prose",
+    })
+  })
 })

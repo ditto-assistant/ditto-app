@@ -39,6 +39,16 @@ export interface ArtifactPresentedEventData {
   message?: string
 }
 
+const stringifyToolOutput = (value: unknown) => {
+  if (typeof value === "string") return value
+  if (value == null) return ""
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
+}
+
 const asRecord = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -326,8 +336,10 @@ export async function prompt(opts: {
               // Backend sends: EventContent{Data: ToolCallResponse{ID, Output}} -> {"data": {"id": "...", "output": "..."}}
               const toolResultData = eventData?.data
               if (toolResultData && opts.onToolResult) {
-                const id = String(toolResultData.id || "")
-                const output = String(toolResultData.output || "")
+                const id = firstString(toolResultData.id, toolResultData.ID)
+                const output = stringifyToolOutput(
+                  toolResultData.output ?? toolResultData.Output
+                )
                 if (id && output) {
                   devLog("✅ [LLM] Tool result received", { id })
                   opts.onToolResult({ id, output })

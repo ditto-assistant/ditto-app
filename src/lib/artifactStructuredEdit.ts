@@ -299,9 +299,92 @@ const stripJsonFence = (value: string) => {
   return fenced ? fenced[1].trim() : trimmed
 }
 
-export const parseArtifactEditPlan = (value: string): ArtifactEditPlan => {
-  const parsed = JSON.parse(stripJsonFence(value))
-  return ArtifactEditPlanSchema.parse(parsed)
+const findJsonObjectText = (value: string) => {
+  const firstBrace = value.indexOf("{")
+  if (firstBrace < 0) return null
+
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let index = firstBrace; index < value.length; index += 1) {
+    const char = value[index]
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (char === "\\") {
+      escaped = inString
+      continue
+    }
+    if (char === '"') {
+      inString = !inString
+      continue
+    }
+    if (inString) continue
+    if (char === "{") depth += 1
+    if (char === "}") {
+      depth -= 1
+      if (depth === 0) return value.slice(firstBrace, index + 1)
+    }
+  }
+  return null
+}
+
+const parseArtifactEditPlanCandidate = (
+  value: unknown,
+  depth = 0
+): ArtifactEditPlan | null => {
+  if (depth > 4) return null
+
+  const direct = ArtifactEditPlanSchema.safeParse(value)
+  if (direct.success) return direct.data
+
+  if (typeof value === "string") {
+    const stripped = stripJsonFence(value)
+    try {
+      return parseArtifactEditPlanCandidate(JSON.parse(stripped), depth + 1)
+    } catch {
+      const objectText = findJsonObjectText(stripped)
+      if (!objectText || objectText === stripped) return null
+      try {
+        return parseArtifactEditPlanCandidate(JSON.parse(objectText), depth + 1)
+      } catch {
+        return null
+      }
+    }
+  }
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const plan = parseArtifactEditPlanCandidate(item, depth + 1)
+      if (plan) return plan
+    }
+    return null
+  }
+
+  if (!value || typeof value !== "object") return null
+
+  const record = value as Record<string, unknown>
+  for (const key of [
+    "data",
+    "output",
+    "Output",
+    "result",
+    "plan",
+    "editPlan",
+    "edit_plan",
+  ]) {
+    const plan = parseArtifactEditPlanCandidate(record[key], depth + 1)
+    if (plan) return plan
+  }
+
+  return null
+}
+
+export const parseArtifactEditPlan = (value: unknown): ArtifactEditPlan => {
+  const plan = parseArtifactEditPlanCandidate(value)
+  if (!plan) throw new Error("No artifact edit plan found")
+  return plan
 }
 
 export const artifactDocumentForPrompt = (
