@@ -144,6 +144,14 @@ type NewDocumentPathSuggestion = {
   path: string
   label: string
 }
+type PendingArtifactAssistantEdit = {
+  plan: ArtifactEditPlan
+  submittedContent: string
+  submittedArtifactId: string
+  submittedRevision: number
+  nextContent: string
+  changes: string[]
+}
 type ArtifactTreeNode =
   | {
       type: "folder"
@@ -1325,6 +1333,73 @@ const ArtifactChatBox: Component<{
   )
 }
 
+const ArtifactEditReviewPanel: Component<{
+  pending: PendingArtifactAssistantEdit
+  isApplying: boolean
+  onApply: () => Promise<void>
+  onDiscard: () => void
+}> = (props) => (
+  <div class="pointer-events-none absolute inset-x-0 bottom-20 z-20 px-4 sm:bottom-24">
+    <div class="pointer-events-auto mx-auto w-full max-w-2xl rounded-lg border border-border bg-card/95 p-3 shadow-paper backdrop-blur">
+      <div class="mb-2 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+            <Sparkles class="h-4 w-4 text-primary" />
+            <span>{props.pending.plan.summary || "Review Ditto's edit"}</span>
+          </div>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Ditto prepared {props.pending.plan.operations.length} structured
+            change{props.pending.plan.operations.length === 1 ? "" : "s"}.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          class="h-8 w-8 shrink-0"
+          disabled={props.isApplying}
+          onClick={props.onDiscard}
+          aria-label="Discard Ditto edit"
+        >
+          <X class="h-4 w-4" />
+        </Button>
+      </div>
+      <div class="max-h-32 space-y-1 overflow-auto rounded-md border border-border/70 bg-background/70 p-2">
+        <For each={props.pending.changes}>
+          {(change) => (
+            <div class="flex gap-2 text-xs text-foreground">
+              <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+              <span class="min-w-0 break-words">{change}</span>
+            </div>
+          )}
+        </For>
+      </div>
+      <div class="mt-3 flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={props.isApplying}
+          onClick={props.onDiscard}
+        >
+          Discard
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          disabled={props.isApplying}
+          onClick={() => void props.onApply()}
+        >
+          <Show when={props.isApplying}>
+            <Loader2 class="mr-2 h-3.5 w-3.5 animate-spin" />
+          </Show>
+          Apply
+        </Button>
+      </div>
+    </div>
+  </div>
+)
+
 export const ArtifactsWorkspace: Component<{
   context?: "modal" | "sidebar"
   variant?: "workspace" | "reader"
@@ -1437,6 +1512,10 @@ export const ArtifactsWorkspace: Component<{
     string | null
   >(null)
   const [artifactAssistantBusy, setArtifactAssistantBusy] = createSignal(false)
+  const [pendingArtifactAssistantEdit, setPendingArtifactAssistantEdit] =
+    createSignal<PendingArtifactAssistantEdit | null>(null)
+  const [artifactAssistantApplying, setArtifactAssistantApplying] =
+    createSignal(false)
   const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
   const [newDocumentPromptOpen, setNewDocumentPromptOpen] = createSignal(false)
   const [newDocumentPath, setNewDocumentPath] = createSignal("new-document.md")
@@ -1517,6 +1596,13 @@ export const ArtifactsWorkspace: Component<{
     const read = selectedRead()
     return read?.artifact.id === selectedArtifactId() ? read.artifact : null
   })
+  createEffect(
+    on(
+      () => selectedArtifact()?.id ?? "",
+      () => setPendingArtifactAssistantEdit(null),
+      { defer: true }
+    )
+  )
   const selectedArtifactMountAnchor = createMemo<AgentArtifact | null>(
     (previous) => {
       const artifact = selectedArtifact()
@@ -2410,6 +2496,47 @@ export const ArtifactsWorkspace: Component<{
     return null
   }
 
+  const shortBlockLabel = (markdown: string) => {
+    const firstLine = markdown
+      .split(/\r?\n/, 1)[0]
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^[-*]\s+/, "")
+      .trim()
+    if (!firstLine) return "empty block"
+    return firstLine.length > 56 ? `${firstLine.slice(0, 53)}...` : firstLine
+  }
+
+  const describeArtifactAssistantChanges = (
+    submittedContent: string,
+    plan: ArtifactEditPlan
+  ) => {
+    const document = parseArtifactMarkdown(submittedContent)
+    const blockForId = (blockId: string) => {
+      const exact = document.blocks.find((block) => block.id === blockId)
+      if (exact) return exact
+      if (!/^\d+$/.test(blockId)) return null
+      const position = Number(blockId)
+      return document.blocks[position - 1] ?? document.blocks[position] ?? null
+    }
+    return plan.operations.map((operation) => {
+      if (operation.type === "append") return "Append new markdown at the end"
+      const block = blockForId(operation.blockId)
+      const target = block
+        ? shortBlockLabel(block.markdown)
+        : `block ${operation.blockId}`
+      switch (operation.type) {
+        case "replace_block":
+          return `Replace "${target}"`
+        case "insert_before":
+          return `Insert before "${target}"`
+        case "insert_after":
+          return `Insert after "${target}"`
+        case "delete_block":
+          return `Delete "${target}"`
+      }
+    })
+  }
+
   const buildArtifactEditPrompt = (
     artifact: AgentArtifact,
     revision: number,
@@ -2454,7 +2581,8 @@ ${instruction}`
     plan: ArtifactEditPlan,
     submittedContent: string,
     submittedArtifactId: string,
-    submittedRevision: number
+    submittedRevision: number,
+    preparedContent?: string
   ) => {
     const artifact = selectedArtifact()
     if (!artifact || artifact.id !== submittedArtifactId) {
@@ -2474,11 +2602,11 @@ ${instruction}`
       return
     }
 
-    const nextDocument = applyArtifactEditPlan(
-      parseArtifactMarkdown(submittedContent),
-      plan
-    )
-    const nextContent = serializeArtifactMarkdown(nextDocument)
+    const nextContent =
+      preparedContent ??
+      serializeArtifactMarkdown(
+        applyArtifactEditPlan(parseArtifactMarkdown(submittedContent), plan)
+      )
     updateDraftContent(nextContent)
     setEditorRestoreToken((token) => token + 1)
     flushEditHistoryCommit()
@@ -2487,12 +2615,36 @@ ${instruction}`
     track("artifacts", { action: "assistant_edit" })
   }
 
+  const applyPendingArtifactAssistantEdit = async () => {
+    const pending = pendingArtifactAssistantEdit()
+    if (!pending || artifactAssistantApplying()) return
+    setArtifactAssistantApplying(true)
+    try {
+      await applyAssistantEditPlan(
+        pending.plan,
+        pending.submittedContent,
+        pending.submittedArtifactId,
+        pending.submittedRevision,
+        pending.nextContent
+      )
+      setPendingArtifactAssistantEdit(null)
+    } finally {
+      setArtifactAssistantApplying(false)
+    }
+  }
+
+  const discardPendingArtifactAssistantEdit = () => {
+    setPendingArtifactAssistantEdit(null)
+    track("artifacts", { action: "assistant_edit_discard" })
+  }
+
   const submitArtifactAssistantInstruction = async (instruction: string) => {
     const artifact = selectedArtifact()
     const read = selectedRead()
     if (!artifact || !read || artifactAssistantBusy()) return
     if (!canReadArtifactContent(artifact) || !artifact.editable) return
 
+    setPendingArtifactAssistantEdit(null)
     const submittedContent = draftContent()
     const submittedArtifactId = artifact.id
     const submittedRevision = read.revision
@@ -2527,12 +2679,18 @@ ${instruction}`
         toast.error("Ditto did not return a structured file edit.")
         return
       }
-      await applyAssistantEditPlan(
+      const nextContent = serializeArtifactMarkdown(
+        applyArtifactEditPlan(parseArtifactMarkdown(submittedContent), plan)
+      )
+      setPendingArtifactAssistantEdit({
         plan,
         submittedContent,
         submittedArtifactId,
-        submittedRevision
-      )
+        submittedRevision,
+        nextContent,
+        changes: describeArtifactAssistantChanges(submittedContent, plan),
+      })
+      toast.success("Ditto prepared an edit to review")
     } catch (error) {
       console.error("Failed to apply artifact assistant edit:", error)
       toast.error(getErrorMessage(error))
@@ -3876,11 +4034,23 @@ ${instruction}`
                       !readQuery.error
                     }
                   >
+                    <Show when={pendingArtifactAssistantEdit()}>
+                      {(pending) => (
+                        <ArtifactEditReviewPanel
+                          pending={pending()}
+                          isApplying={artifactAssistantApplying()}
+                          onApply={applyPendingArtifactAssistantEdit}
+                          onDiscard={discardPendingArtifactAssistantEdit}
+                        />
+                      )}
+                    </Show>
                     <ArtifactChatBox
                       disabled={
                         readQuery.isLoading ||
                         readQuery.isFetching ||
-                        isSaving()
+                        isSaving() ||
+                        !!pendingArtifactAssistantEdit() ||
+                        artifactAssistantApplying()
                       }
                       isBusy={artifactAssistantBusy()}
                       onSubmit={submitArtifactAssistantInstruction}
