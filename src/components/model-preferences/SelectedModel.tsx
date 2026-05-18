@@ -29,34 +29,12 @@ export const SelectedModel: Component = () => {
 
   // Loading skeleton for the "now playing" bar
   const LoadingSkeleton = () => (
-    <div class="w-full h-[80px] bg-background border-t flex items-center px-4 shadow-2xl z-50 relative animate-pulse">
+    <div class="w-full h-16 bg-background border-t flex items-center px-4 shadow-2xl z-50 relative animate-pulse">
       {/* Left: Model Info skeleton */}
-      <div class="flex items-center gap-3 w-1/3 min-w-[180px]">
-        <div class="w-12 h-12 rounded bg-muted" />
+      <div class="flex min-w-0 items-center gap-3">
+        <div class="h-10 w-10 rounded bg-muted" />
         <div class="flex flex-col gap-2 overflow-hidden">
           <div class="h-4 w-24 bg-muted rounded" />
-          <div class="h-3 w-32 bg-muted rounded" />
-        </div>
-      </div>
-
-      {/* Center: Status skeleton */}
-      <div class="flex-1 flex flex-col items-center justify-center max-w-xl mx-auto gap-2">
-        <div class="h-3 w-20 bg-muted rounded" />
-      </div>
-
-      {/* Right: Stats skeleton */}
-      <div class="w-1/3 min-w-[180px] flex justify-end items-center gap-4 pr-2">
-        <div class="flex flex-col items-end gap-1">
-          <div class="w-4 h-4 bg-muted rounded" />
-          <div class="h-2 w-12 bg-muted rounded" />
-        </div>
-        <div class="flex flex-col items-end gap-1">
-          <div class="w-4 h-4 bg-muted rounded" />
-          <div class="h-2 w-12 bg-muted rounded" />
-        </div>
-        <div class="flex flex-col items-end gap-1">
-          <div class="w-4 h-4 bg-muted rounded" />
-          <div class="h-2 w-12 bg-muted rounded" />
         </div>
       </div>
     </div>
@@ -65,50 +43,33 @@ export const SelectedModel: Component = () => {
   return (
     <Show when={selectedModel()} fallback={<LoadingSkeleton />}>
       {(model) => (
-        <div class="w-full h-[80px] bg-background border-t flex items-center px-4 shadow-2xl z-50 relative">
+        <div class="w-full h-16 bg-background border-t flex items-center justify-between gap-4 px-4 shadow-2xl z-50 relative">
           {/* Left: Model Info ("Now Playing") */}
-          <div class="flex items-center gap-3 w-1/3 min-w-[180px]">
-            <div class="w-12 h-12 rounded bg-muted flex items-center justify-center shrink-0 overflow-hidden relative group">
+          <div class="flex min-w-0 items-center gap-3">
+            <div class="h-10 w-10 rounded bg-muted flex items-center justify-center shrink-0 overflow-hidden relative group">
               {/* Mini Album Art */}
               <div class="absolute inset-0 bg-linear-to-br from-muted-foreground/20 to-muted opacity-50" />
-              <div class="w-6 h-6 z-10">
+              <div class="h-5 w-5 z-10">
                 {getModelIcon(model().displayName, provider())}
               </div>
             </div>
-            <div class="flex flex-col overflow-hidden">
+            <div class="min-w-0 overflow-hidden">
               <h4 class="text-sm font-semibold truncate">
                 {model().displayName}
               </h4>
-              <span class="text-xs text-muted-foreground truncate hover:underline cursor-pointer">
-                {model().provider} • {model().modelFlavor} •{" "}
-                {model().characterClass}
-              </span>
-            </div>
-          </div>
-
-          {/* Center: Controls / Status */}
-          <div class="flex-1 flex flex-col items-center justify-center max-w-xl mx-auto gap-2">
-            <div class="flex items-center gap-2 text-muted-foreground">
-              <Show
-                when={!modelPrefs.isPending}
-                fallback={
-                  <>
-                    <Loader2 class="w-4 h-4 animate-spin" />
-                    <span class="text-xs font-medium uppercase tracking-widest opacity-70">
-                      Switching...
-                    </span>
-                  </>
-                }
-              >
-                <span class="text-xs font-medium uppercase tracking-widest opacity-70">
-                  Active Model
-                </span>
-              </Show>
             </div>
           </div>
 
           {/* Right: image attachment capability when supported */}
-          <div class="w-1/3 min-w-[180px] flex justify-end items-center gap-4 pr-2">
+          <div class="ml-auto flex shrink-0 items-center gap-3 pr-2">
+            <Show when={modelPrefs.isPending}>
+              <div class="flex items-center gap-2 text-muted-foreground">
+                <Loader2 class="h-4 w-4 animate-spin" />
+                <span class="text-xs font-medium uppercase tracking-widest opacity-70">
+                  Switching...
+                </span>
+              </div>
+            </Show>
             <Show when={model().attachableImageCount > 0}>
               <div
                 class="flex flex-col items-end gap-0.5"

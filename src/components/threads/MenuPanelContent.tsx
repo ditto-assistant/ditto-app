@@ -212,7 +212,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       <div
         class={cn(
           "border-t border-border shrink-0",
-          props.persistent && "flex h-[80px] items-center",
+          props.persistent && "flex h-16 items-center",
           props.compact
             ? "w-full justify-center py-1"
             : props.persistent

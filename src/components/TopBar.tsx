@@ -56,7 +56,6 @@ import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
-import { isNativePlatform } from "@/lib/platform"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
@@ -157,8 +156,7 @@ const TopBar: Component = () => {
   }
 
   const hideDesktopTopBar = () => isWidescreen() && mainSurface() === "files"
-  const showSettingsTopBarTitle = () =>
-    mainSurface() === "settings" && (isWidescreen() || isNativePlatform())
+  const showSettingsTopBarTitle = () => mainSurface() === "settings"
   const settingsSurfaceTitle = () =>
     settingsNavTitleForTab(settingsSurfaceTab())
   const FilesSelectionIcon = () => {
@@ -209,14 +207,9 @@ const TopBar: Component = () => {
                   class="h-5 w-5 shrink-0 text-primary"
                   aria-hidden="true"
                 />
-                <div class="min-w-0">
-                  <p class="text-[10px] font-semibold uppercase leading-none tracking-wide text-muted-foreground">
-                    Settings
-                  </p>
-                  <h1 class="truncate font-serif text-xl font-bold leading-tight text-foreground">
-                    {settingsSurfaceTitle()}
-                  </h1>
-                </div>
+                <h1 class="min-w-0 truncate font-serif text-xl font-bold leading-tight text-foreground">
+                  {settingsSurfaceTitle()}
+                </h1>
               </div>
             </Show>
             <Show when={!isWidescreen() && mainSurface() === "files"}>
