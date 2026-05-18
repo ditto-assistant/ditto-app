@@ -49,6 +49,7 @@ import {
 import { toast } from "sonner-solid"
 import {
   AgentArtifactSchema,
+  readAgentArtifact,
   type AgentArtifact,
   type AgentArtifactAttachment,
 } from "@/api/agentArtifacts"
@@ -637,6 +638,18 @@ const normalizeMarkdownImageLines = (markdown: string) =>
       return normalizeMarkdownImageLine(line)
     })
     .join("\n")
+
+const artifactImageLinksFromMarkdown = (markdown: string) => {
+  const links = new Map<string, { id: string; agentId?: string }>()
+  for (const line of markdown.replace(/\r\n/g, "\n").split("\n")) {
+    const image = parseMarkdownImageLine(line)
+    if (!image) continue
+    const parsed = parseDittoLink(image.href)
+    if (!parsed || parsed.kind !== "artifact") continue
+    links.set(parsed.id, { id: parsed.id, agentId: parsed.agentId })
+  }
+  return Array.from(links.values())
+}
 
 const splitMarkdownTableRow = (line: string) => {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "")
@@ -1691,6 +1704,9 @@ export const ArtifactsWorkspace: Component<{
   const [presentedArtifactImages, setPresentedArtifactImages] = createSignal<
     Record<string, AgentArtifact>
   >({})
+  const [linkedArtifactImages, setLinkedArtifactImages] = createSignal<
+    Record<string, AgentArtifact>
+  >({})
   const [artifactAssistantApplying, setArtifactAssistantApplying] =
     createSignal(false)
   const [artifactAssistantOpen, setArtifactAssistantOpen] = createSignal(true)
@@ -1779,10 +1795,41 @@ export const ArtifactsWorkspace: Component<{
     if (!parsed || parsed.kind !== "artifact") return undefined
     const artifact =
       presentedArtifactImages()[parsed.id] ||
+      linkedArtifactImages()[parsed.id] ||
       loadedArtifacts().find((item) => item.id === parsed.id)
     if (!artifact || !isImageArtifact(artifact)) return undefined
     return getArtifactPreviewURL(artifact) || getArtifactOpenURL(artifact)
   }
+  createEffect(
+    on(
+      () => draftContent(),
+      (content) => {
+        const links = artifactImageLinksFromMarkdown(content)
+        for (const link of links) {
+          if (
+            presentedArtifactImages()[link.id] ||
+            linkedArtifactImages()[link.id] ||
+            loadedArtifacts().some((artifact) => artifact.id === link.id)
+          ) {
+            continue
+          }
+
+          void readAgentArtifact(link.agentId || agentId(), link.id)
+            .then((result) => {
+              if (!isImageArtifact(result.artifact)) return
+              setLinkedArtifactImages((current) => ({
+                ...current,
+                [result.artifact.id]: result.artifact,
+              }))
+              setEditorRestoreToken((token) => token + 1)
+            })
+            .catch((error) => {
+              console.error("Failed to resolve artifact image:", error)
+            })
+        }
+      }
+    )
+  )
   createEffect(
     on(
       () => selectedArtifact()?.id ?? "",

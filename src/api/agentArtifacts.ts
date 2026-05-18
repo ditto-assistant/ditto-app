@@ -146,6 +146,13 @@ export function listAgentArtifactsPage(
   )
 }
 
+export function readAgentArtifact(agentId: string, artifactId: string) {
+  return fetchDittoAPIOrThrow(
+    () => artifactPath(agentId, artifactId),
+    AgentArtifactReadResultSchema
+  )
+}
+
 export function createAgentArtifact(input: CreateAgentArtifactInput) {
   return fetchDittoAPIOrThrow(
     () => artifactsPath(input.agentId),
