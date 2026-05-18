@@ -1434,7 +1434,7 @@ const MarkdownWysiwygEditor: Component<{
 
   return (
     <div
-      class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-44 pt-4 sm:px-8 sm:pb-48 sm:pt-6"
+      class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-28 pt-4 sm:px-8 sm:pb-32 sm:pt-6"
       style={{
         "touch-action": "pan-y",
         "-webkit-overflow-scrolling": "touch",
@@ -1482,7 +1482,6 @@ const MarkdownWysiwygEditor: Component<{
           "[&_input[data-markdown-task]]:mr-2 [&_input[data-markdown-task]]:cursor-pointer [&_input[data-markdown-task]]:align-middle [&_li:has(input[data-markdown-task])]:list-none"
         )}
       />
-      <div class="h-36 shrink-0 sm:h-40" aria-hidden="true" />
     </div>
   )
 }
@@ -1508,12 +1507,12 @@ const ArtifactChatBox: Component<{
   }
 
   return (
-    <div class="relative w-full">
+    <div class={cn("relative w-full", props.isOpen ? "pt-7" : "h-7")}>
       <button
         type="button"
         class={cn(
           "absolute left-3 z-10 flex h-7 items-center gap-1.5 rounded-t-md border border-border bg-card/95 px-2.5 text-xs font-medium text-foreground shadow-paper backdrop-blur transition-colors hover:bg-accent",
-          props.isOpen ? "-top-7 border-b-0" : "bottom-0 rounded-b-md"
+          props.isOpen ? "top-0 border-b-0" : "bottom-0 rounded-b-md"
         )}
         onClick={(event) => {
           event.preventDefault()
@@ -4533,8 +4532,8 @@ ${instruction}`
                       !readQuery.error
                     }
                   >
-                    <div class="pointer-events-none absolute inset-x-0 bottom-4 z-20 px-4">
-                      <div class="pointer-events-auto mx-auto flex w-full max-w-2xl flex-col gap-2">
+                    <div class="shrink-0 border-t border-border/60 bg-background/95 px-4 pb-4 pt-3 backdrop-blur">
+                      <div class="mx-auto flex w-full max-w-2xl flex-col gap-2">
                         <Show when={artifactAssistantOpen()}>
                           <Show
                             when={
@@ -5224,9 +5223,7 @@ const ArtifactBody: Component<{
             <div
               class={cn(
                 "h-full min-h-0 overflow-auto overscroll-contain bg-background",
-                props.readerMode
-                  ? "p-3"
-                  : "px-5 pb-44 pt-4 sm:px-8 sm:pb-48 sm:pt-6"
+                props.readerMode ? "p-3" : "px-5 py-4 sm:px-8 sm:py-6"
               )}
               style={{
                 "touch-action": "pan-y",
@@ -5245,7 +5242,6 @@ const ArtifactBody: Component<{
                     props.resolveArtifactImageURL
                   )}
                 </MarkdownRenderer>
-                <div class="h-36 sm:h-40" aria-hidden="true" />
               </div>
             </div>
           }
