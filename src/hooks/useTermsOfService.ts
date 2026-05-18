@@ -29,6 +29,50 @@ const AcceptTOSResponseSchema = z.object({
 type TermsOfService = z.infer<typeof TermsOfServiceSchema>
 type TOSAcceptanceStatus = z.infer<typeof TOSAcceptanceStatusSchema>
 
+const TOS_ACCEPTANCE_STORAGE_PREFIX = "ditto:tos-accepted"
+
+function getTOSAcceptanceStorageKey(userId: string, tosVersion: string) {
+  return `${TOS_ACCEPTANCE_STORAGE_PREFIX}:${userId}:${tosVersion}`
+}
+
+export function rememberAcceptedTOS(userId: string, tosVersion: string) {
+  try {
+    localStorage.setItem(getTOSAcceptanceStorageKey(userId, tosVersion), "true")
+  } catch {
+    // localStorage can be unavailable in restricted browser contexts.
+  }
+}
+
+export function hasLocallyAcceptedTOS(userId: string, tosVersion: string) {
+  try {
+    return (
+      localStorage.getItem(getTOSAcceptanceStorageKey(userId, tosVersion)) ===
+      "true"
+    )
+  } catch {
+    return false
+  }
+}
+
+export function hasAcceptedCurrentTOS(
+  status: TOSAcceptanceStatus | null,
+  tos: TermsOfService | null,
+  userId: string | undefined
+) {
+  if (!status?.has_accepted || !tos) return false
+  if (status.tos_version === tos.version) return true
+
+  // Some status responses only report that the user has accepted, not the
+  // accepted version. Native restarts are more likely to lose the optimistic
+  // query cache, so fall back to the version recorded after a successful
+  // server-side accept on this device.
+  return (
+    !status.tos_version &&
+    !!userId &&
+    hasLocallyAcceptedTOS(userId, tos.version)
+  )
+}
+
 /**
  * Accepts the Terms of Service for a user
  * @param userId - The user ID accepting the TOS
@@ -79,6 +123,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     staleTime: version ? 24 * 60 * 60 * 1000 : 0,
     gcTime: 24 * 60 * 60 * 1000,
     refetchOnMount: version ? false : "always",
+    cache: version ? undefined : "no-store",
   })
 
   const statusQuery = useDittoQuery({
@@ -107,16 +152,21 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       }
       return result.ok.success
     },
-    onSuccess: (success) => {
+    onSuccess: (success, variables) => {
       if (!success) return
-      const userId = user()?.uid
+      const userId = variables.uid
+      const tosVersion = tosQuery.data?.version
+      if (tosVersion) {
+        rememberAcceptedTOS(userId, tosVersion)
+      }
+
       // Directly set the TOS status as accepted instead of refetching
       // This avoids race conditions where the refetch returns stale data
       queryClient.setQueryData<TOSAcceptanceStatus>(
         ["tosStatus", userId],
         (oldData) => ({
           has_accepted: true,
-          tos_version: tosQuery.data?.version ?? oldData?.tos_version,
+          tos_version: tosVersion ?? oldData?.tos_version,
           accepted_at: new Date().toISOString(),
         })
       )
