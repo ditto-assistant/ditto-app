@@ -107,7 +107,7 @@ function useSettingsContent() {
   )
 
   const mcpTabContent = (
-    <div class="h-full overflow-auto">
+    <div class="min-h-full">
       <MCPKeysTabContent />
       <div class="mx-4 border-t" />
       <MCPServersTabContent />
