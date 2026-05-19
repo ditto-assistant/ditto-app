@@ -2139,7 +2139,7 @@ const ArtifactAssistantPanel: Component<{
               class={cn(
                 "max-w-[85%] rounded-lg px-3 py-2 text-sm",
                 message.role === "user"
-                  ? "bg-primary text-primary-foreground rounded-br-sm"
+                  ? "rounded-br-sm border border-border/60 bg-muted/30 text-foreground"
                   : "bg-card text-foreground border border-border/50 rounded-bl-sm"
               )}
             >
