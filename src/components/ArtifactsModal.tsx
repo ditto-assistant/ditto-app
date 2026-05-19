@@ -56,11 +56,13 @@ import {
   AgentArtifactSchema,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
+import type { ContentV2 } from "@/api/getMemories"
 import {
   type ArtifactPresentedEventData,
   prompt,
   type PromptV2Content,
 } from "@/api/LLM"
+import MessagePartsRenderer from "@/components/chat-message/MessagePartsRenderer"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import { DittoHandleForm } from "@/components/DittoHandleForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -204,6 +206,18 @@ const formatArtifactAssistantPasteFilename = (date = new Date()) => {
   const pad = (value: number) => String(value).padStart(2, "0")
   return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
 }
+
+const ARTIFACT_ASSISTANT_WORKING_PARTS: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "artifact-assistant-working",
+      name: "artifacts",
+      args: JSON.stringify({ operation: "update" }),
+    },
+  },
+]
 
 type ArtifactTreeNode =
   | {
@@ -2196,9 +2210,11 @@ const ArtifactFloatingAssistant: Component<{
           )}
         </Show>
         <Show when={props.isBusy && !props.pending}>
-          <div class="mb-2 inline-flex items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-paper backdrop-blur">
-            <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
-            Ditto is checking the file
+          <div class="mb-2 max-w-sm">
+            <MessagePartsRenderer
+              parts={ARTIFACT_ASSISTANT_WORKING_PARTS}
+              keyPrefix="artifact-assistant-working"
+            />
           </div>
         </Show>
         <div class="flex items-center gap-2">
