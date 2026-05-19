@@ -19,7 +19,9 @@ import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
+import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
+import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
@@ -160,6 +162,8 @@ function useSettingsContent() {
         return <PersonalitySidebarContent />
       case "mcp":
         return mcpTabContent
+      case "passport":
+        return <PassportTabContent />
       case "dev":
         return <DevTabContent />
       case "about":
@@ -286,6 +290,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "mcp"}>
               {content.tabContent("mcp")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "passport"}>
+              {content.tabContent("passport")}
             </Match>
             <Match when={settingsSurfaceTab() === "dev"}>
               {content.tabContent("dev")}
