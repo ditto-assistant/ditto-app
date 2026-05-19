@@ -18,6 +18,8 @@ import {
   Globe,
   Link2,
   Loader2,
+  Maximize2,
+  MessageCircle,
   MoreHorizontal,
   Pause,
   Play,
@@ -1583,12 +1585,7 @@ const ArtifactChatToggle: Component<{
         aria-expanded={props.isOpen}
         aria-label={props.isOpen ? "Hide document chat" : "Show document chat"}
       >
-        <Show
-          when={props.isBusy}
-          fallback={
-            <img src={DITTO_AVATAR} alt="Ditto" class="h-5 w-5 rounded-full" />
-          }
-        >
+        <Show when={props.isBusy} fallback={<MessageCircle class="h-4 w-4" />}>
           <Loader2 class="h-4 w-4 animate-spin text-primary" />
         </Show>
         <Show when={props.hasPendingEdit}>
@@ -4534,6 +4531,28 @@ ${instruction}`
                           }
                         />
                       </Show>
+                      <Show when={isSidebarContext()}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-transparent transition-colors hover:border-border hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              onClick={() => {
+                                requestArtifactViewer(artifact.id)
+                                requestFiles()
+                                setRightSidebarOpen(false)
+                                setArtifactAssistantOpen(true)
+                              }}
+                              aria-label="Open file fullscreen"
+                            >
+                              <Maximize2 class="h-4 w-4" />
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent side="bottom">
+                            Fullscreen
+                          </TooltipContent>
+                        </Tooltip>
+                      </Show>
                     </div>
                   </Show>
                 </div>
@@ -4577,7 +4596,6 @@ ${instruction}`
                   </div>
                   <Show
                     when={
-                      artifactAssistantOpen() &&
                       isMarkdownArtifact(artifact) &&
                       canReadArtifactContent(artifact) &&
                       !selectedIsTruncated() &&
@@ -4585,7 +4603,14 @@ ${instruction}`
                       !readQuery.error
                     }
                   >
-                    <aside class="flex h-full w-[340px] shrink-0 flex-col border-l border-border/60 bg-background/95 backdrop-blur">
+                    <aside
+                      class={cn(
+                        "flex h-full shrink-0 flex-col border-l border-border/60 bg-background/95 backdrop-blur transition-[width,min-width,opacity] duration-300 ease-in-out overflow-hidden",
+                        artifactAssistantOpen()
+                          ? "w-[340px] min-w-[340px] opacity-100"
+                          : "w-0 min-w-0 border-l-0 opacity-0"
+                      )}
+                    >
                       <div class="flex items-center gap-2 border-b border-border/40 px-4 py-3">
                         <img
                           src={DITTO_AVATAR}
