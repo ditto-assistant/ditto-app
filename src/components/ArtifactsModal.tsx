@@ -3173,12 +3173,7 @@ ${instruction}`
         ],
         sessionId: agentId(),
         source: "artifact_edit",
-        inputSummary: [
-          {
-            type: "text",
-            content: `[File edit: ${artifactPath}] ${instruction}`,
-          },
-        ],
+        inputSummary: [],
         textCallback: (chunk) => responseChunks.push(chunk),
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
