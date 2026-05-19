@@ -90,8 +90,10 @@ import {
   clearArtifactViewerRequest,
   requestArtifactViewer,
   requestArtifactWorkspaceMode,
+  requestedEditWithDitto,
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
+  setRequestedEditWithDitto,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
@@ -1813,7 +1815,11 @@ export const ArtifactsWorkspace: Component<{
   >({})
   const [artifactAssistantApplying, setArtifactAssistantApplying] =
     createSignal(false)
-  const [artifactAssistantOpen, setArtifactAssistantOpen] = createSignal(false)
+  const [artifactAssistantOpen, setArtifactAssistantOpen] = createSignal(
+    requestedEditWithDitto()
+  )
+  // Consume the flag so it doesn't persist across navigations
+  if (requestedEditWithDitto()) setRequestedEditWithDitto(false)
   const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
   const [newDocumentPromptOpen, setNewDocumentPromptOpen] = createSignal(false)
   const [newDocumentPath, setNewDocumentPath] = createSignal("new-document.md")
@@ -2010,7 +2016,8 @@ export const ArtifactsWorkspace: Component<{
   createEffect(
     on(
       () => selectedArtifact()?.id ?? "",
-      () => {
+      (currentId, previousId) => {
+        if (!currentId || currentId === previousId) return
         setPendingArtifactAssistantEdit(null)
         setArtifactAssistantMessages([])
       },
@@ -3151,7 +3158,6 @@ ${instruction}`
     setArtifactAssistantBusy(true)
     setArtifactAssistantStreamActive(true)
 
-    const artifactPath = artifact.path || artifact.title || "file"
     try {
       const responseText = await prompt({
         input: [
@@ -3169,12 +3175,6 @@ ${instruction}`
         sessionId: agentId(),
         source: "artifact_edit",
         inputSummary: [],
-        outputSummary: [
-          {
-            type: "text",
-            content: `Edited **${artifactPath}**: ${instruction}`,
-          },
-        ],
         textCallback: (chunk) => responseChunks.push(chunk),
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
@@ -4523,10 +4523,10 @@ ${instruction}`
                           hasPendingEdit={!!pendingArtifactAssistantEdit()}
                           onClick={() => {
                             if (isSidebarContext()) {
+                              setRequestedEditWithDitto(true)
                               requestArtifactViewer(artifact.id)
                               requestFiles()
                               setRightSidebarOpen(false)
-                              setArtifactAssistantOpen(true)
                             } else {
                               setArtifactAssistantOpen((isOpen) => !isOpen)
                             }

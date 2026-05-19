@@ -10,10 +10,12 @@ const [requestedArtifactWorkspaceMode, setRequestedArtifactWorkspaceMode] =
   createSignal<"artifacts" | "bookmarks" | null>(null, { equals: false })
 
 const [rightSidebarOpen, setRightSidebarOpen] = createSignal(false)
+const [requestedEditWithDitto, setRequestedEditWithDitto] = createSignal(false)
 
 export const selectedArtifactViewerId = requestedArtifactId
 export const selectedArtifactWorkspaceMode = requestedArtifactWorkspaceMode
 export { rightSidebarOpen, setRightSidebarOpen }
+export { requestedEditWithDitto, setRequestedEditWithDitto }
 
 export function requestArtifactViewer(artifactId?: string | null) {
   setRequestedArtifactId(artifactId?.trim() || null)
