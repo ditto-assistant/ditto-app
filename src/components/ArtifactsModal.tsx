@@ -207,14 +207,25 @@ const formatArtifactAssistantPasteFilename = (date = new Date()) => {
   return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
 }
 
-const ARTIFACT_ASSISTANT_WORKING_PARTS: ContentV2[] = [
+const formatArtifactAssistantWorkingSummary = (instruction: string) => {
+  const normalized = instruction.replace(/\s+/g, " ").trim()
+  if (!normalized) return "Reviewing attachments for document edits"
+  return normalized.length > 86
+    ? `${normalized.slice(0, 83).trim()}...`
+    : normalized
+}
+
+const artifactAssistantWorkingParts = (summary: string): ContentV2[] => [
   {
     type: "tool_call",
     content: "",
     toolCall: {
       id: "artifact-assistant-working",
       name: "artifacts",
-      args: JSON.stringify({ operation: "update" }),
+      args: JSON.stringify({
+        operation: "update",
+        workingSummary: summary || "Preparing document edits",
+      }),
     },
   },
 ]
@@ -2122,6 +2133,7 @@ const ArtifactAssistantPanel: Component<{
   messages: ArtifactAssistantMessage[]
   pending: PendingArtifactAssistantEdit | null
   isBusy: boolean
+  workingSummary: string
   isApplying: boolean
   onApply: () => Promise<void>
   onDiscard: () => void
@@ -2153,7 +2165,7 @@ const ArtifactAssistantPanel: Component<{
     <Show when={props.isBusy && !props.pending}>
       <div class="mt-3">
         <MessagePartsRenderer
-          parts={ARTIFACT_ASSISTANT_WORKING_PARTS}
+          parts={artifactAssistantWorkingParts(props.workingSummary)}
           keyPrefix="artifact-assistant-panel-working"
         />
       </div>
@@ -2178,6 +2190,7 @@ const ArtifactFloatingAssistant: Component<{
   disabled: boolean
   isBusy: boolean
   pending: PendingArtifactAssistantEdit | null
+  workingSummary: string
   isApplying: boolean
   hasUnread: boolean
   onOpenChange: (open: boolean) => void
@@ -2221,7 +2234,7 @@ const ArtifactFloatingAssistant: Component<{
         <Show when={props.isBusy && !props.pending}>
           <div class="mb-2 max-w-sm">
             <MessagePartsRenderer
-              parts={ARTIFACT_ASSISTANT_WORKING_PARTS}
+              parts={artifactAssistantWorkingParts(props.workingSummary)}
               keyPrefix="artifact-assistant-working"
             />
           </div>
@@ -2356,6 +2369,8 @@ export const ArtifactsWorkspace: Component<{
     string | null
   >(null)
   const [artifactAssistantBusy, setArtifactAssistantBusy] = createSignal(false)
+  const [artifactAssistantWorkingSummary, setArtifactAssistantWorkingSummary] =
+    createSignal("")
   const [artifactAssistantMessages, setArtifactAssistantMessages] =
     createSignal<ArtifactAssistantMessage[]>([])
   const [pendingArtifactAssistantEdit, setPendingArtifactAssistantEdit] =
@@ -3717,6 +3732,9 @@ ${instruction}`
     const submittedRevision = read.revision
     const toolOutputs: string[] = []
     const responseChunks: string[] = []
+    setArtifactAssistantWorkingSummary(
+      formatArtifactAssistantWorkingSummary(instruction)
+    )
     setArtifactAssistantBusy(true)
     setArtifactAssistantStreamActive(true)
 
@@ -3791,6 +3809,7 @@ ${instruction}`
     } finally {
       setArtifactAssistantStreamActive(false)
       setArtifactAssistantBusy(false)
+      setArtifactAssistantWorkingSummary("")
     }
   }
 
@@ -5172,6 +5191,7 @@ ${instruction}`
                         }
                         isBusy={artifactAssistantBusy()}
                         pending={pendingArtifactAssistantEdit()}
+                        workingSummary={artifactAssistantWorkingSummary()}
                         isApplying={artifactAssistantApplying()}
                         hasUnread={artifactAssistantHasUnread()}
                         onOpenChange={setArtifactAssistantComposerOpen}
@@ -5272,6 +5292,7 @@ ${instruction}`
                             messages={artifactAssistantMessages()}
                             pending={pendingArtifactAssistantEdit()}
                             isBusy={artifactAssistantBusy()}
+                            workingSummary={artifactAssistantWorkingSummary()}
                             isApplying={artifactAssistantApplying()}
                             onApply={applyPendingArtifactAssistantEdit}
                             onDiscard={discardPendingArtifactAssistantEdit}
