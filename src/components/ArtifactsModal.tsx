@@ -19,7 +19,6 @@ import {
   Globe,
   Link2,
   Loader2,
-  Minimize2,
   MoreHorizontal,
   Paperclip,
   Pause,
@@ -99,19 +98,14 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import {
   clearArtifactViewerRequest,
-  requestArtifactViewer,
   requestArtifactWorkspaceMode,
   requestedEditWithDitto,
-  rightSidebarFullscreen,
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
   setRequestedEditWithDitto,
-  setRightSidebarFullscreen,
-  setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
-import { requestFiles } from "@/hooks/useHomeScreen"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
