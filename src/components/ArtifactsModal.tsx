@@ -4343,9 +4343,7 @@ ${instruction}`
                 <Show
                   when={
                     props.onOpenWorkspace ||
-                    (usesSinglePaneFlow() &&
-                      !isReaderMode() &&
-                      !usesFullDocumentFlow())
+                    (usesSinglePaneFlow() && !isReaderMode())
                   }
                 >
                   <Button
@@ -4425,13 +4423,7 @@ ${instruction}`
                     )}
                   >
                     <div class="flex min-w-0 flex-1 items-center gap-2 text-[11px] leading-4 text-muted-foreground">
-                      <Show
-                        when={
-                          usesSinglePaneFlow() &&
-                          !isReaderMode() &&
-                          !usesFullDocumentFlow()
-                        }
-                      >
+                      <Show when={usesSinglePaneFlow() && !isReaderMode()}>
                         <Button
                           size="sm"
                           variant="ghost"
@@ -4569,13 +4561,7 @@ ${instruction}`
                             "md:mx-0 md:w-full md:flex-wrap md:justify-start md:px-0"
                         )}
                       >
-                        <Show
-                          when={
-                            usesSinglePaneFlow() &&
-                            !isReaderMode() &&
-                            !usesFullDocumentFlow()
-                          }
-                        >
+                        <Show when={usesSinglePaneFlow() && !isReaderMode()}>
                           <Button
                             size="sm"
                             variant="ghost"
@@ -4795,13 +4781,7 @@ ${instruction}`
                     }
                   >
                     <div class="relative flex min-w-0 shrink-0 items-center gap-1 overflow-hidden md:-mx-1 md:gap-1.5 md:overflow-visible md:px-1">
-                      <Show
-                        when={
-                          usesSinglePaneFlow() &&
-                          !isReaderMode() &&
-                          !usesFullDocumentFlow()
-                        }
-                      >
+                      <Show when={usesSinglePaneFlow() && !isReaderMode()}>
                         <Button
                           size="sm"
                           variant="ghost"

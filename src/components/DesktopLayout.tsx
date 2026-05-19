@@ -84,6 +84,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         }
         withScrollPreservation(() => {
           modal.createCloseHandler(ModalId.artifacts)()
+          setRightSidebarFullscreen(false)
           setRightSidebarOpen(true)
         })
       })
@@ -131,6 +132,11 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   })
 
   onCleanup(cleanupResize)
+
+  // Reset fullscreen when sidebar closes
+  createEffect(() => {
+    if (!rightSidebarOpen()) setRightSidebarFullscreen(false)
+  })
 
   const toggleCollapse = () => {
     withScrollPreservation(() => {
