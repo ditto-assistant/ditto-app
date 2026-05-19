@@ -18,8 +18,6 @@ import {
   Globe,
   Link2,
   Loader2,
-  Maximize2,
-  MessageCircle,
   MoreHorizontal,
   Pause,
   Play,
@@ -32,6 +30,7 @@ import {
   Trash2,
   Undo2,
   Volume2,
+  Wand2,
   X,
 } from "lucide-solid"
 import {
@@ -1563,29 +1562,27 @@ const ArtifactChatBox: Component<{
   )
 }
 
-const ArtifactChatToggle: Component<{
+const ArtifactEditWithDitto: Component<{
   isBusy: boolean
-  isOpen: boolean
   hasPendingEdit: boolean
-  onToggleOpen: () => void
+  onClick: () => void
 }> = (props) => (
   <Tooltip>
     <TooltipTrigger asChild>
       <button
         type="button"
-        class={cn(
-          "relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-transparent transition-colors hover:border-border hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          props.isOpen && "border-primary/40 bg-primary/10"
-        )}
+        class="relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2 text-xs font-medium transition-colors hover:border-border hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={(event) => {
           event.preventDefault()
           event.stopPropagation()
-          props.onToggleOpen()
+          props.onClick()
         }}
-        aria-expanded={props.isOpen}
-        aria-label={props.isOpen ? "Hide document chat" : "Show document chat"}
+        aria-label="Edit with Ditto"
       >
-        <Show when={props.isBusy} fallback={<MessageCircle class="h-4 w-4" />}>
+        <Show
+          when={props.isBusy}
+          fallback={<Wand2 class="h-4 w-4 text-primary" />}
+        >
           <Loader2 class="h-4 w-4 animate-spin text-primary" />
         </Show>
         <Show when={props.hasPendingEdit}>
@@ -1593,9 +1590,7 @@ const ArtifactChatToggle: Component<{
         </Show>
       </button>
     </TooltipTrigger>
-    <TooltipContent side="bottom">
-      {props.isOpen ? "Hide chat" : "Chat with Ditto about this file"}
-    </TooltipContent>
+    <TooltipContent side="bottom">Edit with Ditto</TooltipContent>
   </Tooltip>
 )
 
@@ -1607,7 +1602,7 @@ const ArtifactAssistantPanel: Component<{
   onDiscard: () => void
 }> = (props) => (
   <div class="w-full overflow-auto p-1">
-    <div class="space-y-2">
+    <div class="space-y-3">
       <For each={props.messages}>
         {(message) => (
           <div
@@ -1618,13 +1613,13 @@ const ArtifactAssistantPanel: Component<{
           >
             <div
               class={cn(
-                "max-w-[85%] whitespace-pre-wrap rounded-md px-3 py-2 text-sm leading-5",
+                "max-w-[85%] rounded-lg px-3 py-2 text-sm",
                 message.role === "user"
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-background text-foreground"
+                  ? "bg-primary text-primary-foreground rounded-br-sm"
+                  : "bg-card text-foreground border border-border/50 rounded-bl-sm"
               )}
             >
-              {message.content}
+              <MarkdownRenderer>{message.content}</MarkdownRenderer>
             </div>
           </div>
         )}
@@ -4516,36 +4511,20 @@ ${instruction}`
                           !readQuery.error
                         }
                       >
-                        <ArtifactChatToggle
+                        <ArtifactEditWithDitto
                           isBusy={artifactAssistantBusy()}
-                          isOpen={artifactAssistantOpen()}
                           hasPendingEdit={!!pendingArtifactAssistantEdit()}
-                          onToggleOpen={() =>
-                            setArtifactAssistantOpen((isOpen) => !isOpen)
-                          }
+                          onClick={() => {
+                            if (isSidebarContext()) {
+                              requestArtifactViewer(artifact.id)
+                              requestFiles()
+                              setRightSidebarOpen(false)
+                              setArtifactAssistantOpen(true)
+                            } else {
+                              setArtifactAssistantOpen((isOpen) => !isOpen)
+                            }
+                          }}
                         />
-                      </Show>
-                      <Show when={isSidebarContext()}>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <button
-                              type="button"
-                              class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-transparent transition-colors hover:border-border hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              onClick={() => {
-                                requestArtifactViewer(artifact.id)
-                                requestFiles()
-                                setRightSidebarOpen(false)
-                                setArtifactAssistantOpen(true)
-                              }}
-                              aria-label="Open file fullscreen"
-                            >
-                              <Maximize2 class="h-4 w-4" />
-                            </button>
-                          </TooltipTrigger>
-                          <TooltipContent side="bottom">
-                            Fullscreen
-                          </TooltipContent>
-                        </Tooltip>
                       </Show>
                     </div>
                   </Show>
@@ -4623,11 +4602,30 @@ ${instruction}`
                           <X class="h-3.5 w-3.5" />
                         </button>
                       </div>
-                      <div class="min-h-0 flex-1 overflow-auto px-3 py-3">
+                      <div
+                        ref={(el) => {
+                          createEffect(() => {
+                            const _len = artifactAssistantMessages().length
+                            const _pend = pendingArtifactAssistantEdit()
+                            void _len
+                            void _pend
+                            requestAnimationFrame(() => {
+                              el.scrollTop = el.scrollHeight
+                            })
+                          })
+                        }}
+                        class="min-h-0 flex-1 overflow-auto px-3 py-3"
+                      >
                         <Show
                           when={
                             artifactAssistantMessages().length > 0 ||
                             pendingArtifactAssistantEdit()
+                          }
+                          fallback={
+                            <div class="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
+                              <Wand2 class="h-8 w-8 opacity-30" />
+                              <p class="text-sm">Ask Ditto to edit this file</p>
+                            </div>
                           }
                         >
                           <ArtifactAssistantPanel
