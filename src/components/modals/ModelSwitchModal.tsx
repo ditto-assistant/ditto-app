@@ -23,7 +23,6 @@ import {
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAllServices } from "@/hooks/useAllServices"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   useModelCuration,
@@ -42,7 +41,7 @@ import {
   groupIntoFamilies,
   ModelFamily,
 } from "@/lib/model-families"
-import { requiresOpenRouterAPIKey } from "@/lib/openrouter-models"
+import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
@@ -107,7 +106,6 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   } = useAllServices()
   const modelPrefs = useModelPreferences()
   const modelCuration = useModelCuration()
-  const openRouterKeyQuery = useUserKeyStorage("openrouter")
   const starModel = useStarModel()
   const unstarModel = useUnstarModel()
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
@@ -125,22 +123,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const [search, setSearch] = createSignal("")
 
   const userProfile = () => (userQuery.isLoading ? undefined : userQuery.data)
-  const openRouterKeys = () =>
-    openRouterKeyQuery.isLoading ? [] : (openRouterKeyQuery.data?.keys ?? [])
-  const hasEnabledOpenRouterKey = () =>
-    !!userProfile()?.openRouterKey?.enabled ||
-    openRouterKeys().some(
-      (key) => key.provider === "openrouter" && key.configured && key.enabled
-    )
   const accessTier = () => effectivePlanTier(userProfile())
   const currentModelName = () => modelPrefs.preferences?.mainModel
-  // BYOK routes via OpenRouter using COALESCE(service.openrouter_name, service.name)
-  // (see GetUserForPromptV2); tier gates should not block the catalog when a key is set.
   const isModelAccessible = (model: LLMModel) => {
-    if (requiresOpenRouterAPIKey(model)) {
-      return hasEnabledOpenRouterKey()
+    if (isOpenRouterRoutedModel(model)) {
+      return true
     }
-    return hasEnabledOpenRouterKey() || model.minimumTier <= accessTier()
+    return model.minimumTier <= accessTier()
   }
 
   const modelById = createMemo(() => {
@@ -544,9 +533,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       </Show>
                     </Show>
                   </div>
-                  <Show when={hasLockedModels() && !hasEnabledOpenRouterKey()}>
+                  <Show when={hasLockedModels()}>
                     <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-                      Add an API key to unlock stronger models and variants.
+                      Add credits to unlock stronger non-OpenRouter models and
+                      variants.
                     </div>
                   </Show>
                 </Show>

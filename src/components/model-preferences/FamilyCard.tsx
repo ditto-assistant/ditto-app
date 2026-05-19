@@ -5,7 +5,7 @@ import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailShee
 import { ModelQuickPeek } from "@/components/model-preferences/ModelQuickPeek"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getBestFlavor, ModelFamily } from "@/lib/model-families"
-import { requiresOpenRouterAPIKey } from "@/lib/openrouter-models"
+import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
@@ -16,8 +16,6 @@ interface FamilyCardProps {
   family: ModelFamily
   currentModelName: string | undefined
   userTier: number
-  /** When true, subscription tier gates are ignored (OpenRouter BYOK). */
-  openRouterBYOK?: boolean
   isPending: boolean
   pendingModel: string | undefined
   onSelectModel: (name: string) => void
@@ -48,12 +46,10 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
   const hasFlavors = () => props.family.flavors.length > 1
 
   const isFlavorAccessible = (flavor: LLMModel) => {
-    if (requiresOpenRouterAPIKey(flavor)) {
-      return props.openRouterBYOK ?? false
+    if (isOpenRouterRoutedModel(flavor)) {
+      return true
     }
-    return (
-      (props.openRouterBYOK ?? false) || flavor.minimumTier <= props.userTier
-    )
+    return flavor.minimumTier <= props.userTier
   }
 
   const isFamilyAccessible = () =>

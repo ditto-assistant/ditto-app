@@ -8,8 +8,16 @@ export function isOpenRouterModelId(modelId: string) {
   return parts.length === 2 && parts.every((part) => part.length > 0)
 }
 
-export function requiresOpenRouterAPIKey(model: LLMModel) {
-  return model.characterClass === "openrouter"
+export function requiresOpenRouterAPIKey(_model: LLMModel) {
+  return false
+}
+
+export function isOpenRouterRoutedModel(model: LLMModel) {
+  return (
+    model.characterClass === "openrouter" ||
+    !!model.openrouterName?.trim() ||
+    isOpenRouterModelId(model.name)
+  )
 }
 
 export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
@@ -21,7 +29,7 @@ export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
     displayName,
     description:
       model.description?.trim() ||
-      "OpenRouter model available with your API key.",
+      "OpenRouter model available through Ditto or your API key.",
     version: "OpenRouter",
     provider,
     modelFamily: provider,
@@ -33,11 +41,11 @@ export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
     staminaLevel: 3,
     characterClass: "openrouter",
     personality: "Flexible",
-    specialAbility: "Uses your OpenRouter key",
+    specialAbility: "Routes through OpenRouter",
     strengths: "Routes through OpenRouter with tool support",
     weaknesses: "Availability and limits depend on OpenRouter",
     avatarStyle: "default",
-    minimumTier: 1,
+    minimumTier: 0,
     supportsTools: true,
     isDateTagged: false,
     isDisabled: false,

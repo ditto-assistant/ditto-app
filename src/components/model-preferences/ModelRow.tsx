@@ -3,7 +3,7 @@ import { Component, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { requiresOpenRouterAPIKey } from "@/lib/openrouter-models"
+import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
@@ -15,8 +15,6 @@ interface ModelRowProps {
   isStarred?: boolean
   isPending?: boolean
   userTier: number
-  /** When true, subscription tier gates are ignored (OpenRouter BYOK). */
-  openRouterBYOK?: boolean
   onSelect: () => void
   onToggleStar?: () => void
   onShowDetails: () => void
@@ -27,13 +25,10 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
   const isLLMModel = () => "costPerMillionInputTokens" in props.model
   const llmModel = () => props.model as LLMModel
   const isAccessible = () => {
-    if (isLLMModel() && requiresOpenRouterAPIKey(llmModel())) {
-      return props.openRouterBYOK ?? false
+    if (isLLMModel() && isOpenRouterRoutedModel(llmModel())) {
+      return true
     }
-    return (
-      (props.openRouterBYOK ?? false) ||
-      props.model.minimumTier <= props.userTier
-    )
+    return props.model.minimumTier <= props.userTier
   }
 
   const handleRowClick = (e: MouseEvent) => {
