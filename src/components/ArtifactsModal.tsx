@@ -2121,6 +2121,7 @@ const ArtifactAssistantPendingEditCard: Component<{
 const ArtifactAssistantPanel: Component<{
   messages: ArtifactAssistantMessage[]
   pending: PendingArtifactAssistantEdit | null
+  isBusy: boolean
   isApplying: boolean
   onApply: () => Promise<void>
   onDiscard: () => void
@@ -2149,6 +2150,14 @@ const ArtifactAssistantPanel: Component<{
         )}
       </For>
     </div>
+    <Show when={props.isBusy && !props.pending}>
+      <div class="mt-3">
+        <MessagePartsRenderer
+          parts={ARTIFACT_ASSISTANT_WORKING_PARTS}
+          keyPrefix="artifact-assistant-panel-working"
+        />
+      </div>
+    </Show>
     <Show when={props.pending}>
       {(pending) => (
         <div class="mt-3">
@@ -5249,7 +5258,8 @@ ${instruction}`
                         <Show
                           when={
                             artifactAssistantMessages().length > 0 ||
-                            pendingArtifactAssistantEdit()
+                            pendingArtifactAssistantEdit() ||
+                            artifactAssistantBusy()
                           }
                           fallback={
                             <div class="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
@@ -5261,6 +5271,7 @@ ${instruction}`
                           <ArtifactAssistantPanel
                             messages={artifactAssistantMessages()}
                             pending={pendingArtifactAssistantEdit()}
+                            isBusy={artifactAssistantBusy()}
                             isApplying={artifactAssistantApplying()}
                             onApply={applyPendingArtifactAssistantEdit}
                             onDiscard={discardPendingArtifactAssistantEdit}
