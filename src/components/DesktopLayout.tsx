@@ -155,22 +155,20 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       {/* Main content area */}
       <div class="widescreen-main flex-1 min-w-0">
         <div class="widescreen-chat-container">
-          <Show when={!rightSidebarFullscreen()}>
-            <aside
-              class={cn(
-                "widescreen-left-sidebar",
-                leftSidebarCompact() && "widescreen-left-sidebar-compact"
-              )}
-              aria-label="Ditto navigation"
-            >
-              <MenuPanelContent
-                onClose={() => undefined}
-                persistent
-                compact={leftSidebarCompact()}
-                onToggleCompact={() => setLeftSidebarCompact((value) => !value)}
-              />
-            </aside>
-          </Show>
+          <aside
+            class={cn(
+              "widescreen-left-sidebar",
+              leftSidebarCompact() && "widescreen-left-sidebar-compact"
+            )}
+            aria-label="Ditto navigation"
+          >
+            <MenuPanelContent
+              onClose={() => undefined}
+              persistent
+              compact={leftSidebarCompact()}
+              onToggleCompact={() => setLeftSidebarCompact((value) => !value)}
+            />
+          </aside>
 
           <main
             id="main-content"
