@@ -1813,7 +1813,7 @@ export const ArtifactsWorkspace: Component<{
   >({})
   const [artifactAssistantApplying, setArtifactAssistantApplying] =
     createSignal(false)
-  const [artifactAssistantOpen, setArtifactAssistantOpen] = createSignal(true)
+  const [artifactAssistantOpen, setArtifactAssistantOpen] = createSignal(false)
   const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
   const [newDocumentPromptOpen, setNewDocumentPromptOpen] = createSignal(false)
   const [newDocumentPath, setNewDocumentPath] = createSignal("new-document.md")
