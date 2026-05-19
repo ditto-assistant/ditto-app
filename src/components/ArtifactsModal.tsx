@@ -3157,7 +3157,6 @@ ${instruction}`
     setArtifactAssistantStreamActive(true)
 
     try {
-      const artifactPath = artifact.path || artifact.title || "file"
       const responseText = await prompt({
         input: [
           {
