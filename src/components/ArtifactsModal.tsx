@@ -3174,7 +3174,12 @@ ${instruction}`
         ],
         sessionId: agentId(),
         source: "artifact_edit",
-        inputSummary: [],
+        inputSummary: [
+          {
+            type: "text",
+            content: instruction,
+          },
+        ],
         textCallback: (chunk) => responseChunks.push(chunk),
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,

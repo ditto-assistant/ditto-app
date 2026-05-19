@@ -105,7 +105,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             when={isRealtimeSummary()}
             fallback={
               <Show
-                when={isArtifactEdit() && !props.isUser}
+                when={isArtifactEdit()}
                 fallback={
                   <Card
                     class={cn(
@@ -173,64 +173,67 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   </Card>
                 }
               >
-                {/* Collapsible file edit summary */}
-                <Collapsible open={summaryOpen()} onOpenChange={setSummaryOpen}>
-                  <div class="bg-violet-50 dark:bg-violet-950/30 rounded-md border border-violet-200 dark:border-violet-800">
-                    <CollapsibleTrigger asChild>
-                      <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-violet-100 dark:hover:bg-violet-900/30 transition-colors rounded-md">
-                        <Pencil
-                          size={16}
-                          class="text-violet-600 dark:text-violet-400"
-                        />
-                        <span class="flex-1 text-sm font-medium text-violet-700 dark:text-violet-300">
-                          File edit summary
-                        </span>
-                        <Show
-                          when={summaryOpen()}
-                          fallback={
-                            <ChevronRight
-                              size={16}
-                              class="text-violet-600 dark:text-violet-400"
-                            />
-                          }
-                        >
-                          <ChevronDown
-                            size={16}
-                            class="text-violet-600 dark:text-violet-400"
-                          />
-                        </Show>
-                      </div>
-                    </CollapsibleTrigger>
-                    <CollapsibleContent class="px-3 pb-3">
-                      <div
-                        class={cn(
-                          "prose dark:prose-invert max-w-none text-violet-900 dark:text-violet-100",
-                          fontSize() === "small" && "text-sm",
-                          fontSize() === "medium" && "text-base",
-                          fontSize() === "large" && "text-lg"
-                        )}
-                      >
-                        <Show
-                          when={
-                            props.outputParts && props.outputParts.length > 0
-                          }
-                        >
-                          <MessagePartsRenderer
-                            parts={props.outputParts!}
-                            keyPrefix="out"
-                          />
-                        </Show>
-                        <Show
-                          when={
-                            !(props.outputParts && props.outputParts.length > 0)
-                          }
-                        >
-                          <MarkdownRenderer>{props.content}</MarkdownRenderer>
-                        </Show>
-                      </div>
-                    </CollapsibleContent>
+                {/* File edit bubble — violet card for both user and assistant */}
+                <div class="bg-violet-50 dark:bg-violet-950/30 rounded-md border border-violet-200 dark:border-violet-800">
+                  <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
+                    <Pencil
+                      size={14}
+                      class="text-violet-600 dark:text-violet-400"
+                    />
+                    <span class="text-xs font-medium text-violet-600 dark:text-violet-400">
+                      {props.isUser
+                        ? "File edit request"
+                        : "File edit response"}
+                    </span>
                   </div>
-                </Collapsible>
+                  <div
+                    class={cn(
+                      "prose dark:prose-invert max-w-none px-3 pb-3 text-violet-900 dark:text-violet-100",
+                      fontSize() === "small" && "text-sm",
+                      fontSize() === "medium" && "text-base",
+                      fontSize() === "large" && "text-lg"
+                    )}
+                  >
+                    <Show
+                      when={
+                        props.inputParts &&
+                        props.inputParts.length > 0 &&
+                        props.isUser
+                      }
+                    >
+                      <MessagePartsRenderer
+                        parts={props.inputParts!}
+                        keyPrefix="in"
+                      />
+                    </Show>
+                    <Show
+                      when={
+                        props.outputParts &&
+                        props.outputParts.length > 0 &&
+                        !props.isUser
+                      }
+                    >
+                      <MessagePartsRenderer
+                        parts={props.outputParts!}
+                        keyPrefix="out"
+                      />
+                    </Show>
+                    <Show
+                      when={
+                        !(
+                          (props.inputParts &&
+                            props.inputParts.length > 0 &&
+                            props.isUser) ||
+                          (props.outputParts &&
+                            props.outputParts.length > 0 &&
+                            !props.isUser)
+                        )
+                      }
+                    >
+                      <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                    </Show>
+                  </div>
+                </div>
               </Show>
             }
           >
