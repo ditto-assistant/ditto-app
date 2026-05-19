@@ -19,6 +19,8 @@ import {
   Globe,
   Link2,
   Loader2,
+  Maximize2,
+  Minimize2,
   MoreHorizontal,
   Paperclip,
   Pause,
@@ -2127,8 +2129,10 @@ const ArtifactFloatingAssistant: Component<{
   streamingArgs: Accessor<Map<string, string>>
   isApplying: boolean
   hasUnread: boolean
+  lastAssistantMessage: string
   onOpenChange: (open: boolean) => void
   onOpenHistory: () => void
+  onDismissUnread: () => void
   onApply: () => Promise<void>
   onDiscard: () => void
   onSubmit: (
@@ -2138,7 +2142,7 @@ const ArtifactFloatingAssistant: Component<{
 }> = (props) => (
   <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
     <Show
-      when={props.open}
+      when={props.open || props.hasUnread}
       fallback={
         <button
           type="button"
@@ -2152,6 +2156,39 @@ const ArtifactFloatingAssistant: Component<{
       }
     >
       <div class="pointer-events-auto w-full max-w-2xl">
+        <Show when={props.hasUnread && props.lastAssistantMessage}>
+          <div class="mb-2 w-full max-w-lg rounded-xl border border-border bg-card/95 shadow-xl backdrop-blur">
+            <div class="flex items-start gap-3 px-4 pt-3 pb-2">
+              <img
+                src={DITTO_AVATAR}
+                alt="Ditto"
+                class="h-6 w-6 shrink-0 rounded-full mt-0.5"
+              />
+              <p class="min-w-0 flex-1 text-sm leading-relaxed text-foreground line-clamp-3">
+                {props.lastAssistantMessage}
+              </p>
+            </div>
+            <div class="flex items-center justify-end gap-2 border-t border-border/50 px-3 py-2">
+              <button
+                type="button"
+                class="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                onClick={() => props.onDismissUnread()}
+              >
+                Dismiss
+              </button>
+              <button
+                type="button"
+                class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                onClick={() => {
+                  props.onDismissUnread()
+                  props.onOpenHistory()
+                }}
+              >
+                Show more
+              </button>
+            </div>
+          </div>
+        </Show>
         <Show when={props.pending}>
           {(pending) => (
             <div class="mb-2">
@@ -2292,6 +2329,7 @@ export const ArtifactsWorkspace: Component<{
     null
   )
   const [handledInitialTarget, setHandledInitialTarget] = createSignal("")
+  const [browserPaneCollapsed, setBrowserPaneCollapsed] = createSignal(false)
   const [draftSourceArtifactId, setDraftSourceArtifactId] = createSignal<
     string | null
   >(null)
@@ -5088,6 +5126,23 @@ ${instruction}`
                           <FolderOpen class="h-4 w-4" />
                         </ArtifactHeaderAction>
                       </Show>
+                      <Show when={!usesSinglePaneFlow() && !isReaderMode()}>
+                        <ArtifactHeaderAction
+                          label={
+                            browserPaneCollapsed()
+                              ? "Show file browser"
+                              : "Hide file browser"
+                          }
+                          onClick={() => setBrowserPaneCollapsed((v) => !v)}
+                        >
+                          <Show
+                            when={browserPaneCollapsed()}
+                            fallback={<Maximize2 class="h-4 w-4" />}
+                          >
+                            <Minimize2 class="h-4 w-4" />
+                          </Show>
+                        </ArtifactHeaderAction>
+                      </Show>
                     </div>
                   </Show>
                 </div>
@@ -5152,12 +5207,20 @@ ${instruction}`
                         streamingArgs={artifactAssistantStreamingArgs}
                         isApplying={artifactAssistantApplying()}
                         hasUnread={artifactAssistantHasUnread()}
+                        lastAssistantMessage={
+                          [...artifactAssistantMessages()]
+                            .reverse()
+                            .find((m) => m.role === "assistant")?.content ?? ""
+                        }
                         onOpenChange={setArtifactAssistantComposerOpen}
                         onOpenHistory={() => {
                           setArtifactAssistantOpen(true)
                           setArtifactAssistantComposerOpen(false)
                           setArtifactAssistantHasUnread(false)
                         }}
+                        onDismissUnread={() =>
+                          setArtifactAssistantHasUnread(false)
+                        }
                         onApply={applyPendingArtifactAssistantEdit}
                         onDiscard={discardPendingArtifactAssistantEdit}
                         onSubmit={submitArtifactAssistantInstruction}
@@ -5301,18 +5364,27 @@ ${instruction}`
         fallback={
           <div class="flex h-full min-h-0 overflow-hidden bg-background">
             <Show when={!isReaderMode()}>
-              {browserPane(
-                cn(
-                  props.hideBrowserTitle && "files-surface-browser-pane",
-                  props.browserPaneWidth ??
-                    (props.workspaceColumn ? "w-[560px]" : "w-[420px]"),
-                  "flex-none shrink-0 border-r"
-                )
-              )}
+              <div
+                class={cn(
+                  "flex-none shrink-0 overflow-hidden transition-[width,min-width,opacity,border-width] duration-300 ease-in-out",
+                  browserPaneCollapsed()
+                    ? "w-0 min-w-0 opacity-0 border-r-0"
+                    : cn(
+                        props.hideBrowserTitle && "files-surface-browser-pane",
+                        props.browserPaneWidth ??
+                          (props.workspaceColumn ? "w-[560px]" : "w-[420px]"),
+                        "opacity-100 border-r"
+                      )
+                )}
+              >
+                {browserPane("h-full w-full min-w-max")}
+              </div>
             </Show>
             {viewerPane(
               cn(
-                props.hideBrowserTitle && "files-surface-viewer-pane",
+                props.hideBrowserTitle &&
+                  !browserPaneCollapsed() &&
+                  "files-surface-viewer-pane",
                 !hasSelectedItem() && !isReaderMode() ? "hidden md:flex" : ""
               )
             )}
