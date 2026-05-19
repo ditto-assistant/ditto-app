@@ -1,14 +1,10 @@
 import { z } from "zod"
 import { downloadBlob } from "@/lib/artifactDownloads"
-import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { fetchDittoAPI, parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
-import {
-  AuthRequiredError,
-  DittoHTTPError,
-  ResponseValidationError,
-} from "@/types/errors"
+import { AuthRequiredError, ResponseValidationError } from "@/types/errors"
 
 export const PassportVendorIDSchema = z.enum([
   "chatgpt",
@@ -59,6 +55,10 @@ export const PassportJobSchema = z.object({
   status: PassportJobStatusSchema,
   counts: PassportCountsSchema,
   imported: z.number().int().nonnegative(),
+  // skipped is server-side dedup count (memories that were already present
+  // from an earlier import). Optional + default 0 keeps the schema backward
+  // compatible with backends that don't emit the field yet.
+  skipped: z.number().int().nonnegative().optional().default(0),
   errors: z.number().int().nonnegative(),
   error: z.string().optional().default(""),
   sample: z.array(PassportSampleSchema).optional().default([]),
@@ -135,8 +135,9 @@ export function commitPassportImport(
 /**
  * Uploads a passport payload (e.g. a ChatGPT export ZIP) to the backend for
  * preview. Multipart-form rather than JSON because the payload is a blob;
- * mirrors {@link fetchDittoAPI} error handling for parity with the rest of
- * the app.
+ * uses {@link parseDittoErrorResponse} so 4xx/5xx surface as typed Ditto
+ * errors (DittoBackendError / ProblemDetailError) instead of opaque
+ * "HTTP 4xx: {…}" strings.
  */
 export async function uploadPassportImport(
   vendor: PassportVendorID,
@@ -155,15 +156,20 @@ export async function uploadPassportImport(
     }
     const text = await response.text()
     if (!response.ok) {
+      return { err: parseDittoErrorResponse(response, text) }
+    }
+    let raw: unknown
+    try {
+      raw = JSON.parse(text)
+    } catch (parseErr) {
       return {
-        err: new DittoHTTPError(
-          response.status,
-          `HTTP ${response.status}: ${text || "passport upload failed"}`,
-          { bodyText: text }
+        err: new ResponseValidationError(
+          "Invalid passport response: malformed JSON",
+          { cause: parseErr, bodyText: text }
         ),
       }
     }
-    const parsed = PassportJobSchema.safeParse(JSON.parse(text))
+    const parsed = PassportJobSchema.safeParse(raw)
     if (!parsed.success) {
       return {
         err: new ResponseValidationError(
@@ -224,6 +230,10 @@ export function getPassportExportEstimate(): Promise<
 
 /**
  * Downloads a signed passport.zip for the authenticated user via POST.
+ *
+ * Uses parseDittoErrorResponse so 429 / 503 / 413 etc. surface as the
+ * proper typed errors (with Retry-After / message extraction) instead of
+ * an opaque DittoHTTPError string.
  */
 export async function exportPassportZip(): Promise<Result<void>> {
   try {
@@ -234,13 +244,7 @@ export async function exportPassportZip(): Promise<Result<void>> {
     }
     if (!response.ok) {
       const text = await response.text()
-      return {
-        err: new DittoHTTPError(
-          response.status,
-          `HTTP ${response.status}: ${text || "passport export failed"}`,
-          { bodyText: text }
-        ),
-      }
+      return { err: parseDittoErrorResponse(response, text) }
     }
     const blob = await response.blob()
     downloadBlob(blob, "ditto-passport.zip")
@@ -253,7 +257,10 @@ export async function exportPassportZip(): Promise<Result<void>> {
 }
 
 /**
- * Looks up a passport signing public key by KID (no auth required).
+ * Looks up a passport signing public key by KID. No auth required — the
+ * verifier page at heyditto.ai/passport/verify uses this without a token.
+ * Uses the typed error parser so a 404 looks the same as any other 4xx in
+ * the rest of the app.
  */
 export async function getPassportVerificationKey(
   kid: string
@@ -263,15 +270,20 @@ export async function getPassportVerificationKey(
     const response = await fetch(url)
     const text = await response.text()
     if (!response.ok) {
+      return { err: parseDittoErrorResponse(response, text) }
+    }
+    let raw: unknown
+    try {
+      raw = JSON.parse(text)
+    } catch (parseErr) {
       return {
-        err: new DittoHTTPError(
-          response.status,
-          `HTTP ${response.status}: ${text || "verification key lookup failed"}`,
-          { bodyText: text }
+        err: new ResponseValidationError(
+          "Invalid verification key response: malformed JSON",
+          { cause: parseErr, bodyText: text }
         ),
       }
     }
-    const parsed = PassportVerificationKeySchema.safeParse(JSON.parse(text))
+    const parsed = PassportVerificationKeySchema.safeParse(raw)
     if (!parsed.success) {
       return {
         err: new ResponseValidationError(

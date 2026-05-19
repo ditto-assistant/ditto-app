@@ -36,75 +36,16 @@ import {
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
+import { isVendorEnabled, VENDOR_DETAILS } from "./passport/vendorDetails"
+import { formatBytes, formatRelative } from "./passport/formatters"
 
 const POLL_INTERVAL_MS = 1200
 
-/**
- * Vendor copy keyed by id. Centralised so the dropdown label, intro card, and
- * help text stay in sync — and so adding a vendor in Phase 3 only needs an
- * entry here plus a backend adapter registration.
- */
-const VENDOR_DETAILS: Record<
-  PassportVendorID,
-  { hint: string; accept: string; instructions: string }
-> = {
-  chatgpt: {
-    hint: "Drop your ChatGPT data export ZIP.",
-    accept: ".zip,application/zip,application/x-zip-compressed",
-    instructions:
-      "Settings → Data Controls → Export data in ChatGPT. You'll get an email with a ZIP — drop it here.",
-  },
-  claude: {
-    hint: "Drop your Claude project files bundle.",
-    accept: ".zip,application/zip,.md,text/markdown",
-    instructions: "Claude project export coming soon.",
-  },
-  gemini: {
-    hint: "Drop your Gemini / Google Workspace Takeout archive.",
-    accept: ".zip,application/zip",
-    instructions: "Google Takeout export coming soon.",
-  },
-  paste: {
-    hint: "Paste JSON with your exported memories.",
-    accept: "application/json,.json",
-    instructions:
-      'Use shape: {"vendor":"paste","memories":[{"prompt":"...","response":"...","timestamp":"..."}]}. Save as .json or paste below.',
-  },
-  ditto: {
-    hint: "Drop a signed Ditto passport.zip.",
-    accept: ".zip,application/zip",
-    instructions:
-      "Export your memory from Ditto below, or use a passport.zip you downloaded earlier.",
-  },
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1024 * 1024 * 1024)
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
-}
-
-function formatRelative(date?: Date | null): string {
-  if (!date) return ""
-  const real = new Date(date)
-  const diffMs = Date.now() - real.getTime()
-  const mins = Math.round(diffMs / 60000)
-  if (mins < 1) return "just now"
-  if (mins < 60) return `${mins}m ago`
-  const hours = Math.round(mins / 60)
-  if (hours < 48) return `${hours}h ago`
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).format(real)
-}
-
 export default function PassportTabContent() {
+  const { showConfirmationDialog } = useConfirmationDialog()
   const [vendorsResource] = createResource(async () => {
     const result = await listPassportVendors()
     if (result.err) {
@@ -119,25 +60,55 @@ export default function PassportTabContent() {
   const [uploading, setUploading] = createSignal(false)
   const [committing, setCommitting] = createSignal(false)
   const [job, setJob] = createSignal<PassportJob | null>(null)
-  const [excludedSessions, setExcludedSessions] = createSignal<Set<string>>(
-    new Set<string>()
-  )
   const [errorMessage, setErrorMessage] = createSignal<string | null>(null)
+  const [pasteJSON, setPasteJSON] = createSignal("")
+  // Track in-flight poll requests so we don't pile up requests when the
+  // server is slow — the previous setInterval implementation could stack
+  // 3+ concurrent /jobs/:id reads if the backend ever took >1.2s.
+  let pollInFlight = false
 
   /**
    * Polling effect — drives both preview (parsing → preview_ready) and commit
    * (committing → done) lifecycles. The interval clears whenever the job is
-   * cleared or terminates, so no spinning when nothing is in flight.
+   * cleared or terminates. Polling errors are surfaced as a toast so a flaky
+   * network connection doesn't leave the UI silently stuck on "Parsing…".
    */
   createEffect(() => {
     const current = job()
     if (!current) return
-    if (current.status === "done" || current.status === "error") return
+    if (current.status === "done" || current.status === "error") {
+      // Terminal — emit a one-shot completion toast.
+      if (current.status === "done") {
+        const skippedSuffix = current.skipped
+          ? ` (${current.skipped} already present)`
+          : ""
+        toast.success(`Imported ${current.imported} memories${skippedSuffix}.`)
+      }
+      return
+    }
     const id = current.id
+    let consecutiveFailures = 0
     const handle = window.setInterval(async () => {
-      const result = await getPassportJob(id)
-      if (result.err || !result.ok) return
-      setJob(result.ok)
+      if (pollInFlight) return
+      pollInFlight = true
+      try {
+        const result = await getPassportJob(id)
+        if (result.err) {
+          consecutiveFailures++
+          if (consecutiveFailures === 3) {
+            // Surface only once per streak so we don't spam.
+            toast.error(
+              "Lost connection to passport job — still trying. " +
+                result.err.message
+            )
+          }
+          return
+        }
+        consecutiveFailures = 0
+        setJob(result.ok)
+      } finally {
+        pollInFlight = false
+      }
     }, POLL_INTERVAL_MS)
     onCleanup(() => window.clearInterval(handle))
   })
@@ -147,10 +118,6 @@ export default function PassportTabContent() {
     if (fromServer && fromServer.length > 0) return fromServer
     return [{ id: "chatgpt", label: "ChatGPT export (.zip)" }]
   })
-
-  const enabledVendor = (_id: PassportVendorID) => true
-
-  const [pasteJSON, setPasteJSON] = createSignal("")
 
   const handleFileSelect = (file: File | null) => {
     if (!file) {
@@ -162,8 +129,15 @@ export default function PassportTabContent() {
   }
 
   const handleUpload = async () => {
+    const vendor = selectedVendor()
+    if (!isVendorEnabled(vendor)) {
+      toast.error(
+        `${vendor} import is not available yet. Check back soon — the adapter is in QA.`
+      )
+      return
+    }
     let file = selectedFile()
-    if (selectedVendor() === "paste") {
+    if (vendor === "paste") {
       const text = pasteJSON().trim()
       if (!text) return
       file = new File([text], "paste.json", { type: "application/json" })
@@ -171,14 +145,13 @@ export default function PassportTabContent() {
     if (!file) return
     setUploading(true)
     setErrorMessage(null)
-    setExcludedSessions(new Set<string>())
     track("passport", {
       action: "import_started",
-      vendor: selectedVendor(),
+      vendor,
       size_bytes: file.size,
     })
     try {
-      const result = await uploadPassportImport(selectedVendor(), file)
+      const result = await uploadPassportImport(vendor, file)
       if (result.err || !result.ok) {
         const msg = result.err?.message ?? "Unknown error"
         setErrorMessage(msg)
@@ -192,23 +165,22 @@ export default function PassportTabContent() {
     }
   }
 
-  const handleCommit = async () => {
-    const current = job()
-    if (!current) return
+  // Shipping the commit. We deliberately DO NOT thread the 5-session sample
+  // into `includeSessions`: the backend treats a non-empty list as a strict
+  // allowlist, so sending the sample would silently drop everything except
+  // the preview's ≤5 sessions. Phase 2 introduces a full session listing
+  // endpoint + excludeSessions semantics; until then, commit imports
+  // everything the user previewed.
+  const runCommit = async (current: PassportJob) => {
     setCommitting(true)
     setErrorMessage(null)
     track("passport", {
       action: "commit",
       vendor: current.vendor,
-      excluded: excludedSessions().size,
+      memories: current.counts.memories,
     })
     try {
-      const include = current.sample
-        .map((s) => s.session_id)
-        .filter((id): id is string => !!id && !excludedSessions().has(id))
-      const result = await commitPassportImport(current.id, {
-        includeSessions: include,
-      })
+      const result = await commitPassportImport(current.id, {})
       if (result.err || !result.ok) {
         const msg = result.err?.message ?? "Unknown error"
         setErrorMessage(msg)
@@ -221,19 +193,27 @@ export default function PassportTabContent() {
     }
   }
 
+  const handleCommit = () => {
+    const current = job()
+    if (!current) return
+    const total = current.counts.memories
+    showConfirmationDialog({
+      title: "Import into your memory graph?",
+      content: `Ditto will write ${total} memories from this ${current.vendor} export into your live memory graph. Duplicate memories from a previous import of the same export are skipped automatically. This action cannot be undone — your graph keeps a permanent copy.`,
+      confirmLabel: `Import ${total} memories`,
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        void runCommit(current)
+      },
+    })
+  }
+
   const handleReset = () => {
     setJob(null)
     setSelectedFile(null)
-    setExcludedSessions(new Set<string>())
     setErrorMessage(null)
-  }
-
-  const toggleSessionExclusion = (sessionID: string) => {
-    if (!sessionID) return
-    const next = new Set<string>(excludedSessions())
-    if (next.has(sessionID)) next.delete(sessionID)
-    else next.add(sessionID)
-    setExcludedSessions(next)
+    setPasteJSON("")
+    setSelectedVendor("chatgpt")
   }
 
   const currentVendorDetails = createMemo(
@@ -244,7 +224,7 @@ export default function PassportTabContent() {
     <div class="space-y-4 p-4 sm:p-6">
       <header class="flex items-start gap-3">
         <div class="rounded-lg bg-primary/10 p-2 text-primary">
-          <Luggage class="h-5 w-5" />
+          <Luggage class="h-5 w-5" aria-hidden="true" />
         </div>
         <div class="space-y-1">
           <h2 class="text-lg font-semibold tracking-tight">Memory Passport</h2>
@@ -270,6 +250,7 @@ export default function PassportTabContent() {
                   setSelectedVendor(e.currentTarget.value as PassportVendorID)
                 }
                 disabled={uploading() || !!job()}
+                aria-label="Passport source vendor"
                 class="h-9 rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"
               >
                 <Show
@@ -278,9 +259,9 @@ export default function PassportTabContent() {
                 >
                   <For each={vendorOptions()}>
                     {(v) => (
-                      <option value={v.id} disabled={!enabledVendor(v.id)}>
+                      <option value={v.id} disabled={!isVendorEnabled(v.id)}>
                         {v.label}
-                        {!enabledVendor(v.id) ? " (unavailable)" : ""}
+                        {!isVendorEnabled(v.id) ? " (coming soon)" : ""}
                       </option>
                     )}
                   </For>
@@ -298,10 +279,14 @@ export default function PassportTabContent() {
               when={selectedVendor() !== "paste"}
               fallback={
                 <div class="space-y-2">
-                  <label class="text-xs font-medium text-muted-foreground">
+                  <label
+                    for="passport-paste-json"
+                    class="text-xs font-medium text-muted-foreground"
+                  >
                     Paste JSON
                   </label>
                   <textarea
+                    id="passport-paste-json"
                     class="min-h-32 w-full rounded-md border bg-background px-3 py-2 text-sm"
                     placeholder='{"vendor":"paste","memories":[{"prompt":"...","response":"..."}]}'
                     value={pasteJSON()}
@@ -318,13 +303,25 @@ export default function PassportTabContent() {
               <FileDropzone
                 file={selectedFile()}
                 accept={currentVendorDetails().accept}
-                disabled={uploading()}
+                disabled={uploading() || !isVendorEnabled(selectedVendor())}
                 onSelect={handleFileSelect}
               />
             </Show>
+            <Show when={!isVendorEnabled(selectedVendor())}>
+              <p
+                class="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+                role="status"
+              >
+                The {selectedVendor()} adapter is still in QA — pick ChatGPT,
+                Ditto, or Paste for now.
+              </p>
+            </Show>
             <Show when={errorMessage()}>
-              <p class="flex items-center gap-2 text-sm text-destructive">
-                <AlertTriangle class="h-4 w-4" />
+              <p
+                class="flex items-center gap-2 text-sm text-destructive"
+                role="alert"
+              >
+                <AlertTriangle class="h-4 w-4" aria-hidden="true" />
                 {errorMessage()}
               </p>
             </Show>
@@ -344,6 +341,7 @@ export default function PassportTabContent() {
                 onClick={handleUpload}
                 disabled={
                   uploading() ||
+                  !isVendorEnabled(selectedVendor()) ||
                   (selectedVendor() === "paste"
                     ? !pasteJSON().trim()
                     : !selectedFile())
@@ -353,12 +351,12 @@ export default function PassportTabContent() {
                   when={uploading()}
                   fallback={
                     <span class="inline-flex items-center gap-2">
-                      <UploadCloud class="h-4 w-4" />
-                      Upload & preview
+                      <UploadCloud class="h-4 w-4" aria-hidden="true" />
+                      Upload &amp; preview
                     </span>
                   }
                 >
-                  <Loader2 class="h-4 w-4 animate-spin" />
+                  <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
                   Uploading…
                 </Show>
               </Button>
@@ -369,8 +367,6 @@ export default function PassportTabContent() {
             {(currentJob) => (
               <JobPanel
                 job={currentJob()}
-                excludedSessions={excludedSessions()}
-                onToggleSession={toggleSessionExclusion}
                 onCommit={handleCommit}
                 onReset={handleReset}
                 committing={committing()}
@@ -398,7 +394,9 @@ export default function PassportTabContent() {
             <code class="rounded bg-muted px-1.5 py-0.5 text-xs">
               import:chatgpt:bio
             </code>
-            ) so you can audit exactly what landed.
+            ) so you can audit exactly what landed. Re-importing the same export
+            is safe: each memory carries a stable vendor id and duplicates are
+            skipped, not duplicated.
           </p>
           <p>
             Imports run as a background job: keep using Ditto, and your graph
@@ -501,8 +499,11 @@ function ExportPassportCard() {
           </Show>
         </Show>
         <Show when={exportError() && estimate()}>
-          <p class="flex items-center gap-2 text-sm text-destructive">
-            <AlertTriangle class="h-4 w-4" />
+          <p
+            class="flex items-center gap-2 text-sm text-destructive"
+            role="alert"
+          >
+            <AlertTriangle class="h-4 w-4" aria-hidden="true" />
             {exportError()}
           </p>
         </Show>
@@ -516,12 +517,12 @@ function ExportPassportCard() {
               when={exporting()}
               fallback={
                 <span class="inline-flex items-center gap-2">
-                  <Download class="h-4 w-4" />
+                  <Download class="h-4 w-4" aria-hidden="true" />
                   Download passport.zip
                 </span>
               }
             >
-              <Loader2 class="h-4 w-4 animate-spin" />
+              <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
               Preparing download…
             </Show>
           </Button>
@@ -533,7 +534,7 @@ function ExportPassportCard() {
           class="inline-flex items-center gap-1.5 text-sm text-primary underline-offset-2 hover:underline"
         >
           Verify a passport without signing in
-          <ExternalLink class="h-3.5 w-3.5" />
+          <ExternalLink class="h-3.5 w-3.5" aria-hidden="true" />
         </a>
       </CardContent>
     </Card>
@@ -549,8 +550,15 @@ function FileDropzone(props: {
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | undefined>()
   const [dragOver, setDragOver] = createSignal(false)
 
+  const openPicker = () => {
+    if (props.disabled) return
+    inputRef()?.click()
+  }
+
   return (
     <div
+      role="region"
+      aria-label="Passport file dropzone"
       class={cn(
         "flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors",
         dragOver()
@@ -571,7 +579,7 @@ function FileDropzone(props: {
         if (file) props.onSelect(file)
       }}
     >
-      <UploadCloud class="h-8 w-8 text-muted-foreground" />
+      <UploadCloud class="h-8 w-8 text-muted-foreground" aria-hidden="true" />
       <Show
         when={props.file}
         fallback={
@@ -580,9 +588,9 @@ function FileDropzone(props: {
               Drop your export file here, or{" "}
               <button
                 type="button"
-                class="text-primary underline-offset-2 hover:underline"
+                class="text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
                 disabled={props.disabled}
-                onClick={() => inputRef()?.click()}
+                onClick={openPicker}
               >
                 choose a file
               </button>
@@ -608,6 +616,8 @@ function FileDropzone(props: {
         accept={props.accept}
         class="hidden"
         disabled={props.disabled}
+        aria-hidden="true"
+        tabindex="-1"
         onChange={(e) => {
           const file = e.currentTarget.files?.[0] ?? null
           props.onSelect(file)
@@ -619,25 +629,16 @@ function FileDropzone(props: {
 
 function JobPanel(props: {
   job: PassportJob
-  excludedSessions: Set<string>
-  onToggleSession: (id: string) => void
   onCommit: () => void
   onReset: () => void
   committing: boolean
 }) {
-  const includedCount = createMemo(() => {
-    if (!props.job.sample) return 0
-    return props.job.sample.filter(
-      (s) => !s.session_id || !props.excludedSessions.has(s.session_id)
-    ).length
-  })
-
   return (
     <div class="space-y-4">
       <Switch>
         <Match when={props.job.status === "parsing"}>
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 class="h-4 w-4 animate-spin" />
+            <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
             Parsing your export…
           </div>
           <Skeleton class="h-24 w-full" />
@@ -645,14 +646,12 @@ function JobPanel(props: {
 
         <Match when={props.job.status === "preview_ready"}>
           <PreviewSummary job={props.job} />
-          <SessionList
-            samples={props.job.sample}
-            excluded={props.excludedSessions}
-            onToggle={props.onToggleSession}
-          />
-          <div class="flex items-center justify-between border-t pt-3 text-sm">
-            <span class="text-muted-foreground">
-              {includedCount()} of {props.job.sample.length} sessions selected
+          <SessionSampleList samples={props.job.sample} />
+          <div class="flex flex-col gap-2 border-t pt-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+            <span class="text-xs text-muted-foreground">
+              The full import covers {props.job.counts.memories} memories across{" "}
+              {props.job.counts.sessions} sessions. Sample shows{" "}
+              {props.job.sample.length} for context.
             </span>
             <div class="flex gap-2">
               <Button
@@ -672,12 +671,12 @@ function JobPanel(props: {
                   when={props.committing}
                   fallback={
                     <span class="inline-flex items-center gap-2">
-                      <UploadCloud class="h-4 w-4" />
+                      <UploadCloud class="h-4 w-4" aria-hidden="true" />
                       Import {props.job.counts.memories} memories
                     </span>
                   }
                 >
-                  <Loader2 class="h-4 w-4 animate-spin" />
+                  <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
                   Starting…
                 </Show>
               </Button>
@@ -694,9 +693,12 @@ function JobPanel(props: {
         </Match>
 
         <Match when={props.job.status === "error"}>
-          <div class="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <div
+            class="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+            role="alert"
+          >
             <div class="flex items-center gap-2 font-medium">
-              <AlertTriangle class="h-4 w-4" />
+              <AlertTriangle class="h-4 w-4" aria-hidden="true" />
               Import failed
             </div>
             <p class="mt-1 text-sm">{props.job.error || "Unknown error"}</p>
@@ -706,7 +708,7 @@ function JobPanel(props: {
               class="mt-3"
               onClick={props.onReset}
             >
-              <RefreshCw class="mr-2 h-4 w-4" />
+              <RefreshCw class="mr-2 h-4 w-4" aria-hidden="true" />
               Start over
             </Button>
           </div>
@@ -729,28 +731,35 @@ function PreviewSummary(props: { job: PassportJob }) {
 
 function CommittingSummary(props: { job: PassportJob }) {
   const total = () => props.job.counts.memories || 1
-  const pct = () =>
-    Math.min(
-      100,
-      Math.round(((props.job.imported + props.job.errors) / total()) * 100)
-    )
+  const processed = () =>
+    props.job.imported + props.job.errors + props.job.skipped
+  const pct = () => Math.min(100, Math.round((processed() / total()) * 100))
   return (
     <div class="space-y-2">
       <div class="flex items-center justify-between text-sm">
         <span class="inline-flex items-center gap-2 text-muted-foreground">
-          <Loader2 class="h-4 w-4 animate-spin" />
+          <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
           Importing into your memory graph…
         </span>
-        <span class="font-mono text-xs">{pct()}%</span>
+        <span class="font-mono text-xs" aria-live="polite">
+          {pct()}%
+        </span>
       </div>
-      <div class="h-2 overflow-hidden rounded-full bg-muted">
+      <div
+        class="h-2 overflow-hidden rounded-full bg-muted"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct()}
+      >
         <div
           class="h-full bg-primary transition-[width] duration-300"
           style={{ width: `${pct()}%` }}
         />
       </div>
       <p class="text-xs text-muted-foreground">
-        {props.job.imported} imported · {props.job.errors} errors · started{" "}
+        {props.job.imported} imported · {props.job.skipped} already present ·{" "}
+        {props.job.errors} errors · started{" "}
         {formatRelative(props.job.created_at)}
       </p>
     </div>
@@ -761,21 +770,28 @@ function DoneSummary(props: { job: PassportJob; onReset: () => void }) {
   return (
     <div class="space-y-3">
       <div class="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
-        <CheckCircle2 class="h-5 w-5" />
+        <CheckCircle2 class="h-5 w-5" aria-hidden="true" />
         Imported {props.job.imported} memories from {props.job.vendor}.
       </div>
+      <Show when={props.job.skipped > 0}>
+        <p class="text-xs text-muted-foreground">
+          {props.job.skipped}{" "}
+          {props.job.skipped === 1 ? "memory was" : "memories were"} already in
+          your graph from a previous import and skipped automatically.
+        </p>
+      </Show>
       <p class="text-xs text-muted-foreground">
         Your knowledge graph is regenerating in the background. New subjects
         will appear over the next few minutes as Ditto reorganises.
       </p>
       <Show when={props.job.errors > 0}>
         <p class="text-xs text-amber-600 dark:text-amber-400">
-          {props.job.errors} records were skipped (most likely empty turns or
-          unsupported content types).
+          {props.job.errors} records were skipped due to errors (most likely
+          empty turns or unsupported content types).
         </p>
       </Show>
       <Button variant="outline" size="sm" onClick={props.onReset}>
-        <RefreshCw class="mr-2 h-4 w-4" />
+        <RefreshCw class="mr-2 h-4 w-4" aria-hidden="true" />
         Import another passport
       </Button>
     </div>
@@ -793,52 +809,46 @@ function Stat(props: { label: string; value: string | number }) {
   )
 }
 
-function SessionList(props: {
-  samples: PassportSample[]
-  excluded: Set<string>
-  onToggle: (id: string) => void
-}) {
+/**
+ * Read-only preview of the first few sessions in the import. We deliberately
+ * dropped the per-session opt-out checkboxes (Phase 1 limitation): the
+ * server-side sample is capped at 5 sessions and includeSessions is a
+ * strict allowlist, so any "deselect this session" toggle either omitted
+ * silently or imported everything depending on whether the user touched
+ * any checkbox. Phase 2 will reintroduce session filtering once the
+ * backend exposes either a full session list or `excludeSessions` semantics.
+ */
+function SessionSampleList(props: { samples: PassportSample[] }) {
   return (
     <div class="space-y-2">
       <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Sessions in this import
+        Preview ({props.samples.length}{" "}
+        {props.samples.length === 1 ? "session" : "sessions"})
       </p>
       <For each={props.samples}>
-        {(sample) => {
-          const included = () =>
-            !sample.session_id || !props.excluded.has(sample.session_id)
-          return (
-            <label
-              class={cn(
-                "flex cursor-pointer items-start gap-3 rounded-md border bg-card px-3 py-2 text-sm transition-colors",
-                !included() && "opacity-60"
-              )}
-            >
-              <input
-                type="checkbox"
-                checked={included()}
-                disabled={!sample.session_id}
-                onChange={() => props.onToggle(sample.session_id)}
-                class="mt-1 h-4 w-4 rounded border-border accent-primary"
-              />
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center justify-between gap-2">
-                  <p class="truncate font-medium">
-                    {sample.title || sample.session_id || "Unnamed session"}
-                  </p>
-                  <span class="shrink-0 text-xs text-muted-foreground">
-                    {sample.memories} {sample.memories === 1 ? "turn" : "turns"}
-                  </span>
-                </div>
-                <Show when={sample.snippet}>
-                  <p class="truncate text-xs text-muted-foreground">
-                    {sample.snippet}
-                  </p>
-                </Show>
+        {(sample) => (
+          <div
+            class={cn(
+              "flex items-start gap-3 rounded-md border bg-card px-3 py-2 text-sm"
+            )}
+          >
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-2">
+                <p class="truncate font-medium">
+                  {sample.title || sample.session_id || "Unnamed session"}
+                </p>
+                <span class="shrink-0 text-xs text-muted-foreground">
+                  {sample.memories} {sample.memories === 1 ? "turn" : "turns"}
+                </span>
               </div>
-            </label>
-          )
-        }}
+              <Show when={sample.snippet}>
+                <p class="truncate text-xs text-muted-foreground">
+                  {sample.snippet}
+                </p>
+              </Show>
+            </div>
+          </div>
+        )}
       </For>
     </div>
   )
