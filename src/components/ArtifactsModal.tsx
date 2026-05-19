@@ -25,8 +25,8 @@ import {
   RefreshCw,
   Search,
   SendHorizonal,
-  SplitSquareHorizontal,
   Sparkles,
+  SplitSquareHorizontal,
   Trash2,
   Undo2,
   Volume2,
@@ -48,12 +48,12 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import {
-  AgentArtifactSchema,
-  readAgentArtifact,
   type AgentArtifact,
   type AgentArtifactAttachment,
+  AgentArtifactSchema,
+  readAgentArtifact,
 } from "@/api/agentArtifacts"
-import { prompt, type ArtifactPresentedEventData } from "@/api/LLM"
+import { type ArtifactPresentedEventData, prompt } from "@/api/LLM"
 import { DittoHandleForm } from "@/components/DittoHandleForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
@@ -72,6 +72,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { DITTO_AVATAR } from "@/constants"
 import {
   type AgentArtifactListFilters,
   useAgentArtifactRead,
@@ -88,21 +89,20 @@ import {
   clearArtifactViewerRequest,
   requestArtifactViewer,
   requestArtifactWorkspaceMode,
-  setRightSidebarOpen,
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
+  setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
-import { requestFiles } from "@/hooks/useHomeScreen"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
+import { requestFiles } from "@/hooks/useHomeScreen"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
-import { parseDittoLink } from "@/lib/ditto-links"
-import { getPlatformInfo } from "@/lib/platform"
+import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
   downloadBlob,
   filenameWithExtension,
@@ -120,15 +120,14 @@ import {
   undoArtifactEdit,
 } from "@/lib/artifactEditHistory"
 import {
+  type ArtifactEditPlan,
   applyArtifactEditPlan,
   artifactDocumentForPrompt,
   artifactEditPromptMarker,
   parseArtifactEditPlan,
   parseArtifactMarkdown,
   serializeArtifactMarkdown,
-  type ArtifactEditPlan,
 } from "@/lib/artifactStructuredEdit"
-import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
   type ArtifactWorkspaceFilter as ArtifactFilter,
   type ArtifactWorkspaceState,
@@ -141,9 +140,11 @@ import {
   type ArtifactWorkspaceScreen as WorkspaceScreen,
   writeArtifactWorkspaceStates,
 } from "@/lib/artifactWorkspaceState"
+import { parseDittoLink } from "@/lib/ditto-links"
+import { getPlatformInfo } from "@/lib/platform"
 import { formatMediaTime } from "@/lib/time"
-import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 import { cn } from "@/lib/utils"
+import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
 type NewDocumentPathSuggestion = {
@@ -643,7 +644,7 @@ const normalizeMarkdownImageLine = (line: string) => {
   return `![${image.alt}](${image.href}${image.title ? ` "${image.title}"` : ""})`
 }
 
-const normalizeMarkdownImageLines = (markdown: string) =>
+const _normalizeMarkdownImageLines = (markdown: string) =>
   markdown
     .replace(/\r\n/g, "\n")
     .split("\n")
@@ -1566,34 +1567,39 @@ const ArtifactChatToggle: Component<{
   hasPendingEdit: boolean
   onToggleOpen: () => void
 }> = (props) => (
-  <button
-    type="button"
-    class="absolute left-4 top-[-1px] z-10 flex h-7 items-center gap-1.5 rounded-b-md border border-border bg-background px-2.5 text-xs font-medium text-foreground shadow-paper transition-colors hover:bg-accent"
-    onClick={(event) => {
-      event.preventDefault()
-      event.stopPropagation()
-      props.onToggleOpen()
-    }}
-    aria-expanded={props.isOpen}
-    aria-label={props.isOpen ? "Hide document chat" : "Show document chat"}
-  >
-    <Show
-      when={props.isBusy}
-      fallback={<Sparkles class="h-3.5 w-3.5 text-primary" />}
-    >
-      <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
-    </Show>
-    <span>{props.isOpen ? "Hide chat" : "Show chat"}</span>
-    <Show when={props.hasPendingEdit}>
-      <span class="h-1.5 w-1.5 rounded-full bg-primary" />
-    </Show>
-    <ChevronDown
-      class={cn(
-        "h-3.5 w-3.5 transition-transform",
-        !props.isOpen && "rotate-180"
-      )}
-    />
-  </button>
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <button
+        type="button"
+        class={cn(
+          "relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-transparent transition-colors hover:border-border hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          props.isOpen && "border-primary/40 bg-primary/10"
+        )}
+        onClick={(event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          props.onToggleOpen()
+        }}
+        aria-expanded={props.isOpen}
+        aria-label={props.isOpen ? "Hide document chat" : "Show document chat"}
+      >
+        <Show
+          when={props.isBusy}
+          fallback={
+            <img src={DITTO_AVATAR} alt="Ditto" class="h-5 w-5 rounded-full" />
+          }
+        >
+          <Loader2 class="h-4 w-4 animate-spin text-primary" />
+        </Show>
+        <Show when={props.hasPendingEdit}>
+          <span class="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-primary" />
+        </Show>
+      </button>
+    </TooltipTrigger>
+    <TooltipContent side="bottom">
+      {props.isOpen ? "Hide chat" : "Chat with Ditto about this file"}
+    </TooltipContent>
+  </Tooltip>
 )
 
 const ArtifactAssistantPanel: Component<{
@@ -1603,7 +1609,7 @@ const ArtifactAssistantPanel: Component<{
   onApply: () => Promise<void>
   onDiscard: () => void
 }> = (props) => (
-  <div class="max-h-[44vh] w-full overflow-auto rounded-lg border border-border bg-card/95 p-3 shadow-paper backdrop-blur">
+  <div class="w-full overflow-auto p-1">
     <div class="space-y-2">
       <For each={props.messages}>
         {(message) => (
@@ -2817,7 +2823,7 @@ export const ArtifactsWorkspace: Component<{
   const contentIsDirty = () =>
     !!selectedArtifact()?.editable &&
     !!selectedRead() &&
-    draftContent() !== selectedRead()!.content
+    draftContent() !== selectedRead()?.content
 
   const metadataIsDirty = () => {
     const read = selectedRead()
@@ -2928,9 +2934,7 @@ export const ArtifactsWorkspace: Component<{
     for (const output of outputs) {
       try {
         return parseArtifactEditPlan(output)
-      } catch {
-        continue
-      }
+      } catch {}
     }
     return null
   }
@@ -3156,6 +3160,7 @@ ${instruction}`
     setArtifactAssistantStreamActive(true)
 
     try {
+      const artifactPath = artifact.path || artifact.title || "file"
       const responseText = await prompt({
         input: [
           {
@@ -3170,6 +3175,13 @@ ${instruction}`
           },
         ],
         sessionId: agentId(),
+        source: "artifact_edit",
+        inputSummary: [
+          {
+            type: "text",
+            content: `[File edit: ${artifactPath}] ${instruction}`,
+          },
+        ],
         textCallback: (chunk) => responseChunks.push(chunk),
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
@@ -3543,32 +3555,30 @@ ${instruction}`
                 </div>
               </Match>
               <Match when={true}>
-                <>
-                  <Show
-                    when={usesTreeView()}
-                    fallback={
-                      <SavedItemFlatList
-                        items={filteredItems()}
-                        selectedId={selectedArtifactId()}
-                        onSelect={selectSavedItem}
-                      />
-                    }
-                  >
-                    <ArtifactTreeList
-                      nodes={artifactTree()}
+                <Show
+                  when={usesTreeView()}
+                  fallback={
+                    <SavedItemFlatList
+                      items={filteredItems()}
                       selectedId={selectedArtifactId()}
-                      isExpanded={folderIsExpanded}
-                      onToggle={toggleFolder}
                       onSelect={selectSavedItem}
                     />
-                  </Show>
-                  <Show when={listIsFetchingMore()}>
-                    <div class="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
-                      <Loader2 class="h-4 w-4 animate-spin" />
-                      Loading more artifacts
-                    </div>
-                  </Show>
-                </>
+                  }
+                >
+                  <ArtifactTreeList
+                    nodes={artifactTree()}
+                    selectedId={selectedArtifactId()}
+                    isExpanded={folderIsExpanded}
+                    onToggle={toggleFolder}
+                    onSelect={selectSavedItem}
+                  />
+                </Show>
+                <Show when={listIsFetchingMore()}>
+                  <div class="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                    Loading more artifacts
+                  </div>
+                </Show>
               </Match>
             </Switch>
           </div>
@@ -4506,6 +4516,24 @@ ${instruction}`
                           <FolderOpen class="h-4 w-4" />
                         </ArtifactHeaderAction>
                       </Show>
+                      <Show
+                        when={
+                          isMarkdownArtifact(artifact) &&
+                          canReadArtifactContent(artifact) &&
+                          !selectedIsTruncated() &&
+                          !isReaderMode() &&
+                          !readQuery.error
+                        }
+                      >
+                        <ArtifactChatToggle
+                          isBusy={artifactAssistantBusy()}
+                          isOpen={artifactAssistantOpen()}
+                          hasPendingEdit={!!pendingArtifactAssistantEdit()}
+                          onToggleOpen={() =>
+                            setArtifactAssistantOpen((isOpen) => !isOpen)
+                          }
+                        />
+                      </Show>
                     </div>
                   </Show>
                 </div>
@@ -4519,8 +4547,8 @@ ${instruction}`
               </Show>
 
               <div class="min-h-0 flex-1 overflow-hidden">
-                <div class="flex h-full min-h-0 flex-col">
-                  <div class="relative min-h-0 flex-1 overflow-hidden">
+                <div class="flex h-full min-h-0">
+                  <div class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
                     <ArtifactBody
                       artifact={artifact}
                       readLoading={readQuery.isLoading || readQuery.isFetching}
@@ -4549,6 +4577,7 @@ ${instruction}`
                   </div>
                   <Show
                     when={
+                      artifactAssistantOpen() &&
                       isMarkdownArtifact(artifact) &&
                       canReadArtifactContent(artifact) &&
                       !selectedIsTruncated() &&
@@ -4556,32 +4585,42 @@ ${instruction}`
                       !readQuery.error
                     }
                   >
-                    <div class="relative shrink-0 border-t border-border/60 bg-background/95 px-4 pb-4 pt-9 backdrop-blur">
-                      <ArtifactChatToggle
-                        isBusy={artifactAssistantBusy()}
-                        isOpen={artifactAssistantOpen()}
-                        hasPendingEdit={!!pendingArtifactAssistantEdit()}
-                        onToggleOpen={() =>
-                          setArtifactAssistantOpen((isOpen) => !isOpen)
-                        }
-                      />
-                      <div class="mx-auto flex w-full max-w-2xl flex-col gap-2">
-                        <Show when={artifactAssistantOpen()}>
-                          <Show
-                            when={
-                              artifactAssistantMessages().length > 0 ||
-                              pendingArtifactAssistantEdit()
-                            }
-                          >
-                            <ArtifactAssistantPanel
-                              messages={artifactAssistantMessages()}
-                              pending={pendingArtifactAssistantEdit()}
-                              isApplying={artifactAssistantApplying()}
-                              onApply={applyPendingArtifactAssistantEdit}
-                              onDiscard={discardPendingArtifactAssistantEdit}
-                            />
-                          </Show>
+                    <aside class="flex h-full w-[340px] shrink-0 flex-col border-l border-border/60 bg-background/95 backdrop-blur">
+                      <div class="flex items-center gap-2 border-b border-border/40 px-4 py-3">
+                        <img
+                          src={DITTO_AVATAR}
+                          alt="Ditto"
+                          class="h-5 w-5 rounded-full"
+                        />
+                        <span class="text-sm font-semibold text-foreground">
+                          Ditto
+                        </span>
+                        <button
+                          type="button"
+                          class="ml-auto inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                          onClick={() => setArtifactAssistantOpen(false)}
+                          aria-label="Close chat"
+                        >
+                          <X class="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div class="min-h-0 flex-1 overflow-auto px-3 py-3">
+                        <Show
+                          when={
+                            artifactAssistantMessages().length > 0 ||
+                            pendingArtifactAssistantEdit()
+                          }
+                        >
+                          <ArtifactAssistantPanel
+                            messages={artifactAssistantMessages()}
+                            pending={pendingArtifactAssistantEdit()}
+                            isApplying={artifactAssistantApplying()}
+                            onApply={applyPendingArtifactAssistantEdit}
+                            onDiscard={discardPendingArtifactAssistantEdit}
+                          />
                         </Show>
+                      </div>
+                      <div class="shrink-0 border-t border-border/40 px-3 pb-3 pt-3">
                         <ArtifactChatBox
                           disabled={
                             readQuery.isLoading ||
@@ -4593,7 +4632,7 @@ ${instruction}`
                           onSubmit={submitArtifactAssistantInstruction}
                         />
                       </div>
-                    </div>
+                    </aside>
                   </Show>
                 </div>
               </div>

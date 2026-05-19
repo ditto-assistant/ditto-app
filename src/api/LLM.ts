@@ -1,15 +1,15 @@
 import { z } from "zod"
 import { getToken } from "@/api/auth"
 import { routes } from "@/firebaseConfig"
+import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
-import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
 import { addSimulatorConversation } from "@/simulator/mockChatState"
-import { PromptContentType } from "@/types/content"
+import type { PromptContentType } from "@/types/content"
 import { ErrorPaymentRequired, isPaymentRequiredError } from "@/types/errors"
 
 type TextCallback = (text: string) => void
@@ -196,6 +196,10 @@ export async function prompt(opts: {
   personalitySummary?: string
   memoryStats?: string
   sessionId?: string | null
+  // Source tags the memory pair origin (e.g. "artifact_edit").
+  source?: string
+  // When provided, the backend persists this instead of the raw input.
+  inputSummary?: PromptV2Content[]
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     opts.onOpen?.()
@@ -266,6 +270,12 @@ export async function prompt(opts: {
     if (opts.sessionId) {
       body.sessionID = opts.sessionId
     }
+    if (opts.source) {
+      body.source = opts.source
+    }
+    if (opts.inputSummary) {
+      body.inputSummary = opts.inputSummary
+    }
 
     await fetchEventSource(routes.promptV2, {
       method: "POST",
@@ -291,19 +301,21 @@ export async function prompt(opts: {
 
           // Handle all SSE events based on the event type
           switch (message.event) {
-            case "chat.content":
+            case "chat.content": {
               // Backend sends: EventContent{Data: delta} -> {"data": "text content"}
               const content = String(eventData?.data || "")
               if (opts.textCallback) opts.textCallback(content)
               responseChunks.push(content)
               break
+            }
 
-            case "reasoning.content":
+            case "reasoning.content": {
               // Backend sends: EventContent{Data: reasoningContent} -> {"data": "reasoning text"}
               const reasoningContent = String(eventData?.data || "")
               if (opts.onReasoningContent)
                 opts.onReasoningContent(reasoningContent)
               break
+            }
 
             case "reasoning.complete":
               // Backend sends: EventContent{} -> {}
@@ -311,15 +323,16 @@ export async function prompt(opts: {
               if (opts.onReasoningComplete) opts.onReasoningComplete()
               break
 
-            case "tool.call.progress":
+            case "tool.call.progress": {
               // Backend sends: EventContent{Data: {"id": "...", "name": "...", "arguments": "...", "type": "image_preview", "b64": "..."}}
               const toolCallProgressData = eventData?.data
               if (toolCallProgressData && opts.onToolCallProgress) {
                 opts.onToolCallProgress(toolCallProgressData)
               }
               break
+            }
 
-            case "tool.call.completed":
+            case "tool.call.completed": {
               // Backend sends: EventContent{Data: {"id": "...", "name": "..."}} -> {"data": {"id": "...", "name": "..."}}
               const toolCallCompletedData = eventData?.data
               if (toolCallCompletedData && opts.onToolCallCompleted) {
@@ -331,8 +344,9 @@ export async function prompt(opts: {
                 }
               }
               break
+            }
 
-            case "tool.result":
+            case "tool.result": {
               // Backend sends: EventContent{Data: ToolCallResponse{ID, Output}} -> {"data": {"id": "...", "output": "..."}}
               const toolResultData = eventData?.data
               if (toolResultData && opts.onToolResult) {
@@ -346,8 +360,9 @@ export async function prompt(opts: {
                 }
               }
               break
+            }
 
-            case "artifact.present":
+            case "artifact.present": {
               // Backend sends: EventContent{Data: {artifact, uri, markdownLink, presented}}
               const artifactPresentData = eventData?.data
               if (artifactPresentData && opts.onArtifactPresented) {
@@ -359,8 +374,9 @@ export async function prompt(opts: {
                 )
               }
               break
+            }
 
-            case "pair.created":
+            case "pair.created": {
               // Backend sends: EventContent{ID: pairID} -> {"id": "pair-id"}
               const pairId: string = String(eventData?.id || "")
               if (pairId) {
@@ -368,8 +384,9 @@ export async function prompt(opts: {
                 if (opts.onPairID) opts.onPairID(pairId)
               }
               break
+            }
 
-            case "image.partial":
+            case "image.partial": {
               // Backend sends: EventContent{Data: {"id": "...", "index": 0, "b64": "..."}} -> {"data": {"id": "...", "index": 0, "b64": "..."}}
               const imgPartialId = String(eventData?.data?.id || "")
               const idx = Number(eventData?.data?.index ?? 0)
@@ -377,8 +394,9 @@ export async function prompt(opts: {
               if (!Number.isNaN(idx) && b64)
                 opts.onImagePartial?.(imgPartialId, idx, b64)
               break
+            }
 
-            case "image.completed":
+            case "image.completed": {
               // Legacy image event sends {id, url, alt}; tolerate artifact-backed
               // shapes from newer streams and fallback paths.
               const { toolCallId, url, title } = getImageCompletionData(
@@ -389,8 +407,9 @@ export async function prompt(opts: {
                 opts.onImageCompleted?.(toolCallId, url, title)
               }
               break
+            }
 
-            case "seed.memories":
+            case "seed.memories": {
               // Backend sends: EventContent{Data: {"memories": [{pairID, parent?}]}} -> {"data": {"memories": [...]}}
               const seedMemoriesData = eventData?.data
               if (seedMemoriesData && opts.onSeedMemories) {
@@ -400,20 +419,23 @@ export async function prompt(opts: {
                 opts.onSeedMemories(seedMemoriesData)
               }
               break
+            }
 
-            case "tool.calls":
+            case "tool.calls": {
               // Backend sends: EventContent{Data: [ToolCallInfo]} -> {"data": [{"id": "...", "name": "...", "args": "{\"...\":...}"}]}
               const toolCalls: ToolCallInfo[] = eventData?.data ?? []
               if (toolCalls.length > 0) opts.onToolCalls?.(toolCalls)
               break
+            }
 
             case "chat.done":
               break
 
-            case "error":
+            case "error": {
               // Backend sends: EventContent{Message: msg} -> {"message": "error message"}
               const msg: string = String(eventData?.message || message.data)
               throw new Error(msg)
+            }
 
             default:
               console.warn("Unknown event: ", message.event)
