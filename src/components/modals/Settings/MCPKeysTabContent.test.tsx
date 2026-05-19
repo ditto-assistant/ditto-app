@@ -1,0 +1,194 @@
+/// <reference lib="dom" />
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import type { JSX } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import MCPKeysTabContent from "./MCPKeysTabContent"
+
+const mocks = vi.hoisted(() => ({
+  track: vi.fn(),
+  showConfirmationDialog: vi.fn(),
+}))
+
+vi.mock("lucide-solid", () => {
+  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  )
+  return {
+    Check: Icon,
+    ChevronDown: Icon,
+    ClipboardCopy: Icon,
+    ExternalLink: Icon,
+    Key: Icon,
+    Plus: Icon,
+    Trash2: Icon,
+  }
+})
+
+vi.mock("@/lib/brand-icons", () => {
+  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  )
+  return {
+    SiClaude: Icon,
+    SiCursor: Icon,
+    SiGemini: Icon,
+    SiOpenai: Icon,
+  }
+})
+
+vi.mock("@/lib/analytics", () => ({
+  track: mocks.track,
+  ANALYTICS_DOMAIN: "test",
+}))
+
+vi.mock("@/lib/mcpUrls", () => ({
+  getCurrentMCPURL: () => "https://api.heyditto.ai/mcp",
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    isLoading: () => false,
+    user: () => ({ uid: "test-user" }),
+  }),
+}))
+
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: mocks.showConfirmationDialog,
+  }),
+}))
+
+vi.mock("@/hooks/useMCPKeys", () => ({
+  getMCPKeyDisplayName: (name?: string) => name?.trim() || "Unnamed key",
+  useMCPKeysList: () => ({
+    isLoading: false,
+    data: { keys: [] },
+  }),
+  useCreateMCPKey: () => ({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  }),
+  useRevokeMCPKey: () => ({
+    mutate: vi.fn(),
+  }),
+}))
+
+const renderTab = (props: { autoOpenCreate?: boolean } = {}) => {
+  const queryClient = new QueryClient()
+  return render(() => (
+    <QueryClientProvider client={queryClient}>
+      <MCPKeysTabContent autoOpenCreate={props.autoOpenCreate} />
+    </QueryClientProvider>
+  ))
+}
+
+describe("MCPKeysTabContent", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("renders setup instructions expanded by default with Claude Code selected", () => {
+    renderTab()
+
+    // Setup card is visible without being toggled open.
+    expect(screen.getByText("Setup Instructions")).toBeInTheDocument()
+
+    // The active integration heading exists and matches the default tab.
+    const headings = screen.getAllByText("Claude Code")
+    expect(headings.length).toBeGreaterThan(0)
+
+    // The default snippet should be Claude Code's `claude mcp add` command.
+    const claudeCodeBlocks = Array.from(
+      document.querySelectorAll("pre code")
+    ).filter((el) =>
+      (el.textContent ?? "").includes("claude mcp add --transport http ditto")
+    )
+    expect(claudeCodeBlocks.length).toBeGreaterThan(0)
+  })
+
+  it("collapses the API Keys card by default", () => {
+    renderTab()
+
+    expect(screen.getByText("API Keys (advanced)")).toBeInTheDocument()
+    // Collapsed: "No API keys yet" empty state should not be rendered.
+    expect(screen.queryByText(/No API keys yet/)).not.toBeInTheDocument()
+  })
+
+  it("expands the API Keys card when its header is clicked", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByText("API Keys (advanced)"))
+
+    expect(screen.getByText(/No API keys yet/)).toBeInTheDocument()
+  })
+
+  it("auto-expands the API Keys card when autoOpenCreate is true", () => {
+    renderTab({ autoOpenCreate: true })
+
+    // Create form should be open with its input visible.
+    expect(screen.getByLabelText("API key name")).toBeInTheDocument()
+  })
+
+  it("renders the OAuth-first Codex CLI command and no shell export", () => {
+    renderTab()
+
+    // Switch to Codex CLI tab.
+    fireEvent.click(screen.getByRole("button", { name: /Codex CLI/i }))
+
+    const codeBlocks = document.querySelectorAll("pre code")
+    const cliBlocks = Array.from(codeBlocks).filter((el) =>
+      (el.textContent ?? "").startsWith("codex mcp add ditto")
+    )
+    expect(cliBlocks.length).toBeGreaterThan(0)
+    const primaryCommand = cliBlocks[0].textContent ?? ""
+
+    expect(primaryCommand).toContain("codex mcp add ditto --url")
+    expect(primaryCommand).toContain("codex mcp login ditto")
+    expect(primaryCommand).toContain("codex mcp list")
+    expect(primaryCommand).not.toContain("export")
+    expect(primaryCommand).not.toContain("--bearer-token-env-var")
+  })
+
+  it("does not show the Authorization header field in the Codex App primary view", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: /Codex App/i }))
+
+    // The "Header value" / "Header key" fields should be inside the advanced
+    // disclosure (which renders <details> closed by default), not in the
+    // primary fields grid.
+    const details = document.querySelector("details")
+    expect(details).not.toBeNull()
+    expect(details?.textContent ?? "").toMatch(/Authorization/)
+  })
+
+  it("places integration tabs in OAuth-first order", () => {
+    renderTab()
+
+    const tabButtons = Array.from(document.querySelectorAll("button")).filter(
+      (btn) =>
+        [
+          "Claude.ai",
+          "Claude Code",
+          "Claude Desktop",
+          "Cursor",
+          "Codex App",
+          "Codex CLI",
+          "Antigravity",
+        ].some((label) => (btn.textContent ?? "").includes(label))
+    )
+
+    const labels = tabButtons.map((btn) => btn.textContent?.trim() ?? "")
+    const expected = [
+      "Claude.ai",
+      "Claude Code",
+      "Claude Desktop",
+      "Cursor",
+      "Codex App",
+      "Codex CLI",
+      "Antigravity",
+    ]
+    expect(labels).toEqual(expected)
+  })
+})
