@@ -58,6 +58,11 @@
   border-radius: 0;
   overflow: hidden;
   position: relative;
+  transition:
+    width 0.3s ease-in-out,
+    min-width 0.3s ease-in-out,
+    opacity 0.3s ease-in-out,
+    flex 0.3s ease-in-out;
 }
 
 /* Adjust border radius when sidebar is collapsed */
