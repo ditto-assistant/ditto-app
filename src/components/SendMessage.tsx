@@ -74,6 +74,7 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -408,7 +409,10 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage,
   } = useComposeContext()
   const modal = useModal()
-  const openAPIKeysTab = modal.createOpenHandler(ModalId.settings, "general")
+  const openUsageTab = () => {
+    setSettingsSurfaceTab("usage")
+    requestSettings()
+  }
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
@@ -957,7 +961,7 @@ export default function SendMessage(props: SendMessageProps) {
         toast.error("Add an OpenRouter key to continue", {
           action: {
             label: "API Keys",
-            onClick: openAPIKeysTab,
+            onClick: openUsageTab,
           },
           duration: 10_000,
         })
@@ -1594,7 +1598,7 @@ export default function SendMessage(props: SendMessageProps) {
                     variant="default"
                     size="sm"
                     class="w-full justify-start"
-                    onClick={openAPIKeysTab}
+                    onClick={openUsageTab}
                   >
                     <KeyRound class="mr-2 h-4 w-4" />
                     API Keys

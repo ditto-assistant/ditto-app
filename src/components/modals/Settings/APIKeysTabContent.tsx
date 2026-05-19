@@ -85,7 +85,7 @@ const ProviderRow: Component<{
   </button>
 )
 
-const APIKeysTabContent: Component = () => {
+const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   const providersQuery = useKeyStorageProviders()
   const keysQuery = useUserKeyStorage()
   const upsertMutation = useUpsertUserKeys()
@@ -199,7 +199,13 @@ const APIKeysTabContent: Component = () => {
   }
 
   return (
-    <div class="flex h-full min-h-0 flex-col bg-background">
+    <div
+      class={
+        props.embedded
+          ? "flex min-h-[560px] flex-col overflow-hidden rounded-lg border bg-card/80 shadow-sm"
+          : "flex h-full min-h-0 flex-col bg-background"
+      }
+    >
       <div class="border-b px-4 py-4 md:px-6">
         <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>

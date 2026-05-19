@@ -4,6 +4,7 @@ import {
   KeyRound,
   LayoutGrid,
   MemoryStick,
+  Palette,
   Skull,
   SlidersHorizontal,
   UserCheck,
@@ -28,6 +29,16 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "Account",
     pageTitle: "Account controls",
     icon: <UserCircle size={16} />,
+  },
+  {
+    id: "preferences",
+    label: "Preferences",
+    icon: <Palette size={16} />,
+  },
+  {
+    id: "usage",
+    label: "Usage",
+    icon: <KeyRound size={16} />,
   },
   {
     id: "apps",

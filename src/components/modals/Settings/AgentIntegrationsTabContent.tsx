@@ -9,7 +9,6 @@ import {
   setSettingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
-import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
@@ -70,9 +69,6 @@ const IntegrationIcon: Component<{ link: AgentIntegrationLink }> = (props) => (
 const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
   props
 ) => {
-  const modal = useModal()
-  const closeSettingsModal = modal.createCloseHandler(ModalId.settings)
-
   const handleClick = (event: MouseEvent) => {
     track("agent_integrations", {
       action: "navigate",
@@ -82,9 +78,6 @@ const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
       event.preventDefault()
       setSettingsSurfaceTab(props.link.settingsTab)
       return
-    }
-    if (modal.getModalState(ModalId.settings)) {
-      closeSettingsModal()
     }
     if (mainSurface() === "settings") {
       returnFromSettings()

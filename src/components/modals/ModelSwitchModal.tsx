@@ -21,8 +21,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { ModalId, useModal } from "@/hooks/useModal"
 import { useAllServices } from "@/hooks/useAllServices"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
@@ -112,10 +112,8 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const unstarModel = useUnstarModel()
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const userQuery = useUser()
-  const { createOpenHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
   const { isMobile } = getPlatformInfo()
-  const openSettingsAPIKeys = createOpenHandler(ModalId.settings, "general")
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   let contentRef: HTMLDivElement | undefined
 
@@ -276,7 +274,8 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const handleLocked = () => {
     triggerHaptic(VibrationPatterns.Warning)
     props.onClose()
-    openSettingsAPIKeys()
+    setSettingsSurfaceTab("usage")
+    requestSettings()
   }
 
   // Show cost warning for expensive models before selecting

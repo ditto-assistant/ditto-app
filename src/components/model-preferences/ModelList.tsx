@@ -2,7 +2,7 @@ import { ChevronDown, Loader2, SearchX } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
-import { ModalId, useModal } from "@/hooks/useModal"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   useModelCuration,
   useStarModel,
@@ -36,7 +36,6 @@ interface ModelListProps {
 
 export const ModelList = (props: ModelListProps) => {
   const userQuery = useUser()
-  const { createOpenHandler } = useModal()
   const modelPrefs = useModelPreferences()
   const modelCuration = useModelCuration()
   const starModel = useStarModel()
@@ -72,9 +71,9 @@ export const ModelList = (props: ModelListProps) => {
     return props.models
   })
 
-  const openSettingsAPIKeys = createOpenHandler(ModalId.settings, "general")
   const redirectToAPIKeysTab = () => {
-    openSettingsAPIKeys()
+    setSettingsSurfaceTab("usage")
+    requestSettings()
   }
   const accessTier = () => effectivePlanTier(user())
   const flavorTierLimit = () =>
