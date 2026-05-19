@@ -90,7 +90,7 @@
     "knip": "6.7.0",
     "oxfmt": "^0.49.0",
     "oxlint": "^1.49.0",
-    "playwright": "^1.58.2",
+    "playwright": "^1.60.0",
     "tailwindcss": "4.2.4",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "^5.9.3",
