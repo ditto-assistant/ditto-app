@@ -200,6 +200,8 @@ export async function prompt(opts: {
   source?: string
   // When provided, the backend persists this instead of the raw input.
   inputSummary?: PromptV2Content[]
+  // When provided, the backend persists this instead of the raw LLM output.
+  outputSummary?: PromptV2Content[]
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     opts.onOpen?.()
@@ -275,6 +277,9 @@ export async function prompt(opts: {
     }
     if (opts.inputSummary) {
       body.inputSummary = opts.inputSummary
+    }
+    if (opts.outputSummary) {
+      body.outputSummary = opts.outputSummary
     }
 
     await fetchEventSource(routes.promptV2, {

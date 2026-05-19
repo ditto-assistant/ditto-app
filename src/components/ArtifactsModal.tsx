@@ -3151,6 +3151,7 @@ ${instruction}`
     setArtifactAssistantBusy(true)
     setArtifactAssistantStreamActive(true)
 
+    const artifactPath = artifact.path || artifact.title || "file"
     try {
       const responseText = await prompt({
         input: [
@@ -3168,6 +3169,12 @@ ${instruction}`
         sessionId: agentId(),
         source: "artifact_edit",
         inputSummary: [],
+        outputSummary: [
+          {
+            type: "text",
+            content: `Edited **${artifactPath}**: ${instruction}`,
+          },
+        ],
         textCallback: (chunk) => responseChunks.push(chunk),
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
