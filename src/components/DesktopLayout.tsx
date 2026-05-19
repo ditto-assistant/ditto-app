@@ -228,12 +228,12 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             )}
             style={{
               width: rightSidebarFullscreen()
-                ? "100%"
+                ? "auto"
                 : !rightSidebarOpen()
                   ? "0px"
                   : `${sidebarWidth()}px`,
               "min-width": rightSidebarFullscreen()
-                ? "100%"
+                ? "0px"
                 : !rightSidebarOpen()
                   ? "0px"
                   : `${sidebarWidth()}px`,

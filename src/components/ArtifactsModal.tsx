@@ -19,6 +19,7 @@ import {
   Globe,
   Link2,
   Loader2,
+  Minimize2,
   MoreHorizontal,
   Paperclip,
   Pause,
@@ -101,9 +102,11 @@ import {
   requestArtifactViewer,
   requestArtifactWorkspaceMode,
   requestedEditWithDitto,
+  rightSidebarFullscreen,
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
   setRequestedEditWithDitto,
+  setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
@@ -2545,17 +2548,8 @@ export const ArtifactsWorkspace: Component<{
   const hasSelectedItem = createMemo(() => !!selectedArtifactId())
   const isReaderMode = () => props.variant === "reader"
   const isSidebarContext = () => props.context === "sidebar"
-  const usesFullDocumentFlow = () => {
-    const artifact = selectedArtifact()
-    return (
-      !!props.hideBrowserTitle && !!artifact && isMarkdownArtifact(artifact)
-    )
-  }
   const usesSinglePaneFlow = () =>
-    isSidebarContext() ||
-    isReaderMode() ||
-    !isWideViewport() ||
-    usesFullDocumentFlow()
+    isSidebarContext() || isReaderMode() || !isWideViewport()
   const usesMobilePublishedCopyAction = () =>
     !isWideViewport() && selectedShare()?.published
   const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
@@ -2629,17 +2623,6 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const selectArtifact = (artifact: AgentArtifact, shouldTrack = true) => {
-    if (isSidebarContext() && isMarkdownArtifact(artifact)) {
-      if (shouldTrack) {
-        track("artifacts", { action: "select", type: artifact.artifactType })
-        clearArtifactViewerRequest()
-      }
-      requestArtifactViewer(artifact.id)
-      requestFiles()
-      setRightSidebarOpen(false)
-      return
-    }
-
     preserveListScroll(() => {
       if (shouldTrack) {
         track("artifacts", { action: "select", type: artifact.artifactType })
