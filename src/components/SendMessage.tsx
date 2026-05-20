@@ -81,6 +81,7 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
 import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
+import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
@@ -545,6 +546,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (!status) return
         // Skip placeholder data - only react to real backend responses
         if (streamStatusQuery.isPlaceholderData) return
+        if (isArtifactAssistantStreamActive()) return
         // Detect active stream (started on this or another device)
         if (status.isStreaming && !isWaitingForResponse()) {
           setIsWaitingForResponse(true)
@@ -569,6 +571,7 @@ export default function SendMessage(props: SendMessageProps) {
   )
 
   const handleStopGeneration = () => {
+    if (isArtifactAssistantStreamActive()) return
     if (isWaitingForResponse()) {
       cancelPrompt()
       const restoredData = rollbackOptimisticMessage()
