@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   ArrowLeft,
+  AudioLines,
   BookmarkCheck,
   Briefcase,
   Check,
@@ -18,19 +19,26 @@ import {
   Globe,
   Link2,
   Loader2,
+  Maximize2,
+  Minimize2,
   MoreHorizontal,
+  Paperclip,
   Pause,
+  PencilLine,
   Play,
   Redo2,
   RefreshCw,
   Search,
+  SendHorizonal,
   SplitSquareHorizontal,
   Trash2,
   Undo2,
   Volume2,
+  Wand2,
   X,
 } from "lucide-solid"
 import {
+  type Accessor,
   type Component,
   createEffect,
   createMemo,
@@ -45,10 +53,20 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import type {
-  AgentArtifact,
-  AgentArtifactAttachment,
+import {
+  type AgentArtifact,
+  type AgentArtifactAttachment,
+  AgentArtifactSchema,
+  readAgentArtifact,
 } from "@/api/agentArtifacts"
+import type { ContentV2 } from "@/api/getMemories"
+import {
+  type ArtifactPresentedEventData,
+  prompt,
+  type PromptV2Content,
+} from "@/api/LLM"
+import MessagePartsRenderer from "@/components/chat-message/MessagePartsRenderer"
+import { uploadFile, uploadImage } from "@/api/userContent"
 import { DittoHandleForm } from "@/components/DittoHandleForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
@@ -61,11 +79,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { DITTO_AVATAR } from "@/constants"
 import {
   type AgentArtifactListFilters,
   useAgentArtifactRead,
@@ -81,8 +101,10 @@ import {
 import {
   clearArtifactViewerRequest,
   requestArtifactWorkspaceMode,
+  requestedEditWithDitto,
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
+  setRequestedEditWithDitto,
 } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
@@ -92,7 +114,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
-import { getPlatformInfo } from "@/lib/platform"
+import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
   downloadBlob,
   filenameWithExtension,
@@ -110,6 +132,15 @@ import {
   undoArtifactEdit,
 } from "@/lib/artifactEditHistory"
 import {
+  applyArtifactEditPlan,
+  artifactDocumentForPrompt,
+  type ArtifactEditPlan,
+  artifactEditPromptMarker,
+  parseArtifactEditPlan,
+  parseArtifactMarkdown,
+  serializeArtifactMarkdown,
+} from "@/lib/artifactStructuredEdit"
+import {
   type ArtifactWorkspaceFilter as ArtifactFilter,
   type ArtifactWorkspaceState,
   artifactWorkspaceStateEquals,
@@ -121,15 +152,61 @@ import {
   type ArtifactWorkspaceScreen as WorkspaceScreen,
   writeArtifactWorkspaceStates,
 } from "@/lib/artifactWorkspaceState"
+import { parseDittoLink } from "@/lib/ditto-links"
+import { getPlatformInfo } from "@/lib/platform"
 import { formatMediaTime } from "@/lib/time"
+import {
+  cn,
+  isAudioFile,
+  isImageFile,
+  isMarkdownFile,
+  isPDFFile,
+  validateFileSizeCallback,
+} from "@/lib/utils"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
-import { cn } from "@/lib/utils"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
 type NewDocumentPathSuggestion = {
   path: string
   label: string
 }
+type PendingArtifactAssistantEdit = {
+  plan: ArtifactEditPlan
+  submittedContent: string
+  submittedArtifactId: string
+  submittedRevision: number
+  nextContent: string
+  changes: string[]
+}
+type ArtifactAssistantMessage = {
+  id: string
+  role: "user" | "assistant"
+  content: string
+}
+type UploadedArtifactAssistantDocument = {
+  url: string
+  originalFilename: string
+  contentType: "application/pdf" | "text/markdown"
+}
+
+const isMarkdownContentType = (contentType: string) => {
+  const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
+  return normalized === "text/markdown" || normalized === "text/x-markdown"
+}
+
+const artifactAssistantDocumentContentTypeFor = (
+  file: File,
+  responseContentType: string
+): UploadedArtifactAssistantDocument["contentType"] =>
+  isMarkdownContentType(responseContentType) || isMarkdownFile(file)
+    ? "text/markdown"
+    : "application/pdf"
+
+const formatArtifactAssistantPasteFilename = (date = new Date()) => {
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
+}
+
 type ArtifactTreeNode =
   | {
       type: "folder"
@@ -504,6 +581,10 @@ const escapeEditableHtml = (value: string) =>
 const underlineOpenTag = "<" + "u>"
 const underlineCloseTag = "<" + "/u>"
 const inlineCaretBoundaryText = "\u200b"
+type ArtifactImageURLResolver = (href: string) => string | undefined
+type ArtifactImageURLLoader = (href: string) => Promise<string | undefined>
+const transparentImageDataURL =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
 
 const inlineMarkdownToEditableHtml = (value: string) => {
   const protectedHtml: string[] = []
@@ -547,6 +628,97 @@ const markdownTaskToEditableHtml = (value: string) => {
     checked ? "checked" : ""
   }> ${inlineMarkdownToEditableHtml(task[2])}`
 }
+
+const markdownImageToEditableHtml = (
+  alt: string,
+  href: string,
+  title: string | undefined,
+  resolveArtifactImageURL?: ArtifactImageURLResolver
+) => {
+  const resolvedSrc = resolveArtifactImageURL?.(href)
+  const isArtifactImage = href.startsWith("ditto://artifact/")
+  const displaySrc =
+    resolvedSrc || (isArtifactImage ? transparentImageDataURL : href)
+  const titleAttr = title
+    ? ` title="${escapeEditableHtml(title)}" data-markdown-title="${escapeEditableHtml(title)}"`
+    : ""
+  const pendingAttr =
+    isArtifactImage && !resolvedSrc ? ' data-artifact-image-pending="true"' : ""
+  const fallback = isArtifactImage
+    ? `<figcaption data-artifact-image-fallback="true" class="${resolvedSrc ? "hidden" : "flex"} min-h-24 items-center justify-center px-4 py-6 text-center text-sm text-muted-foreground">Loading image artifact...</figcaption>`
+    : ""
+  return `<figure data-markdown-image="true"${pendingAttr} contenteditable="false" class="my-4 overflow-hidden rounded-md border border-border bg-muted/20"><img src="${escapeEditableHtml(displaySrc)}" data-markdown-src="${escapeEditableHtml(href)}" alt="${escapeEditableHtml(alt)}"${titleAttr} class="${resolvedSrc || !isArtifactImage ? "block" : "hidden"} max-h-96 w-full object-contain" loading="lazy">${fallback}</figure>`
+}
+
+const parseMarkdownImageLine = (line: string) => {
+  const trimmed = line.trim()
+  const image =
+    /^!\[([^\]]*)\]\((\S+?)(?:\s+"([^"]+)")?\)$/.exec(trimmed) ||
+    /^!\[([^\]]*)\]\((\S+?)(?:\s+"([^"]+)")?$/.exec(trimmed)
+  if (!image) return null
+  return {
+    alt: image[1],
+    href: image[2],
+    title: image[3],
+  }
+}
+
+const rewriteArtifactImageMarkdown = (
+  markdown: string,
+  resolveArtifactImageURL?: ArtifactImageURLResolver
+) => {
+  if (!resolveArtifactImageURL) return markdown
+  return markdown
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => {
+      const image = parseMarkdownImageLine(line)
+      if (!image) return line
+      const displaySrc = resolveArtifactImageURL(image.href)
+      if (!displaySrc) return line
+      return `![${image.alt}](${displaySrc}${image.title ? ` "${image.title}"` : ""})`
+    })
+    .join("\n")
+}
+
+const normalizeMarkdownImageLine = (line: string) => {
+  const image = parseMarkdownImageLine(line)
+  if (!image) return line
+  return `![${image.alt}](${image.href}${image.title ? ` "${image.title}"` : ""})`
+}
+
+const _normalizeMarkdownImageLines = (markdown: string) =>
+  markdown
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => {
+      if (!line.trimStart().startsWith("![")) return line
+      return normalizeMarkdownImageLine(line)
+    })
+    .join("\n")
+
+const artifactImageLinksFromMarkdown = (markdown: string) => {
+  const links = new Map<string, { id: string; agentId?: string }>()
+  for (const line of markdown.replace(/\r\n/g, "\n").split("\n")) {
+    const image = parseMarkdownImageLine(line)
+    if (!image) continue
+    const parsed = parseDittoLink(image.href)
+    if (!parsed || parsed.kind !== "artifact") continue
+    if (!isValidArtifactID(parsed.id)) continue
+    links.set(parsed.id, { id: parsed.id, agentId: parsed.agentId })
+  }
+  return Array.from(links.values())
+}
+
+const uniqueStrings = (values: Array<string | undefined | null>) =>
+  Array.from(
+    new Set(values.map((value) => value?.trim()).filter(Boolean) as string[])
+  )
+
+const validArtifactUUIDPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+const isValidArtifactID = (id: string) => validArtifactUUIDPattern.test(id)
 
 const splitMarkdownTableRow = (line: string) => {
   const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "")
@@ -615,7 +787,10 @@ const markdownTableToEditableHtml = (rows: string[]) => {
 
 const emptyEditableParagraphHtml = "<p>" + "<br>" + "</p>"
 
-const markdownToEditableHtml = (markdown: string) => {
+const markdownToEditableHtml = (
+  markdown: string,
+  resolveArtifactImageURL?: ArtifactImageURLResolver
+) => {
   if (markdown.trim() === "") return emptyEditableParagraphHtml
 
   const lines = markdown.replace(/\r\n/g, "\n").split("\n")
@@ -632,6 +807,19 @@ const markdownToEditableHtml = (markdown: string) => {
       }
       html.push(
         `<pre><code>${escapeEditableHtml(codeLines.join("\n"))}</code></pre>`
+      )
+      continue
+    }
+
+    const image = parseMarkdownImageLine(line)
+    if (image) {
+      html.push(
+        markdownImageToEditableHtml(
+          image.alt,
+          image.href,
+          image.title,
+          resolveArtifactImageURL
+        )
       )
       continue
     }
@@ -731,6 +919,19 @@ const markdownTextFromNode = (node: Node): string => {
 
 const markdownTextFromElement = (element: Element) =>
   markdownTextFromNode(element).trimEnd()
+
+const markdownImageFromElement = (element: Element) => {
+  const image =
+    element instanceof HTMLImageElement && element.dataset.markdownSrc
+      ? element
+      : element.querySelector<HTMLImageElement>("img[data-markdown-src]")
+  if (!image) return null
+  const src = image.dataset.markdownSrc || image.getAttribute("src") || ""
+  if (!src) return null
+  const alt = image.getAttribute("alt") || ""
+  const title = image.dataset.markdownTitle || image.getAttribute("title") || ""
+  return `![${alt}](${src}${title ? ` "${title}"` : ""})`
+}
 
 const isEditableMarkdownBlockElement = (element: HTMLElement) => {
   const tagName = element.tagName.toLowerCase()
@@ -844,6 +1045,11 @@ const editableElementToMarkdown = (root: HTMLElement) => {
 
   for (const child of Array.from(root.children)) {
     const tagName = child.tagName.toLowerCase()
+    const imageMarkdown = markdownImageFromElement(child)
+    if (imageMarkdown) {
+      blocks.push(imageMarkdown)
+      continue
+    }
     const tableElement =
       tagName === "div" &&
       child.classList.contains("table-wrapper") &&
@@ -928,11 +1134,15 @@ const MarkdownWysiwygEditor: Component<{
   setContent: (value: string) => void
   onSave: () => void | Promise<void>
   restoreToken: number
+  imageHydrationToken: number
   focusToken?: number
   canEdit: boolean
+  resolveArtifactImageURL?: ArtifactImageURLResolver
+  loadArtifactImageURL?: ArtifactImageURLLoader
 }> = (props) => {
   const [renderedMarkdown, setRenderedMarkdown] = createSignal("")
   let appliedRestoreToken = props.restoreToken
+  let appliedImageHydrationToken = props.imageHydrationToken
   let appliedFocusToken = 0
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let editorRef: HTMLDivElement | undefined
@@ -1135,31 +1345,127 @@ const MarkdownWysiwygEditor: Component<{
     return false
   }
 
+  const showHydratedArtifactImage = (image: HTMLImageElement, url: string) => {
+    const figure = image.closest<HTMLElement>("figure[data-markdown-image]")
+    const fallback = figure?.querySelector<HTMLElement>(
+      "[data-artifact-image-fallback]"
+    )
+    image.src = url
+    image.classList.remove("hidden")
+    image.classList.add("block")
+    fallback?.classList.add("hidden")
+    fallback?.classList.remove("flex")
+    if (figure) delete figure.dataset.artifactImagePending
+  }
+
+  const showArtifactImageFallback = (
+    image: HTMLImageElement,
+    message = "Image artifact preview is unavailable"
+  ) => {
+    const figure = image.closest<HTMLElement>("figure[data-markdown-image]")
+    const fallback = figure?.querySelector<HTMLElement>(
+      "[data-artifact-image-fallback]"
+    )
+    if (!fallback) return
+    image.classList.add("hidden")
+    image.classList.remove("block")
+    fallback.textContent = message
+    fallback.classList.remove("hidden")
+    fallback.classList.add("flex")
+    if (figure) delete figure.dataset.artifactImagePending
+  }
+
+  const hydrateArtifactImages = () => {
+    if (!editorRef) return
+    const images = Array.from(
+      editorRef.querySelectorAll<HTMLImageElement>(
+        'img[data-markdown-src^="ditto://artifact/"]'
+      )
+    )
+    for (const image of images) {
+      const markdownSrc = image.dataset.markdownSrc
+      if (!markdownSrc) continue
+      const resolvedURL = props.resolveArtifactImageURL?.(markdownSrc)
+      if (resolvedURL) {
+        showHydratedArtifactImage(image, resolvedURL)
+        continue
+      }
+      const parsed = parseDittoLink(markdownSrc)
+      if (
+        !parsed ||
+        parsed.kind !== "artifact" ||
+        !isValidArtifactID(parsed.id)
+      ) {
+        showArtifactImageFallback(image, "Image artifact link is invalid")
+        continue
+      }
+      void props
+        .loadArtifactImageURL?.(markdownSrc)
+        .then((loadedURL) => {
+          if (
+            !editorRef?.contains(image) ||
+            image.dataset.markdownSrc !== markdownSrc
+          ) {
+            return
+          }
+          if (!loadedURL) {
+            showArtifactImageFallback(
+              image,
+              "Image artifact preview is unavailable"
+            )
+            return
+          }
+          showHydratedArtifactImage(image, loadedURL)
+        })
+        .catch(() => {
+          showArtifactImageFallback(
+            image,
+            "Image artifact preview is unavailable"
+          )
+        })
+    }
+  }
+
   createEffect(
     on(
       () =>
         [
           props.content,
           props.restoreToken,
+          props.imageHydrationToken,
           props.focusToken ?? 0,
           props.canEdit,
         ] as const,
-      ([content, restoreToken, focusToken, canEdit]) => {
+      ([content, restoreToken, _imageHydrationToken, focusToken, canEdit]) => {
         const shouldRestore = restoreToken !== appliedRestoreToken
+        const shouldHydrateImages =
+          _imageHydrationToken !== appliedImageHydrationToken
         const shouldFocus = canEdit && focusToken !== appliedFocusToken
         const editorIsEmpty = editorRef?.childNodes.length === 0
         if (
           !editorRef ||
-          (!editorIsEmpty && content === renderedMarkdown() && !shouldRestore)
+          (!editorIsEmpty &&
+            content === renderedMarkdown() &&
+            !shouldRestore &&
+            !shouldHydrateImages)
         ) {
           return
         }
         if (typeof document === "undefined") return
+        if (shouldHydrateImages) {
+          appliedImageHydrationToken = _imageHydrationToken
+          hydrateArtifactImages()
+          if (!shouldRestore && content === renderedMarkdown()) return
+        }
         if (editorHasFocus() && !shouldRestore) {
           setRenderedMarkdown(editableElementToMarkdown(editorRef))
           return
         }
-        editorRef.innerHTML = markdownToEditableHtml(content)
+        editorRef.innerHTML = markdownToEditableHtml(
+          content,
+          props.resolveArtifactImageURL
+        )
+        hydrateArtifactImages()
         setRenderedMarkdown(content)
         appliedRestoreToken = restoreToken
         if (shouldRestore || shouldFocus) {
@@ -1188,7 +1494,7 @@ const MarkdownWysiwygEditor: Component<{
 
   return (
     <div
-      class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 py-4 sm:px-8 sm:py-6"
+      class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6"
       style={{
         "touch-action": "pan-y",
         "-webkit-overflow-scrolling": "touch",
@@ -1229,7 +1535,7 @@ const MarkdownWysiwygEditor: Component<{
           }
         }}
         class={cn(
-          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-7 outline-none lg:max-w-none",
+          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-7 outline-none after:block after:h-40 after:content-[''] lg:max-w-none sm:after:h-44",
           "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
           "[&>h1]:mb-4 [&>h1]:mt-6 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-3 [&>h2]:mt-6 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-2 [&>h3]:mt-5 [&>h3]:text-base [&>h3]:font-semibold",
           "[&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-3 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6",
@@ -1239,6 +1545,704 @@ const MarkdownWysiwygEditor: Component<{
     </div>
   )
 }
+
+const ArtifactChatBox: Component<{
+  disabled: boolean
+  isBusy: boolean
+  compact?: boolean
+  hasUnread?: boolean
+  onOpenHistory?: () => void
+  onToggleComposer?: () => void
+  toggleComposerIcon?: JSX.Element
+  toggleComposerLabel?: string
+  toggleComposerTooltip?: string
+  onSubmit: (
+    instruction: string,
+    attachments?: PromptV2Content[]
+  ) => Promise<void>
+}> = (props) => {
+  const [instruction, setInstruction] = createSignal("")
+  const [images, setImages] = createSignal<File[]>([])
+  const [documents, setDocuments] = createSignal<File[]>([])
+  const [audios, setAudios] = createSignal<File[]>([])
+  const [isUploading, setIsUploading] = createSignal(false)
+  const [uploadLabel, setUploadLabel] = createSignal("")
+  const inputIdPrefix = `artifact-assistant-${Math.random()
+    .toString(36)
+    .slice(2)}`
+  const imageInputId = `${inputIdPrefix}-image`
+  const documentInputId = `${inputIdPrefix}-document`
+  const audioInputId = `${inputIdPrefix}-audio`
+  const imagePreviewUrls = createMemo(() =>
+    images().map((file) => URL.createObjectURL(file))
+  )
+
+  createEffect(() => {
+    const urls = imagePreviewUrls()
+    onCleanup(() => urls.forEach((url) => URL.revokeObjectURL(url)))
+  })
+
+  const canSubmit = () =>
+    !props.disabled &&
+    !props.isBusy &&
+    !isUploading() &&
+    (instruction().trim().length > 0 ||
+      images().length > 0 ||
+      documents().length > 0 ||
+      audios().length > 0)
+
+  const attachmentCount = () =>
+    images().length + documents().length + audios().length
+
+  const resetFileInput = (id: string) => {
+    const input = document.getElementById(id) as HTMLInputElement | null
+    if (input) input.value = ""
+  }
+
+  const addFiles = (files: FileList | File[]) => {
+    const nextImages: File[] = []
+    const nextDocuments: File[] = []
+    const nextAudios: File[] = []
+    const unsupported: File[] = []
+
+    Array.from(files).forEach((file) => {
+      if (!validateFileSizeCallback(file)) return
+      if (isImageFile(file)) nextImages.push(file)
+      else if (isPDFFile(file) || isMarkdownFile(file)) nextDocuments.push(file)
+      else if (isAudioFile(file)) nextAudios.push(file)
+      else unsupported.push(file)
+    })
+
+    if (nextImages.length > 0)
+      setImages((current) => [...current, ...nextImages])
+    if (nextDocuments.length > 0)
+      setDocuments((current) => [...current, ...nextDocuments])
+    if (nextAudios.length > 0)
+      setAudios((current) => [...current, ...nextAudios])
+    if (unsupported.length > 0) {
+      toast.error(
+        `${unsupported.length} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.`
+      )
+    }
+  }
+
+  const uploadAttachments = async (): Promise<PromptV2Content[]> => {
+    const attachmentInputs: PromptV2Content[] = []
+    if (attachmentCount() === 0) return attachmentInputs
+
+    setIsUploading(true)
+    try {
+      for (const [index, file] of images().entries()) {
+        setUploadLabel(file.name || `Image ${index + 1}`)
+        const url = await uploadImage(file)
+        if (url instanceof Error) throw url
+        attachmentInputs.push({ type: "image", content: url })
+      }
+
+      for (const [index, file] of documents().entries()) {
+        setUploadLabel(file.name || `Document ${index + 1}`)
+        const result = await uploadFile(file, "gallery")
+        if (result instanceof Error) throw result
+        attachmentInputs.push({
+          type: artifactAssistantDocumentContentTypeFor(
+            file,
+            result.contentType
+          ),
+          content: result.downloadURL,
+          originalFilename: result.filename,
+        })
+      }
+
+      for (const [index, file] of audios().entries()) {
+        setUploadLabel(file.name || `Audio ${index + 1}`)
+        const result = await uploadFile(file, "audio")
+        if (result instanceof Error) throw result
+        attachmentInputs.push({
+          type: result.contentType as PromptV2Content["type"],
+          content: result.downloadURL,
+          originalFilename: result.filename,
+        } as PromptV2Content)
+      }
+
+      return attachmentInputs
+    } finally {
+      setUploadLabel("")
+      setIsUploading(false)
+    }
+  }
+
+  const submitInstruction = async () => {
+    const value = instruction().trim()
+    if (!canSubmit()) return
+    const attachments = await uploadAttachments()
+    setInstruction("")
+    setImages([])
+    setDocuments([])
+    setAudios([])
+    await props.onSubmit(
+      value || "Please use the attached files to help edit this document.",
+      attachments
+    )
+  }
+
+  const handlePaste = (event: ClipboardEvent) => {
+    const items = event.clipboardData?.items
+    if (items) {
+      for (let i = 0; i < items.length; i++) {
+        if (items[i]?.type.indexOf("image") === -1) continue
+        const blob = items[i]?.getAsFile()
+        if (!blob) continue
+        event.preventDefault()
+        addFiles([
+          new globalThis.File([blob], "pasted-image.png", {
+            type: blob.type,
+          }),
+        ])
+        return
+      }
+    }
+
+    const pastedText = event.clipboardData?.getData("text/plain") ?? ""
+    if (pastedText.trim().length < 8000) return
+    event.preventDefault()
+    addFiles([
+      new globalThis.File(
+        [pastedText],
+        formatArtifactAssistantPasteFilename(),
+        {
+          type: "text/markdown",
+        }
+      ),
+    ])
+    toast.success("Attached pasted text as Markdown")
+  }
+
+  const handleDrop = (event: DragEvent) => {
+    if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (props.disabled || props.isBusy || isUploading()) return
+    const files = event.dataTransfer?.files
+    if (files?.length) addFiles(files)
+  }
+
+  return (
+    <form
+      class="w-full"
+      onPaste={handlePaste}
+      onDragOver={(event) => {
+        if (Array.from(event.dataTransfer?.types ?? []).includes("Files")) {
+          event.preventDefault()
+        }
+      }}
+      onDrop={handleDrop}
+      onSubmit={(event) => {
+        event.preventDefault()
+        void submitInstruction()
+      }}
+    >
+      <div
+        class={cn(
+          "flex w-full items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 shadow-paper backdrop-blur",
+          props.compact && "rounded-full px-2 py-1.5 shadow-xl"
+        )}
+      >
+        <Show
+          when={props.onToggleComposer}
+          fallback={
+            <span
+              class={cn(
+                "hidden h-8 w-8 shrink-0 items-center justify-center rounded-full text-primary transition-colors sm:flex",
+                !props.compact && "rounded-md"
+              )}
+            >
+              <PencilLine class="h-4 w-4" />
+            </span>
+          }
+        >
+          {(onToggleComposer) => (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-primary transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={onToggleComposer()}
+                  aria-label={
+                    props.toggleComposerLabel ?? "Collapse Ditto file assistant"
+                  }
+                >
+                  {props.toggleComposerIcon ?? <PencilLine class="h-4 w-4" />}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                {props.toggleComposerTooltip ?? "Hide editor prompt"}
+              </TooltipContent>
+            </Tooltip>
+          )}
+        </Show>
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger
+                class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                disabled={props.disabled || props.isBusy || isUploading()}
+                aria-label="Attach files"
+              >
+                <Paperclip class="h-4 w-4" />
+                <Show when={attachmentCount() > 0}>
+                  <span class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground">
+                    {attachmentCount()}
+                  </span>
+                </Show>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="top">Attach files</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem
+              onSelect={() => {
+                document.getElementById(imageInputId)?.click()
+              }}
+            >
+              <FileImage class="mr-2 h-4 w-4" />
+              Image
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                document.getElementById(documentInputId)?.click()
+              }}
+            >
+              <FileText class="mr-2 h-4 w-4" />
+              PDF or Markdown
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                document.getElementById(audioInputId)?.click()
+              }}
+            >
+              <AudioLines class="mr-2 h-4 w-4" />
+              Audio
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Textarea
+          value={instruction()}
+          onInput={(event) => setInstruction(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey) return
+            event.preventDefault()
+            void submitInstruction()
+          }}
+          disabled={props.disabled || props.isBusy || isUploading()}
+          rows={1}
+          placeholder={
+            props.isBusy
+              ? "Ditto is thinking..."
+              : "Message Ditto about this file"
+          }
+          aria-label="Message Ditto about this file"
+          class={cn(
+            "max-h-28 min-h-9 resize-none border-0 bg-transparent px-3 py-2 text-sm leading-5 shadow-none focus-visible:ring-0",
+            props.compact && "min-h-9"
+          )}
+        />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="submit"
+              size="icon"
+              variant="ghost"
+              class="h-8 w-8 shrink-0 rounded-full text-primary hover:bg-primary/10 hover:text-primary disabled:text-primary disabled:opacity-70"
+              disabled={!canSubmit()}
+              aria-label="Send file chat message"
+            >
+              <Show
+                when={props.isBusy}
+                fallback={<SendHorizonal class="h-4 w-4" />}
+              >
+                <Loader2 class="h-4 w-4 animate-spin" />
+              </Show>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">Send message</TooltipContent>
+        </Tooltip>
+        <Show when={props.onOpenHistory}>
+          {(onOpenHistory) => (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={onOpenHistory()}
+                  aria-label="Open Ditto file chat history"
+                >
+                  <SplitSquareHorizontal class="h-4 w-4" />
+                  <Show when={props.hasUnread}>
+                    <span
+                      class="absolute right-1 top-1 h-2 w-2 rounded-full bg-primary ring-2 ring-card"
+                      aria-hidden="true"
+                    />
+                  </Show>
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="top">Open history</TooltipContent>
+            </Tooltip>
+          )}
+        </Show>
+      </div>
+      <input
+        id={imageInputId}
+        type="file"
+        multiple
+        accept="image/*"
+        class="hidden"
+        onInput={(event) => {
+          const files = event.currentTarget.files
+          if (files?.length) addFiles(files)
+          resetFileInput(imageInputId)
+        }}
+        aria-label="Upload image"
+      />
+      <input
+        id={documentInputId}
+        type="file"
+        multiple
+        accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
+        class="hidden"
+        onInput={(event) => {
+          const files = event.currentTarget.files
+          if (files?.length) addFiles(files)
+          resetFileInput(documentInputId)
+        }}
+        aria-label="Upload document"
+      />
+      <input
+        id={audioInputId}
+        type="file"
+        multiple
+        accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mpga, audio/mp4, audio/x-m4a, audio/m4a, audio/ogg, audio/flac, audio/aac, audio/x-aac, audio/pcm, audio/webm"
+        class="hidden"
+        onInput={(event) => {
+          const files = event.currentTarget.files
+          if (files?.length) addFiles(files)
+          resetFileInput(audioInputId)
+        }}
+        aria-label="Upload audio"
+      />
+      <Show when={attachmentCount() > 0 || isUploading()}>
+        <div class="mt-2 flex max-h-20 flex-wrap gap-1.5 overflow-auto px-1">
+          <For each={images()}>
+            {(file, index) => (
+              <button
+                type="button"
+                class="group relative flex h-10 w-10 shrink-0 overflow-hidden rounded-md border border-border bg-card"
+                onClick={() =>
+                  setImages((current) =>
+                    current.filter((_, fileIndex) => fileIndex !== index())
+                  )
+                }
+                aria-label={`Remove ${file.name || "image"}`}
+              >
+                <img
+                  src={imagePreviewUrls()[index()]}
+                  alt=""
+                  class="h-full w-full object-cover"
+                />
+                <span class="absolute inset-0 hidden items-center justify-center bg-background/70 text-foreground group-hover:flex">
+                  <X class="h-3.5 w-3.5" />
+                </span>
+              </button>
+            )}
+          </For>
+          <For each={documents()}>
+            {(file, index) => (
+              <button
+                type="button"
+                class="flex h-10 max-w-40 items-center gap-1.5 rounded-md border border-border bg-card px-2 text-xs text-foreground"
+                onClick={() =>
+                  setDocuments((current) =>
+                    current.filter((_, fileIndex) => fileIndex !== index())
+                  )
+                }
+                aria-label={`Remove ${file.name || "document"}`}
+              >
+                <FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <span class="truncate">{file.name || "Document"}</span>
+                <X class="h-3 w-3 shrink-0 text-muted-foreground" />
+              </button>
+            )}
+          </For>
+          <For each={audios()}>
+            {(file, index) => (
+              <button
+                type="button"
+                class="flex h-10 max-w-40 items-center gap-1.5 rounded-md border border-border bg-card px-2 text-xs text-foreground"
+                onClick={() =>
+                  setAudios((current) =>
+                    current.filter((_, fileIndex) => fileIndex !== index())
+                  )
+                }
+                aria-label={`Remove ${file.name || "audio"}`}
+              >
+                <AudioLines class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <span class="truncate">{file.name || "Audio"}</span>
+                <X class="h-3 w-3 shrink-0 text-muted-foreground" />
+              </button>
+            )}
+          </For>
+          <Show when={isUploading()}>
+            <div class="flex h-10 items-center gap-2 rounded-md border border-border bg-card px-3 text-xs text-muted-foreground">
+              <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
+              <span class="truncate">
+                Uploading{uploadLabel() ? ` ${uploadLabel()}` : ""}
+              </span>
+            </div>
+          </Show>
+        </div>
+      </Show>
+    </form>
+  )
+}
+
+const ArtifactAssistantPendingEditCard: Component<{
+  pending: PendingArtifactAssistantEdit
+  isApplying: boolean
+  compact?: boolean
+  onApply: () => Promise<void>
+  onDiscard: () => void
+}> = (props) => (
+  <div
+    class={cn(
+      "rounded-md border border-border/70 bg-background p-3",
+      props.compact && "shadow-paper"
+    )}
+  >
+    <div class="mb-2 flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+          <PencilLine class="h-4 w-4 text-primary" />
+          <span>{props.pending.plan.summary || "Review Ditto's edit"}</span>
+        </div>
+        <p class="mt-1 text-xs text-muted-foreground">
+          Ditto prepared {props.pending.plan.operations.length} structured
+          change{props.pending.plan.operations.length === 1 ? "" : "s"}.
+        </p>
+      </div>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        class="h-8 w-8 shrink-0"
+        disabled={props.isApplying}
+        onClick={props.onDiscard}
+        aria-label="Discard Ditto edit"
+      >
+        <X class="h-4 w-4" />
+      </Button>
+    </div>
+    <div class="max-h-32 space-y-1 overflow-auto rounded-md border border-border/70 bg-card/70 p-2">
+      <For each={props.pending.changes}>
+        {(change) => (
+          <div class="flex gap-2 text-xs text-foreground">
+            <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+            <span class="min-w-0 break-words">{change}</span>
+          </div>
+        )}
+      </For>
+    </div>
+    <div class="mt-3 flex justify-end gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={props.isApplying}
+        onClick={props.onDiscard}
+      >
+        Discard
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        disabled={props.isApplying}
+        onClick={() => void props.onApply()}
+      >
+        <Show when={props.isApplying}>
+          <Loader2 class="mr-2 h-3.5 w-3.5 animate-spin" />
+        </Show>
+        Apply
+      </Button>
+    </div>
+  </div>
+)
+
+const ArtifactAssistantPanel: Component<{
+  messages: ArtifactAssistantMessage[]
+  pending: PendingArtifactAssistantEdit | null
+  isBusy: boolean
+  streamingParts: ContentV2[]
+  streamingArgs: Accessor<Map<string, string>>
+  isApplying: boolean
+  onApply: () => Promise<void>
+  onDiscard: () => void
+}> = (props) => (
+  <div class="w-full overflow-auto p-1">
+    <div class="space-y-3">
+      <For each={props.messages}>
+        {(message) => (
+          <div
+            class={cn(
+              "flex",
+              message.role === "user" ? "justify-end" : "justify-start"
+            )}
+          >
+            <div
+              class={cn(
+                "max-w-[85%] rounded-lg px-3 py-2 text-sm",
+                message.role === "user"
+                  ? "rounded-br-sm border border-border/60 bg-muted/30 text-foreground"
+                  : "bg-card text-foreground border border-border/50 rounded-bl-sm"
+              )}
+            >
+              <MarkdownRenderer>{message.content}</MarkdownRenderer>
+            </div>
+          </div>
+        )}
+      </For>
+    </div>
+    <Show when={props.isBusy && !props.pending}>
+      <div class="mt-3">
+        <MessagePartsRenderer
+          parts={props.streamingParts}
+          keyPrefix="artifact-assistant-panel-working"
+          streamingArgs={props.streamingArgs}
+        />
+      </div>
+    </Show>
+    <Show when={props.pending}>
+      {(pending) => (
+        <div class="mt-3">
+          <ArtifactAssistantPendingEditCard
+            pending={pending()}
+            isApplying={props.isApplying}
+            onApply={props.onApply}
+            onDiscard={props.onDiscard}
+          />
+        </div>
+      )}
+    </Show>
+  </div>
+)
+
+const ArtifactFloatingAssistant: Component<{
+  open: boolean
+  disabled: boolean
+  isBusy: boolean
+  pending: PendingArtifactAssistantEdit | null
+  streamingParts: ContentV2[]
+  streamingArgs: Accessor<Map<string, string>>
+  isApplying: boolean
+  hasUnread: boolean
+  lastAssistantMessage: string
+  onOpenChange: (open: boolean) => void
+  onOpenHistory: () => void
+  onDismissUnread: () => void
+  onApply: () => Promise<void>
+  onDiscard: () => void
+  onSubmit: (
+    instruction: string,
+    attachments?: PromptV2Content[]
+  ) => Promise<void>
+}> = (props) => (
+  <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
+    <Show
+      when={props.open || props.hasUnread}
+      fallback={
+        <button
+          type="button"
+          class="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={() => props.onOpenChange(true)}
+          aria-label="Edit this file"
+        >
+          <PencilLine class="h-4 w-4 text-primary" />
+          <span>Edit</span>
+        </button>
+      }
+    >
+      <div class="pointer-events-auto w-full max-w-2xl">
+        <Show
+          when={props.hasUnread && props.lastAssistantMessage && !props.pending}
+        >
+          <div class="mb-2 w-full max-w-lg rounded-xl border border-border bg-card shadow-xl">
+            <div class="flex items-start gap-3 px-4 pt-3 pb-2">
+              <img
+                src={DITTO_AVATAR}
+                alt="Ditto"
+                class="h-6 w-6 shrink-0 rounded-full mt-0.5"
+              />
+              <p class="min-w-0 flex-1 text-sm leading-relaxed text-foreground line-clamp-3">
+                {props.lastAssistantMessage}
+              </p>
+            </div>
+            <div class="flex items-center justify-end gap-2 border-t border-border/50 px-3 py-2">
+              <button
+                type="button"
+                class="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                onClick={() => props.onDismissUnread()}
+              >
+                Dismiss
+              </button>
+              <button
+                type="button"
+                class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                onClick={() => {
+                  props.onDismissUnread()
+                  props.onOpenHistory()
+                }}
+              >
+                Show more
+              </button>
+            </div>
+          </div>
+        </Show>
+        <Show when={props.pending}>
+          {(pending) => (
+            <div class="mb-2">
+              <ArtifactAssistantPendingEditCard
+                pending={pending()}
+                isApplying={props.isApplying}
+                compact
+                onApply={props.onApply}
+                onDiscard={props.onDiscard}
+              />
+            </div>
+          )}
+        </Show>
+        <Show when={props.isBusy && !props.pending}>
+          <div class="mb-2 max-w-sm">
+            <MessagePartsRenderer
+              parts={props.streamingParts}
+              keyPrefix="artifact-assistant-working"
+              streamingArgs={props.streamingArgs}
+            />
+          </div>
+        </Show>
+        <div class="flex items-center gap-2">
+          <div class="min-w-0 flex-1">
+            <ArtifactChatBox
+              compact
+              disabled={props.disabled}
+              isBusy={props.isBusy}
+              hasUnread={props.hasUnread}
+              onOpenHistory={props.onOpenHistory}
+              onToggleComposer={() => props.onOpenChange(false)}
+              onSubmit={props.onSubmit}
+            />
+          </div>
+        </div>
+      </div>
+    </Show>
+  </div>
+)
 
 export const ArtifactsWorkspace: Component<{
   context?: "modal" | "sidebar"
@@ -1340,6 +2344,7 @@ export const ArtifactsWorkspace: Component<{
     null
   )
   const [handledInitialTarget, setHandledInitialTarget] = createSignal("")
+  const [browserPaneCollapsed, setBrowserPaneCollapsed] = createSignal(false)
   const [draftSourceArtifactId, setDraftSourceArtifactId] = createSignal<
     string | null
   >(null)
@@ -1351,6 +2356,33 @@ export const ArtifactsWorkspace: Component<{
   const [handlePromptArtifactId, setHandlePromptArtifactId] = createSignal<
     string | null
   >(null)
+  const [artifactAssistantBusy, setArtifactAssistantBusy] = createSignal(false)
+  const [artifactAssistantStreamingParts, setArtifactAssistantStreamingParts] =
+    createSignal<ContentV2[]>([])
+  const [artifactAssistantStreamingArgs, setArtifactAssistantStreamingArgs] =
+    createSignal<Map<string, string>>(new Map())
+  const [artifactAssistantMessages, setArtifactAssistantMessages] =
+    createSignal<ArtifactAssistantMessage[]>([])
+  const [pendingArtifactAssistantEdit, setPendingArtifactAssistantEdit] =
+    createSignal<PendingArtifactAssistantEdit | null>(null)
+  const [presentedArtifactImages, setPresentedArtifactImages] = createSignal<
+    Record<string, AgentArtifact>
+  >({})
+  const [linkedArtifactImages, setLinkedArtifactImages] = createSignal<
+    Record<string, AgentArtifact>
+  >({})
+  const [artifactImageHydrationToken, setArtifactImageHydrationToken] =
+    createSignal(0)
+  const [artifactAssistantApplying, setArtifactAssistantApplying] =
+    createSignal(false)
+  const shouldOpenArtifactAssistantComposer = requestedEditWithDitto()
+  const [artifactAssistantOpen, setArtifactAssistantOpen] = createSignal(false)
+  const [artifactAssistantHasUnread, setArtifactAssistantHasUnread] =
+    createSignal(false)
+  const [artifactAssistantComposerOpen, setArtifactAssistantComposerOpen] =
+    createSignal(shouldOpenArtifactAssistantComposer)
+  // Consume the flag so it doesn't persist across navigations
+  if (shouldOpenArtifactAssistantComposer) setRequestedEditWithDitto(false)
   const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
   const [newDocumentPromptOpen, setNewDocumentPromptOpen] = createSignal(false)
   const [newDocumentPath, setNewDocumentPath] = createSignal("new-document.md")
@@ -1431,6 +2463,131 @@ export const ArtifactsWorkspace: Component<{
     const read = selectedRead()
     return read?.artifact.id === selectedArtifactId() ? read.artifact : null
   })
+  const resolveArtifactImageURL: ArtifactImageURLResolver = (href) => {
+    const parsed = parseDittoLink(href)
+    if (!parsed || parsed.kind !== "artifact") return undefined
+    const artifact =
+      presentedArtifactImages()[parsed.id] ||
+      linkedArtifactImages()[parsed.id] ||
+      loadedArtifacts().find((item) => item.id === parsed.id)
+    if (!artifact) return undefined
+    const url = getArtifactPreviewURL(artifact) || getArtifactOpenURL(artifact)
+    if (!url) return undefined
+    return isImageArtifact(artifact) || href.startsWith("ditto://artifact/")
+      ? url
+      : undefined
+  }
+  const fetchLinkedArtifactImage = async (link: {
+    id: string
+    agentId?: string
+  }): Promise<string | undefined> => {
+    if (!isValidArtifactID(link.id)) return undefined
+    const candidates = uniqueStrings([
+      link.agentId,
+      selectedArtifact()?.agentId,
+      agentId(),
+      "main",
+    ])
+
+    let lastError: unknown
+    for (const candidateAgentId of candidates) {
+      try {
+        const result = await readAgentArtifact(candidateAgentId, link.id)
+        const url =
+          getArtifactPreviewURL(result.artifact) ||
+          getArtifactOpenURL(result.artifact)
+        if (!url) continue
+        setLinkedArtifactImages((current) => ({
+          ...current,
+          [result.artifact.id]: result.artifact,
+        }))
+        setArtifactImageHydrationToken((token) => token + 1)
+        return url
+      } catch (error) {
+        lastError = error
+      }
+    }
+    console.error("Failed to resolve artifact image:", lastError)
+    return undefined
+  }
+  const loadArtifactImageURL: ArtifactImageURLLoader = async (href) => {
+    const resolvedURL = resolveArtifactImageURL(href)
+    if (resolvedURL) return resolvedURL
+    const parsed = parseDittoLink(href)
+    if (!parsed || parsed.kind !== "artifact") return undefined
+    if (!isValidArtifactID(parsed.id)) return undefined
+    return fetchLinkedArtifactImage({
+      id: parsed.id,
+      agentId: parsed.agentId,
+    })
+  }
+  const persistedImageURLForMarkdown = (href: string) => {
+    const parsed = parseDittoLink(href)
+    if (!parsed || parsed.kind !== "artifact") return undefined
+    if (!isValidArtifactID(parsed.id)) return undefined
+    const artifact =
+      presentedArtifactImages()[parsed.id] ||
+      linkedArtifactImages()[parsed.id] ||
+      loadedArtifacts().find((item) => item.id === parsed.id)
+    if (!artifact) return undefined
+    return artifact.previewURL || artifact.downloadURL || artifact.fileURL
+  }
+  const rewritePlanImageEmbeds = (plan: ArtifactEditPlan): ArtifactEditPlan => {
+    let changed = false
+    const rewriteMarkdown = (markdown: string) =>
+      markdown
+        .replace(/\r\n/g, "\n")
+        .split("\n")
+        .map((line) => {
+          const image = parseMarkdownImageLine(line)
+          if (!image) return line
+          const nextHref = persistedImageURLForMarkdown(image.href)
+          if (!nextHref || nextHref === image.href) return line
+          changed = true
+          return `![${image.alt}](${nextHref}${image.title ? ` "${image.title}"` : ""})`
+        })
+        .join("\n")
+
+    const operations = plan.operations.map((operation) => {
+      if (operation.type === "delete_block") return operation
+      const markdown = rewriteMarkdown(operation.markdown)
+      return markdown === operation.markdown
+        ? operation
+        : { ...operation, markdown }
+    })
+
+    return changed ? { ...plan, operations } : plan
+  }
+  createEffect(
+    on(
+      () => draftContent(),
+      (content) => {
+        const links = artifactImageLinksFromMarkdown(content)
+        for (const link of links) {
+          if (
+            presentedArtifactImages()[link.id] ||
+            linkedArtifactImages()[link.id] ||
+            loadedArtifacts().some((artifact) => artifact.id === link.id)
+          ) {
+            continue
+          }
+
+          void fetchLinkedArtifactImage(link)
+        }
+      }
+    )
+  )
+  createEffect(
+    on(
+      () => selectedArtifact()?.id ?? "",
+      (currentId, previousId) => {
+        if (!currentId || currentId === previousId) return
+        setPendingArtifactAssistantEdit(null)
+        setArtifactAssistantMessages([])
+      },
+      { defer: true }
+    )
+  )
   const selectedArtifactMountAnchor = createMemo<AgentArtifact | null>(
     (previous) => {
       const artifact = selectedArtifact()
@@ -1525,7 +2682,10 @@ export const ArtifactsWorkspace: Component<{
       setSelectedArtifactId(artifact.id)
       setConfirmDeleteId(null)
       setViewMode("preview")
-      if (usesSinglePaneFlow()) {
+      if (
+        usesSinglePaneFlow() ||
+        (props.hideBrowserTitle && isMarkdownArtifact(artifact))
+      ) {
         setWorkspaceScreen("viewer")
       }
     })
@@ -2206,7 +3366,7 @@ export const ArtifactsWorkspace: Component<{
   const contentIsDirty = () =>
     !!selectedArtifact()?.editable &&
     !!selectedRead() &&
-    draftContent() !== selectedRead()!.content
+    draftContent() !== selectedRead()?.content
 
   const metadataIsDirty = () => {
     const read = selectedRead()
@@ -2264,7 +3424,10 @@ export const ArtifactsWorkspace: Component<{
     track("artifacts", { action: "download_pdf", type: artifact.artifactType })
   }
 
-  const handleSave = async (options?: { auto?: boolean }) => {
+  const handleSave = async (options?: {
+    auto?: boolean
+    baseRevision?: number
+  }) => {
     const artifact = selectedArtifact()
     const read = selectedRead()
     const signature = currentDraftSignature()
@@ -2279,6 +3442,7 @@ export const ArtifactsWorkspace: Component<{
       const nextTitle = titleFromPath(nextPath, draftTitle())
       const shouldSaveContent = contentIsDirty()
       const shouldSaveMetadata = metadataIsDirty()
+      const baseRevision = options?.baseRevision ?? read?.revision
       if (shouldSaveContent) {
         await updateContent.mutateAsync({
           agentId: agentId(),
@@ -2286,6 +3450,7 @@ export const ArtifactsWorkspace: Component<{
           content: draftContent(),
           path: shouldSaveMetadata ? nextPath : undefined,
           title: nextTitle,
+          baseRevision,
           silent: options?.auto,
         })
       }
@@ -2296,6 +3461,7 @@ export const ArtifactsWorkspace: Component<{
           artifactId: artifact.id,
           path: nextPath,
           title: nextTitle,
+          baseRevision,
           silent: options?.auto,
         })
       }
@@ -2304,6 +3470,399 @@ export const ArtifactsWorkspace: Component<{
       track("artifacts", { action: options?.auto ? "autosave" : "save" })
     } catch (error) {
       console.error("Failed to save artifact:", error)
+    }
+  }
+
+  const parseFirstArtifactEditPlan = (outputs: string[]) => {
+    for (const output of outputs) {
+      try {
+        return parseArtifactEditPlan(output)
+      } catch {}
+    }
+    return null
+  }
+
+  const shortBlockLabel = (markdown: string) => {
+    const firstLine = markdown
+      .split(/\r?\n/, 1)[0]
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^[-*]\s+/, "")
+      .trim()
+    if (!firstLine) return "empty block"
+    return firstLine.length > 56 ? `${firstLine.slice(0, 53)}...` : firstLine
+  }
+
+  const describeArtifactAssistantChanges = (
+    submittedContent: string,
+    plan: ArtifactEditPlan
+  ) => {
+    const document = parseArtifactMarkdown(submittedContent)
+    const blockForId = (blockId: string) => {
+      const exact = document.blocks.find((block) => block.id === blockId)
+      if (exact) return exact
+      if (!/^\d+$/.test(blockId)) return null
+      const position = Number(blockId)
+      return document.blocks[position - 1] ?? document.blocks[position] ?? null
+    }
+    return plan.operations.map((operation) => {
+      if (operation.type === "append") return "Append new markdown at the end"
+      const block = blockForId(operation.blockId)
+      const target = block
+        ? shortBlockLabel(block.markdown)
+        : `block ${operation.blockId}`
+      switch (operation.type) {
+        case "replace_block":
+          return `Replace "${target}"`
+        case "insert_before":
+          return `Insert before "${target}"`
+        case "insert_after":
+          return `Insert after "${target}"`
+        case "delete_block":
+          return `Delete "${target}"`
+      }
+    })
+  }
+
+  const buildArtifactEditPrompt = (
+    artifact: AgentArtifact,
+    revision: number,
+    content: string,
+    instruction: string,
+    conversation: ArtifactAssistantMessage[]
+  ) => {
+    const document = parseArtifactMarkdown(content)
+    return `${artifactEditPromptMarker}
+
+You are in a compact chat attached to a markdown artifact in Ditto. You can talk with the user about the document before proposing changes.
+
+If the user is asking a question, brainstorming, asking what you would change, or clarifying intent, answer conversationally in chat and do not call tools.
+
+When the user asks you to actually change the file or approves a direction, propose the edit by calling the artifacts tool with operation="edit_plan" and include artifact_id, base_revision, operations, and summary. Each operation must use backend field names: type, block_id, and content. If tools are unavailable and you are proposing an edit, return only a JSON artifact.edit_plan and do not include prose outside JSON.
+
+Rules:
+- Use the exact block IDs from the structured document.
+- Do not use position numbers such as "1" as block_id unless no id is available.
+- For replace_block, insert_before, insert_after, and delete_block, put the selected block id in block_id.
+- For replace_block, insert_before, insert_after, and append, put markdown in content.
+- When the user asks you to add, insert, make, or generate a new image for this document, call create_image first. After the image tool returns, call artifacts with operation="edit_plan" to insert markdown image syntax into the document.
+- When adding an image from a generated or saved artifact, use markdown image syntax. Prefer the artifact URI from the tool result: ![short alt text](ditto://artifact/{agentId}/{artifactId}). If the tool result only gives a browser-loadable previewURL, fileURL, or downloadURL, use that URL as the image source.
+- If a create_image tool result says the image was already displayed, that only applies to normal chat. For this file editor request, still insert the generated image into the markdown document when the user asked you to.
+- Do not paste bare artifact links into the document.
+- Prefer the smallest set of operations that satisfies the user request.
+- Preserve markdown formatting unless the user asks to change it.
+- Set artifact_id/artifactId and base_revision/baseRevision exactly as provided.
+
+Artifact:
+${JSON.stringify(
+  {
+    artifactId: artifact.id,
+    agentId: artifact.agentId || agentId(),
+    path: artifact.path,
+    title: artifact.title,
+    baseRevision: revision,
+  },
+  null,
+  2
+)}
+
+Structured document:
+${JSON.stringify(artifactDocumentForPrompt(document), null, 2)}
+
+Conversation so far:
+${JSON.stringify(
+  conversation.map((message) => ({
+    role: message.role,
+    content: message.content,
+  })),
+  null,
+  2
+)}
+
+User request:
+${instruction}`
+  }
+
+  const applyAssistantEditPlan = async (
+    plan: ArtifactEditPlan,
+    submittedContent: string,
+    submittedArtifactId: string,
+    submittedRevision: number,
+    preparedContent?: string
+  ) => {
+    const artifact = selectedArtifact()
+    if (!artifact || artifact.id !== submittedArtifactId) {
+      toast.error("That file changed before Ditto finished. Try again.")
+      return
+    }
+    if (plan.artifactId !== submittedArtifactId) {
+      toast.error("Ditto returned an edit for a different file.")
+      return
+    }
+    if (plan.baseRevision !== submittedRevision) {
+      toast.error("Ditto edited an older file revision. Try again.")
+      return
+    }
+    if (draftContent() !== submittedContent) {
+      toast.error("The file changed while Ditto was editing. Try again.")
+      return
+    }
+
+    const nextContent =
+      preparedContent ??
+      serializeArtifactMarkdown(
+        applyArtifactEditPlan(parseArtifactMarkdown(submittedContent), plan)
+      )
+    updateDraftContent(nextContent)
+    setEditorRestoreToken((token) => token + 1)
+    flushEditHistoryCommit()
+    await handleSave({ auto: true, baseRevision: plan.baseRevision })
+    track("artifacts", { action: "assistant_edit" })
+  }
+
+  const applyPendingArtifactAssistantEdit = async () => {
+    const pending = pendingArtifactAssistantEdit()
+    if (!pending || artifactAssistantApplying()) return
+    setArtifactAssistantApplying(true)
+    try {
+      await applyAssistantEditPlan(
+        pending.plan,
+        pending.submittedContent,
+        pending.submittedArtifactId,
+        pending.submittedRevision,
+        pending.nextContent
+      )
+      setPendingArtifactAssistantEdit(null)
+      appendArtifactAssistantMessage(
+        "assistant",
+        "Applied those changes.",
+        false
+      )
+    } finally {
+      setArtifactAssistantApplying(false)
+    }
+  }
+
+  const discardPendingArtifactAssistantEdit = () => {
+    setPendingArtifactAssistantEdit(null)
+    appendArtifactAssistantMessage("assistant", "Discarded that draft.", false)
+    track("artifacts", { action: "assistant_edit_discard" })
+  }
+
+  const appendArtifactAssistantMessage = (
+    role: ArtifactAssistantMessage["role"],
+    content: string,
+    notify = true
+  ) => {
+    if (notify && role === "assistant" && !artifactAssistantOpen()) {
+      setArtifactAssistantHasUnread(true)
+    }
+    setArtifactAssistantMessages((messages) => [
+      ...messages,
+      {
+        id: `${Date.now()}-${messages.length}`,
+        role,
+        content,
+      },
+    ])
+  }
+
+  const handleArtifactAssistantArtifactPresented = (
+    data: ArtifactPresentedEventData
+  ) => {
+    const parsedArtifact = AgentArtifactSchema.safeParse(data.artifact)
+    if (!parsedArtifact.success) {
+      void artifactsQuery.refetch()
+      return
+    }
+
+    const artifact = {
+      ...parsedArtifact.data,
+      fileURL: data.fileURL || parsedArtifact.data.fileURL,
+      previewURL: data.previewURL || parsedArtifact.data.previewURL,
+    }
+    if (!isImageArtifact(artifact)) {
+      void artifactsQuery.refetch()
+      return
+    }
+
+    setPresentedArtifactImages((current) => ({
+      ...current,
+      [artifact.id]: artifact,
+    }))
+    setArtifactImageHydrationToken((token) => token + 1)
+    setEditorRestoreToken((token) => token + 1)
+    void artifactsQuery.refetch()
+  }
+
+  const submitArtifactAssistantInstruction = async (
+    instruction: string,
+    attachments: PromptV2Content[] = []
+  ) => {
+    const artifact = selectedArtifact()
+    const read = selectedRead()
+    if (!artifact || !read || artifactAssistantBusy()) return
+    if (!canReadArtifactContent(artifact) || !artifact.editable) return
+
+    setArtifactAssistantComposerOpen(true)
+    setPendingArtifactAssistantEdit(null)
+    const conversation = artifactAssistantMessages()
+    appendArtifactAssistantMessage("user", instruction)
+    const submittedContent = draftContent()
+    const submittedArtifactId = artifact.id
+    const submittedRevision = read.revision
+    const toolOutputs: string[] = []
+    const responseChunks: string[] = []
+    setArtifactAssistantStreamingParts([])
+    setArtifactAssistantStreamingArgs(new Map())
+    setArtifactAssistantBusy(true)
+    setArtifactAssistantStreamActive(true)
+
+    try {
+      const responseText = await prompt({
+        input: [
+          {
+            type: "text",
+            content: buildArtifactEditPrompt(
+              artifact,
+              submittedRevision,
+              submittedContent,
+              instruction,
+              conversation
+            ),
+          },
+          ...attachments,
+        ],
+        sessionId: agentId(),
+        source: "artifact_edit",
+        inputSummary: [
+          {
+            type: "text",
+            content: instruction,
+          },
+        ],
+        textCallback: (chunk) => responseChunks.push(chunk),
+        onToolCalls: (toolCalls) => {
+          setArtifactAssistantStreamingParts((prev) => [
+            ...prev,
+            ...toolCalls.map(
+              (tc): ContentV2 => ({
+                type: "tool_call",
+                content: "",
+                toolCall: {
+                  id: tc.id,
+                  name: tc.name,
+                  args: tc.args,
+                  rawArguments: tc.args,
+                },
+              })
+            ),
+          ])
+        },
+        onToolCallProgress: (toolCallData) => {
+          const id = toolCallData.id || ""
+          const argsDelta = toolCallData.arguments || ""
+          if (!id && !argsDelta) return
+          // Find the tool call to update
+          const parts = artifactAssistantStreamingParts()
+          let targetId = id
+          if (!targetId) {
+            for (let i = parts.length - 1; i >= 0; i--) {
+              if (parts[i]?.type === "tool_call") {
+                targetId = parts[i].toolCall?.id || ""
+                break
+              }
+            }
+          }
+          if (targetId && argsDelta) {
+            const prev = artifactAssistantStreamingArgs()
+            const current = prev.get(targetId) || ""
+            if (current.endsWith(argsDelta)) return
+            const next = new Map(prev)
+            next.set(targetId, current + argsDelta)
+            setArtifactAssistantStreamingArgs(next)
+          }
+          if (id && !parts.some((p) => p.toolCall?.id === id)) {
+            setArtifactAssistantStreamingParts((prev) => [
+              ...prev,
+              {
+                type: "tool_call",
+                content: "",
+                toolCall: {
+                  id,
+                  name: toolCallData.name || "",
+                  args: "",
+                  rawArguments: argsDelta,
+                },
+              },
+            ])
+          }
+        },
+        onToolCallCompleted: (id, name) => {
+          setArtifactAssistantStreamingParts((prev) =>
+            prev.map((p) =>
+              p.toolCall?.id === id
+                ? {
+                    ...p,
+                    toolCall: {
+                      ...p.toolCall!,
+                      name,
+                      args:
+                        artifactAssistantStreamingArgs().get(id) ||
+                        p.toolCall!.args,
+                    },
+                  }
+                : p
+            )
+          )
+        },
+        onToolResult: (result) => toolOutputs.push(result.output),
+        onArtifactPresented: handleArtifactAssistantArtifactPresented,
+      })
+      const plan = parseFirstArtifactEditPlan([
+        ...toolOutputs,
+        responseText,
+        responseChunks.join(""),
+      ])
+      if (!plan) {
+        const reply = (responseText || responseChunks.join("")).trim()
+        appendArtifactAssistantMessage(
+          "assistant",
+          reply || "I can help with that. Tell me what direction you want."
+        )
+        return
+      }
+      const rewrittenPlan = rewritePlanImageEmbeds(plan)
+      const nextContent = serializeArtifactMarkdown(
+        applyArtifactEditPlan(
+          parseArtifactMarkdown(submittedContent),
+          rewrittenPlan
+        )
+      )
+      setPendingArtifactAssistantEdit({
+        plan: rewrittenPlan,
+        submittedContent,
+        submittedArtifactId,
+        submittedRevision,
+        nextContent,
+        changes: describeArtifactAssistantChanges(
+          submittedContent,
+          rewrittenPlan
+        ),
+      })
+      if (!artifactAssistantOpen()) setArtifactAssistantHasUnread(true)
+      setArtifactAssistantComposerOpen(true)
+      appendArtifactAssistantMessage(
+        "assistant",
+        rewrittenPlan.summary || "I prepared a structured edit for review."
+      )
+    } catch (error) {
+      console.error("Failed to apply artifact assistant edit:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setArtifactAssistantStreamActive(false)
+      setArtifactAssistantBusy(false)
+      setArtifactAssistantStreamingParts([])
+      setArtifactAssistantStreamingArgs(new Map())
     }
   }
 
@@ -2579,12 +4138,12 @@ export const ArtifactsWorkspace: Component<{
                 <button
                   type="button"
                   onClick={() => openNewDocumentPrompt()}
-                  class="hidden h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-muted/10 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:inline-flex"
+                  class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-muted/10 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label="New doc"
                   title={shortcuts.newDoc}
                 >
                   <FilePlus2 class="h-4 w-4" />
-                  <span>New doc</span>
+                  <span class="hidden sm:inline">New doc</span>
                 </button>
               </div>
             </div>
@@ -2630,32 +4189,30 @@ export const ArtifactsWorkspace: Component<{
                 </div>
               </Match>
               <Match when={true}>
-                <>
-                  <Show
-                    when={usesTreeView()}
-                    fallback={
-                      <SavedItemFlatList
-                        items={filteredItems()}
-                        selectedId={selectedArtifactId()}
-                        onSelect={selectSavedItem}
-                      />
-                    }
-                  >
-                    <ArtifactTreeList
-                      nodes={artifactTree()}
+                <Show
+                  when={usesTreeView()}
+                  fallback={
+                    <SavedItemFlatList
+                      items={filteredItems()}
                       selectedId={selectedArtifactId()}
-                      isExpanded={folderIsExpanded}
-                      onToggle={toggleFolder}
                       onSelect={selectSavedItem}
                     />
-                  </Show>
-                  <Show when={listIsFetchingMore()}>
-                    <div class="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
-                      <Loader2 class="h-4 w-4 animate-spin" />
-                      Loading more artifacts
-                    </div>
-                  </Show>
-                </>
+                  }
+                >
+                  <ArtifactTreeList
+                    nodes={artifactTree()}
+                    selectedId={selectedArtifactId()}
+                    isExpanded={folderIsExpanded}
+                    onToggle={toggleFolder}
+                    onSelect={selectSavedItem}
+                  />
+                </Show>
+                <Show when={listIsFetchingMore()}>
+                  <div class="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                    Loading more artifacts
+                  </div>
+                </Show>
               </Match>
             </Switch>
           </div>
@@ -3593,6 +5150,23 @@ export const ArtifactsWorkspace: Component<{
                           <FolderOpen class="h-4 w-4" />
                         </ArtifactHeaderAction>
                       </Show>
+                      <Show when={!usesSinglePaneFlow() && !isReaderMode()}>
+                        <ArtifactHeaderAction
+                          label={
+                            browserPaneCollapsed()
+                              ? "Show file browser"
+                              : "Hide file browser"
+                          }
+                          onClick={() => setBrowserPaneCollapsed((v) => !v)}
+                        >
+                          <Show
+                            when={browserPaneCollapsed()}
+                            fallback={<Maximize2 class="h-4 w-4" />}
+                          >
+                            <Minimize2 class="h-4 w-4" />
+                          </Show>
+                        </ArtifactHeaderAction>
+                      </Show>
                     </div>
                   </Show>
                 </div>
@@ -3606,27 +5180,195 @@ export const ArtifactsWorkspace: Component<{
               </Show>
 
               <div class="min-h-0 flex-1 overflow-hidden">
-                <ArtifactBody
-                  artifact={artifact}
-                  readLoading={readQuery.isLoading || readQuery.isFetching}
-                  readError={readQuery.error}
-                  viewMode={
-                    artifact.editable && !isReaderMode() ? "edit" : viewMode()
-                  }
-                  content={draftContent()}
-                  attachment={selectedRead()?.attachment}
-                  setContent={updateDraftContent}
-                  onSave={handleSave}
-                  editorRestoreToken={editorRestoreToken()}
-                  editorFocusToken={editorFocusToken()}
-                  canEdit={
-                    artifact.editable &&
-                    !selectedIsTruncated() &&
-                    !isReaderMode()
-                  }
-                  twoPane={!usesSinglePaneFlow()}
-                  readerMode={isReaderMode()}
-                />
+                <div class="flex h-full min-h-0">
+                  <div class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+                    <ArtifactBody
+                      artifact={artifact}
+                      readLoading={readQuery.isLoading || readQuery.isFetching}
+                      readError={readQuery.error}
+                      viewMode={
+                        artifact.editable && !isReaderMode()
+                          ? "edit"
+                          : viewMode()
+                      }
+                      content={draftContent()}
+                      attachment={selectedRead()?.attachment}
+                      setContent={updateDraftContent}
+                      onSave={handleSave}
+                      editorRestoreToken={editorRestoreToken()}
+                      imageHydrationToken={artifactImageHydrationToken()}
+                      editorFocusToken={editorFocusToken()}
+                      resolveArtifactImageURL={resolveArtifactImageURL}
+                      loadArtifactImageURL={loadArtifactImageURL}
+                      canEdit={
+                        artifact.editable &&
+                        !selectedIsTruncated() &&
+                        !isReaderMode()
+                      }
+                      twoPane={!usesSinglePaneFlow()}
+                      readerMode={isReaderMode()}
+                    />
+                    <Show
+                      when={
+                        isMarkdownArtifact(artifact) &&
+                        canReadArtifactContent(artifact) &&
+                        !selectedIsTruncated() &&
+                        !isReaderMode() &&
+                        !readQuery.error &&
+                        !artifactAssistantOpen()
+                      }
+                    >
+                      <ArtifactFloatingAssistant
+                        open={artifactAssistantComposerOpen()}
+                        disabled={
+                          readQuery.isLoading ||
+                          readQuery.isFetching ||
+                          isSaving() ||
+                          artifactAssistantApplying()
+                        }
+                        isBusy={artifactAssistantBusy()}
+                        pending={pendingArtifactAssistantEdit()}
+                        streamingParts={artifactAssistantStreamingParts()}
+                        streamingArgs={artifactAssistantStreamingArgs}
+                        isApplying={artifactAssistantApplying()}
+                        hasUnread={artifactAssistantHasUnread()}
+                        lastAssistantMessage={
+                          [...artifactAssistantMessages()]
+                            .reverse()
+                            .find((m) => m.role === "assistant")?.content ?? ""
+                        }
+                        onOpenChange={setArtifactAssistantComposerOpen}
+                        onOpenHistory={() => {
+                          setArtifactAssistantOpen(true)
+                          setArtifactAssistantComposerOpen(false)
+                          setArtifactAssistantHasUnread(false)
+                        }}
+                        onDismissUnread={() =>
+                          setArtifactAssistantHasUnread(false)
+                        }
+                        onApply={applyPendingArtifactAssistantEdit}
+                        onDiscard={discardPendingArtifactAssistantEdit}
+                        onSubmit={submitArtifactAssistantInstruction}
+                      />
+                    </Show>
+                  </div>
+                  <Show
+                    when={
+                      isMarkdownArtifact(artifact) &&
+                      canReadArtifactContent(artifact) &&
+                      !selectedIsTruncated() &&
+                      !isReaderMode() &&
+                      !readQuery.error
+                    }
+                  >
+                    <aside
+                      class={cn(
+                        "flex h-full shrink-0 flex-col overflow-hidden bg-background backdrop-blur transition-[width,min-width,opacity] duration-300 ease-in-out",
+                        isWideViewport()
+                          ? cn(
+                              "border-l border-border/60",
+                              artifactAssistantOpen()
+                                ? "w-[340px] min-w-[340px] opacity-100"
+                                : "w-0 min-w-0 border-l-0 opacity-0"
+                            )
+                          : cn(
+                              "fixed inset-0 z-[90] border-l-0",
+                              artifactAssistantOpen()
+                                ? "pointer-events-auto w-screen min-w-0 opacity-100"
+                                : "pointer-events-none w-0 min-w-0 opacity-0"
+                            )
+                      )}
+                    >
+                      <Show when={!isWideViewport() && artifactAssistantOpen()}>
+                        <button
+                          type="button"
+                          class="fixed right-3 top-3 z-[120] inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-paper backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          onClick={() => setArtifactAssistantOpen(false)}
+                          aria-label="Close Ditto chat"
+                        >
+                          <X class="h-5 w-5" />
+                        </button>
+                      </Show>
+                      <div class="flex items-center gap-2 border-b border-border/40 px-4 py-3">
+                        <img
+                          src={DITTO_AVATAR}
+                          alt="Ditto"
+                          class="h-5 w-5 rounded-full"
+                        />
+                        <span class="text-sm font-semibold text-foreground">
+                          Ditto
+                        </span>
+                        <button
+                          type="button"
+                          class="ml-auto inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                          onClick={() => setArtifactAssistantOpen(false)}
+                          aria-label="Close chat"
+                        >
+                          <X class="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div
+                        ref={(el) => {
+                          createEffect(() => {
+                            const _len = artifactAssistantMessages().length
+                            const _pend = pendingArtifactAssistantEdit()
+                            void _len
+                            void _pend
+                            requestAnimationFrame(() => {
+                              el.scrollTop = el.scrollHeight
+                            })
+                          })
+                        }}
+                        class="min-h-0 flex-1 overflow-auto px-3 py-3"
+                      >
+                        <Show
+                          when={
+                            artifactAssistantMessages().length > 0 ||
+                            pendingArtifactAssistantEdit() ||
+                            artifactAssistantBusy()
+                          }
+                          fallback={
+                            <div class="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
+                              <Wand2 class="h-8 w-8 opacity-30" />
+                              <p class="text-sm">Ask Ditto to edit this file</p>
+                            </div>
+                          }
+                        >
+                          <ArtifactAssistantPanel
+                            messages={artifactAssistantMessages()}
+                            pending={pendingArtifactAssistantEdit()}
+                            isBusy={artifactAssistantBusy()}
+                            streamingParts={artifactAssistantStreamingParts()}
+                            streamingArgs={artifactAssistantStreamingArgs}
+                            isApplying={artifactAssistantApplying()}
+                            onApply={applyPendingArtifactAssistantEdit}
+                            onDiscard={discardPendingArtifactAssistantEdit}
+                          />
+                        </Show>
+                      </div>
+                      <div class="shrink-0 border-t border-border/40 px-3 pb-3 pt-3">
+                        <ArtifactChatBox
+                          disabled={
+                            readQuery.isLoading ||
+                            readQuery.isFetching ||
+                            isSaving() ||
+                            artifactAssistantApplying()
+                          }
+                          isBusy={artifactAssistantBusy()}
+                          onToggleComposer={
+                            !isWideViewport()
+                              ? () => setArtifactAssistantOpen(false)
+                              : undefined
+                          }
+                          toggleComposerIcon={<X class="h-4 w-4" />}
+                          toggleComposerLabel="Close Ditto chat"
+                          toggleComposerTooltip="Close chat"
+                          onSubmit={submitArtifactAssistantInstruction}
+                        />
+                      </div>
+                    </aside>
+                  </Show>
+                </div>
               </div>
             </>
           )
@@ -3647,18 +5389,27 @@ export const ArtifactsWorkspace: Component<{
         fallback={
           <div class="flex h-full min-h-0 overflow-hidden bg-background">
             <Show when={!isReaderMode()}>
-              {browserPane(
-                cn(
-                  props.hideBrowserTitle && "files-surface-browser-pane",
-                  props.browserPaneWidth ??
-                    (props.workspaceColumn ? "w-[560px]" : "w-[420px]"),
-                  "flex-none shrink-0 border-r"
-                )
-              )}
+              <div
+                class={cn(
+                  "flex-none shrink-0 overflow-hidden transition-[width,min-width,opacity,border-width] duration-300 ease-in-out",
+                  browserPaneCollapsed()
+                    ? "w-0 min-w-0 opacity-0 border-r-0"
+                    : cn(
+                        props.hideBrowserTitle && "files-surface-browser-pane",
+                        props.browserPaneWidth ??
+                          (props.workspaceColumn ? "w-[560px]" : "w-[420px]"),
+                        "opacity-100 border-r"
+                      )
+                )}
+              >
+                {browserPane("h-full w-full min-w-max")}
+              </div>
             </Show>
             {viewerPane(
               cn(
-                props.hideBrowserTitle && "files-surface-viewer-pane",
+                props.hideBrowserTitle &&
+                  !browserPaneCollapsed() &&
+                  "files-surface-viewer-pane",
                 !hasSelectedItem() && !isReaderMode() ? "hidden md:flex" : ""
               )
             )}
@@ -4212,7 +5963,10 @@ const ArtifactBody: Component<{
   onSave: () => void | Promise<void>
   canEdit: boolean
   editorRestoreToken: number
+  imageHydrationToken: number
   editorFocusToken: number
+  resolveArtifactImageURL?: ArtifactImageURLResolver
+  loadArtifactImageURL?: ArtifactImageURLLoader
   twoPane: boolean
   readerMode?: boolean
 }> = (props) => {
@@ -4279,7 +6033,9 @@ const ArtifactBody: Component<{
             <div
               class={cn(
                 "h-full min-h-0 overflow-auto overscroll-contain bg-background",
-                props.readerMode ? "p-3" : "px-5 py-4 sm:px-8 sm:py-6"
+                props.readerMode
+                  ? "p-3"
+                  : "px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6"
               )}
               style={{
                 "touch-action": "pan-y",
@@ -4292,9 +6048,19 @@ const ArtifactBody: Component<{
                   props.readerMode ? "px-1 pb-6 pt-1" : "lg:max-w-none"
                 )}
               >
-                <MarkdownRenderer class="artifact-markdown-preview">
-                  {props.content}
+                <MarkdownRenderer class="artifact-markdown-preview after:block after:h-40 after:content-[''] sm:after:h-44">
+                  {rewriteArtifactImageMarkdown(
+                    props.content,
+                    props.resolveArtifactImageURL
+                  )}
                 </MarkdownRenderer>
+                <div
+                  class={cn(
+                    "shrink-0 bg-background",
+                    props.readerMode ? "h-8" : "h-40 sm:h-44"
+                  )}
+                  aria-hidden="true"
+                />
               </div>
             </div>
           }
@@ -4304,8 +6070,11 @@ const ArtifactBody: Component<{
             setContent={props.setContent}
             onSave={props.onSave}
             restoreToken={props.editorRestoreToken}
+            imageHydrationToken={props.imageHydrationToken}
             focusToken={props.editorFocusToken}
             canEdit={props.canEdit}
+            resolveArtifactImageURL={props.resolveArtifactImageURL}
+            loadArtifactImageURL={props.loadArtifactImageURL}
           />
         </Show>
       </Match>

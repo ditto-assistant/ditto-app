@@ -587,6 +587,28 @@ describe("prompt SSE events", () => {
     })
   })
 
+  it("serializes object tool outputs before invoking onToolResult", async () => {
+    const onToolResult = vi.fn()
+    const resultData = {
+      id: "tc-1",
+      output: {
+        type: "artifact.edit_plan",
+        artifactId: "artifact-1",
+        baseRevision: 1,
+        operations: [{ type: "append", content: "Done" }],
+      },
+    }
+    simulateSSE([
+      { event: "tool.result", data: JSON.stringify({ data: resultData }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).toHaveBeenCalledWith({
+      id: "tc-1",
+      output: JSON.stringify(resultData.output),
+    })
+  })
+
   it("does not invoke onToolResult when id is empty", async () => {
     const onToolResult = vi.fn()
     simulateSSE([

@@ -244,11 +244,13 @@ body.platform-android
 }
 
 .main-surface-shell[data-main-surface="files"] {
-  --files-browser-pane-width: 560px;
+  --files-browser-pane-width: 680px;
   position: relative;
 }
 
-.main-surface-shell[data-main-surface="files"]::after {
+.main-surface-shell[data-main-surface="files"]:has(
+    .files-surface-browser-pane
+  )::after {
   content: "";
   position: absolute;
   top: 0;

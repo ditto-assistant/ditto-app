@@ -189,6 +189,25 @@ const getArtifactOperation = (...values: unknown[]) => {
   return ""
 }
 
+const getArtifactWorkingSummary = (...values: unknown[]) => {
+  for (const value of values) {
+    const record = parseRecord(value)
+    const summary =
+      typeof record?.workingSummary === "string"
+        ? record.workingSummary
+        : typeof record?.summary === "string"
+          ? record.summary
+          : typeof record?.description === "string"
+            ? record.description
+            : typeof record?.instruction === "string"
+              ? record.instruction
+              : ""
+    const normalized = summary.trim()
+    if (normalized) return normalized
+  }
+  return ""
+}
+
 const getArtifactOperationMeta = (operation: string) =>
   ARTIFACT_OPERATION_META[operation] ?? null
 
@@ -412,7 +431,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       name === "artifacts"
         ? getArtifactOperation(getToolCallArgsText(part), args)
         : ""
+    const artifactWorkingSummary =
+      name === "artifacts"
+        ? getArtifactWorkingSummary(getToolCallArgsText(part), args)
+        : ""
     const artifactMeta = getArtifactOperationMeta(artifactOperation)
+
+    if (artifactWorkingSummary && isToolCallStreaming(part)) {
+      return artifactWorkingSummary
+    }
 
     if (artifactMeta) {
       return isToolCallStreaming(part)
@@ -1510,7 +1537,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         open={getActivityOpen()}
         onOpenChange={handleActivityOpenChange}
       >
-        <div class="overflow-hidden rounded-md border border-border bg-muted/20">
+        <div class="overflow-hidden rounded-md border border-border bg-muted">
           <CollapsibleTrigger
             asChild
             class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
