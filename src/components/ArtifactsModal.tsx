@@ -155,7 +155,7 @@ import {
   writeArtifactWorkspaceStates,
 } from "@/lib/artifactWorkspaceState"
 import { parseDittoLink } from "@/lib/ditto-links"
-import { renderDittoLinkButton } from "./MarkdownRenderer"
+import { renderDittoLinkButton, renderLinkText } from "./MarkdownRenderer"
 import { getPlatformInfo } from "@/lib/platform"
 import { formatMediaTime } from "@/lib/time"
 import {
@@ -597,26 +597,34 @@ const inlineMarkdownToEditableHtml = (value: string) => {
     return token
   }
 
-  // Extract ditto:// links before HTML-escaping so renderDittoLinkButton
-  // gets the raw text and can re-parse inline markdown inside the link
-  // label (e.g. **bold**) via its own renderLinkText. The button HTML is
-  // stashed in protectedHtml; the placeholder survives escape and inline
-  // markdown passes below, then we restore at the end. The original
-  // markdown source is preserved on the button via data-markdown-link so
-  // editableElementToMarkdown round-trips it exactly.
+  // Extract markdown links before HTML-escaping so renderDittoLinkButton /
+  // renderLinkText can re-parse inline markdown inside the link label
+  // (e.g. **bold**). The rendered HTML is stashed in protectedHtml; the
+  // placeholder survives the escape and inline-markdown passes below, then
+  // we restore at the end. The original markdown source is preserved on
+  // the anchor/button via data-markdown-link so editableElementToMarkdown
+  // round-trips it exactly. contenteditable="false" makes the link atomic
+  // inside the editor so the user can't accidentally split it mid-text.
   const preprocessed = value.replace(
     /\[([^\]\n]+)\]\(([^)\s]+)\)/g,
     (match, text: string, href: string) => {
+      const dataMarkdown = `data-markdown-link="${escapeEditableHtml(match)}"`
       const dittoLink = parseDittoLink(href)
-      if (!dittoLink) return match
+      if (dittoLink) {
+        return protect(
+          renderDittoLinkButton({
+            kind: dittoLink.kind,
+            id: dittoLink.id,
+            agentId: dittoLink.agentId,
+            text,
+            extraAttributes: `contenteditable="false" ${dataMarkdown}`,
+          })
+        )
+      }
+      const renderedText = renderLinkText(text)
+      const escapedHref = escapeEditableHtml(href)
       return protect(
-        renderDittoLinkButton({
-          kind: dittoLink.kind,
-          id: dittoLink.id,
-          agentId: dittoLink.agentId,
-          text,
-          extraAttributes: `contenteditable="false" data-markdown-link="${escapeEditableHtml(match)}"`,
-        })
+        `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer" contenteditable="false" ${dataMarkdown}>${renderedText}</a>`
       )
     }
   )
@@ -1585,6 +1593,19 @@ const MarkdownWysiwygEditor: Component<{
                 else if (kind === "subject") void viewSubjectById(id)
                 else if (kind === "memory") void viewMemory(id)
               }
+              return
+            }
+            // Regular markdown links: contenteditable treats anchor clicks
+            // as selection rather than navigation, so open them explicitly.
+            // data-markdown-link marks anchors that came from a [text](href)
+            // source span — not arbitrary <a> the user might paste in.
+            const editorLink = target.closest<HTMLAnchorElement>(
+              "a[data-markdown-link]"
+            )
+            if (editorLink?.href) {
+              event.preventDefault()
+              event.stopPropagation()
+              window.open(editorLink.href, "_blank", "noopener,noreferrer")
               return
             }
           }

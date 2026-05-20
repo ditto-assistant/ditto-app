@@ -88,11 +88,26 @@ describe("markdownToEditableHtml — ditto:// link rendering", () => {
     ).toBe(artifactId)
   })
 
-  it("leaves non-ditto links as raw markdown text (editor doesn't expand them)", () => {
-    const html = markdownToEditableHtml("[External](https://example.com)")
-    expect(html).not.toContain("ditto-link-button")
-    // Square brackets and parens are HTML-safe so they survive escape as-is.
-    expect(html).toContain("[External](https://example.com)")
+  it("renders non-ditto markdown links as <a target=_blank> with the source markdown stashed for round-trip", () => {
+    const host = loadIntoDom("[External](https://example.com)")
+    const anchor = host.querySelector<HTMLAnchorElement>(
+      "a[data-markdown-link]"
+    )
+    expect(anchor).not.toBeNull()
+    expect(anchor?.getAttribute("href")).toBe("https://example.com")
+    expect(anchor?.target).toBe("_blank")
+    expect(anchor?.getAttribute("rel")).toBe("noopener noreferrer")
+    expect(anchor?.getAttribute("contenteditable")).toBe("false")
+    expect(anchor?.textContent).toBe("External")
+    expect(anchor?.dataset.markdownLink).toBe("[External](https://example.com)")
+    // No ditto button wrapper for non-ditto links.
+    expect(host.querySelector(".ditto-link-button")).toBeNull()
+  })
+
+  it("round-trips a non-ditto link byte-for-byte via data-markdown-link", () => {
+    const source =
+      "See [the OpenAI page](https://openai.com/index/foo) for details."
+    expect(roundTrip(source)).toBe(source)
   })
 
   it("round-trips ditto links byte-for-byte via data-markdown-link", () => {
