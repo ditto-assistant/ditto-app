@@ -1157,6 +1157,7 @@ const MarkdownWysiwygEditor: Component<{
   setContent: (value: string) => void
   onSave: () => void | Promise<void>
   restoreToken: number
+  imageHydrationToken: number
   focusToken?: number
   canEdit: boolean
   resolveArtifactImageURL?: ArtifactImageURLResolver
@@ -1164,6 +1165,7 @@ const MarkdownWysiwygEditor: Component<{
 }> = (props) => {
   const [renderedMarkdown, setRenderedMarkdown] = createSignal("")
   let appliedRestoreToken = props.restoreToken
+  let appliedImageHydrationToken = props.imageHydrationToken
   let appliedFocusToken = 0
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let editorRef: HTMLDivElement | undefined
@@ -1453,20 +1455,31 @@ const MarkdownWysiwygEditor: Component<{
         [
           props.content,
           props.restoreToken,
+          props.imageHydrationToken,
           props.focusToken ?? 0,
           props.canEdit,
         ] as const,
-      ([content, restoreToken, focusToken, canEdit]) => {
+      ([content, restoreToken, _imageHydrationToken, focusToken, canEdit]) => {
         const shouldRestore = restoreToken !== appliedRestoreToken
+        const shouldHydrateImages =
+          _imageHydrationToken !== appliedImageHydrationToken
         const shouldFocus = canEdit && focusToken !== appliedFocusToken
         const editorIsEmpty = editorRef?.childNodes.length === 0
         if (
           !editorRef ||
-          (!editorIsEmpty && content === renderedMarkdown() && !shouldRestore)
+          (!editorIsEmpty &&
+            content === renderedMarkdown() &&
+            !shouldRestore &&
+            !shouldHydrateImages)
         ) {
           return
         }
         if (typeof document === "undefined") return
+        if (shouldHydrateImages) {
+          appliedImageHydrationToken = _imageHydrationToken
+          hydrateArtifactImages()
+          if (!shouldRestore && content === renderedMarkdown()) return
+        }
         if (editorHasFocus() && !shouldRestore) {
           setRenderedMarkdown(editableElementToMarkdown(editorRef))
           return
@@ -2381,6 +2394,8 @@ export const ArtifactsWorkspace: Component<{
   const [linkedArtifactImages, setLinkedArtifactImages] = createSignal<
     Record<string, AgentArtifact>
   >({})
+  const [artifactImageHydrationToken, setArtifactImageHydrationToken] =
+    createSignal(0)
   const [artifactAssistantApplying, setArtifactAssistantApplying] =
     createSignal(false)
   const shouldOpenArtifactAssistantComposer = requestedEditWithDitto()
@@ -2509,6 +2524,7 @@ export const ArtifactsWorkspace: Component<{
           ...current,
           [result.artifact.id]: result.artifact,
         }))
+        setArtifactImageHydrationToken((token) => token + 1)
         return url
       } catch (error) {
         lastError = error
@@ -3710,6 +3726,7 @@ ${instruction}`
       ...current,
       [artifact.id]: artifact,
     }))
+    setArtifactImageHydrationToken((token) => token + 1)
     setEditorRestoreToken((token) => token + 1)
     void artifactsQuery.refetch()
   }
@@ -4085,12 +4102,12 @@ ${instruction}`
                 <button
                   type="button"
                   onClick={() => openNewDocumentPrompt()}
-                  class="hidden h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-muted/10 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:inline-flex"
+                  class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-muted/10 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label="New doc"
                   title={shortcuts.newDoc}
                 >
                   <FilePlus2 class="h-4 w-4" />
-                  <span>New doc</span>
+                  <span class="hidden sm:inline">New doc</span>
                 </button>
               </div>
             </div>
@@ -5160,6 +5177,7 @@ ${instruction}`
                       setContent={updateDraftContent}
                       onSave={handleSave}
                       editorRestoreToken={editorRestoreToken()}
+                      imageHydrationToken={artifactImageHydrationToken()}
                       editorFocusToken={editorFocusToken()}
                       resolveArtifactImageURL={resolveArtifactImageURL}
                       loadArtifactImageURL={loadArtifactImageURL}
@@ -5907,6 +5925,7 @@ const ArtifactBody: Component<{
   onSave: () => void | Promise<void>
   canEdit: boolean
   editorRestoreToken: number
+  imageHydrationToken: number
   editorFocusToken: number
   resolveArtifactImageURL?: ArtifactImageURLResolver
   loadArtifactImageURL?: ArtifactImageURLLoader
@@ -6013,6 +6032,7 @@ const ArtifactBody: Component<{
             setContent={props.setContent}
             onSave={props.onSave}
             restoreToken={props.editorRestoreToken}
+            imageHydrationToken={props.imageHydrationToken}
             focusToken={props.editorFocusToken}
             canEdit={props.canEdit}
             resolveArtifactImageURL={props.resolveArtifactImageURL}
