@@ -105,11 +105,13 @@ import {
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
   setRequestedEditWithDitto,
+  useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
@@ -153,6 +155,7 @@ import {
   writeArtifactWorkspaceStates,
 } from "@/lib/artifactWorkspaceState"
 import { parseDittoLink } from "@/lib/ditto-links"
+import { renderDittoLinkButton, renderLinkText } from "./MarkdownRenderer"
 import { getPlatformInfo } from "@/lib/platform"
 import { formatMediaTime } from "@/lib/time"
 import {
@@ -594,7 +597,39 @@ const inlineMarkdownToEditableHtml = (value: string) => {
     return token
   }
 
-  const html = escapeEditableHtml(value)
+  // Extract markdown links before HTML-escaping so renderDittoLinkButton /
+  // renderLinkText can re-parse inline markdown inside the link label
+  // (e.g. **bold**). The rendered HTML is stashed in protectedHtml; the
+  // placeholder survives the escape and inline-markdown passes below, then
+  // we restore at the end. The original markdown source is preserved on
+  // the anchor/button via data-markdown-link so editableElementToMarkdown
+  // round-trips it exactly. contenteditable="false" makes the link atomic
+  // inside the editor so the user can't accidentally split it mid-text.
+  const preprocessed = value.replace(
+    /\[([^\]\n]+)\]\(([^)\s]+)\)/g,
+    (match, text: string, href: string) => {
+      const dataMarkdown = `data-markdown-link="${escapeEditableHtml(match)}"`
+      const dittoLink = parseDittoLink(href)
+      if (dittoLink) {
+        return protect(
+          renderDittoLinkButton({
+            kind: dittoLink.kind,
+            id: dittoLink.id,
+            agentId: dittoLink.agentId,
+            text,
+            extraAttributes: `contenteditable="false" ${dataMarkdown}`,
+          })
+        )
+      }
+      const renderedText = renderLinkText(text)
+      const escapedHref = escapeEditableHtml(href)
+      return protect(
+        `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer" contenteditable="false" ${dataMarkdown}>${renderedText}</a>`
+      )
+    }
+  )
+
+  const html = escapeEditableHtml(preprocessed)
     .replace(/`([^`\n]+)`/g, (_, text: string) =>
       protect(`<code>${text}</code>`)
     )
@@ -793,8 +828,10 @@ const markdownTableToEditableHtml = (rows: string[]) => {
 }
 
 const emptyEditableParagraphHtml = "<p>" + "<br>" + "</p>"
+const blankLineParagraphHtml =
+  '<p data-markdown-blank="true">' + "<br>" + "</p>"
 
-const markdownToEditableHtml = (
+export const markdownToEditableHtml = (
   markdown: string,
   resolveArtifactImageURL?: ArtifactImageURLResolver
 ) => {
@@ -891,7 +928,7 @@ const markdownToEditableHtml = (
     }
 
     if (line.trim() === "") {
-      html.push(emptyEditableParagraphHtml)
+      html.push(blankLineParagraphHtml)
       continue
     }
 
@@ -914,6 +951,10 @@ const markdownTextFromNode = (node: Node): string => {
       .replaceAll(inlineCaretBoundaryText, "")
   }
   if (!(node instanceof Element)) return ""
+
+  if (node instanceof HTMLElement && node.dataset.markdownLink) {
+    return node.dataset.markdownLink
+  }
 
   const childText = Array.from(node.childNodes)
     .map(markdownTextFromNode)
@@ -1048,7 +1089,7 @@ const makeEmptyEditableElement = (tagName: string) => {
   return element
 }
 
-const editableElementToMarkdown = (root: HTMLElement) => {
+export const editableElementToMarkdown = (root: HTMLElement) => {
   const blocks: string[] = []
 
   if (root.children.length === 0) {
@@ -1163,6 +1204,14 @@ const MarkdownWysiwygEditor: Component<{
   let appliedFocusToken = 0
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let editorRef: HTMLDivElement | undefined
+
+  // Ditto-link buttons inside the editor are contenteditable=false. Reuse
+  // the same viewer hooks the read-only MarkdownRenderer uses so clicking
+  // a subject/memory/artifact link in the editor opens the corresponding
+  // panel.
+  const { viewArtifact } = useArtifactViewer()
+  const { viewMemory } = useMemoryViewer()
+  const { viewSubjectById } = useSubjectViewer()
 
   const editorHasFocus = () => {
     if (
@@ -1531,6 +1580,35 @@ const MarkdownWysiwygEditor: Component<{
         }}
         onClick={(event) => {
           const target = event.target
+          if (target instanceof HTMLElement) {
+            const dittoButton =
+              target.closest<HTMLButtonElement>(".ditto-link-button")
+            if (dittoButton) {
+              event.preventDefault()
+              event.stopPropagation()
+              const kind = dittoButton.dataset.dittoKind
+              const id = dittoButton.dataset.dittoId
+              if (id) {
+                if (kind === "artifact") viewArtifact(id)
+                else if (kind === "subject") void viewSubjectById(id)
+                else if (kind === "memory") void viewMemory(id)
+              }
+              return
+            }
+            // Regular markdown links: contenteditable treats anchor clicks
+            // as selection rather than navigation, so open them explicitly.
+            // data-markdown-link marks anchors that came from a [text](href)
+            // source span — not arbitrary <a> the user might paste in.
+            const editorLink = target.closest<HTMLAnchorElement>(
+              "a[data-markdown-link]"
+            )
+            if (editorLink?.href) {
+              event.preventDefault()
+              event.stopPropagation()
+              window.open(editorLink.href, "_blank", "noopener,noreferrer")
+              return
+            }
+          }
           if (
             target instanceof HTMLInputElement &&
             target.matches("input[data-markdown-task]")
@@ -1552,10 +1630,12 @@ const MarkdownWysiwygEditor: Component<{
           }
         }}
         class={cn(
-          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-7 outline-none after:block after:h-40 after:content-[''] lg:max-w-none sm:after:h-44",
+          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-6 outline-none after:block after:h-40 after:content-[''] lg:max-w-none sm:after:h-44",
           "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
-          "[&>h1]:mb-4 [&>h1]:mt-6 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-3 [&>h2]:mt-6 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-2 [&>h3]:mt-5 [&>h3]:text-base [&>h3]:font-semibold",
-          "[&>ol]:my-4 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-3 [&>ul]:my-4 [&>ul]:list-disc [&>ul]:pl-6",
+          "[&>h1]:mb-2 [&>h1]:mt-4 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-1.5 [&>h2]:mt-3 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-1 [&>h3]:mt-3 [&>h3]:text-base [&>h3]:font-semibold",
+          "[&>ol]:my-2 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-1.5 [&>ul]:my-2 [&>ul]:list-disc [&>ul]:pl-6",
+          "[&>h1+p]:mt-1 [&>h2+p]:mt-1 [&>h3+p]:mt-1 [&>h1+ul]:mt-1 [&>h2+ul]:mt-1 [&>h3+ul]:mt-1 [&>h1+ol]:mt-1 [&>h2+ol]:mt-1 [&>h3+ol]:mt-1",
+          "[&_li]:my-0.5 [&_li>p]:my-0",
           "[&_input[data-markdown-task]]:mr-2 [&_input[data-markdown-task]]:cursor-pointer [&_input[data-markdown-task]]:align-middle [&_li:has(input[data-markdown-task])]:list-none"
         )}
       />
