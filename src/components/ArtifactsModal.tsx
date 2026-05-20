@@ -3488,14 +3488,18 @@ export const ArtifactsWorkspace: Component<{
   }
   const selectedIsTruncated = () => selectedRead()?.truncated ?? false
 
-  const handleCopy = async (value: string, label: string) => {
+  const handleCopy = async (
+    value: string,
+    label: string,
+    messages: { success?: string; failure?: string } = {}
+  ) => {
     if (!value) return
     try {
       await navigator.clipboard.writeText(value)
-      toast.success(`${label} copied`)
+      toast.success(messages.success ?? `${label} copied`)
     } catch (error) {
       console.error("Failed to copy artifact value:", error)
-      toast.error(`Failed to copy ${label.toLowerCase()}`)
+      toast.error(messages.failure ?? `Failed to copy ${label.toLowerCase()}`)
     }
   }
 
@@ -4061,12 +4065,19 @@ ${instruction}`
     }
 
     try {
-      await publishShare.mutateAsync({
+      const share = await publishShare.mutateAsync({
         agentId: artifact.agentId || agentId(),
         artifactId: artifact.id,
       })
       setHandlePromptArtifactId(null)
-      toast.success("File published")
+      if (share.publicUrl) {
+        await handleCopy(share.publicUrl, "Public link", {
+          success: "File published and link copied",
+          failure: "File published, but link could not be copied",
+        })
+      } else {
+        toast.success("File published")
+      }
       track("artifacts", {
         action: "publish",
         type: artifact.artifactType,
