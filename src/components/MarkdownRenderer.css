@@ -858,6 +858,19 @@
   display: none;
 }
 
+/* Blank lines in markdown source are structural paragraph separators per
+   the CommonMark spec — they carry no visual content. The WYSIWYG loader
+   tags each blank-source-line placeholder with data-markdown-blank so it
+   round-trips through save/load while staying invisible here. Only the
+   loader's placeholders are hidden; an empty <p><br></p> created by the
+   user pressing Enter (no attribute) stays visible so the cursor never
+   disappears mid-edit. */
+.markdown-content.artifact-markdown-preview p[data-markdown-blank]:empty,
+.markdown-content.artifact-markdown-preview
+  p[data-markdown-blank]:has(> br:only-child) {
+  display: none;
+}
+
 /* Enhance blockquote styling for better light mode visibility */
 .markdown-content blockquote {
   border: 1px solid var(--border-strong);

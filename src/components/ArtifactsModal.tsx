@@ -793,6 +793,8 @@ const markdownTableToEditableHtml = (rows: string[]) => {
 }
 
 const emptyEditableParagraphHtml = "<p>" + "<br>" + "</p>"
+const blankLineParagraphHtml =
+  '<p data-markdown-blank="true">' + "<br>" + "</p>"
 
 const markdownToEditableHtml = (
   markdown: string,
@@ -891,7 +893,7 @@ const markdownToEditableHtml = (
     }
 
     if (line.trim() === "") {
-      html.push(emptyEditableParagraphHtml)
+      html.push(blankLineParagraphHtml)
       continue
     }
 
