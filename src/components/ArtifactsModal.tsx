@@ -1743,7 +1743,7 @@ const ArtifactChatBox: Component<{
     >
       <div
         class={cn(
-          "flex w-full items-center gap-1 rounded-lg border border-border bg-card/95 px-2 py-1.5 shadow-paper backdrop-blur",
+          "flex w-full items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 shadow-paper backdrop-blur",
           props.compact && "rounded-full px-2 py-1.5 shadow-xl"
         )}
       >
@@ -2013,7 +2013,7 @@ const ArtifactAssistantPendingEditCard: Component<{
 }> = (props) => (
   <div
     class={cn(
-      "rounded-md border border-border/70 bg-background/80 p-3",
+      "rounded-md border border-border/70 bg-background p-3",
       props.compact && "shadow-paper"
     )}
   >
@@ -2159,7 +2159,7 @@ const ArtifactFloatingAssistant: Component<{
       fallback={
         <button
           type="button"
-          class="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card/95 px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => props.onOpenChange(true)}
           aria-label="Edit this file"
         >
@@ -2169,8 +2169,10 @@ const ArtifactFloatingAssistant: Component<{
       }
     >
       <div class="pointer-events-auto w-full max-w-2xl">
-        <Show when={props.hasUnread && props.lastAssistantMessage}>
-          <div class="mb-2 w-full max-w-lg rounded-xl border border-border bg-card/95 shadow-xl backdrop-blur">
+        <Show
+          when={props.hasUnread && props.lastAssistantMessage && !props.pending}
+        >
+          <div class="mb-2 w-full max-w-lg rounded-xl border border-border bg-card shadow-xl">
             <div class="flex items-start gap-3 px-4 pt-3 pb-2">
               <img
                 src={DITTO_AVATAR}
@@ -3614,7 +3616,6 @@ ${instruction}`
     setEditorRestoreToken((token) => token + 1)
     flushEditHistoryCommit()
     await handleSave({ auto: true, baseRevision: plan.baseRevision })
-    toast.success(plan.summary || "Ditto updated the file")
     track("artifacts", { action: "assistant_edit" })
   }
 
@@ -3631,7 +3632,11 @@ ${instruction}`
         pending.nextContent
       )
       setPendingArtifactAssistantEdit(null)
-      appendArtifactAssistantMessage("assistant", "Applied those changes.")
+      appendArtifactAssistantMessage(
+        "assistant",
+        "Applied those changes.",
+        false
+      )
     } finally {
       setArtifactAssistantApplying(false)
     }
@@ -3639,15 +3644,16 @@ ${instruction}`
 
   const discardPendingArtifactAssistantEdit = () => {
     setPendingArtifactAssistantEdit(null)
-    appendArtifactAssistantMessage("assistant", "Discarded that draft.")
+    appendArtifactAssistantMessage("assistant", "Discarded that draft.", false)
     track("artifacts", { action: "assistant_edit_discard" })
   }
 
   const appendArtifactAssistantMessage = (
     role: ArtifactAssistantMessage["role"],
-    content: string
+    content: string,
+    notify = true
   ) => {
-    if (role === "assistant" && !artifactAssistantOpen()) {
+    if (notify && role === "assistant" && !artifactAssistantOpen()) {
       setArtifactAssistantHasUnread(true)
     }
     setArtifactAssistantMessages((messages) => [
@@ -3849,7 +3855,6 @@ ${instruction}`
         "assistant",
         rewrittenPlan.summary || "I prepared a structured edit for review."
       )
-      toast.success("Ditto prepared an edit to review")
     } catch (error) {
       console.error("Failed to apply artifact assistant edit:", error)
       toast.error(getErrorMessage(error))
@@ -5258,7 +5263,7 @@ ${instruction}`
                   >
                     <aside
                       class={cn(
-                        "flex h-full shrink-0 flex-col overflow-hidden bg-background/95 backdrop-blur transition-[width,min-width,opacity] duration-300 ease-in-out",
+                        "flex h-full shrink-0 flex-col overflow-hidden bg-background backdrop-blur transition-[width,min-width,opacity] duration-300 ease-in-out",
                         isWideViewport()
                           ? cn(
                               "border-l border-border/60",
@@ -5277,7 +5282,7 @@ ${instruction}`
                       <Show when={!isWideViewport() && artifactAssistantOpen()}>
                         <button
                           type="button"
-                          class="fixed right-3 top-3 z-[120] inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card/95 text-foreground shadow-paper backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          class="fixed right-3 top-3 z-[120] inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-paper backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           onClick={() => setArtifactAssistantOpen(false)}
                           aria-label="Close Ditto chat"
                         >
