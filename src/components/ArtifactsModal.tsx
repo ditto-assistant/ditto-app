@@ -3542,7 +3542,9 @@ Rules:
 - Do not use position numbers such as "1" as block_id unless no id is available.
 - For replace_block, insert_before, insert_after, and delete_block, put the selected block id in block_id.
 - For replace_block, insert_before, insert_after, and append, put markdown in content.
-- When adding an image from a generated or saved artifact, use markdown image syntax with a browser-loadable image URL from the tool result when available. If no previewURL, fileURL, or downloadURL is available, use the artifact URI: ![short alt text](ditto://artifact/{agentId}/{artifactId}).
+- When the user asks you to add, insert, make, or generate a new image for this document, call create_image first. After the image tool returns, call artifacts with operation="edit_plan" to insert markdown image syntax into the document.
+- When adding an image from a generated or saved artifact, use markdown image syntax. Prefer the artifact URI from the tool result: ![short alt text](ditto://artifact/{agentId}/{artifactId}). If the tool result only gives a browser-loadable previewURL, fileURL, or downloadURL, use that URL as the image source.
+- If a create_image tool result says the image was already displayed, that only applies to normal chat. For this file editor request, still insert the generated image into the markdown document when the user asked you to.
 - Do not paste bare artifact links into the document.
 - Prefer the smallest set of operations that satisfies the user request.
 - Preserve markdown formatting unless the user asks to change it.
