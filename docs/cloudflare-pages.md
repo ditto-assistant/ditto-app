@@ -12,4 +12,6 @@ Use these Pages build settings:
 
 The build command follows the workaround described in [Using Bun on Cloudflare Pages](https://dt.in.th/BunCloudflarePages): skip Cloudflare's automatic dependency install, then install and run Bun explicitly inside the build command. Cloudflare Pages build system v3 currently includes Bun `1.2.15`, so the build command installs Bun with npm to use the current release. This repo uses `--frozen-lockfile` so Cloudflare deploys from the checked-in `bun.lock` instead of resolving with npm.
 
-The checked-in `wrangler.toml` stores the Pages output directory and build variables that Cloudflare can consume from repo config. The Git-connected Pages build command still needs to be configured in the Cloudflare dashboard.
+Do not commit a `wrangler.toml` for this Pages project unless every environment-specific value is moved into that file. When Pages reads a Wrangler configuration file with `pages_build_output_dir`, Cloudflare treats the file as the project configuration source of truth. That can hide or replace dashboard-managed build variables such as `VITE_FIREBASE_*`, leaving the staging build without the Firebase config it expects.
+
+Keep the Pages build output directory and build variables in the Cloudflare dashboard so staging and production can continue to use their existing environment-specific values.
