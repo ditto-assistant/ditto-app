@@ -1,0 +1,8 @@
+"$schema" = "./node_modules/wrangler/config-schema.json"
+
+name = "ditto-app"
+pages_build_output_dir = "build"
+compatibility_date = "2026-05-20"
+
+[vars]
+SKIP_DEPENDENCY_INSTALL = "true"
