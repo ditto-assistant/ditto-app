@@ -280,6 +280,16 @@ export const applyArtifactEditPlan = (
       continue
     }
 
+    if (
+      blocks.length === 0 &&
+      operation.type !== "delete_block" &&
+      /^\d+$/.test(operation.blockId) &&
+      operation.markdown.trim()
+    ) {
+      blocks.push(makeBlock(operation.markdown.trimEnd(), 1, 1, 0, []))
+      continue
+    }
+
     const blockIndex = blockIndexForOperation(operation.blockId)
     if (blockIndex < 0) {
       throw new Error(

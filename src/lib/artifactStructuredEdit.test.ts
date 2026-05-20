@@ -115,6 +115,24 @@ Old intro.`)
 New intro.`)
   })
 
+  it("creates content from numeric replacement plans for empty documents", () => {
+    const document = parseArtifactMarkdown("")
+
+    const updated = applyArtifactEditPlan(document, {
+      artifactId: "artifact-1",
+      baseRevision: 1,
+      operations: [
+        {
+          type: "replace_block",
+          blockId: "0",
+          markdown: "First draft.",
+        },
+      ],
+    })
+
+    expect(serializeArtifactMarkdown(updated)).toBe("First draft.")
+  })
+
   it("parses fenced JSON edit plans", () => {
     const plan = parseArtifactEditPlan(`\`\`\`json
 {
