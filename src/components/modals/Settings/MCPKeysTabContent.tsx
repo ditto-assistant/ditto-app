@@ -808,6 +808,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   )
   const [keysExpanded, setKeysExpanded] = createSignal(!!props.autoOpenCreate)
 
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let newKeyNameInputRef: HTMLInputElement | undefined
 
   // Auto-expand the keys card whenever a key was just created so the list
