@@ -132,8 +132,9 @@ New intro.`)
     const plan = parseArtifactEditPlan(
       JSON.stringify({
         type: "artifact.edit_plan",
-        artifactId: "artifact-1",
-        baseRevision: 1,
+        artifact_id: "artifact-1",
+        agent_id: "main",
+        base_revision: 1,
         operations: [
           {
             type: "replace_block",
@@ -148,6 +149,9 @@ New intro.`)
       })
     )
 
+    expect(plan.artifactId).toBe("artifact-1")
+    expect(plan.agentId).toBe("main")
+    expect(plan.baseRevision).toBe(1)
     expect(plan.operations).toEqual([
       { type: "replace_block", blockId: "block-1", markdown: "Updated" },
       { type: "append", markdown: "Tail" },

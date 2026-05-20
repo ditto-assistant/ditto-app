@@ -185,6 +185,19 @@ const normalizeArtifactEditOperation = (value: unknown) => {
   }
 }
 
+const normalizeArtifactEditPlan = (value: unknown) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return value
+  }
+  const plan = value as Record<string, unknown>
+  return {
+    ...plan,
+    artifactId: plan.artifactId ?? plan.artifact_id,
+    agentId: plan.agentId ?? plan.agent_id,
+    baseRevision: plan.baseRevision ?? plan.base_revision,
+  }
+}
+
 export const ArtifactEditOperationSchema = z.preprocess(
   normalizeArtifactEditOperation,
   z.discriminatedUnion("type", [
@@ -214,14 +227,17 @@ export const ArtifactEditOperationSchema = z.preprocess(
   ])
 )
 
-export const ArtifactEditPlanSchema = z.object({
-  type: z.literal("artifact.edit_plan").optional(),
-  artifactId: z.string().min(1),
-  agentId: z.string().optional(),
-  baseRevision: z.number().int().nonnegative(),
-  operations: z.array(ArtifactEditOperationSchema).min(1),
-  summary: z.string().optional(),
-})
+export const ArtifactEditPlanSchema = z.preprocess(
+  normalizeArtifactEditPlan,
+  z.object({
+    type: z.literal("artifact.edit_plan").optional(),
+    artifactId: z.string().min(1),
+    agentId: z.string().optional(),
+    baseRevision: z.number().int().nonnegative(),
+    operations: z.array(ArtifactEditOperationSchema).min(1),
+    summary: z.string().optional(),
+  })
+)
 
 export type ArtifactEditPlan = z.infer<typeof ArtifactEditPlanSchema>
 
