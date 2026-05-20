@@ -763,6 +763,13 @@ const isMarkdownTableStart = (lines: string[], index: number) =>
   lines[index].includes("|") &&
   isMarkdownTableSeparator(lines[index + 1])
 
+const thematicBreakPattern = /^[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
+
+const isThematicBreak = (line: string) => thematicBreakPattern.test(line)
+
+const editableThematicBreakHtml =
+  '<hr data-markdown-thematic-break="true" contenteditable="false" class="my-4 border-0 border-t border-border">'
+
 const markdownTableToEditableHtml = (rows: string[]) => {
   const headerCells = splitMarkdownTableRow(rows[0])
   const bodyRows = rows.slice(2).map(splitMarkdownTableRow)
@@ -842,6 +849,11 @@ const markdownToEditableHtml = (
       html.push(
         `<h${level}>${inlineMarkdownToEditableHtml(heading[2])}</h${level}>`
       )
+      continue
+    }
+
+    if (isThematicBreak(line)) {
+      html.push(editableThematicBreakHtml)
       continue
     }
 
@@ -1058,6 +1070,11 @@ const editableElementToMarkdown = (root: HTMLElement) => {
         : null
     const markdownBlock = tableElement ?? child
     const blockTagName = markdownBlock.tagName.toLowerCase()
+
+    if (blockTagName === "hr") {
+      blocks.push("---")
+      continue
+    }
 
     if (/^h[1-6]$/.test(blockTagName)) {
       const level = Math.min(Number(blockTagName.slice(1)), 6)
