@@ -276,6 +276,11 @@ interface SetupIntegration {
   lang?: "json" | "bash" | "toml"
   /** Show a "Create an API key" CTA on the primary view (for non-OAuth flows). */
   needsApiKey?: boolean
+  /**
+   * Pre-filled key name used when creating an API key inline from this
+   * integration. Surfaced in the CTA so users know what gets created.
+   */
+  suggestedKeyName?: string
   advanced?: {
     title: string
     description: string
@@ -286,6 +291,7 @@ interface SetupIntegration {
     fields?: CopyFieldProps[]
     /** Show a "Create an API key" CTA inside this disclosure. */
     needsApiKey?: boolean
+    suggestedKeyName?: string
   }
 }
 
@@ -293,7 +299,9 @@ const SetupInstructions: Component<{
   apiKey?: string
   newlyCreatedKey?: string | null
   onDismissNewKey?: () => void
-  onRequestCreateKey?: () => void
+  /** Create an API key inline with the given pre-filled name. */
+  onCreateKeyInline?: (name: string) => void
+  isCreatingKey?: boolean
 }> = (props) => {
   const [activeId, setActiveId] = createSignal("claude-code")
 
@@ -394,6 +402,7 @@ bearer_token = "${apiKeyPlaceholder()}"`
         code: claudeCodeTokenCommand(),
         lang: "bash",
         needsApiKey: true,
+        suggestedKeyName: "claude-code",
       },
     },
     {
@@ -419,6 +428,7 @@ bearer_token = "${apiKeyPlaceholder()}"`
         code: cursorConfig(),
         lang: "json",
         needsApiKey: true,
+        suggestedKeyName: "claude-desktop",
       },
     },
     {
@@ -451,6 +461,7 @@ bearer_token = "${apiKeyPlaceholder()}"`
         code: cursorConfig(),
         lang: "json",
         needsApiKey: true,
+        suggestedKeyName: "cursor",
       },
     },
     {
@@ -482,6 +493,7 @@ bearer_token = "${apiKeyPlaceholder()}"`
         code: codexCliTokenCommand(),
         lang: "bash",
         needsApiKey: true,
+        suggestedKeyName: "codex-cli",
       },
     },
     {
@@ -515,6 +527,7 @@ bearer_token = "${apiKeyPlaceholder()}"`
         "Under Headers, add Key Authorization with the Bearer value below, then click Save.",
       ],
       needsApiKey: true,
+      suggestedKeyName: "codex-app",
       advanced: {
         title: "Advanced: config.toml",
         description:
@@ -523,6 +536,7 @@ bearer_token = "${apiKeyPlaceholder()}"`
         code: codexConfig(),
         lang: "toml",
         needsApiKey: true,
+        suggestedKeyName: "codex-app",
       },
     },
     {
@@ -557,6 +571,7 @@ bearer_token = "${apiKeyPlaceholder()}"`
       code: antigravityConfig(),
       lang: "json",
       needsApiKey: true,
+      suggestedKeyName: "antigravity",
     },
   ]
 
@@ -564,28 +579,45 @@ bearer_token = "${apiKeyPlaceholder()}"`
     integrations().find((integration) => integration.id === activeId()) ??
     integrations()[0]
 
-  const handleCreateKeyClick = () => {
+  const handleInlineCreate = (suggestedName: string) => {
     track("mcp_keys", {
-      action: "navigate",
+      action: "create",
       context: `setup_${activeId()}`,
     })
-    props.onRequestCreateKey?.()
+    props.onCreateKeyInline?.(suggestedName)
   }
 
-  const CreateKeyCta = () => (
-    <Show when={!props.apiKey && props.onRequestCreateKey}>
+  const CreateKeyCta: Component<{ suggestedName: string }> = (ctaProps) => (
+    <Show when={!props.apiKey && props.onCreateKeyInline}>
       <div class="flex items-center justify-between gap-3 rounded-md border border-dashed border-primary/40 bg-primary/5 px-3 py-2">
-        <span class="text-xs text-muted-foreground">
-          Don't have an API key yet?
-        </span>
+        <div class="min-w-0 text-xs">
+          <div class="font-medium text-foreground">Need an API key?</div>
+          <div class="text-muted-foreground">
+            We'll create one named{" "}
+            <code class="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
+              {ctaProps.suggestedName}
+            </code>{" "}
+            and plug it into the snippets below.
+          </div>
+        </div>
         <Button
           variant="outline"
           size="sm"
-          class="h-7 px-2 text-xs"
-          onClick={handleCreateKeyClick}
+          class="h-7 shrink-0 px-2 text-xs"
+          onClick={() => handleInlineCreate(ctaProps.suggestedName)}
+          disabled={props.isCreatingKey}
         >
-          <Plus class="h-3.5 w-3.5 mr-1" />
-          Create an API key
+          <Show
+            when={props.isCreatingKey}
+            fallback={
+              <>
+                <Plus class="h-3.5 w-3.5 mr-1" />
+                Create API key
+              </>
+            }
+          >
+            Creating...
+          </Show>
         </Button>
       </div>
     </Show>
@@ -705,8 +737,15 @@ bearer_token = "${apiKeyPlaceholder()}"`
             )}
           </Show>
 
-          <Show when={activeIntegration().needsApiKey}>
-            <CreateKeyCta />
+          <Show
+            when={
+              activeIntegration().needsApiKey &&
+              activeIntegration().suggestedKeyName
+            }
+          >
+            <CreateKeyCta
+              suggestedName={activeIntegration().suggestedKeyName ?? "ditto"}
+            />
           </Show>
 
           <Show when={activeIntegration().advanced}>
@@ -735,9 +774,13 @@ bearer_token = "${apiKeyPlaceholder()}"`
                     lang={advanced().lang}
                   />
                 </div>
-                <Show when={advanced().needsApiKey}>
+                <Show
+                  when={advanced().needsApiKey && advanced().suggestedKeyName}
+                >
                   <div class="mt-3">
-                    <CreateKeyCta />
+                    <CreateKeyCta
+                      suggestedName={advanced().suggestedKeyName ?? "ditto"}
+                    />
                   </div>
                 </Show>
               </details>
@@ -765,7 +808,6 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   )
   const [keysExpanded, setKeysExpanded] = createSignal(!!props.autoOpenCreate)
 
-  let keysCardRef: HTMLDivElement | undefined
   let newKeyNameInputRef: HTMLInputElement | undefined
 
   // Auto-expand the keys card whenever a key was just created so the list
@@ -818,13 +860,16 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
     })
   }
 
-  const handleRequestCreateKey = () => {
-    setKeysExpanded(true)
-    setShowCreateForm(true)
-    // Defer so the card has expanded before we scroll into view.
-    queueMicrotask(() => {
-      keysCardRef?.scrollIntoView({ behavior: "smooth", block: "start" })
-    })
+  const handleCreateKeyInline = async (name: string) => {
+    try {
+      track("mcp_keys", { action: "create", context: `inline_${name}` })
+      const result = await createKeyMutation.mutateAsync(name)
+      if (result.key) {
+        setNewlyCreatedKey(result.key)
+      }
+    } catch {
+      // Error handled by mutation hook
+    }
   }
 
   return (
@@ -852,21 +897,21 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
             apiKey={newlyCreatedKey() || undefined}
             newlyCreatedKey={newlyCreatedKey()}
             onDismissNewKey={() => setNewlyCreatedKey(null)}
-            onRequestCreateKey={handleRequestCreateKey}
+            onCreateKeyInline={handleCreateKeyInline}
+            isCreatingKey={createKeyMutation.isPending}
           />
 
-          {/* API Keys (advanced) — collapsed by default */}
-          <Card ref={keysCardRef}>
+          {/* Manage API Keys — collapsed by default, used for revoke + manual create */}
+          <Card>
             <CardHeader
               class="cursor-pointer"
               onClick={() => setKeysExpanded(!keysExpanded())}
             >
               <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
-                  <CardTitle class="text-base">API Keys (advanced)</CardTitle>
+                  <CardTitle class="text-base">Manage API Keys</CardTitle>
                   <p class="mt-1 text-xs leading-4 text-muted-foreground">
-                    Only required for legacy clients without OAuth (e.g.
-                    Antigravity, Codex CLI in bearer mode).
+                    View and revoke keys, or create a custom-named one.
                   </p>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">

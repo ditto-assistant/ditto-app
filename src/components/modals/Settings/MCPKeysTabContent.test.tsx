@@ -8,6 +8,7 @@ import MCPKeysTabContent from "./MCPKeysTabContent"
 const mocks = vi.hoisted(() => ({
   track: vi.fn(),
   showConfirmationDialog: vi.fn(),
+  createKey: vi.fn(),
 }))
 
 vi.mock("lucide-solid", () => {
@@ -67,7 +68,7 @@ vi.mock("@/hooks/useMCPKeys", () => ({
   }),
   useCreateMCPKey: () => ({
     isPending: false,
-    mutateAsync: vi.fn(),
+    mutateAsync: mocks.createKey,
   }),
   useRevokeMCPKey: () => ({
     mutate: vi.fn(),
@@ -86,6 +87,7 @@ const renderTab = (props: { autoOpenCreate?: boolean } = {}) => {
 describe("MCPKeysTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.createKey.mockResolvedValue({ key: "ditto_mcp_test_key" })
   })
 
   it("renders setup instructions expanded by default with Claude Code selected", () => {
@@ -110,7 +112,7 @@ describe("MCPKeysTabContent", () => {
   it("collapses the API Keys card by default", () => {
     renderTab()
 
-    expect(screen.getByText("API Keys (advanced)")).toBeInTheDocument()
+    expect(screen.getByText("Manage API Keys")).toBeInTheDocument()
     // Collapsed: "No API keys yet" empty state should not be rendered.
     expect(screen.queryByText(/No API keys yet/)).not.toBeInTheDocument()
   })
@@ -118,7 +120,7 @@ describe("MCPKeysTabContent", () => {
   it("expands the API Keys card when its header is clicked", () => {
     renderTab()
 
-    fireEvent.click(screen.getByText("API Keys (advanced)"))
+    fireEvent.click(screen.getByText("Manage API Keys"))
 
     expect(screen.getByText(/No API keys yet/)).toBeInTheDocument()
   })
@@ -168,6 +170,25 @@ describe("MCPKeysTabContent", () => {
       "Header key"
     )
     expect(detailsContainsKey).toBe(false)
+  })
+
+  it("creates an API key inline with the provider's suggested name", async () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: /Codex App/i }))
+
+    // CTA shows the suggested name (codex-app for the Codex App pane).
+    const suggestedNameMatches = screen.getAllByText(/codex-app/)
+    expect(suggestedNameMatches.length).toBeGreaterThan(0)
+
+    // The visible "Create API key" button on the primary view triggers the
+    // mutation with the integration's suggested name.
+    const createBtns = screen.getAllByRole("button", {
+      name: /Create API key/i,
+    })
+    fireEvent.click(createBtns[0])
+
+    expect(mocks.createKey).toHaveBeenCalledWith("codex-app")
   })
 
   it("places integration tabs in OAuth-first order", () => {
