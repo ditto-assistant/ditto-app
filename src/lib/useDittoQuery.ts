@@ -1,5 +1,5 @@
 import {
-  type SolidQueryOptions,
+  type QueryOptions,
   useQuery,
   UseQueryResult,
 } from "@tanstack/solid-query"
@@ -15,7 +15,7 @@ import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 interface QueryOptionsPassthrough<TData> {
   staleTime?: number
   gcTime?: number
-  placeholderData?: SolidQueryOptions<
+  placeholderData?: QueryOptions<
     TData,
     Error,
     TData,
