@@ -19,6 +19,8 @@ import {
   Globe,
   Link2,
   Loader2,
+  Maximize2,
+  Minimize2,
   MoreHorizontal,
   Paperclip,
   Pause,
@@ -36,6 +38,7 @@ import {
   X,
 } from "lucide-solid"
 import {
+  type Accessor,
   type Component,
   createEffect,
   createMemo,
@@ -97,17 +100,14 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import {
   clearArtifactViewerRequest,
-  requestArtifactViewer,
   requestArtifactWorkspaceMode,
   requestedEditWithDitto,
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
   setRequestedEditWithDitto,
-  setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
-import { requestFiles } from "@/hooks/useHomeScreen"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -206,29 +206,6 @@ const formatArtifactAssistantPasteFilename = (date = new Date()) => {
   const pad = (value: number) => String(value).padStart(2, "0")
   return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
 }
-
-const formatArtifactAssistantWorkingSummary = (instruction: string) => {
-  const normalized = instruction.replace(/\s+/g, " ").trim()
-  if (!normalized) return "Reviewing attachments for document edits"
-  return normalized.length > 86
-    ? `${normalized.slice(0, 83).trim()}...`
-    : normalized
-}
-
-const artifactAssistantWorkingParts = (summary: string): ContentV2[] => [
-  {
-    type: "tool_call",
-    content: "",
-    toolCall: {
-      id: "artifact-assistant-working",
-      name: "artifacts",
-      args: JSON.stringify({
-        operation: "update",
-        workingSummary: summary || "Preparing document edits",
-      }),
-    },
-  },
-]
 
 type ArtifactTreeNode =
   | {
@@ -2027,50 +2004,6 @@ const ArtifactChatBox: Component<{
   )
 }
 
-const ArtifactEditWithDitto: Component<{
-  isBusy: boolean
-  hasPendingEdit: boolean
-  isCloseAction?: boolean
-  onClick: () => void
-}> = (props) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <button
-        type="button"
-        class="relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-transparent px-2 text-xs font-medium transition-colors hover:border-border hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        onClick={(event) => {
-          event.preventDefault()
-          event.stopPropagation()
-          props.onClick()
-        }}
-        aria-label={
-          props.isCloseAction ? "Close Ditto chat" : "Edit with Ditto"
-        }
-      >
-        <Show
-          when={props.isBusy}
-          fallback={
-            <Show
-              when={props.isCloseAction}
-              fallback={<Wand2 class="h-4 w-4 text-primary" />}
-            >
-              <X class="h-4 w-4 text-primary" />
-            </Show>
-          }
-        >
-          <Loader2 class="h-4 w-4 animate-spin text-primary" />
-        </Show>
-        <Show when={props.hasPendingEdit && !props.isCloseAction}>
-          <span class="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-primary" />
-        </Show>
-      </button>
-    </TooltipTrigger>
-    <TooltipContent side="bottom">
-      {props.isCloseAction ? "Close chat" : "Edit with Ditto"}
-    </TooltipContent>
-  </Tooltip>
-)
-
 const ArtifactAssistantPendingEditCard: Component<{
   pending: PendingArtifactAssistantEdit
   isApplying: boolean
@@ -2146,7 +2079,8 @@ const ArtifactAssistantPanel: Component<{
   messages: ArtifactAssistantMessage[]
   pending: PendingArtifactAssistantEdit | null
   isBusy: boolean
-  workingSummary: string
+  streamingParts: ContentV2[]
+  streamingArgs: Accessor<Map<string, string>>
   isApplying: boolean
   onApply: () => Promise<void>
   onDiscard: () => void
@@ -2178,8 +2112,9 @@ const ArtifactAssistantPanel: Component<{
     <Show when={props.isBusy && !props.pending}>
       <div class="mt-3">
         <MessagePartsRenderer
-          parts={artifactAssistantWorkingParts(props.workingSummary)}
+          parts={props.streamingParts}
           keyPrefix="artifact-assistant-panel-working"
+          streamingArgs={props.streamingArgs}
         />
       </div>
     </Show>
@@ -2203,11 +2138,14 @@ const ArtifactFloatingAssistant: Component<{
   disabled: boolean
   isBusy: boolean
   pending: PendingArtifactAssistantEdit | null
-  workingSummary: string
+  streamingParts: ContentV2[]
+  streamingArgs: Accessor<Map<string, string>>
   isApplying: boolean
   hasUnread: boolean
+  lastAssistantMessage: string
   onOpenChange: (open: boolean) => void
   onOpenHistory: () => void
+  onDismissUnread: () => void
   onApply: () => Promise<void>
   onDiscard: () => void
   onSubmit: (
@@ -2217,7 +2155,7 @@ const ArtifactFloatingAssistant: Component<{
 }> = (props) => (
   <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
     <Show
-      when={props.open}
+      when={props.open || props.hasUnread}
       fallback={
         <button
           type="button"
@@ -2231,6 +2169,39 @@ const ArtifactFloatingAssistant: Component<{
       }
     >
       <div class="pointer-events-auto w-full max-w-2xl">
+        <Show when={props.hasUnread && props.lastAssistantMessage}>
+          <div class="mb-2 w-full max-w-lg rounded-xl border border-border bg-card/95 shadow-xl backdrop-blur">
+            <div class="flex items-start gap-3 px-4 pt-3 pb-2">
+              <img
+                src={DITTO_AVATAR}
+                alt="Ditto"
+                class="h-6 w-6 shrink-0 rounded-full mt-0.5"
+              />
+              <p class="min-w-0 flex-1 text-sm leading-relaxed text-foreground line-clamp-3">
+                {props.lastAssistantMessage}
+              </p>
+            </div>
+            <div class="flex items-center justify-end gap-2 border-t border-border/50 px-3 py-2">
+              <button
+                type="button"
+                class="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                onClick={() => props.onDismissUnread()}
+              >
+                Dismiss
+              </button>
+              <button
+                type="button"
+                class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                onClick={() => {
+                  props.onDismissUnread()
+                  props.onOpenHistory()
+                }}
+              >
+                Show more
+              </button>
+            </div>
+          </div>
+        </Show>
         <Show when={props.pending}>
           {(pending) => (
             <div class="mb-2">
@@ -2247,8 +2218,9 @@ const ArtifactFloatingAssistant: Component<{
         <Show when={props.isBusy && !props.pending}>
           <div class="mb-2 max-w-sm">
             <MessagePartsRenderer
-              parts={artifactAssistantWorkingParts(props.workingSummary)}
+              parts={props.streamingParts}
               keyPrefix="artifact-assistant-working"
+              streamingArgs={props.streamingArgs}
             />
           </div>
         </Show>
@@ -2370,6 +2342,7 @@ export const ArtifactsWorkspace: Component<{
     null
   )
   const [handledInitialTarget, setHandledInitialTarget] = createSignal("")
+  const [browserPaneCollapsed, setBrowserPaneCollapsed] = createSignal(false)
   const [draftSourceArtifactId, setDraftSourceArtifactId] = createSignal<
     string | null
   >(null)
@@ -2382,8 +2355,10 @@ export const ArtifactsWorkspace: Component<{
     string | null
   >(null)
   const [artifactAssistantBusy, setArtifactAssistantBusy] = createSignal(false)
-  const [artifactAssistantWorkingSummary, setArtifactAssistantWorkingSummary] =
-    createSignal("")
+  const [artifactAssistantStreamingParts, setArtifactAssistantStreamingParts] =
+    createSignal<ContentV2[]>([])
+  const [artifactAssistantStreamingArgs, setArtifactAssistantStreamingArgs] =
+    createSignal<Map<string, string>>(new Map())
   const [artifactAssistantMessages, setArtifactAssistantMessages] =
     createSignal<ArtifactAssistantMessage[]>([])
   const [pendingArtifactAssistantEdit, setPendingArtifactAssistantEdit] =
@@ -2621,17 +2596,8 @@ export const ArtifactsWorkspace: Component<{
   const hasSelectedItem = createMemo(() => !!selectedArtifactId())
   const isReaderMode = () => props.variant === "reader"
   const isSidebarContext = () => props.context === "sidebar"
-  const usesFullDocumentFlow = () => {
-    const artifact = selectedArtifact()
-    return (
-      !!props.hideBrowserTitle && !!artifact && isMarkdownArtifact(artifact)
-    )
-  }
   const usesSinglePaneFlow = () =>
-    isSidebarContext() ||
-    isReaderMode() ||
-    !isWideViewport() ||
-    usesFullDocumentFlow()
+    isSidebarContext() || isReaderMode() || !isWideViewport()
   const usesMobilePublishedCopyAction = () =>
     !isWideViewport() && selectedShare()?.published
   const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
@@ -2705,17 +2671,6 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const selectArtifact = (artifact: AgentArtifact, shouldTrack = true) => {
-    if (isSidebarContext() && isMarkdownArtifact(artifact)) {
-      if (shouldTrack) {
-        track("artifacts", { action: "select", type: artifact.artifactType })
-        clearArtifactViewerRequest()
-      }
-      requestArtifactViewer(artifact.id)
-      requestFiles()
-      setRightSidebarOpen(false)
-      return
-    }
-
     preserveListScroll(() => {
       if (shouldTrack) {
         track("artifacts", { action: "select", type: artifact.artifactType })
@@ -3749,9 +3704,8 @@ ${instruction}`
     const submittedRevision = read.revision
     const toolOutputs: string[] = []
     const responseChunks: string[] = []
-    setArtifactAssistantWorkingSummary(
-      formatArtifactAssistantWorkingSummary(instruction)
-    )
+    setArtifactAssistantStreamingParts([])
+    setArtifactAssistantStreamingArgs(new Map())
     setArtifactAssistantBusy(true)
     setArtifactAssistantStreamActive(true)
 
@@ -3779,6 +3733,80 @@ ${instruction}`
           },
         ],
         textCallback: (chunk) => responseChunks.push(chunk),
+        onToolCalls: (toolCalls) => {
+          setArtifactAssistantStreamingParts((prev) => [
+            ...prev,
+            ...toolCalls.map(
+              (tc): ContentV2 => ({
+                type: "tool_call",
+                content: "",
+                toolCall: {
+                  id: tc.id,
+                  name: tc.name,
+                  args: tc.args,
+                  rawArguments: tc.args,
+                },
+              })
+            ),
+          ])
+        },
+        onToolCallProgress: (toolCallData) => {
+          const id = toolCallData.id || ""
+          const argsDelta = toolCallData.arguments || ""
+          if (!id && !argsDelta) return
+          // Find the tool call to update
+          const parts = artifactAssistantStreamingParts()
+          let targetId = id
+          if (!targetId) {
+            for (let i = parts.length - 1; i >= 0; i--) {
+              if (parts[i]?.type === "tool_call") {
+                targetId = parts[i].toolCall?.id || ""
+                break
+              }
+            }
+          }
+          if (targetId && argsDelta) {
+            const prev = artifactAssistantStreamingArgs()
+            const current = prev.get(targetId) || ""
+            if (current.endsWith(argsDelta)) return
+            const next = new Map(prev)
+            next.set(targetId, current + argsDelta)
+            setArtifactAssistantStreamingArgs(next)
+          }
+          if (id && !parts.some((p) => p.toolCall?.id === id)) {
+            setArtifactAssistantStreamingParts((prev) => [
+              ...prev,
+              {
+                type: "tool_call",
+                content: "",
+                toolCall: {
+                  id,
+                  name: toolCallData.name || "",
+                  args: "",
+                  rawArguments: argsDelta,
+                },
+              },
+            ])
+          }
+        },
+        onToolCallCompleted: (id, name) => {
+          setArtifactAssistantStreamingParts((prev) =>
+            prev.map((p) =>
+              p.toolCall?.id === id
+                ? {
+                    ...p,
+                    toolCall: {
+                      ...p.toolCall!,
+                      name,
+                      args:
+                        artifactAssistantStreamingArgs().get(id) ||
+                        p.toolCall!.args,
+                    },
+                  }
+                : p
+            )
+          )
+        },
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
@@ -3826,7 +3854,8 @@ ${instruction}`
     } finally {
       setArtifactAssistantStreamActive(false)
       setArtifactAssistantBusy(false)
-      setArtifactAssistantWorkingSummary("")
+      setArtifactAssistantStreamingParts([])
+      setArtifactAssistantStreamingArgs(new Map())
     }
   }
 
@@ -5114,39 +5143,22 @@ ${instruction}`
                           <FolderOpen class="h-4 w-4" />
                         </ArtifactHeaderAction>
                       </Show>
-                      <Show
-                        when={
-                          isMarkdownArtifact(artifact) &&
-                          canReadArtifactContent(artifact) &&
-                          !selectedIsTruncated() &&
-                          !isReaderMode() &&
-                          !readQuery.error
-                        }
-                      >
-                        <ArtifactEditWithDitto
-                          isBusy={artifactAssistantBusy()}
-                          hasPendingEdit={!!pendingArtifactAssistantEdit()}
-                          isCloseAction={
-                            !isWideViewport() && artifactAssistantOpen()
+                      <Show when={!usesSinglePaneFlow() && !isReaderMode()}>
+                        <ArtifactHeaderAction
+                          label={
+                            browserPaneCollapsed()
+                              ? "Show file browser"
+                              : "Hide file browser"
                           }
-                          onClick={() => {
-                            if (isSidebarContext()) {
-                              setRequestedEditWithDitto(true)
-                              requestArtifactViewer(artifact.id)
-                              requestFiles()
-                              setRightSidebarOpen(false)
-                            } else if (
-                              !isWideViewport() &&
-                              artifactAssistantOpen()
-                            ) {
-                              setArtifactAssistantOpen(false)
-                            } else {
-                              setArtifactAssistantComposerOpen(
-                                (isOpen) => !isOpen
-                              )
-                            }
-                          }}
-                        />
+                          onClick={() => setBrowserPaneCollapsed((v) => !v)}
+                        >
+                          <Show
+                            when={browserPaneCollapsed()}
+                            fallback={<Maximize2 class="h-4 w-4" />}
+                          >
+                            <Minimize2 class="h-4 w-4" />
+                          </Show>
+                        </ArtifactHeaderAction>
                       </Show>
                     </div>
                   </Show>
@@ -5209,15 +5221,24 @@ ${instruction}`
                         }
                         isBusy={artifactAssistantBusy()}
                         pending={pendingArtifactAssistantEdit()}
-                        workingSummary={artifactAssistantWorkingSummary()}
+                        streamingParts={artifactAssistantStreamingParts()}
+                        streamingArgs={artifactAssistantStreamingArgs}
                         isApplying={artifactAssistantApplying()}
                         hasUnread={artifactAssistantHasUnread()}
+                        lastAssistantMessage={
+                          [...artifactAssistantMessages()]
+                            .reverse()
+                            .find((m) => m.role === "assistant")?.content ?? ""
+                        }
                         onOpenChange={setArtifactAssistantComposerOpen}
                         onOpenHistory={() => {
                           setArtifactAssistantOpen(true)
                           setArtifactAssistantComposerOpen(false)
                           setArtifactAssistantHasUnread(false)
                         }}
+                        onDismissUnread={() =>
+                          setArtifactAssistantHasUnread(false)
+                        }
                         onApply={applyPendingArtifactAssistantEdit}
                         onDiscard={discardPendingArtifactAssistantEdit}
                         onSubmit={submitArtifactAssistantInstruction}
@@ -5310,7 +5331,8 @@ ${instruction}`
                             messages={artifactAssistantMessages()}
                             pending={pendingArtifactAssistantEdit()}
                             isBusy={artifactAssistantBusy()}
-                            workingSummary={artifactAssistantWorkingSummary()}
+                            streamingParts={artifactAssistantStreamingParts()}
+                            streamingArgs={artifactAssistantStreamingArgs}
                             isApplying={artifactAssistantApplying()}
                             onApply={applyPendingArtifactAssistantEdit}
                             onDiscard={discardPendingArtifactAssistantEdit}
@@ -5360,18 +5382,27 @@ ${instruction}`
         fallback={
           <div class="flex h-full min-h-0 overflow-hidden bg-background">
             <Show when={!isReaderMode()}>
-              {browserPane(
-                cn(
-                  props.hideBrowserTitle && "files-surface-browser-pane",
-                  props.browserPaneWidth ??
-                    (props.workspaceColumn ? "w-[560px]" : "w-[420px]"),
-                  "flex-none shrink-0 border-r"
-                )
-              )}
+              <div
+                class={cn(
+                  "flex-none shrink-0 overflow-hidden transition-[width,min-width,opacity,border-width] duration-300 ease-in-out",
+                  browserPaneCollapsed()
+                    ? "w-0 min-w-0 opacity-0 border-r-0"
+                    : cn(
+                        props.hideBrowserTitle && "files-surface-browser-pane",
+                        props.browserPaneWidth ??
+                          (props.workspaceColumn ? "w-[560px]" : "w-[420px]"),
+                        "opacity-100 border-r"
+                      )
+                )}
+              >
+                {browserPane("h-full w-full min-w-max")}
+              </div>
             </Show>
             {viewerPane(
               cn(
-                props.hideBrowserTitle && "files-surface-viewer-pane",
+                props.hideBrowserTitle &&
+                  !browserPaneCollapsed() &&
+                  "files-surface-viewer-pane",
                 !hasSelectedItem() && !isReaderMode() ? "hidden md:flex" : ""
               )
             )}
