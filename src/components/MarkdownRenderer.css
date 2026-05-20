@@ -864,10 +864,11 @@
    round-trips through save/load while staying invisible here. Only the
    loader's placeholders are hidden; an empty <p><br></p> created by the
    user pressing Enter (no attribute) stays visible so the cursor never
-   disappears mid-edit. */
-.markdown-content.artifact-markdown-preview p[data-markdown-blank]:empty,
-.markdown-content.artifact-markdown-preview
-  p[data-markdown-blank]:has(> br:only-child) {
+   disappears mid-edit. Selector is .artifact-markdown-preview alone (no
+   .markdown-content prefix) because the WYSIWYG editor's contenteditable
+   div only carries the artifact-markdown-preview class. */
+.artifact-markdown-preview p[data-markdown-blank]:empty,
+.artifact-markdown-preview p[data-markdown-blank]:has(> br:only-child) {
   display: none;
 }
 

@@ -105,11 +105,13 @@ import {
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
   setRequestedEditWithDitto,
+  useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
@@ -153,6 +155,7 @@ import {
   writeArtifactWorkspaceStates,
 } from "@/lib/artifactWorkspaceState"
 import { parseDittoLink } from "@/lib/ditto-links"
+import { renderDittoLinkButton } from "./MarkdownRenderer"
 import { getPlatformInfo } from "@/lib/platform"
 import { formatMediaTime } from "@/lib/time"
 import {
@@ -594,7 +597,31 @@ const inlineMarkdownToEditableHtml = (value: string) => {
     return token
   }
 
-  const html = escapeEditableHtml(value)
+  // Extract ditto:// links before HTML-escaping so renderDittoLinkButton
+  // gets the raw text and can re-parse inline markdown inside the link
+  // label (e.g. **bold**) via its own renderLinkText. The button HTML is
+  // stashed in protectedHtml; the placeholder survives escape and inline
+  // markdown passes below, then we restore at the end. The original
+  // markdown source is preserved on the button via data-markdown-link so
+  // editableElementToMarkdown round-trips it exactly.
+  const preprocessed = value.replace(
+    /\[([^\]\n]+)\]\(([^)\s]+)\)/g,
+    (match, text: string, href: string) => {
+      const dittoLink = parseDittoLink(href)
+      if (!dittoLink) return match
+      return protect(
+        renderDittoLinkButton({
+          kind: dittoLink.kind,
+          id: dittoLink.id,
+          agentId: dittoLink.agentId,
+          text,
+          extraAttributes: `contenteditable="false" data-markdown-link="${escapeEditableHtml(match)}"`,
+        })
+      )
+    }
+  )
+
+  const html = escapeEditableHtml(preprocessed)
     .replace(/`([^`\n]+)`/g, (_, text: string) =>
       protect(`<code>${text}</code>`)
     )
@@ -917,6 +944,10 @@ const markdownTextFromNode = (node: Node): string => {
   }
   if (!(node instanceof Element)) return ""
 
+  if (node instanceof HTMLElement && node.dataset.markdownLink) {
+    return node.dataset.markdownLink
+  }
+
   const childText = Array.from(node.childNodes)
     .map(markdownTextFromNode)
     .join("")
@@ -1165,6 +1196,14 @@ const MarkdownWysiwygEditor: Component<{
   let appliedFocusToken = 0
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let editorRef: HTMLDivElement | undefined
+
+  // Ditto-link buttons inside the editor are contenteditable=false. Reuse
+  // the same viewer hooks the read-only MarkdownRenderer uses so clicking
+  // a subject/memory/artifact link in the editor opens the corresponding
+  // panel.
+  const { viewArtifact } = useArtifactViewer()
+  const { viewMemory } = useMemoryViewer()
+  const { viewSubjectById } = useSubjectViewer()
 
   const editorHasFocus = () => {
     if (
@@ -1533,6 +1572,22 @@ const MarkdownWysiwygEditor: Component<{
         }}
         onClick={(event) => {
           const target = event.target
+          if (target instanceof HTMLElement) {
+            const dittoButton =
+              target.closest<HTMLButtonElement>(".ditto-link-button")
+            if (dittoButton) {
+              event.preventDefault()
+              event.stopPropagation()
+              const kind = dittoButton.dataset.dittoKind
+              const id = dittoButton.dataset.dittoId
+              if (id) {
+                if (kind === "artifact") viewArtifact(id)
+                else if (kind === "subject") void viewSubjectById(id)
+                else if (kind === "memory") void viewMemory(id)
+              }
+              return
+            }
+          }
           if (
             target instanceof HTMLInputElement &&
             target.matches("input[data-markdown-task]")
