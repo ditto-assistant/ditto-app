@@ -823,7 +823,7 @@ const emptyEditableParagraphHtml = "<p>" + "<br>" + "</p>"
 const blankLineParagraphHtml =
   '<p data-markdown-blank="true">' + "<br>" + "</p>"
 
-const markdownToEditableHtml = (
+export const markdownToEditableHtml = (
   markdown: string,
   resolveArtifactImageURL?: ArtifactImageURLResolver
 ) => {
@@ -1081,7 +1081,7 @@ const makeEmptyEditableElement = (tagName: string) => {
   return element
 }
 
-const editableElementToMarkdown = (root: HTMLElement) => {
+export const editableElementToMarkdown = (root: HTMLElement) => {
   const blocks: string[] = []
 
   if (root.children.length === 0) {
