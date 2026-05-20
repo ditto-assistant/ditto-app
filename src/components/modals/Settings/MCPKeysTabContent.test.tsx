@@ -150,17 +150,24 @@ describe("MCPKeysTabContent", () => {
     expect(primaryCommand).not.toContain("--bearer-token-env-var")
   })
 
-  it("does not show the Authorization header field in the Codex App primary view", () => {
+  it("shows the Authorization header in the Codex App primary view (no OAuth)", () => {
     renderTab()
 
     fireEvent.click(screen.getByRole("button", { name: /Codex App/i }))
 
-    // The "Header value" / "Header key" fields should be inside the advanced
-    // disclosure (which renders <details> closed by default), not in the
-    // primary fields grid.
+    // Codex App does not support OAuth — the bearer header is the primary flow,
+    // rendered in the fields grid (outside the <details> advanced disclosure).
+    const fieldsContainers = Array.from(
+      document.querySelectorAll(".grid")
+    ).filter((el) => (el.textContent ?? "").includes("Header key"))
+    expect(fieldsContainers.length).toBeGreaterThan(0)
+
+    // Ensure the Authorization label is NOT only inside the closed <details>.
     const details = document.querySelector("details")
-    expect(details).not.toBeNull()
-    expect(details?.textContent ?? "").toMatch(/Authorization/)
+    const detailsContainsKey = (details?.textContent ?? "").includes(
+      "Header key"
+    )
+    expect(detailsContainsKey).toBe(false)
   })
 
   it("places integration tabs in OAuth-first order", () => {
@@ -173,8 +180,8 @@ describe("MCPKeysTabContent", () => {
           "Claude Code",
           "Claude Desktop",
           "Cursor",
-          "Codex App",
           "Codex CLI",
+          "Codex App",
           "Antigravity",
         ].some((label) => (btn.textContent ?? "").includes(label))
     )
@@ -185,8 +192,8 @@ describe("MCPKeysTabContent", () => {
       "Claude Code",
       "Claude Desktop",
       "Cursor",
-      "Codex App",
       "Codex CLI",
+      "Codex App",
       "Antigravity",
     ]
     expect(labels).toEqual(expected)

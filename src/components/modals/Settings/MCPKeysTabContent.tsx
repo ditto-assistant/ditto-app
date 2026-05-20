@@ -454,53 +454,10 @@ bearer_token = "${apiKeyPlaceholder()}"`
       },
     },
     {
-      id: "codex-app",
-      label: "Codex App",
-      description:
-        "Add Ditto as a custom MCP server in the Codex app and sign in via OAuth.",
-      icon: SiOpenai,
-      docsUrl: "https://developers.openai.com/codex/app/settings",
-      fields: [
-        { label: "Name", value: "Ditto" },
-        { label: "URL", value: getCurrentMCPURL() },
-      ],
-      guidance: [
-        {
-          label: "Transport",
-          value: "Streamable HTTP",
-          hint: "Select this option in the segmented control.",
-          copyable: false,
-        },
-        { label: "Auth", value: "OAuth", copyable: false },
-      ],
-      steps: [
-        "Open Codex Settings with Cmd + ,.",
-        "Choose Integrations & MCP, then Add custom MCP. Name it Ditto and select Streamable HTTP.",
-        "Paste the Ditto MCP URL and click Connect — Codex opens the OAuth flow in your browser.",
-      ],
-      advanced: {
-        title: "Advanced: Authorization header / config.toml",
-        description:
-          "Use this only if OAuth is unavailable or you need a long-lived service token. You can either paste the Authorization header into the Codex form, or edit config.toml directly.",
-        codeLabel: "Copy config.toml snippet",
-        code: codexConfig(),
-        lang: "toml",
-        fields: [
-          { label: "Header key", value: "Authorization" },
-          {
-            label: "Header value",
-            value: bearerHeaderValue(),
-            secret: !props.apiKey,
-          },
-        ],
-        needsApiKey: true,
-      },
-    },
-    {
       id: "codex-cli",
       label: "Codex CLI",
       description:
-        "Register Ditto once in the CLI and authenticate via OAuth. Codex shares this MCP config with the IDE extension and app.",
+        "Register Ditto once in the CLI and authenticate via OAuth. Codex shares this MCP config with the IDE extension.",
       icon: SiOpenai,
       docsUrl: "https://developers.openai.com/codex/mcp",
       fields: [],
@@ -524,6 +481,47 @@ bearer_token = "${apiKeyPlaceholder()}"`
         codeLabel: "Copy Codex CLI token command",
         code: codexCliTokenCommand(),
         lang: "bash",
+        needsApiKey: true,
+      },
+    },
+    {
+      id: "codex-app",
+      label: "Codex App",
+      description:
+        "The Codex app does not yet support OAuth for custom MCP servers — connect with a bearer token. Use the Codex CLI tab for OAuth.",
+      icon: SiOpenai,
+      docsUrl: "https://developers.openai.com/codex/app/settings",
+      fields: [
+        { label: "Name", value: "Ditto" },
+        { label: "URL", value: getCurrentMCPURL() },
+        { label: "Header key", value: "Authorization" },
+        {
+          label: "Header value",
+          value: bearerHeaderValue(),
+          secret: !props.apiKey,
+        },
+      ],
+      guidance: [
+        {
+          label: "Transport",
+          value: "Streamable HTTP",
+          hint: "Select this option in the segmented control.",
+          copyable: false,
+        },
+      ],
+      steps: [
+        "Open Codex Settings with Cmd + ,.",
+        "Choose Integrations & MCP > Add custom MCP. Name it Ditto, select Streamable HTTP, and paste the URL.",
+        "Under Headers, add Key Authorization with the Bearer value below, then click Save.",
+      ],
+      needsApiKey: true,
+      advanced: {
+        title: "Advanced: config.toml",
+        description:
+          "Edit Codex's config.toml directly instead of the app form. The bearer token is inlined — no separate env var.",
+        codeLabel: "Copy config.toml snippet",
+        code: codexConfig(),
+        lang: "toml",
         needsApiKey: true,
       },
     },
