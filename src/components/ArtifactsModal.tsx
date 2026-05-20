@@ -2161,10 +2161,10 @@ const ArtifactFloatingAssistant: Component<{
           type="button"
           class="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card/95 px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => props.onOpenChange(true)}
-          aria-label="Message Ditto about this file"
+          aria-label="Edit this file"
         >
           <PencilLine class="h-4 w-4 text-primary" />
-          <span>Ask Ditto</span>
+          <span>Edit</span>
         </button>
       }
     >
