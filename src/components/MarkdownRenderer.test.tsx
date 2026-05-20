@@ -1,6 +1,12 @@
 /// <reference lib="dom" />
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
+
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({
+    viewArtifact: vi.fn(),
+  }),
+}))
 
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({
@@ -85,6 +91,55 @@ describe("MarkdownRenderer link text formatting", () => {
     expect(button.querySelector("u strong")?.textContent).toBe(
       "Bolded and Underlined Subject Link"
     )
+  })
+
+  it("renders artifact links from Ditto protocol URLs", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"[**Finals** plan](ditto://artifact/main/artifact-study-plan)"}
+      </MarkdownRenderer>
+    ))
+
+    const button = screen.getByRole("button", {
+      name: "Open artifact: Finals plan",
+    })
+
+    expect(button).toHaveAttribute("data-artifactid", "artifact-study-plan")
+    expect(button).toHaveAttribute("data-agentid", "main")
+    expect(button.querySelector("strong")?.textContent).toBe("Finals")
+  })
+
+  it("blurs Ditto protocol artifact links before opening side panels", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"[QA artifact](ditto://artifact/main/qa-artifact)"}
+      </MarkdownRenderer>
+    ))
+
+    const button = screen.getByRole("button", {
+      name: "Open artifact: QA artifact",
+    })
+
+    button.focus()
+    expect(document.activeElement).toBe(button)
+
+    fireEvent.click(button)
+
+    expect(document.activeElement).not.toBe(button)
+  })
+
+  it("renders triple-slash Ditto links for compatibility", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"[Memory](ditto:///memory/pair-music-recommendation)"}
+      </MarkdownRenderer>
+    ))
+
+    const button = screen.getByRole("button", {
+      name: "View memory: Memory",
+    })
+
+    expect(button).toHaveAttribute("data-pairid", "pair-music-recommendation")
   })
 
   it("only preserves safe inline emphasis tags in link text", () => {

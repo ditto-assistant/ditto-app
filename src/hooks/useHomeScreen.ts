@@ -1,47 +1,105 @@
 import { createSignal } from "solid-js"
 
-/**
- * isHomeVisible: read by TopBar to show branded header vs thread label.
- * Set by ChatFeed based on whether the welcome dashboard is actually rendering.
- *
- * homeRequestCount: incremented by requestHome(), watched by ChatFeed to
- * set wantsHome(true). Using a counter avoids the boolean toggle problem
- * where setting true→false in the same effect prevents re-triggering.
- */
-const [isHomeVisible, setHomeVisible] = createSignal(false)
-const [homeRequestCount, setHomeRequestCount] = createSignal(0)
+export type MainSurface = "new-chat" | "chat" | "files" | "settings" | "subject"
+type SettingsReturnSurface = Exclude<MainSurface, "settings">
 
-function requestHome() {
-  setHomeRequestCount((c) => c + 1)
+const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
+const [settingsReturnSurface, setSettingsReturnSurface] =
+  createSignal<SettingsReturnSurface>("new-chat")
+const isHomeVisible = () => mainSurface() === "new-chat"
+
+const requestNewChat = () => setMainSurface("new-chat")
+const requestMainAgent = () => setMainSurface("chat")
+const requestFiles = () => setMainSurface("files")
+const requestSettings = () => {
+  const currentSurface = mainSurface()
+  if (currentSurface !== "settings") {
+    setSettingsReturnSurface(currentSurface)
+  }
+  setMainSurface("settings")
+}
+const returnFromSettings = () => setMainSurface(settingsReturnSurface())
+const requestHome = requestNewChat
+const requestThreadView = requestMainAgent
+
+export interface ActiveSubjectData {
+  id: string
+  name: string
+  description?: string | null
+  pairCount?: number
 }
 
-/**
- * requestedDashboardView: set by WelcomeDashboard/QuickSearch to tell
- * DesktopLayout/MemoriesOverlay what view to open.
- * Accepts either a string type (e.g. "home", "subjects") or a full
- * DashboardView object (e.g. { type: "subject-graph", subject }).
- * DesktopLayout consumes and clears it when opening the sidebar.
- */
-const [requestedDashboardView, setRequestedDashboardView] = createSignal<
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  string | Record<string, any> | null
->(null)
+const [activeSubjectData, setActiveSubjectData] =
+  createSignal<ActiveSubjectData | null>(null)
 
-/**
- * requestedSidebarTab: set by QuickSearch graph button to tell
- * DesktopLayout to switch to the "graph" tab instead of "dashboard".
- */
-const [requestedSidebarTab, setRequestedSidebarTab] = createSignal<
-  string | null
->(null)
+const requestSubjectView = (subject: ActiveSubjectData) => {
+  setActiveSubjectData(subject)
+  setMainSurface("subject")
+}
+
+export { activeSubjectData }
+
+export type SettingsSurfaceTab =
+  | "general"
+  | "apps"
+  | "agents"
+  | "models"
+  | "memory"
+  | "voice"
+  | "personality"
+  | "mcp"
+  | "dev"
+  | "danger"
+
+const readSettingsTab = (): SettingsSurfaceTab => {
+  if (typeof window === "undefined") return "general"
+  try {
+    const stored = localStorage.getItem("settings:lastTab")
+    if (
+      stored === "general" ||
+      stored === "apps" ||
+      stored === "agents" ||
+      stored === "models" ||
+      stored === "memory" ||
+      stored === "voice" ||
+      stored === "personality" ||
+      stored === "mcp" ||
+      stored === "dev" ||
+      stored === "danger"
+    ) {
+      return stored
+    }
+  } catch {
+    // localStorage not available
+  }
+  return "general"
+}
+
+const [settingsSurfaceTab, setSettingsSurfaceTabSignal] =
+  createSignal<SettingsSurfaceTab>(readSettingsTab())
+
+const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
+  setSettingsSurfaceTabSignal(tab)
+  if (typeof window === "undefined") return
+  try {
+    localStorage.setItem("settings:lastTab", tab)
+  } catch {
+    // localStorage not available
+  }
+}
 
 export {
   isHomeVisible,
-  setHomeVisible,
-  homeRequestCount,
+  mainSurface,
+  requestFiles,
   requestHome,
-  requestedDashboardView,
-  setRequestedDashboardView,
-  requestedSidebarTab,
-  setRequestedSidebarTab,
+  requestMainAgent,
+  requestNewChat,
+  requestSettings,
+  requestSubjectView,
+  requestThreadView,
+  returnFromSettings,
+  settingsSurfaceTab,
+  setSettingsSurfaceTab,
+  setMainSurface,
 }

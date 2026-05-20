@@ -48,8 +48,12 @@ functions/modules/plots/
 /dev-dist
 screenshots/
 
+# Local agent session notes
+GEMINI_SESSION_LOG.md
+
 # Capacitor - native project build artifacts (also handled by ios/.gitignore and android/.gitignore)
 ios/App/Pods
 ios/DerivedData
 android/.gradle
 android/app/buildsimulator/snapshots/*.html
+.playwright-mcp/

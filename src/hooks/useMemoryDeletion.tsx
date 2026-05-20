@@ -6,7 +6,7 @@ import {
 } from "@/api/userContent"
 import { track } from "@/lib/analytics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "./useConfirmationDialog"
 
 interface MemoryDeletionOptions {
@@ -71,7 +71,7 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
       if (stats) {
         const details: string[] = []
         if (stats.firestoreDeleted) details.push("conversation")
-        if (stats.kgPairDeleted) details.push("knowledge graph")
+        if (stats.kgPairDeleted) details.push("memory index")
         if (stats.subjectsOrphaned > 0)
           details.push(`${stats.subjectsOrphaned} orphaned subjects`)
         if (stats.orphanPairsCleaned && stats.orphanPairsCleaned > 0)
@@ -109,7 +109,7 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
     if (!user()?.uid) return
     const title = "Delete Memory?"
     const content =
-      "Are you sure you want to delete this memory? This will permanently remove it from your memory collection and clean up any orphaned subjects in your knowledge graph. This action cannot be undone."
+      "Are you sure you want to delete this memory? This will permanently remove it from your memory collection and clean up any orphaned subjects in your memory index. This action cannot be undone."
 
     showConfirmationDialog({
       title,

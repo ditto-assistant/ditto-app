@@ -11,6 +11,22 @@
 import "@testing-library/jest-dom/vitest"
 import { vi } from "vitest"
 
+// jsdom does not implement matchMedia; hooks like useMediaQuery need it.
+Object.defineProperty(window, "matchMedia", {
+  writable: true,
+  configurable: true,
+  value: (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }),
+})
+
 // ============================================================================
 // Virtual Module Mocks
 // ============================================================================
@@ -81,6 +97,41 @@ vi.mock("@/firebaseConfig", () => ({
     measurementId: "G-TEST123",
   },
   BASE_URL: "http://localhost:3400",
+  getAPIBaseURL: () => "http://localhost:3400",
+  getDefaultAPIBaseURL: () => "http://localhost:3400",
+  getConfiguredDevAPIBaseURL: () => null,
+  getDevAPIBaseOptionByURL: () => undefined,
+  isDevAPIBaseSelectionEnabled: () => false,
+  normalizeDevAPIBaseURL: (value: string | null | undefined) => value ?? null,
+  setConfiguredDevAPIBaseURL: (value: string) => value,
+  clearConfiguredDevAPIBaseURL: vi.fn(),
+  DEV_API_BASE_LOCAL_STORAGE_KEY: "ditto:dev-api-base-url",
+  DEV_API_BASE_QUERY_PARAMS: ["apiBase", "dittoApiBase", "stagingApi"],
+  DEV_API_BASE_OPTIONS: [
+    {
+      id: "staging-1",
+      label: "Staging 1",
+      host: "staging-api.heyditto.ai",
+      url: "https://staging-api.heyditto.ai",
+      queryValue: "staging-api",
+    },
+    {
+      id: "production",
+      label: "Production",
+      host: "api.heyditto.ai",
+      url: "https://api.heyditto.ai",
+      queryValue: "prod",
+    },
+  ],
+  STAGING_API_BASE_OPTIONS: [
+    {
+      id: "staging-1",
+      label: "Staging 1",
+      host: "staging-api.heyditto.ai",
+      url: "https://staging-api.heyditto.ai",
+      queryValue: "staging-api",
+    },
+  ],
   routes: {
     checkoutSession: "http://localhost:3400/v1/stripe/checkout-session",
     createPortalSession: "http://localhost:3400/v1/stripe/portal-session",

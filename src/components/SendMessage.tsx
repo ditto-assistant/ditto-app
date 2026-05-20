@@ -1,10 +1,10 @@
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
+  AlertTriangle,
   AudioLines,
   Bot,
   Camera,
   Crown,
-  Expand,
   FileText,
   Image,
   Loader2,
@@ -29,7 +29,9 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
+import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
+  type ArtifactPresentedEventData,
   cancelPrompt,
   getStreamStatus,
   prompt,
@@ -65,24 +67,42 @@ import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
+import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
+import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
+import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
-import { getPlatformInfo } from "@/lib/platform"
-import { cn, validateFileSizeCallback } from "@/lib/utils"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
+import {
+  cn,
+  isAudioFile,
+  isImageFile,
+  isMarkdownFile,
+  isPDFFile,
+  validateFileSizeCallback,
+} from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
-import { ErrorPaymentRequired } from "@/types/errors"
+import {
+  getErrorStatus,
+  hasErrorStatus,
+  isPaymentRequiredError,
+} from "@/types/errors"
+import type { Model, Vendor } from "@/types/llm"
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
 function formatBytes(bytes: number): string {
@@ -91,27 +111,188 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
+type UploadedDocument = {
+  url: string
+  originalFilename: string
+  contentType: "application/pdf" | "text/markdown"
+}
+
+type UploadedAudio = {
+  url: string
+  originalFilename: string
+  contentType: string
+}
+
+type UploadProgressState = {
+  current: number
+  total: number
+  currentFile: string
+  totalBytes: number
+}
+
+type UploadFailure = {
+  label: string
+  message: string
+}
+
+type ModelButtonState = "loading" | "error" | "ready"
+
+const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
+
+function isMarkdownContentType(contentType: string): boolean {
+  const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
+  return normalized === "text/markdown" || normalized === "text/x-markdown"
+}
+
+function documentContentTypeFor(
+  file: File,
+  responseContentType: string
+): UploadedDocument["contentType"] {
+  if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
+    return "text/markdown"
+  }
+  return "application/pdf"
+}
+
+function formatMarkdownPasteFilename(date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
+}
+
+function nextTextareaValueLength(
+  currentValue: string,
+  pastedText: string,
+  target: EventTarget | null
+): number {
+  if (
+    typeof HTMLTextAreaElement === "undefined" ||
+    !(target instanceof HTMLTextAreaElement)
+  ) {
+    return currentValue.length + pastedText.length
+  }
+  const start = target.selectionStart ?? currentValue.length
+  const end = target.selectionEnd ?? currentValue.length
+  return currentValue.length - Math.max(end - start, 0) + pastedText.length
+}
+
+class UploadFailureError extends Error {
+  constructor(public readonly failures: UploadFailure[]) {
+    super(buildUploadFailureToast(failures))
+    this.name = "UploadFailureError"
+  }
+}
+
+function getUploadLabel(item: string | File, fallbackLabel: string): string {
+  return item instanceof File && item.name ? item.name : fallbackLabel
+}
+
+function normalizeUploadFailureReason(reason: unknown): string {
+  const rawMessage = reason instanceof Error ? reason.message : String(reason)
+  const message = rawMessage.replace(/^Failed to upload file:\s*/i, "").trim()
+  const lowerMessage = message.toLowerCase()
+  const status = getErrorStatus(reason)
+
+  if (
+    lowerMessage.includes("file size exceeds") ||
+    status === 413 ||
+    (status === 400 && lowerMessage.includes("file size exceeds"))
+  ) {
+    return "file is too large to upload"
+  }
+  if (status === 402 || lowerMessage.includes("http 402")) {
+    return "payment required"
+  }
+  if (
+    status === 401 ||
+    lowerMessage.includes("http 401") ||
+    lowerMessage.includes("user not logged in")
+  ) {
+    return "please sign in again"
+  }
+  if (
+    status === 403 ||
+    lowerMessage.includes("http 403") ||
+    lowerMessage.includes("permission denied")
+  ) {
+    return "permission denied"
+  }
+  if (status === 429 || lowerMessage.includes("http 429")) {
+    return "too many requests"
+  }
+  if (lowerMessage.includes("failed to fetch")) {
+    return "network connection lost"
+  }
+  if (lowerMessage.includes("timed out") || lowerMessage.includes("timeout")) {
+    return "upload timed out"
+  }
+  if (lowerMessage.includes("quota")) {
+    return "storage quota exceeded"
+  }
+  return message
+}
+
+function summarizeSettledUploads<T>(
+  results: PromiseSettledResult<T>[],
+  items: Array<string | File>,
+  label: string
+): {
+  successes: T[]
+  failures: UploadFailure[]
+} {
+  const successes: T[] = []
+  const failures: UploadFailure[] = []
+
+  results.forEach((result, index) => {
+    if (result.status === "fulfilled") {
+      successes.push(result.value)
+      return
+    }
+
+    failures.push({
+      label: getUploadLabel(items[index]!, `${label} ${index + 1}`),
+      message: normalizeUploadFailureReason(result.reason),
+    })
+  })
+
+  return { successes, failures }
+}
+
+function buildUploadFailureToast(failures: UploadFailure[]): string {
+  if (failures.length === 0) return ""
+  if (failures.length === 1) {
+    return `1 file failed to upload: ${failures[0]!.label} (${failures[0]!.message})`
+  }
+
+  const preview = failures
+    .slice(0, 2)
+    .map(({ label, message }) => `${label} (${message})`)
+    .join(", ")
+  const remainingCount = failures.length - 2
+
+  return remainingCount > 0
+    ? `${failures.length} files failed to upload: ${preview}, +${remainingCount} more`
+    : `${failures.length} files failed to upload: ${preview}`
+}
+
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
 }
 
 export default function SendMessage(props: SendMessageProps) {
+  const queryClient = useQueryClient()
   const [images, setImages] = createSignal<Array<string | File>>([])
   const [documents, setDocuments] = createSignal<File[]>([])
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
   // Store for upload progress - wrapped in { value: T | null } since stores can't be null at top level
   const [uploadProgressStore, setUploadProgressStore] = createStore<{
-    value: {
-      current: number
-      total: number
-      currentFile: string
-      totalBytes: number
-    } | null
+    value: UploadProgressState | null
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
+  const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
+    createSignal<HTMLElement | null>(null)
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -121,10 +302,50 @@ export default function SendMessage(props: SendMessageProps) {
   const preferences = useModelPreferences()
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
-  const currentModelName = () => preferences.preferences?.mainModel
+  const currentModelName = () => {
+    if (preferences.isLoading || preferences.isError) return undefined
+    return preferences.preferences?.mainModel
+  }
+  const currentModelQuery = useLLMModelDetails(
+    () => currentModelName() as Model | undefined
+  )
+  const isCurrentModelLoading = createMemo(
+    () => currentModelQuery.isLoading || currentModelQuery.isPending
+  )
+  const currentModelDetails = createMemo(() => {
+    if (isCurrentModelLoading() || currentModelQuery.isError) return undefined
+    return currentModelQuery.data
+  })
+  const currentModelButtonState = createMemo<ModelButtonState>(() => {
+    if (preferences.isLoading) return "loading"
+    if (preferences.isError || !currentModelName()) return "error"
+    if (currentModelQuery.isError) return "error"
+    if (isCurrentModelLoading()) return "loading"
+    if (!currentModelDetails()) return "loading"
+    return "ready"
+  })
+  const currentModelLabel = createMemo(() => {
+    const state = currentModelButtonState()
+    if (state === "loading") return "Loading model"
+    if (state === "error") return "Model failed to load"
+    return currentModelDetails()?.displayName ?? "Model"
+  })
+  const currentModelAriaLabel = createMemo(() => {
+    const state = currentModelButtonState()
+    if (state === "loading") return "Loading selected model"
+    if (state === "error") return "Selected model failed to load"
+    return `Switch model: ${currentModelLabel()}`
+  })
+  const currentModelTooltip = createMemo(() => {
+    const state = currentModelButtonState()
+    if (state === "loading") return "Loading selected model"
+    if (state === "error") return "Model failed to load. Click to choose one"
+    return "Switch model"
+  })
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
-  const { isMobile, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
+  const { isMobile, isTablet, isIOS, isAndroid, isPWA, safeAreaBottom } =
+    getPlatformInfo()
   const {
     setRollbackData,
     addOptimisticMessage,
@@ -141,14 +362,17 @@ export default function SendMessage(props: SendMessageProps) {
     setReasoningComplete,
     addSeedMemories,
   } = useConversationHistory()
-  const { activeThreadId } = useThreads()
+  const { activeThreadId, setActiveThreadId } = useThreads()
+  const { viewArtifact } = useArtifactViewer()
   const {
     message,
     setMessage,
     openComposeModal,
+    registerReturnFocusCallback,
     isWaitingForResponse,
     setIsWaitingForResponse,
     registerSubmitCallback,
+    beforeSubmit,
     appendToMessage,
   } = useComposeContext()
   const modal = useModal()
@@ -162,6 +386,14 @@ export default function SendMessage(props: SendMessageProps) {
   const { gate, isSimulator } = useSimulatorGate()
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
+  const isPhoneComposer = createMemo(() => isMobile && !isTablet)
+  const shouldAdaptPhoneModelButton = createMemo(
+    () => isPhoneComposer() && (isIOS || isAndroid)
+  )
+  const modelButtonMaxWidth = createMemo(() => {
+    if (!isPhoneComposer()) return "14rem"
+    return undefined
+  })
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
   const showSalesPitch = createMemo(
@@ -169,6 +401,86 @@ export default function SendMessage(props: SendMessageProps) {
       paymentError() ||
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
   )
+  const pendingFocusTimeouts = new Set<number>()
+
+  const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
+    const rawArtifact =
+      data.artifact && typeof data.artifact === "object"
+        ? (data.artifact as Record<string, unknown>)
+        : null
+    const parsedArtifact = AgentArtifactSchema.safeParse(data.artifact)
+    const artifact = parsedArtifact.success ? parsedArtifact.data : null
+    const parsedUri = parseDittoLink(
+      typeof data.uri === "string" ? data.uri : ""
+    )
+    const artifactId =
+      artifact?.id ||
+      (typeof rawArtifact?.id === "string" ? rawArtifact.id : "") ||
+      (parsedUri?.kind === "artifact" ? parsedUri.id : "")
+
+    if (!artifactId) return
+
+    const agentId =
+      artifact?.agentId ||
+      (typeof rawArtifact?.agentId === "string" ? rawArtifact.agentId : "") ||
+      (parsedUri?.kind === "artifact" ? parsedUri.agentId : undefined) ||
+      activeThreadId() ||
+      "main"
+
+    const toolCallId =
+      typeof data.toolCallID === "string"
+        ? data.toolCallID
+        : typeof data.toolCallId === "string"
+          ? data.toolCallId
+          : ""
+    const imagePreviewURL =
+      (typeof data.previewURL === "string" ? data.previewURL : "") ||
+      artifact?.previewURL ||
+      (typeof rawArtifact?.previewURL === "string"
+        ? rawArtifact.previewURL
+        : "")
+    const stableFileURL =
+      (typeof data.fileURL === "string" ? data.fileURL : "") ||
+      artifact?.fileURL ||
+      (typeof rawArtifact?.fileURL === "string" ? rawArtifact.fileURL : "")
+    const isImageArtifact =
+      artifact?.artifactType === "image_generation" ||
+      artifact?.contentType.startsWith("image/") ||
+      (typeof rawArtifact?.artifactType === "string" &&
+        rawArtifact.artifactType === "image_generation") ||
+      (typeof rawArtifact?.contentType === "string" &&
+        rawArtifact.contentType.startsWith("image/"))
+
+    if (toolCallId && imagePreviewURL && isImageArtifact) {
+      setImageCompleted(
+        toolCallId,
+        imagePreviewURL,
+        artifact?.title ||
+          (typeof rawArtifact?.title === "string" ? rawArtifact.title : ""),
+        {
+          displayed: true,
+          presented: data.presented ?? true,
+          artifactId,
+          agentId,
+          fileURL: stableFileURL || undefined,
+          artifactURI: typeof data.uri === "string" ? data.uri : undefined,
+          markdownLink:
+            typeof data.markdownLink === "string"
+              ? data.markdownLink
+              : undefined,
+          instruction:
+            typeof data.message === "string" ? data.message : undefined,
+        }
+      )
+    }
+
+    const listKey = agentArtifactKeys.list(agentId)
+    queryClient.invalidateQueries({ queryKey: listKey })
+    queryClient.invalidateQueries({
+      queryKey: agentArtifactKeys.detail(agentId, artifactId),
+    })
+    viewArtifact(artifactId)
+  }
 
   // Track if THIS device has an active SSE stream
   // Different from isWaitingForResponse which is UI state (loading indicator)
@@ -196,6 +508,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (!status) return
         // Skip placeholder data - only react to real backend responses
         if (streamStatusQuery.isPlaceholderData) return
+        if (isArtifactAssistantStreamActive()) return
         // Detect active stream (started on this or another device)
         if (status.isStreaming && !isWaitingForResponse()) {
           setIsWaitingForResponse(true)
@@ -220,6 +533,7 @@ export default function SendMessage(props: SendMessageProps) {
   )
 
   const handleStopGeneration = () => {
+    if (isArtifactAssistantStreamActive()) return
     if (isWaitingForResponse()) {
       cancelPrompt()
       const restoredData = rollbackOptimisticMessage()
@@ -252,7 +566,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (totalFiles === 0) {
       return {
         uploadedImageURIs: [] as string[],
-        uploadedDocURIs: [] as { url: string; originalFilename: string }[],
+        uploadedDocURIs: [] as UploadedDocument[],
         uploadedAudioURIs: [] as {
           url: string
           originalFilename: string
@@ -289,7 +603,7 @@ export default function SendMessage(props: SendMessageProps) {
       fileArrays.documents.reduce((sum, doc) => sum + doc.size, 0) +
       fileArrays.audios.reduce((sum, audio) => sum + audio.size, 0)
 
-    let completedCount = 0
+    let settledCount = 0
     setUploadProgressStore("value", {
       current: 0,
       total: totalFiles,
@@ -299,57 +613,109 @@ export default function SendMessage(props: SendMessageProps) {
 
     setIsUploading(true)
     try {
-      // Create all upload promises for concurrent execution
-      const imagePromises = fileArrays.images.map(async (img) => {
-        const res = await uploadImage(img)
-        if (res instanceof Error) throw res
-        completedCount++
+      const updateUploadProgress = (currentFile: string) => {
         setUploadProgressStore("value", {
-          current: completedCount,
+          current: settledCount,
           total: totalFiles,
-          currentFile: "",
+          currentFile,
           totalBytes,
         })
-        return res
-      })
+      }
 
-      const docPromises = fileArrays.documents.map(async (doc) => {
-        const res = await uploadFile(doc, "gallery")
-        if (res instanceof Error) throw res
-        completedCount++
-        setUploadProgressStore("value", {
-          current: completedCount,
-          total: totalFiles,
-          currentFile: "",
-          totalBytes,
-        })
-        return { url: res.downloadURL, originalFilename: res.filename }
-      })
-
-      const audioPromises = fileArrays.audios.map(async (audio) => {
-        const res = await uploadFile(audio, "audio")
-        if (res instanceof Error) throw res
-        completedCount++
-        setUploadProgressStore("value", {
-          current: completedCount,
-          total: totalFiles,
-          currentFile: "",
-          totalBytes,
-        })
-        return {
-          url: res.downloadURL,
-          originalFilename: res.filename,
-          contentType: res.contentType,
+      const runTrackedUpload = async <T,>(
+        item: string | File,
+        label: string,
+        upload: () => Promise<T | Error>
+      ): Promise<T> => {
+        const currentFile = getUploadLabel(item, label)
+        updateUploadProgress(currentFile)
+        try {
+          const result = await upload()
+          if (result instanceof Error) throw result
+          return result
+        } finally {
+          settledCount += 1
+          updateUploadProgress(currentFile)
         }
-      })
+      }
 
-      // Execute all uploads concurrently
-      const [uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs] =
-        await Promise.all([
-          Promise.all(imagePromises),
-          Promise.all(docPromises),
-          Promise.all(audioPromises),
-        ])
+      // Create all upload promises for concurrent execution
+      const imagePromises = fileArrays.images.map((img, index) =>
+        runTrackedUpload(img, `Image ${index + 1}`, () => uploadImage(img))
+      )
+
+      const docPromises = fileArrays.documents.map((doc, index) =>
+        runTrackedUpload(doc, `Document ${index + 1}`, async () => {
+          const res = await uploadFile(doc, "gallery")
+          if (res instanceof Error) return res
+          return {
+            url: res.downloadURL,
+            originalFilename: res.filename,
+            contentType: documentContentTypeFor(doc, res.contentType),
+          }
+        })
+      )
+
+      const audioPromises = fileArrays.audios.map((audio, index) =>
+        runTrackedUpload(audio, `Audio ${index + 1}`, async () => {
+          const res = await uploadFile(audio, "audio")
+          if (res instanceof Error) return res
+          return {
+            url: res.downloadURL,
+            originalFilename: res.filename,
+            contentType: res.contentType,
+          }
+        })
+      )
+
+      // Use Promise.allSettled so partial failures don't discard
+      // successfully uploaded files (#869)
+      const [imageResults, docResults, audioResults] = await Promise.all([
+        Promise.allSettled(imagePromises),
+        Promise.allSettled(docPromises),
+        Promise.allSettled(audioPromises),
+      ])
+
+      const imageSummary = summarizeSettledUploads(
+        imageResults,
+        fileArrays.images,
+        "Image"
+      )
+      const docSummary = summarizeSettledUploads<UploadedDocument>(
+        docResults,
+        fileArrays.documents,
+        "Document"
+      )
+      const audioSummary = summarizeSettledUploads<UploadedAudio>(
+        audioResults,
+        fileArrays.audios,
+        "Audio"
+      )
+
+      const failures = [
+        ...imageSummary.failures,
+        ...docSummary.failures,
+        ...audioSummary.failures,
+      ]
+
+      const uploadedImageURIs = imageSummary.successes
+      const uploadedDocURIs = docSummary.successes
+      const uploadedAudioURIs = audioSummary.successes
+
+      // If ALL uploads failed, throw so handleSubmit can rollback
+      const totalSucceeded =
+        uploadedImageURIs.length +
+        uploadedDocURIs.length +
+        uploadedAudioURIs.length
+      if (totalSucceeded === 0 && failures.length > 0) {
+        throw new UploadFailureError(failures)
+      }
+
+      // If some uploads failed, warn the user but continue with successes
+      if (failures.length > 0) {
+        toast.warning(buildUploadFailureToast(failures))
+        console.warn("[SendMessage] Partial upload failures:", failures)
+      }
 
       return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
     } finally {
@@ -379,7 +745,12 @@ export default function SendMessage(props: SendMessageProps) {
     }
     setIsWaitingForResponse(true)
     setIsLocalStreamActive(true)
+    blurTextareaOnMobile()
     const messageText = message()
+    const pendingThreadId = beforeSubmit()
+    const targetThreadId =
+      pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+    const shouldActivateTargetThread = targetThreadId !== activeThreadId()
 
     const restoreInputAfterError = (): "full" | "text" | "none" => {
       const restoredData = rollbackOptimisticMessage()
@@ -441,14 +812,14 @@ export default function SendMessage(props: SendMessageProps) {
         // Add default text when user sends only attachments
         optimisticInput.push({ type: "text", content: defaultText })
       }
-      // Add all uploaded content (images, PDFs, audio files, etc.)
+      // Add all uploaded content (images, documents, audio files, etc.)
       optimisticInput.push(
         ...uploadedImageURIs.map((u) => ({
           type: "image" as const,
           content: u,
         })),
-        ...uploadedDocURIs.map(({ url, originalFilename }) => ({
-          type: "application/pdf" as const,
+        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType,
           content: url,
           originalFilename,
         })),
@@ -459,7 +830,13 @@ export default function SendMessage(props: SendMessageProps) {
         }))
       )
 
-      addOptimisticMessage(optimisticInput)
+      addOptimisticMessage(optimisticInput, targetThreadId)
+
+      if (shouldActivateTargetThread) {
+        setActiveThreadId(targetThreadId, {
+          invalidateConversations: false,
+        })
+      }
 
       // Build input array per backend types.Content
       const input: PromptV2Content[] = []
@@ -469,14 +846,14 @@ export default function SendMessage(props: SendMessageProps) {
         // Add default text when user sends only attachments
         input.push({ type: "text", content: defaultText })
       }
-      // Add all uploaded content (images, PDFs, audio files, etc.)
+      // Add all uploaded content (images, documents, audio files, etc.)
       input.push(
         ...uploadedImageURIs.map((u) => ({
           type: "image" as const,
           content: u,
         })),
-        ...uploadedDocURIs.map(({ url, originalFilename }) => ({
-          type: "application/pdf" as const,
+        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType,
           content: url,
           originalFilename,
         })),
@@ -489,7 +866,7 @@ export default function SendMessage(props: SendMessageProps) {
 
       await prompt({
         input,
-        sessionId: activeThreadId(),
+        sessionId: targetThreadId,
         textCallback: updateOptimisticResponse,
         onPairID: (id) => {
           finalizeOptimisticMessage(id)
@@ -519,6 +896,7 @@ export default function SendMessage(props: SendMessageProps) {
         onToolResult: (toolResult) => {
           addToolResult(toolResult)
         },
+        onArtifactPresented: handleArtifactPresented,
         onReasoningContent: (content) => {
           addReasoningContent(content)
         },
@@ -533,6 +911,7 @@ export default function SendMessage(props: SendMessageProps) {
       // Immediately reset waiting state when prompt completes
       setIsLocalStreamActive(false)
       setIsWaitingForResponse(false)
+      scheduleTextareaFocus()
       setRollbackData(null)
 
       // Refetch user to update balance display after token spend
@@ -542,9 +921,25 @@ export default function SendMessage(props: SendMessageProps) {
       // Invalidate conversation count so frontend stays in sync
       dispatchMemoryUpdated({ action: "created" })
     } catch (error) {
-      if (error === ErrorPaymentRequired) {
+      if (isPaymentRequiredError(error)) {
         track("payment_required", { context: "send_message" })
-        toast.error("Please upgrade to a paid plan to continue")
+        if (isNativePlatform()) {
+          toast.error("Out of tokens. Tap to open the web app to add more.", {
+            action: {
+              label: "Open Web",
+              onClick: () => {
+                window.open(
+                  DITTO_SUBSCRIBE_URL,
+                  "_blank",
+                  "noopener,noreferrer"
+                )
+              },
+            },
+            duration: 10_000,
+          })
+        } else {
+          toast.error("Please upgrade to a paid plan to continue")
+        }
         setPaymentError(true)
         restoreInputAfterError()
         setIsLocalStreamActive(false)
@@ -565,20 +960,28 @@ export default function SendMessage(props: SendMessageProps) {
         let errorMessage = "An error occurred while sending your message."
 
         if (error instanceof Error) {
+          const status = getErrorStatus(error)
+
           // Check if it's a file upload error (thrown from uploadFiles)
-          if (error.message.includes("already been uploaded")) {
+          if (error instanceof UploadFailureError) {
+            errorMessage = error.message
+          } else if (error.message.includes("already been uploaded")) {
             errorMessage = error.message
           } else if (error.message.includes("File size exceeds")) {
             errorMessage = error.message
-          } else if (error.message.includes("HTTP 413")) {
+          } else if (
+            status === 413 ||
+            (status === 400 &&
+              error.message.toLowerCase().includes("file size exceeds"))
+          ) {
             errorMessage = "Files are too large to upload."
-          } else if (error.message.includes("HTTP 402")) {
+          } else if (status === 402) {
             errorMessage = "Payment required. Please upgrade your plan."
-          } else if (error.message.includes("HTTP 429")) {
+          } else if (status === 429) {
             errorMessage = "Too many requests. Please try again later."
-          } else if (error.message.includes("HTTP 208")) {
+          } else if (status === 208) {
             errorMessage = "Ditto is already processing a request."
-          } else if (error.message.includes("HTTP")) {
+          } else if (status !== undefined || hasErrorStatus(error, 451)) {
             // For generic HTTP errors, try to give some context
             errorMessage = `Network error: ${error.message}`
           } else if (error.message.includes("Failed to fetch")) {
@@ -688,7 +1091,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const handlePDFUpload = (
+  const handleDocumentUpload = (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
     const files = event.currentTarget.files
@@ -697,7 +1100,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Validate file sizes before adding
     const validFiles = Array.from(files).filter(validateFileSizeCallback)
     if (validFiles.length > 0) {
-      track("compose", { action: "attach", context: "pdf" })
+      track("compose", { action: "attach", context: "document" })
       setDocuments((prev) => [...prev, ...validFiles])
     }
   }
@@ -738,12 +1141,30 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (isMobile) {
+    if (isMobile && !isTablet) {
       if (e.key === "Enter") {
-        e.preventDefault()
-        appendToMessage("\n")
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault()
+          handleSubmit()
+        } else {
+          e.preventDefault()
+          appendToMessage("\n")
+        }
       }
     } else {
+      if (
+        e.key === "ArrowUp" &&
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault()
+        track("compose", { action: "view", entry: "keyboard_shortcut" })
+        openComposeModal()
+        return
+      }
+
       if (e.key === "Enter") {
         const wantsNewLine = enterKeyBehavior() === "newline"
 
@@ -773,9 +1194,9 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handlePaste = (event: ClipboardEvent) => {
     const items = event.clipboardData?.items
-    if (!items) return
-    for (let i = 0; i < items.length; i++) {
-      if (items[i].type.indexOf("image") !== -1) {
+    if (items) {
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.indexOf("image") === -1) continue
         const blob = items[i].getAsFile()
         if (blob) {
           event.preventDefault()
@@ -786,13 +1207,56 @@ export default function SendMessage(props: SendMessageProps) {
           if (validateFileSizeCallback(file)) {
             setImages((prev) => [...prev, file])
           }
-          break
+          return
         }
       }
     }
+
+    if (isUploading() || isWaitingForResponse()) return
+    const pastedText = event.clipboardData?.getData("text/plain") ?? ""
+    if (!pastedText.trim()) return
+    const nextLength = nextTextareaValueLength(
+      message(),
+      pastedText,
+      event.target
+    )
+    if (
+      pastedText.length < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS &&
+      nextLength < LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS
+    ) {
+      return
+    }
+
+    event.preventDefault()
+    const file = new File([pastedText], formatMarkdownPasteFilename(), {
+      type: "text/markdown",
+      lastModified: Date.now(),
+    })
+    if (!validateFileSizeCallback(file)) return
+
+    track("compose", { action: "attach", context: "markdown_paste" })
+    setDocuments((prev) => [...prev, file])
+    toast.success(`Attached ${file.name} as Markdown`)
+  }
+
+  const isFileDragEvent = (event: DragEvent) =>
+    Array.from(event.dataTransfer?.types ?? []).includes("Files")
+
+  const showFileDropTarget = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!isUploading() && !isWaitingForResponse()) {
+      setIsDragOver(true)
+    }
+  }
+
+  const handleDragEnter = (event: DragEvent) => {
+    showFileDropTarget(event)
   }
 
   const handleDragOver = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     if (!isUploading() && !isWaitingForResponse()) {
@@ -801,12 +1265,18 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleDragLeave = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
+    const nextTarget = event.relatedTarget
+    if (nextTarget instanceof Node && event.currentTarget instanceof Node) {
+      if (event.currentTarget.contains(nextTarget)) return
+    }
     setIsDragOver(false)
   }
 
   const handleDrop = (event: DragEvent) => {
+    if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     setIsDragOver(false)
@@ -821,7 +1291,7 @@ export default function SendMessage(props: SendMessageProps) {
 
     // Categorize files by type
     const imageFiles: File[] = []
-    const pdfFiles: File[] = []
+    const documentFiles: File[] = []
     const audioFiles: File[] = []
     const unsupportedFiles: File[] = []
 
@@ -830,11 +1300,11 @@ export default function SendMessage(props: SendMessageProps) {
         return // Skip files that are too large
       }
 
-      if (file.type.startsWith("image/")) {
+      if (isImageFile(file)) {
         imageFiles.push(file)
-      } else if (file.type === "application/pdf") {
-        pdfFiles.push(file)
-      } else if (file.type.startsWith("audio/")) {
+      } else if (isPDFFile(file) || isMarkdownFile(file)) {
+        documentFiles.push(file)
+      } else if (isAudioFile(file)) {
         audioFiles.push(file)
       } else {
         unsupportedFiles.push(file)
@@ -846,9 +1316,9 @@ export default function SendMessage(props: SendMessageProps) {
       track("compose", { action: "attach", context: "image_drop" })
       setImages((prev) => [...prev, ...imageFiles])
     }
-    if (pdfFiles.length > 0) {
-      track("compose", { action: "attach", context: "pdf_drop" })
-      setDocuments((prev) => [...prev, ...pdfFiles])
+    if (documentFiles.length > 0) {
+      track("compose", { action: "attach", context: "document_drop" })
+      setDocuments((prev) => [...prev, ...documentFiles])
     }
     if (audioFiles.length > 0) {
       track("compose", { action: "attach", context: "audio_drop" })
@@ -858,7 +1328,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Show toast for unsupported files
     if (unsupportedFiles.length > 0) {
       toast.error(
-        `${unsupportedFiles.length} file(s) not supported. Supported types: images, PDFs, and audio files.`
+        `${unsupportedFiles.length} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.`
       )
     }
   }
@@ -868,7 +1338,7 @@ export default function SendMessage(props: SendMessageProps) {
     document.getElementById("image-upload")?.click()
   }
 
-  const handlePDFClick = () => {
+  const handleDocumentClick = () => {
     if (isSimulator) return gate()
     document.getElementById("pdf-upload")?.click()
   }
@@ -892,14 +1362,6 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage(text)
   }
 
-  const handleExpandClick = (e: MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    triggerHaptic(HapticPattern.Light)
-    track("compose", { action: "view" })
-    openComposeModal()
-  }
-
   const handleImagePreviewClick = (imageUrl: string) => {
     setMediaUrl(imageUrl)
     track("media", { action: "view", context: "image" })
@@ -910,6 +1372,11 @@ export default function SendMessage(props: SendMessageProps) {
     e.preventDefault()
     e.stopPropagation()
     handleClearImage(idx)
+  }
+
+  const handleSendPointerDown = (event: PointerEvent) => {
+    event.preventDefault()
+    vibrateLight()
   }
 
   // Memoize expensive class computation
@@ -929,48 +1396,92 @@ export default function SendMessage(props: SendMessageProps) {
     debounceMs: 100,
   })
 
-  // Auto-focus textarea on desktop for mount, reload, BFCache restore, and tab/app foregrounding.
+  const shouldAutoFocusTextarea = () => !isMobile || isPWA
+  const shouldUseMobilePwaAutofocus = () => (isMobile || isTablet) && isPWA
+
+  const focusTextarea = () => {
+    if (
+      !shouldAutoFocusTextarea() ||
+      !textAreaRef ||
+      isUploading() ||
+      showSalesPitch()
+    )
+      return
+    if (document.visibilityState === "hidden") return
+    textAreaRef.focus({ preventScroll: true })
+  }
+
+  const clearPendingFocusTimeouts = () => {
+    for (const timeoutId of pendingFocusTimeouts) {
+      window.clearTimeout(timeoutId)
+    }
+    pendingFocusTimeouts.clear()
+  }
+
+  const scheduleTextareaFocus = () => {
+    if (!shouldAutoFocusTextarea() || !textAreaRef) return
+
+    requestAnimationFrame(focusTextarea)
+    for (const delay of [0, 120, 320]) {
+      const timeoutId = window.setTimeout(() => {
+        pendingFocusTimeouts.delete(timeoutId)
+        focusTextarea()
+      }, delay)
+      pendingFocusTimeouts.add(timeoutId)
+    }
+  }
+
+  // On mobile, dismiss the soft keyboard so the streaming response has room
+  // to breathe. Desktop keeps focus on the textarea so the user can type their
+  // next message without re-clicking.
+  const blurTextareaOnMobile = () => {
+    if (!isMobile || !textAreaRef) return
+    textAreaRef.blur()
+  }
+
+  // Auto-focus textarea on desktop and installed mobile PWAs for mount,
+  // reload, BFCache restore, and tab/app foregrounding.
   onMount(() => {
-    if (isMobile || !textAreaRef) return
-
-    const pendingTimeouts = new Set<number>()
-
-    const focusTextarea = () => {
-      if (!textAreaRef || isUploading() || showSalesPitch()) return
-      if (document.visibilityState === "hidden") return
-      textAreaRef.focus({ preventScroll: true })
-    }
-
-    const scheduleFocus = () => {
-      requestAnimationFrame(focusTextarea)
-      for (const delay of [0, 120, 320]) {
-        const timeoutId = window.setTimeout(() => {
-          pendingTimeouts.delete(timeoutId)
-          focusTextarea()
-        }, delay)
-        pendingTimeouts.add(timeoutId)
-      }
-    }
+    if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        scheduleFocus()
+        scheduleTextareaFocus()
       }
     }
 
-    scheduleFocus()
+    registerReturnFocusCallback(() => {
+      scheduleTextareaFocus()
+    })
+
+    scheduleTextareaFocus()
     document.addEventListener("visibilitychange", onVisible)
-    window.addEventListener("focus", scheduleFocus)
-    window.addEventListener("pageshow", scheduleFocus)
+    window.addEventListener("focus", scheduleTextareaFocus)
+    window.addEventListener("pageshow", scheduleTextareaFocus)
 
     onCleanup(() => {
       document.removeEventListener("visibilitychange", onVisible)
-      window.removeEventListener("focus", scheduleFocus)
-      window.removeEventListener("pageshow", scheduleFocus)
-      for (const timeoutId of pendingTimeouts) {
-        window.clearTimeout(timeoutId)
-      }
-      pendingTimeouts.clear()
+      window.removeEventListener("focus", scheduleTextareaFocus)
+      window.removeEventListener("pageshow", scheduleTextareaFocus)
+      clearPendingFocusTimeouts()
+    })
+  })
+
+  onCleanup(() => {
+    clearPendingFocusTimeouts()
+  })
+
+  onMount(() => {
+    window.addEventListener("dragenter", handleDragEnter)
+    window.addEventListener("dragover", handleDragOver)
+    window.addEventListener("dragleave", handleDragLeave)
+    window.addEventListener("drop", handleDrop)
+
+    onCleanup(() => {
+      window.removeEventListener("dragenter", handleDragEnter)
+      window.removeEventListener("dragover", handleDragOver)
+      window.removeEventListener("dragleave", handleDragLeave)
+      window.removeEventListener("drop", handleDrop)
     })
   })
 
@@ -978,13 +1489,15 @@ export default function SendMessage(props: SendMessageProps) {
 
   return (
     <div
-      class="w-full z-200 border-t border-border"
+      class="relative w-full z-200 border-t border-border"
       style={{
-        background:
-          effectiveTheme() === "light"
-            ? "linear-gradient(135deg, rgba(100, 120, 200, 0.08) 0%, rgba(60, 180, 120, 0.08) 50%, rgba(200, 160, 50, 0.08) 100%), rgb(255, 255, 255)"
-            : "rgb(18, 18, 18)",
+        background: "var(--footer-background)",
       }}
+      onPaste={handlePaste}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
     >
       {/* Inner wrapper with safe area padding - gradient extends behind this */}
       <div
@@ -1000,13 +1513,15 @@ export default function SendMessage(props: SendMessageProps) {
           <AudioControlsOverlay />
         </Show>
 
-        <div
-          class="px-3 py-2 relative w-full"
-          onPaste={handlePaste}
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-        >
+        <div class="px-3 py-2 relative w-full">
+          <Show when={isDragOver()}>
+            <div class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10">
+              <div class="flex flex-col items-center gap-2 text-primary">
+                <Paperclip class="h-8 w-8" />
+                <span class="text-sm font-medium">Drop files to upload</span>
+              </div>
+            </div>
+          </Show>
           <Show
             when={!showSalesPitch()}
             fallback={
@@ -1018,42 +1533,63 @@ export default function SendMessage(props: SendMessageProps) {
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
                   <Show
-                    when={user?.data?.planTier ?? 0}
+                    when={!isNativePlatform()}
                     fallback={
                       <>
-                        Subscribe to keep using{" "}
+                        Visit{" "}
+                        <a
+                          href={DITTO_SUBSCRIBE_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="text-primary underline"
+                        >
+                          heyditto.ai
+                        </a>{" "}
+                        in your browser to purchase tokens or manage your
+                        subscription.
+                      </>
+                    }
+                  >
+                    <Show
+                      when={user?.data?.planTier ?? 0}
+                      fallback={
+                        <>
+                          Subscribe to keep using{" "}
+                          <Badge variant="outline" class="font-medium ml-1">
+                            {preferences.preferences?.mainModel || ""}
+                          </Badge>
+                        </>
+                      }
+                    >
+                      <>
+                        You&apos;ve run out of tokens. Upgrade your plan to keep
+                        using{" "}
                         <Badge variant="outline" class="font-medium ml-1">
                           {preferences.preferences?.mainModel || ""}
                         </Badge>
                       </>
-                    }
-                  >
-                    <>
-                      You&apos;ve run out of tokens. Upgrade your plan to keep
-                      using{" "}
-                      <Badge variant="outline" class="font-medium ml-1">
-                        {preferences.preferences?.mainModel || ""}
-                      </Badge>
-                    </>
+                    </Show>
                   </Show>
                 </CardContent>
-                <CardFooter class="p-3 pt-0">
-                  <Button
-                    type="button"
-                    variant="default"
-                    size="sm"
-                    class="w-full justify-start"
-                    onClick={openSubscriptionsTab}
-                  >
-                    <Crown class="mr-2 h-4 w-4" />
-                    <Show
-                      when={user?.data?.planTier ?? 0}
-                      fallback={<>Subscribe to a Plan</>}
+                <Show when={!isNativePlatform()}>
+                  <CardFooter class="p-3 pt-0">
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      class="w-full justify-start"
+                      onClick={openSubscriptionsTab}
                     >
-                      Manage Subscription
-                    </Show>
-                  </Button>
-                </CardFooter>
+                      <Crown class="mr-2 h-4 w-4" />
+                      <Show
+                        when={user?.data?.planTier ?? 0}
+                        fallback={<>Subscribe to a Plan</>}
+                      >
+                        Manage Subscription
+                      </Show>
+                    </Button>
+                  </CardFooter>
+                </Show>
               </Card>
             }
           >
@@ -1097,21 +1633,20 @@ export default function SendMessage(props: SendMessageProps) {
               <div class="relative w-full mb-2">
                 <Textarea
                   ref={textAreaRef}
+                  autofocus={shouldUseMobilePwaAutofocus()}
                   onKeyDown={handleKeyDown}
                   value={message()}
                   onInput={handleTextareaChange}
                   placeholder={
                     isWaitingForResponse()
                       ? "Ditto is typing..."
-                      : isAuthLoading()
-                        ? "Signing in..."
-                        : "Message Ditto"
+                      : "Message Ditto"
                   }
                   disabled={isUploading()}
                   class={textareaClass()}
                   style={{
                     "background-color":
-                      effectiveTheme() === "light" ? "#ffffff" : undefined,
+                      effectiveTheme() === "light" ? "var(--card)" : undefined,
                     opacity: isUploading()
                       ? 0.6
                       : isWaitingForResponse()
@@ -1120,17 +1655,6 @@ export default function SendMessage(props: SendMessageProps) {
                     cursor: isUploading() ? "not-allowed" : "text",
                   }}
                 />
-                {/* Drag and drop overlay */}
-                <Show when={isDragOver()}>
-                  <div class="absolute inset-0 rounded-lg border-2 border-dashed border-primary bg-primary/10 flex items-center justify-center pointer-events-none z-10">
-                    <div class="flex flex-col items-center gap-2 text-primary">
-                      <Paperclip class="h-8 w-8" />
-                      <span class="text-sm font-medium">
-                        Drop files to upload
-                      </span>
-                    </div>
-                  </div>
-                </Show>
               </div>
 
               <Show
@@ -1143,27 +1667,42 @@ export default function SendMessage(props: SendMessageProps) {
                   />
                 }
               >
-                <div class="flex items-center justify-between w-full relative">
-                  <div class="flex items-center gap-1.5">
-                    {/* Expand button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={handleExpandClick}
-                          disabled={isUploading()}
-                          aria-label="Expand message"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                        >
-                          <Expand class="h-5 w-5" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Expand editor"}
-                      </TooltipContent>
-                    </Tooltip>
+                <div
+                  data-testid="composer-action-row"
+                  class="flex items-center justify-between gap-2 w-full relative"
+                >
+                  <div
+                    data-testid="composer-leading-actions"
+                    class="flex min-w-0 flex-1 items-center gap-1.5"
+                  >
+                    {/* Dedicated camera button on mobile */}
+                    <Show when={isMobile && hasCamera()}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              if (isSimulator) return gate()
+                              track("media", {
+                                action: "view",
+                                context: "camera",
+                              })
+                              props.onCameraOpen()
+                            }}
+                            disabled={isUploading()}
+                            aria-label="Open camera"
+                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onPointerDown={vibrateLight}
+                          >
+                            <Camera class="h-5 w-5" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          {isUploading() ? "Uploading files..." : "Camera"}
+                        </TooltipContent>
+                      </Tooltip>
+                    </Show>
 
                     {/* Media dropdown menu */}
                     <DropdownMenu>
@@ -1173,14 +1712,15 @@ export default function SendMessage(props: SendMessageProps) {
                           size="icon"
                           disabled={isUploading()}
                           aria-label="Add media"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
                           <Paperclip class="h-5 w-5" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start">
-                        <Show when={hasCamera()}>
+                        {/* Camera stays in dropdown on desktop only */}
+                        <Show when={!isMobile && hasCamera()}>
                           <DropdownMenuItem
                             onClick={() => {
                               if (isSimulator) return gate()
@@ -1206,12 +1746,12 @@ export default function SendMessage(props: SendMessageProps) {
                           <span>Photo</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onClick={handlePDFClick}
+                          onClick={handleDocumentClick}
                           onPointerDown={vibrateLight}
                           class="h-12"
                         >
                           <FileText class="mr-2 h-4 w-4" />
-                          <span>PDF</span>
+                          <span>Document</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={handleAudioClick}
@@ -1225,38 +1765,98 @@ export default function SendMessage(props: SendMessageProps) {
                     </DropdownMenu>
 
                     {/* Model switch button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            track("settings", {
-                              action: "view",
-                              context: "model",
-                              entry: "inline",
-                            })
-                            setIsModelSwitchOpen(true)
-                          }}
-                          disabled={isUploading()}
-                          aria-label="Switch model"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          onPointerDown={vibrateLight}
+                    <div
+                      data-testid="model-button-slot"
+                      class={cn(
+                        "min-w-0",
+                        shouldAdaptPhoneModelButton()
+                          ? "flex-[0_1_auto]"
+                          : isPhoneComposer()
+                            ? "flex-1"
+                            : "flex-none"
+                      )}
+                      style={{ "max-width": modelButtonMaxWidth() }}
+                    >
+                      <Tooltip>
+                        <TooltipTrigger
+                          as="div"
+                          class={cn(
+                            "block max-w-full",
+                            shouldAdaptPhoneModelButton() ? "w-auto" : "w-full"
+                          )}
                         >
-                          {getModelIcon(
-                            currentModelName() ?? "",
-                            undefined,
-                            "h-5 w-5"
-                          ) ?? <Bot class="h-5 w-5" />}
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Switch model"}
-                      </TooltipContent>
-                    </Tooltip>
+                          <Button
+                            variant="ghost"
+                            onClick={(event) => {
+                              track("settings", {
+                                action: "view",
+                                context: "model",
+                                entry: "inline",
+                              })
+                              setModelSwitchReturnFocusTo(event.currentTarget)
+                              setIsModelSwitchOpen(true)
+                            }}
+                            disabled={isUploading()}
+                            aria-label={currentModelAriaLabel()}
+                            class={cn(
+                              "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
+                              shouldAdaptPhoneModelButton()
+                                ? "w-auto max-w-full px-2.5"
+                                : "w-full px-3",
+                              currentModelButtonState() === "loading" &&
+                                "text-muted-foreground",
+                              currentModelButtonState() === "error" &&
+                                "text-destructive ring-destructive/40 hover:ring-destructive/70"
+                            )}
+                            onPointerDown={vibrateLight}
+                          >
+                            <Switch>
+                              <Match
+                                when={currentModelButtonState() === "loading"}
+                              >
+                                <Loader2
+                                  class="h-5 w-5 shrink-0 animate-spin"
+                                  aria-hidden="true"
+                                />
+                              </Match>
+                              <Match
+                                when={currentModelButtonState() === "error"}
+                              >
+                                <AlertTriangle
+                                  class="h-5 w-5 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              </Match>
+                              <Match
+                                when={currentModelButtonState() === "ready"}
+                              >
+                                {getModelIcon(
+                                  currentModelLabel(),
+                                  currentModelDetails()?.provider as
+                                    | Vendor
+                                    | undefined,
+                                  "h-5 w-5 shrink-0"
+                                ) ?? <Bot class="h-5 w-5 shrink-0" />}
+                              </Match>
+                            </Switch>
+                            <span class="min-w-0 truncate">
+                              {currentModelLabel()}
+                            </span>
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          {isUploading()
+                            ? "Uploading files..."
+                            : currentModelTooltip()}
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
                   </div>
 
-                  <div class="flex items-center gap-1.5">
+                  <div
+                    data-testid="composer-trailing-actions"
+                    class="flex shrink-0 items-center justify-end gap-1.5"
+                  >
                     {/* Live mode button */}
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -1269,7 +1869,7 @@ export default function SendMessage(props: SendMessageProps) {
                           }}
                           disabled={isUploading() || isWaitingForResponse()}
                           aria-label="Live mode"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
                           <AudioLines class="h-5 w-5" />
@@ -1300,7 +1900,7 @@ export default function SendMessage(props: SendMessageProps) {
                           }}
                           disabled={isUploading()}
                           aria-label="Voice input"
-                          class="h-10 w-10 rounded-full bg-white dark:bg-background ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
                           <Mic class="h-5 w-5" />
@@ -1333,8 +1933,8 @@ export default function SendMessage(props: SendMessageProps) {
                                     ? "Uploading files..."
                                     : "Send message"
                               }
-                              class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50 hover:scale-110 hover:ring-blue-500 hover:shadow-md hover:shadow-blue-500/80 transition-all bg-white dark:bg-transparent hover:bg-white/90 dark:hover:bg-transparent focus:bg-white/90 dark:focus:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                              onPointerDown={vibrateLight}
+                              class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                              onPointerDown={handleSendPointerDown}
                             >
                               <SendHorizonal class="h-5 w-5" />
                             </Button>
@@ -1382,10 +1982,10 @@ export default function SendMessage(props: SendMessageProps) {
                 id="pdf-upload"
                 type="file"
                 multiple
-                accept="application/pdf"
+                accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
                 style={{ display: "none" }}
-                onInput={handlePDFUpload}
-                aria-label="Upload PDF"
+                onInput={handleDocumentUpload}
+                aria-label="Upload document"
               />
               <input
                 id="audio-upload"
@@ -1437,7 +2037,7 @@ export default function SendMessage(props: SendMessageProps) {
                 }}
               </For>
 
-              {/* PDF previews */}
+              {/* Document previews */}
               <For each={documents()}>
                 {(doc, idx) => (
                   <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
@@ -1498,6 +2098,7 @@ export default function SendMessage(props: SendMessageProps) {
         <ModelSwitchModal
           isOpen={isModelSwitchOpen()}
           onClose={() => setIsModelSwitchOpen(false)}
+          returnFocusTo={modelSwitchReturnFocusTo()}
         />
       </Suspense>
     </div>

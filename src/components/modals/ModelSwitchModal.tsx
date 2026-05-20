@@ -1,7 +1,16 @@
-import { Brain, Check, CircleAlert, Loader2, Lock, Zap } from "lucide-solid"
+import {
+  Brain,
+  Check,
+  CircleAlert,
+  Loader2,
+  Lock,
+  RefreshCw,
+  Zap,
+} from "lucide-solid"
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -16,6 +25,7 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { usePromptStats } from "@/hooks/usePromptStats"
 import {
   estimateCostPerPrompt,
@@ -52,6 +62,7 @@ const EXPENSIVE_OUTPUT_COST_THRESHOLD = 50
 interface ModelSwitchModalProps {
   isOpen: boolean
   onClose: () => void
+  returnFocusTo?: HTMLElement | null
 }
 
 /**
@@ -63,7 +74,12 @@ interface ModelSwitchModalProps {
  * - Pro/expensive flavors are styled red and trigger a cost warning.
  */
 export function ModelSwitchModal(props: ModelSwitchModalProps) {
-  const { promptModels, isLoadingPromptModels } = useAllServices()
+  const {
+    promptModels,
+    isLoadingPromptModels,
+    isErrorPromptModels,
+    refetchPromptModels,
+  } = useAllServices()
   const modelPrefs = useModelPreferences()
   const userQuery = useUser()
   const { createOpenHandler } = useModal()
@@ -74,6 +90,8 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const promptStats = usePromptStats()
 
   const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)
+  const [detailReturnFocusTo, setDetailReturnFocusTo] =
+    createSignal<HTMLElement | null>(null)
   // Brief highlight on newly selected model for feedback animation
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
 
@@ -173,6 +191,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       >
         <DialogContent
           hideCloseButton={isMobile}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            restoreFocusAfterModalClose(props.returnFocusTo)
+          }}
           class={cn(
             "flex flex-col gap-0 p-0 overflow-hidden",
             isMobile
@@ -198,69 +220,97 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 </div>
               }
             >
-              <div class="py-2 px-2 flex flex-col gap-1">
-                <For each={families()}>
-                  {(family) => (
-                    <FamilyRow
-                      family={family}
-                      currentModelName={currentModelName()}
-                      userTier={userTier()}
-                      isPending={modelPrefs.isPending}
-                      pendingModel={modelPrefs.pendingModel}
-                      justSelected={justSelected()}
-                      medianInputTokens={
-                        promptStats.data?.medianInputTokens ?? 0
-                      }
-                      medianOutputTokens={
-                        promptStats.data?.medianOutputTokens ?? 0
-                      }
-                      medianSource={promptStats.data?.source ?? "global"}
-                      reasoningEffort={
-                        modelPrefs.preferences?.reasoningEffort ?? ""
-                      }
-                      onReasoningChange={(effort) => {
-                        modelPrefs.updatePreferences({
-                          reasoningEffort: effort as any,
-                        })
-                      }}
-                      onSelectPill={(name) => {
-                        const model = family.flavors.find(
-                          (f) => f.name === name
-                        )
-                        if (!model) return
-                        if (!isAccessible(model.minimumTier)) {
-                          handleLocked()
-                          return
+              <Show
+                when={!isErrorPromptModels() && families().length > 0}
+                fallback={
+                  <div
+                    class="flex flex-col items-center justify-center gap-3 py-12 px-6 text-center"
+                    role="alert"
+                  >
+                    <CircleAlert class="h-6 w-6 text-muted-foreground" />
+                    <p class="text-sm text-muted-foreground">
+                      Couldn't load models. Check your connection and try again.
+                    </p>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => refetchPromptModels()}
+                    >
+                      <RefreshCw class="h-3.5 w-3.5 mr-1.5" />
+                      Retry
+                    </Button>
+                  </div>
+                }
+              >
+                <div class="py-2 px-2 flex flex-col gap-1">
+                  <For each={families()}>
+                    {(family) => (
+                      <FamilyRow
+                        family={family}
+                        currentModelName={currentModelName()}
+                        userTier={userTier()}
+                        isPending={modelPrefs.isPending}
+                        pendingModel={modelPrefs.pendingModel}
+                        justSelected={justSelected()}
+                        medianInputTokens={
+                          promptStats.data?.medianInputTokens ?? 0
                         }
-                        if (isExpensiveModel(model)) {
-                          confirmExpensiveModel(model, () => selectModel(name))
-                          return
+                        medianOutputTokens={
+                          promptStats.data?.medianOutputTokens ?? 0
                         }
-                        selectModel(name)
-                      }}
-                      onSelectDefault={() => {
-                        const best = getBestFlavor(family, userTier())
-                        if (!isAccessible(best.minimumTier)) {
-                          handleLocked()
-                          return
+                        medianSource={promptStats.data?.source ?? "global"}
+                        reasoningEffort={
+                          modelPrefs.preferences?.reasoningEffort ?? ""
                         }
-                        if (isExpensiveModel(best)) {
-                          confirmExpensiveModel(best, () =>
-                            selectModel(best.name)
+                        onReasoningChange={(effort) => {
+                          modelPrefs.updatePreferences({
+                            reasoningEffort: effort as any,
+                          })
+                        }}
+                        onSelectPill={(name) => {
+                          const model = family.flavors.find(
+                            (f) => f.name === name
                           )
-                          return
-                        }
-                        selectModel(best.name)
-                      }}
-                      onLongPress={(model) => setDetailModel(model)}
-                    />
-                  )}
-                </For>
-              </div>
-              <Show when={hasLockedModels()}>
-                <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-                  Upgrade to unlock stronger models and variants.
+                          if (!model) return
+                          if (!isAccessible(model.minimumTier)) {
+                            handleLocked()
+                            return
+                          }
+                          if (isExpensiveModel(model)) {
+                            confirmExpensiveModel(model, () =>
+                              selectModel(name)
+                            )
+                            return
+                          }
+                          selectModel(name)
+                        }}
+                        onSelectDefault={() => {
+                          const best = getBestFlavor(family, userTier())
+                          if (!isAccessible(best.minimumTier)) {
+                            handleLocked()
+                            return
+                          }
+                          if (isExpensiveModel(best)) {
+                            confirmExpensiveModel(best, () =>
+                              selectModel(best.name)
+                            )
+                            return
+                          }
+                          selectModel(best.name)
+                        }}
+                        onLongPress={(model, returnFocusTarget) => {
+                          setDetailReturnFocusTo(returnFocusTarget)
+                          setDetailModel(model)
+                        }}
+                      />
+                    )}
+                  </For>
                 </div>
+                <Show when={hasLockedModels()}>
+                  <div class="border-t bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+                    Upgrade to unlock stronger models and variants.
+                  </div>
+                </Show>
               </Show>
             </Show>
           </div>
@@ -271,6 +321,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
         model={detailModel()}
         isOpen={!!detailModel()}
         onClose={() => setDetailModel(null)}
+        returnFocusTo={detailReturnFocusTo()}
       />
     </>
   )
@@ -302,7 +353,7 @@ interface FamilyRowProps {
   onReasoningChange: (effort: string) => void
   onSelectPill: (name: string) => void
   onSelectDefault: () => void
-  onLongPress: (model: LLMModel) => void
+  onLongPress: (model: LLMModel, returnFocusTo: HTMLElement | null) => void
 }
 
 function FamilyRow(props: FamilyRowProps) {
@@ -339,14 +390,16 @@ function FamilyRow(props: FamilyRowProps) {
   // Long press handling
   let longPressTimer: ReturnType<typeof setTimeout> | null = null
   let isLongPress = false
+  let longPressTarget: HTMLButtonElement | null = null
 
-  const handlePointerDown = () => {
+  const handlePointerDown = (event: PointerEvent) => {
     if (!isMobile) return
     isLongPress = false
+    longPressTarget = event.currentTarget as HTMLButtonElement
     longPressTimer = setTimeout(() => {
       isLongPress = true
       triggerHaptic(HapticPattern.Medium)
-      props.onLongPress(displayModel())
+      props.onLongPress(displayModel(), longPressTarget)
     }, LONG_PRESS_DURATION)
   }
 
@@ -355,6 +408,7 @@ function FamilyRow(props: FamilyRowProps) {
       clearTimeout(longPressTimer)
       longPressTimer = null
     }
+    longPressTarget = null
   }
 
   const handleClick = () => {
@@ -393,13 +447,13 @@ function FamilyRow(props: FamilyRowProps) {
         <div
           class="w-8 h-8 rounded-md flex items-center justify-center shrink-0 p-1.5"
           style={{
-            "background-color": VENDOR_COLORS[provider()] || "#999",
+            "background-color": VENDOR_COLORS[provider()] || "var(--muted)",
           }}
         >
           {getModelIcon(
             props.family.flavors[0].displayName,
             provider(),
-            "text-white"
+            "text-primary-foreground"
           )}
         </div>
 
@@ -507,11 +561,11 @@ function FamilyRow(props: FamilyRowProps) {
                         "scale-110 shadow-md motion-reduce:scale-100 motion-reduce:shadow-none",
                       expensive() && !isSelected()
                         ? accessible()
-                          ? "bg-red-500/10 text-red-500 hover:bg-red-500/20 border border-red-500/20"
-                          : "bg-red-500/5 text-red-400/50 border border-red-500/10"
+                          ? "bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20"
+                          : "bg-destructive/5 text-destructive/50 border border-destructive/10"
                         : isSelected()
                           ? expensive()
-                            ? "bg-red-500 text-white shadow-sm"
+                            ? "bg-destructive text-destructive-foreground shadow-sm"
                             : "bg-primary text-primary-foreground shadow-sm"
                           : accessible()
                             ? "bg-muted text-foreground hover:bg-muted-foreground/20"

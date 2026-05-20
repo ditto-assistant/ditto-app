@@ -36,8 +36,10 @@ const mockAppendToMessage = vi.fn((text: string) =>
   mockMessage[1]((prev) => prev + text)
 )
 const mockRegisterSubmitCallback = vi.fn()
+const mockBeforeSubmit = vi.fn((): string | null | undefined => undefined)
 const mockOpenComposeModal = vi.fn()
 const mockCloseComposeModal = vi.fn()
+const mockRegisterReturnFocusCallback = vi.fn()
 const mockSetIsWaitingForResponse = vi.fn((v: boolean) =>
   mockIsWaitingForResponse[1](v)
 )
@@ -75,6 +77,30 @@ const mockUserData = {
   planTier: 1,
   preferences: { enterKeyBehavior: "send" as EnterKeyBehavior },
 }
+const mockModelPreferences = {
+  mainModel: "claude-sonnet-4-20250514",
+}
+let mockModelPreferencesIsLoading = false
+let mockModelPreferencesIsError = false
+let mockModelDetailsData:
+  | { displayName: string; provider?: string }
+  | undefined = {
+  displayName: "Claude Sonnet 4",
+  provider: "anthropic",
+}
+let mockModelDetailsIsLoading = false
+let mockModelDetailsIsError = false
+let mockModelDetailsSuspendsOnDataAccess = false
+const mockPlatformInfo = {
+  isMobile: false,
+  isTablet: false,
+  isIOS: false,
+  isAndroid: false,
+  isMac: false,
+  isPWA: false,
+  safeAreaBottom: 0,
+  modKey: "Ctrl+",
+}
 
 const mockCameraHasCamera = createSignal(false)
 
@@ -84,6 +110,10 @@ const mockModalCreateOpenHandler = vi.fn(() => vi.fn())
 
 const mockIsReadAloudSupported = createSignal(false)
 const mockCurrentPairId = createSignal<string | null>(null)
+const mockActiveThreadId = createSignal<string | null>(null)
+const mockSetActiveThreadId = vi.fn((id: string | null) =>
+  mockActiveThreadId[1](id)
+)
 
 const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
@@ -93,15 +123,30 @@ const mockDispatchMemoryUpdated = vi.fn()
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
+const mockQueryClient = {
+  invalidateQueries: vi.fn(),
+  setQueryData: vi.fn(),
+}
 
 const mockUploadImage = vi.fn(
   async () => "https://example.com/uploaded-image.png"
 )
-const mockUploadFile = vi.fn(async (file: File) => ({
-  downloadURL: `https://example.com/${file.name}`,
-  filename: file.name,
-  contentType: file.type,
-}))
+const mockUploadFile = vi.fn(
+  async (
+    file: File
+  ): Promise<
+    | {
+        downloadURL: string
+        filename: string
+        contentType: string
+      }
+    | Error
+  > => ({
+    downloadURL: `https://example.com/${file.name}`,
+    filename: file.name,
+    contentType: file.type,
+  })
+)
 
 // ============================================================================
 // Module Mocks
@@ -130,10 +175,13 @@ vi.mock("@/contexts/ComposeContext", () => ({
     isWaitingForResponse: mockIsWaitingForResponse[0],
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
     registerSubmitCallback: mockRegisterSubmitCallback,
+    beforeSubmit: mockBeforeSubmit,
     isOpen: mockIsOpen[0],
     setIsOpen: mockIsOpen[1],
     openComposeModal: mockOpenComposeModal,
     closeComposeModal: mockCloseComposeModal,
+    registerReturnFocusCallback: mockRegisterReturnFocusCallback,
+    focusMainInput: vi.fn(),
   }),
 }))
 
@@ -173,7 +221,23 @@ vi.mock("@/hooks/useUser", () => ({
 
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
-    preferences: { mainModel: "claude-sonnet-4-20250514" },
+    preferences: mockModelPreferences,
+    isLoading: mockModelPreferencesIsLoading,
+    isError: mockModelPreferencesIsError,
+  }),
+}))
+
+vi.mock("@/hooks/useModelDetails", () => ({
+  useLLMModelDetails: () => ({
+    get data() {
+      if (mockModelDetailsSuspendsOnDataAccess) {
+        throw new Promise(() => {})
+      }
+      return mockModelDetailsData
+    },
+    isLoading: mockModelDetailsIsLoading,
+    isError: mockModelDetailsIsError,
+    isPending: mockModelDetailsIsLoading,
   }),
 }))
 
@@ -271,19 +335,22 @@ vi.mock("@/lib/memoryEvents", () => ({
 }))
 
 vi.mock("@/lib/platform", () => ({
-  getPlatformInfo: () => ({
-    isMobile: false,
-    isIOS: false,
-    isAndroid: false,
-    isMac: false,
-    isPWA: false,
-    safeAreaBottom: 0,
-  }),
+  getPlatformInfo: () => mockPlatformInfo,
+  isNativePlatform: () => false,
 }))
 
 vi.mock("@/lib/utils", () => ({
   cn: (...args: unknown[]) => args.filter(Boolean).join(" "),
   devLog: vi.fn(),
+  isAudioFile: vi.fn((file: File) => file.type.startsWith("audio/")),
+  isImageFile: vi.fn((file: File) => file.type.startsWith("image/")),
+  isMarkdownFile: vi.fn(
+    (file: File) =>
+      file.type === "text/markdown" ||
+      file.type === "text/x-markdown" ||
+      file.name.endsWith(".md")
+  ),
+  isPDFFile: vi.fn((file: File) => file.type === "application/pdf"),
   validateFileSizeCallback: vi.fn((file: File) => {
     // Reject files > 25MB
     return file.size <= 25 * 1024 * 1024
@@ -294,12 +361,16 @@ vi.mock("@/lib/vendor-utils", () => ({
   getModelIcon: vi.fn(() => null),
 }))
 
-vi.mock("@/types/errors", () => ({
-  ErrorPaymentRequired: new Error("Payment Required"),
-}))
+vi.mock(import("@/types/errors"), async (importOriginal) => {
+  const actual = await importOriginal()
+  return actual
+})
 
 vi.mock("@/hooks/useThreads", () => ({
-  useThreads: () => ({ activeThreadId: () => null }),
+  useThreads: () => ({
+    activeThreadId: mockActiveThreadId[0],
+    setActiveThreadId: mockSetActiveThreadId,
+  }),
 }))
 
 // Mock child components to avoid deep dependency chains
@@ -341,6 +412,7 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
 
 // Mock @tanstack/solid-query — useQuery is called for stream status polling
 vi.mock("@tanstack/solid-query", () => ({
+  useQueryClient: () => mockQueryClient,
   useQuery: () => ({
     data: { isStreaming: false },
     isLoading: false,
@@ -362,6 +434,7 @@ vi.mock("@/components/ui/button", () => ({
     disabled?: boolean
     "aria-label"?: string
     class?: string
+    style?: JSX.CSSProperties
     variant?: string
     size?: string
     type?: string
@@ -369,8 +442,11 @@ vi.mock("@/components/ui/button", () => ({
   }) => (
     <button
       onClick={props.onClick}
+      onPointerDown={props.onPointerDown}
       disabled={props.disabled}
       aria-label={props["aria-label"]}
+      class={props.class}
+      style={props.style}
       data-variant={props.variant}
     >
       {props.children}
@@ -462,6 +538,7 @@ vi.mock("@/components/ui/tooltip", () => ({
 
 // Mock lucide-solid icons as simple spans
 vi.mock("lucide-solid", () => ({
+  AlertTriangle: () => <span data-testid="icon-alert-triangle" />,
   AudioLines: () => <span data-testid="icon-audio" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
@@ -497,6 +574,32 @@ function createTestFile(name: string, type: string, sizeBytes = 1024): File {
   return file
 }
 
+function createMockFileList(files: File[]) {
+  return {
+    ...files.reduce<Record<number, File>>((acc, file, index) => {
+      acc[index] = file
+      return acc
+    }, {}),
+    length: files.length,
+    item: (index: number) => files[index] ?? null,
+    [Symbol.iterator]: function* () {
+      yield* files
+    },
+  }
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+
+  return { promise, resolve, reject }
+}
+
 function renderSendMessage() {
   const onCameraOpen = vi.fn()
   const onImageCapture = vi.fn()
@@ -524,9 +627,31 @@ beforeEach(() => {
   mockCameraHasCamera[1](false)
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
+  mockActiveThreadId[1](null)
+  mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
+  mockModelPreferencesIsLoading = false
+  mockModelPreferencesIsError = false
+  mockModelDetailsData = {
+    displayName: "Claude Sonnet 4",
+    provider: "anthropic",
+  }
+  mockModelDetailsIsLoading = false
+  mockModelDetailsIsError = false
+  mockModelDetailsSuspendsOnDataAccess = false
+  Object.assign(mockPlatformInfo, {
+    isMobile: false,
+    isTablet: false,
+    isIOS: false,
+    isAndroid: false,
+    isMac: false,
+    isPWA: false,
+    safeAreaBottom: 0,
+    modKey: "Ctrl+",
+  })
 
   // Reset mock implementations
   mockRollbackOptimisticMessage.mockReturnValue(null)
+  mockBeforeSubmit.mockReturnValue(undefined)
   mockPrompt.mockResolvedValue("response")
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
@@ -569,12 +694,6 @@ describe("SendMessage", () => {
       expect(sendBtn).toBeInTheDocument()
     })
 
-    it("renders the expand button", () => {
-      renderSendMessage()
-      const expandBtn = screen.getByLabelText("Expand message")
-      expect(expandBtn).toBeInTheDocument()
-    })
-
     it("renders the voice input button", () => {
       renderSendMessage()
       const voiceBtn = screen.getByLabelText("Voice input")
@@ -589,17 +708,138 @@ describe("SendMessage", () => {
 
     it("renders the switch model button", () => {
       renderSendMessage()
-      const modelBtn = screen.getByLabelText("Switch model")
+      const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
       expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Claude Sonnet 4")
     })
 
-    it("renders hidden file inputs for image, pdf, and audio", () => {
+    it("groups composer actions so send aligns to the right edge", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+
+      const actionRow = screen.getByTestId("composer-action-row")
+      const leadingActions = screen.getByTestId("composer-leading-actions")
+      const trailingActions = screen.getByTestId("composer-trailing-actions")
+
+      expect(actionRow).toHaveClass("justify-between", "w-full")
+      expect(leadingActions).toHaveClass("flex-1")
+      expect(trailingActions).toHaveClass("shrink-0", "justify-end")
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Open camera")
+      )
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Add media")
+      )
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Switch model: Claude Sonnet 4")
+      )
+      expect(trailingActions).toContainElement(
+        screen.getByLabelText("Live mode")
+      )
+      expect(trailingActions).toContainElement(
+        screen.getByLabelText("Voice input")
+      )
+      expect(trailingActions).toContainElement(
+        screen.getByLabelText("Send message")
+      )
+    })
+
+    it("lets the phone model button fill the leading action group", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+      })
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
+      const modelSlot = screen.getByTestId("model-button-slot")
+      expect(modelBtn).toHaveClass("justify-start")
+      expect(modelBtn).toHaveClass("w-full")
+      expect(modelSlot).toHaveClass("flex-1")
+      expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
+    })
+
+    it.each([
+      ["iOS", { isIOS: true }],
+      ["Android", { isAndroid: true }],
+    ])(
+      "sizes the %s phone model button from its text within the leading action group",
+      (_, platform) => {
+        Object.assign(mockPlatformInfo, {
+          isMobile: true,
+          isTablet: false,
+          ...platform,
+        })
+        mockCameraHasCamera[1](true)
+
+        renderSendMessage()
+
+        const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
+        const modelSlot = screen.getByTestId("model-button-slot")
+        expect(modelBtn).toHaveClass("justify-start")
+        expect(modelBtn).toHaveClass("w-auto")
+        expect(modelBtn).toHaveClass("max-w-full")
+        expect(modelBtn).toHaveClass("px-2.5")
+        expect(modelSlot).toHaveClass("flex-[0_1_auto]")
+        expect(modelSlot.querySelectorAll("button")).toHaveLength(1)
+        expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
+      }
+    )
+
+    it("shows model loading while preferences load without blocking prompt send", () => {
+      mockModelPreferencesIsLoading = true
+      mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
+      mockModelDetailsData = undefined
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Loading selected model")
+      expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Loading model")
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
+    it("shows model loading while model details load without suspending the page", () => {
+      mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsLoading = true
+      mockModelDetailsSuspendsOnDataAccess = true
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Loading selected model")
+      expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Loading model")
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
+    it("shows a failed selected-model state after model details fail", () => {
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Selected model failed to load")
+      expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Model failed to load")
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
+    it("renders hidden file inputs for image, documents, and audio", () => {
       const { container } = renderSendMessage()
       expect(
         container.querySelector('input[aria-label="Upload image"]')
       ).toBeInTheDocument()
       expect(
-        container.querySelector('input[aria-label="Upload PDF"]')
+        container.querySelector('input[aria-label="Upload document"]')
       ).toBeInTheDocument()
       expect(
         container.querySelector('input[aria-label="Upload audio"]')
@@ -618,11 +858,11 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
     })
 
-    it("shows 'Signing in...' when auth is loading", () => {
+    it("keeps the composer prompt visible when auth is loading", () => {
       mockIsAuthLoading[1](true)
       renderSendMessage()
       const textarea = screen.getByTestId("message-textarea")
-      expect(textarea).toHaveAttribute("placeholder", "Signing in...")
+      expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
     it("shows 'Message Ditto' in normal state", () => {
@@ -670,27 +910,12 @@ describe("SendMessage", () => {
   })
 
   // --------------------------------------------------------------------------
-  // Expand Button
-  // --------------------------------------------------------------------------
-  describe("expand button", () => {
-    it("opens compose modal and tracks event on click", () => {
-      renderSendMessage()
-      const expandBtn = screen.getByLabelText("Expand message")
-      fireEvent.click(expandBtn)
-
-      expect(mockOpenComposeModal).toHaveBeenCalled()
-      expect(mockTriggerHaptic).toHaveBeenCalledWith(10) // HapticPattern.Light
-      expect(mockTrack).toHaveBeenCalledWith("compose", { action: "view" })
-    })
-  })
-
-  // --------------------------------------------------------------------------
   // Model Switch
   // --------------------------------------------------------------------------
   describe("model switch", () => {
     it("opens model switch modal and tracks event on click", () => {
       renderSendMessage()
-      const modelBtn = screen.getByLabelText("Switch model")
+      const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
       fireEvent.click(modelBtn)
 
       expect(mockTrack).toHaveBeenCalledWith("settings", {
@@ -823,9 +1048,10 @@ describe("SendMessage", () => {
       )
 
       // 3. Creates optimistic message
-      expect(mockAddOptimisticMessage).toHaveBeenCalledWith([
-        { type: "text", content: "Hello Ditto!" },
-      ])
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "Hello Ditto!" }],
+        null
+      )
 
       // 4. Calls prompt with correct input
       const promptCall = mockPrompt.mock.calls[0]![0] as unknown as {
@@ -846,6 +1072,97 @@ describe("SendMessage", () => {
 
       // 7. Clears rollback data after successful completion
       expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+    })
+
+    it("returns focus to the composer after sending on desktop", async () => {
+      mockMessage[1]("Keep typing")
+      renderSendMessage()
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+      focusSpy.mockClear()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+        expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
+      })
+
+      focusSpy.mockRestore()
+    })
+
+    it("keeps pointer send from stealing composer focus", () => {
+      mockMessage[1]("Keep focus")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      const pointerDownEvent = new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+      })
+
+      sendBtn.dispatchEvent(pointerDownEvent)
+
+      expect(pointerDownEvent.defaultPrevented).toBe(true)
+      expect(mockTriggerHaptic).toHaveBeenCalled()
+    })
+
+    it("writes optimistic message before activating pending home target", async () => {
+      mockMessage[1]("Hello agent!")
+      mockBeforeSubmit.mockReturnValue("agent-thread-123")
+      mockPrompt.mockImplementation(async () => {
+        expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
+          invalidateConversations: false,
+        })
+        return "response"
+      })
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "Hello agent!" }],
+        "agent-thread-123"
+      )
+      expect(mockPrompt.mock.calls[0]![0]).toEqual(
+        expect.objectContaining({ sessionId: "agent-thread-123" })
+      )
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
+        invalidateConversations: false,
+      })
+      expect(
+        mockAddOptimisticMessage.mock.invocationCallOrder[0]!
+      ).toBeLessThan(mockSetActiveThreadId.mock.invocationCallOrder[0]!)
+    })
+
+    it("keeps pending home target active when prompt fails after send", async () => {
+      mockMessage[1]("Hello agent!")
+      mockBeforeSubmit.mockReturnValue("agent-thread-123")
+      mockPrompt.mockRejectedValue(new Error("HTTP 500: Internal Error"))
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalled()
+      })
+
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "Hello agent!" }],
+        "agent-thread-123"
+      )
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
+        invalidateConversations: false,
+      })
+      expect(mockSetMessage).toHaveBeenCalledWith("Hello agent!")
     })
 
     it("sends default text when only attachments are provided", async () => {
@@ -914,7 +1231,7 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Payment required. Please upgrade your plan."
+          "Please upgrade to a paid plan to continue"
         )
       })
     })
@@ -1181,6 +1498,17 @@ describe("SendMessage", () => {
       expect(mockAppendToMessage).not.toHaveBeenCalled()
     })
 
+    it("opens compose modal on Shift+ArrowUp", () => {
+      mockMessage[1]("Hello")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "ArrowUp", shiftKey: true })
+
+      expect(mockOpenComposeModal).toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
     it("adds a newline on Enter when newline mode is enabled", () => {
       mockMessage[1]("Hello")
       mockUserData.preferences.enterKeyBehavior = "newline"
@@ -1209,6 +1537,118 @@ describe("SendMessage", () => {
 
     it("submits on Meta+Enter when newline mode is enabled", async () => {
       mockMessage[1]("Hello!")
+      mockUserData.preferences.enterKeyBehavior = "newline"
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("keyboard shortcuts (phone)", () => {
+    beforeEach(() => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+        isMac: true,
+        modKey: "⌘",
+      })
+    })
+
+    it("adds a newline on Enter key even when enter-to-send is enabled", () => {
+      mockMessage[1]("Hello from phone")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
+    })
+
+    it("submits on Meta+Enter when enter-to-send is enabled", async () => {
+      mockMessage[1]("Hello from phone")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+
+    it("adds a newline on plain Enter when newline mode is enabled", () => {
+      mockMessage[1]("Hello")
+      mockUserData.preferences.enterKeyBehavior = "newline"
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
+    })
+
+    it("submits on Meta+Enter when newline mode is enabled", async () => {
+      mockMessage[1]("Hello from phone")
+      mockUserData.preferences.enterKeyBehavior = "newline"
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("keyboard shortcuts (tablet)", () => {
+    beforeEach(() => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: true,
+        isIOS: true,
+        isMac: true,
+        modKey: "⌘",
+      })
+    })
+
+    it("submits on Enter key when enter-to-send is enabled", async () => {
+      mockMessage[1]("Hello from iPad")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+
+    it("appends newline on Meta+Enter when enter-to-send is enabled", () => {
+      mockMessage[1]("Hello from iPad")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
+
+      expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("submits on Meta+Enter when newline mode is enabled", async () => {
+      mockMessage[1]("Hello from iPad")
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
@@ -1289,6 +1729,67 @@ describe("SendMessage", () => {
       // We verify the container accepts paste events
       expect(container).toBeInTheDocument()
     })
+
+    it("turns long pasted text into a Markdown attachment", async () => {
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      const pastedText = `# Long Notes\n\n${"Detailed note. ".repeat(700)}`
+      const pasteEvent = new Event("paste", {
+        bubbles: true,
+        cancelable: true,
+      })
+      Object.defineProperty(pasteEvent, "clipboardData", {
+        value: {
+          items: [],
+          getData: (type: string) => (type === "text/plain" ? pastedText : ""),
+        },
+      })
+
+      fireEvent(textarea, pasteEvent)
+
+      expect(mockTrack).toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "markdown_paste",
+      })
+      expect(toast.success).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /^Attached pasted-\d{4}-\d{2}-\d{2}-\d{6}\.md as Markdown$/
+        )
+      )
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const uploadedFile = mockUploadFile.mock.calls[0]![0] as File
+      expect(uploadedFile.name).toMatch(/^pasted-\d{4}-\d{2}-\d{2}-\d{6}\.md$/)
+      expect(uploadedFile.type).toBe("text/markdown")
+
+      const promptCall = mockPrompt.mock.calls[0]![0] as {
+        input: Array<{
+          type: string
+          content: string
+          originalFilename?: string
+        }>
+      }
+      expect(promptCall.input).toEqual([
+        {
+          type: "text",
+          content: "Please see the attached files in this message",
+        },
+        {
+          type: "text/markdown",
+          content: expect.stringMatching(/^https:\/\/example\.com\/pasted-/),
+          originalFilename: expect.stringMatching(
+            /^pasted-\d{4}-\d{2}-\d{2}-\d{6}\.md$/
+          ),
+        },
+      ])
+    })
   })
 
   // --------------------------------------------------------------------------
@@ -1304,17 +1805,8 @@ describe("SendMessage", () => {
       expect(imageInput).toBeInTheDocument()
 
       const file = createTestFile("photo.jpg", "image/jpeg")
-      const fileList = {
-        0: file,
-        length: 1,
-        item: (i: number) => (i === 0 ? file : null),
-        [Symbol.iterator]: function* () {
-          yield file
-        },
-      }
-
       Object.defineProperty(imageInput, "files", {
-        value: fileList,
+        value: createMockFileList([file]),
         writable: true,
       })
 
@@ -1326,26 +1818,17 @@ describe("SendMessage", () => {
       })
     })
 
-    it("handles PDF upload via file input", () => {
+    it("handles document upload via file input", () => {
       const { container } = renderSendMessage()
 
       const pdfInput = container.querySelector(
-        'input[aria-label="Upload PDF"]'
+        'input[aria-label="Upload document"]'
       ) as HTMLInputElement
       expect(pdfInput).toBeInTheDocument()
 
       const file = createTestFile("doc.pdf", "application/pdf")
-      const fileList = {
-        0: file,
-        length: 1,
-        item: (i: number) => (i === 0 ? file : null),
-        [Symbol.iterator]: function* () {
-          yield file
-        },
-      }
-
       Object.defineProperty(pdfInput, "files", {
-        value: fileList,
+        value: createMockFileList([file]),
         writable: true,
       })
 
@@ -1353,7 +1836,7 @@ describe("SendMessage", () => {
 
       expect(mockTrack).toHaveBeenCalledWith("compose", {
         action: "attach",
-        context: "pdf",
+        context: "document",
       })
     })
 
@@ -1366,17 +1849,8 @@ describe("SendMessage", () => {
       expect(audioInput).toBeInTheDocument()
 
       const file = createTestFile("song.mp3", "audio/mpeg")
-      const fileList = {
-        0: file,
-        length: 1,
-        item: (i: number) => (i === 0 ? file : null),
-        [Symbol.iterator]: function* () {
-          yield file
-        },
-      }
-
       Object.defineProperty(audioInput, "files", {
-        value: fileList,
+        value: createMockFileList([file]),
         writable: true,
       })
 
@@ -1401,17 +1875,8 @@ describe("SendMessage", () => {
         "image/jpeg",
         26 * 1024 * 1024
       )
-      const fileList = {
-        0: largeFile,
-        length: 1,
-        item: (i: number) => (i === 0 ? largeFile : null),
-        [Symbol.iterator]: function* () {
-          yield largeFile
-        },
-      }
-
       Object.defineProperty(imageInput, "files", {
-        value: fileList,
+        value: createMockFileList([largeFile]),
         writable: true,
       })
 
@@ -1445,6 +1910,173 @@ describe("SendMessage", () => {
       // No files means no upload calls
       expect(mockUploadImage).not.toHaveBeenCalled()
       expect(mockUploadFile).not.toHaveBeenCalled()
+    })
+
+    it("continues with successful uploads and warns for failed files", async () => {
+      const { container } = renderSendMessage()
+      const pdfInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      const goodFile = createTestFile("good.pdf", "application/pdf")
+      const badFile = createTestFile("bad.pdf", "application/pdf")
+
+      mockUploadFile.mockImplementation(async (file: File) => {
+        if (file.name === "bad.pdf") {
+          return new Error("Failed to fetch")
+        }
+
+        return {
+          downloadURL: `https://example.com/${file.name}`,
+          filename: file.name,
+          contentType: file.type,
+        }
+      })
+
+      Object.defineProperty(pdfInput, "files", {
+        value: createMockFileList([goodFile, badFile]),
+        writable: true,
+      })
+      fireEvent.input(pdfInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      expect(toast.warning).toHaveBeenCalledWith(
+        "1 file failed to upload: bad.pdf (network connection lost)"
+      )
+
+      const promptCall = mockPrompt.mock.calls[0]![0] as {
+        input: Array<{
+          type: string
+          content: string
+          originalFilename?: string
+        }>
+      }
+      expect(promptCall.input).toEqual([
+        {
+          type: "text",
+          content: "Please see the attached files in this message",
+        },
+        {
+          type: "application/pdf",
+          content: "https://example.com/good.pdf",
+          originalFilename: "good.pdf",
+        },
+      ])
+      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+    })
+
+    it("sends Markdown documents with the markdown content type", async () => {
+      const { container } = renderSendMessage()
+      const documentInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      const markdownFile = createTestFile("notes.md", "", 128)
+
+      Object.defineProperty(documentInput, "files", {
+        value: createMockFileList([markdownFile]),
+        writable: true,
+      })
+      fireEvent.input(documentInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const promptCall = mockPrompt.mock.calls[0]![0] as {
+        input: Array<{
+          type: string
+          content: string
+          originalFilename?: string
+        }>
+      }
+      expect(promptCall.input).toEqual([
+        {
+          type: "text",
+          content: "Please see the attached files in this message",
+        },
+        {
+          type: "text/markdown",
+          content: "https://example.com/notes.md",
+          originalFilename: "notes.md",
+        },
+      ])
+    })
+
+    it("shows the active file name while uploads are in flight", async () => {
+      const { container } = renderSendMessage()
+      const pdfInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      const pendingFile = createTestFile("progress.pdf", "application/pdf")
+      const deferred = createDeferred<
+        | {
+            downloadURL: string
+            filename: string
+            contentType: string
+          }
+        | Error
+      >()
+
+      mockUploadFile.mockImplementation(() => deferred.promise)
+
+      Object.defineProperty(pdfInput, "files", {
+        value: createMockFileList([pendingFile]),
+        writable: true,
+      })
+      fireEvent.input(pdfInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(screen.getByRole("status")).toHaveTextContent("progress.pdf")
+      })
+
+      deferred.resolve({
+        downloadURL: "https://example.com/progress.pdf",
+        filename: "progress.pdf",
+        contentType: "application/pdf",
+      })
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+    })
+
+    it("rolls back when every upload fails", async () => {
+      const { container } = renderSendMessage()
+      const pdfInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      const failedFile = createTestFile("report.pdf", "application/pdf")
+
+      mockUploadFile.mockResolvedValue(new Error("HTTP 413"))
+
+      Object.defineProperty(pdfInput, "files", {
+        value: createMockFileList([failedFile]),
+        writable: true,
+      })
+      fireEvent.input(pdfInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          "1 file failed to upload: report.pdf (file is too large to upload)"
+        )
+      })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
     })
   })
 
@@ -1557,6 +2189,7 @@ describe("SendMessage", () => {
       expect(promptArgs).toHaveProperty("onToolCallProgress")
       expect(promptArgs).toHaveProperty("onToolCallCompleted")
       expect(promptArgs).toHaveProperty("onToolResult")
+      expect(promptArgs).toHaveProperty("onArtifactPresented")
       expect(promptArgs).toHaveProperty("onReasoningContent")
       expect(promptArgs).toHaveProperty("onReasoningComplete")
       expect(promptArgs).toHaveProperty("onSeedMemories")
@@ -1623,7 +2256,7 @@ describe("SendMessage", () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- vi.fn mock calls need any for dynamic callback invocation
         any
       >
-      const toolCalls = [{ id: "tc-1", name: "search", args: {} }]
+      const toolCalls = [{ id: "tc-1", name: "search", args: "{}" }]
       promptArgs.onToolCalls(toolCalls)
 
       expect(mockAddToolCalls).toHaveBeenCalledWith(toolCalls)
@@ -1680,6 +2313,49 @@ describe("SendMessage", () => {
 
       expect(mockAddToolCallProgress).toHaveBeenCalledWith(progressData)
       expect(mockSetImagePartial).not.toHaveBeenCalled()
+    })
+
+    it("onArtifactPresented finalizes generated images with the presigned preview URL", async () => {
+      mockMessage[1]("hello")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const promptArgs = mockPrompt.mock.calls[0]![0] as unknown as Record<
+        string,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- vi.fn mock calls need any for dynamic callback invocation
+        any
+      >
+      promptArgs.onArtifactPresented({
+        toolCallID: "tc-img-1",
+        uri: "ditto://artifact/main/artifact-1",
+        markdownLink: "[Purple Cat](ditto://artifact/main/artifact-1)",
+        previewURL: "https://signed.example.com/generated-cat.png?signature=1",
+        fileURL: "https://storage.example.com/generated-cat.png",
+        presented: true,
+        artifact: {
+          id: "artifact-1",
+          agentId: "main",
+          title: "Purple Cat",
+          artifactType: "image_generation",
+          contentType: "image/png",
+        },
+      })
+
+      expect(mockSetImageCompleted).toHaveBeenCalledWith(
+        "tc-img-1",
+        "https://signed.example.com/generated-cat.png?signature=1",
+        "Purple Cat",
+        expect.objectContaining({
+          artifactId: "artifact-1",
+          fileURL: "https://storage.example.com/generated-cat.png",
+        })
+      )
     })
 
     it("onReasoningContent delegates to addReasoningContent", async () => {

@@ -4,13 +4,26 @@
  * Uses a singleton cache for performance - platform info doesn't change during a session
  */
 
+import { Capacitor } from "@capacitor/core"
+
+/**
+ * Returns true when running as a native iOS or Android app (from App Store / Play Store).
+ * Returns false for web and PWA.
+ */
+export function isNativePlatform(): boolean {
+  return Capacitor.isNativePlatform()
+}
+
 interface PlatformInfo {
   isMobile: boolean
+  isTablet: boolean
   isIOS: boolean
   isAndroid: boolean
   isMac: boolean
   isPWA: boolean
   safeAreaBottom: number
+  /** Modifier key label for display: "⌘" on Mac/iOS, "Ctrl+" elsewhere */
+  modKey: string
 }
 
 let cachedPlatformInfo: PlatformInfo | null = null
@@ -52,12 +65,18 @@ function calculatePlatformInfo(): PlatformInfo {
   const isMobile = hasTouchScreen && isMobileUserAgent
 
   // iOS detection - optimized
-  const isIOS =
-    /iPad|iPhone|iPod/.test(userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  const isIPadOSDesktopUA =
+    navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1
+  const isIOS = /iPad|iPhone|iPod/.test(userAgent) || isIPadOSDesktopUA
 
   // Android detection
   const isAndroid = /android/i.test(userAgent)
+
+  const isTablet =
+    hasTouchScreen &&
+    (/ipad|tablet|playbook|silk/i.test(userAgent) ||
+      isIPadOSDesktopUA ||
+      (isAndroid && !/mobile/i.test(userAgent)))
 
   // macOS detection (includes iOS for Cmd key support)
   const isMac = navigator.platform.startsWith("Mac") || isIOS
@@ -71,11 +90,13 @@ function calculatePlatformInfo(): PlatformInfo {
 
   return {
     isMobile,
+    isTablet,
     isIOS,
     isAndroid,
     isMac,
     isPWA,
     safeAreaBottom,
+    modKey: isMac ? "⌘" : "Ctrl+",
   }
 }
 
@@ -98,16 +119,21 @@ export function getPlatformString(): "pwa" | "web" {
  */
 export function applyPlatformClasses(): void {
   const { isIOS, isAndroid, isPWA, isMobile } = getPlatformInfo()
+  const isNative = isNativePlatform()
   const body = document.body
 
   // Remove any existing platform classes first
   body.classList.remove(
     "platform-ios",
     "platform-android",
+    "platform-native",
     "platform-pwa",
     "platform-mobile"
   )
 
+  if (isNative) {
+    body.classList.add("platform-native")
+  }
   if (isIOS) {
     body.classList.add("platform-ios")
   }

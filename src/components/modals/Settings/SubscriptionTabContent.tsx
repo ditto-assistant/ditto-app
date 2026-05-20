@@ -1,9 +1,12 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { FirebaseError } from "firebase/app"
 import {
+  type AuthProvider,
   GithubAuthProvider,
   GoogleAuthProvider,
   linkWithPopup,
+  OAuthProvider,
+  TwitterAuthProvider,
   unlink,
 } from "firebase/auth"
 import {
@@ -28,6 +31,7 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import { User } from "@/api/getUser"
+import { DittoHandleForm } from "@/components/DittoHandleForm"
 import { EnterKeyBehaviorSelector } from "@/components/EnterKeyBehaviorSelector"
 import { updateUserName } from "@/api/updateUserName"
 import { ModeToggle } from "@/components/mode-toggle"
@@ -42,6 +46,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { routes } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
+import { getErrorMessage } from "@/types/errors"
 import { useFontSize } from "@/hooks/useFontSize"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSubscriptionTiers } from "@/hooks/useSubscriptionTiers"
@@ -50,9 +55,11 @@ import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
-import { SiGithub, SiGoogle } from "@/lib/brand-icons"
+import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { APP_VERSION } from "@/lib/deviceId"
 import { formatLargeNumber } from "@/lib/formatNumber"
+import { isNativePlatform } from "@/lib/platform"
+import { DITTO_SUBSCRIBE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
 
 // Name edit form component that uses form actions
@@ -86,7 +93,7 @@ const NameEditForm: Component<{
     try {
       const result = await updateUserName({ firstName, lastName })
       if (result.err) {
-        toast.error(`Failed to update name: ${result.err}`)
+        toast.error(`Failed to update name: ${getErrorMessage(result.err)}`)
         return
       }
       queryClient.setQueryData(["user", user.uid], result.ok)
@@ -173,7 +180,7 @@ const LinkedAccountsCard: Component = () => {
 
   const handleLink = async (
     providerId: string,
-    providerFactory: () => GoogleAuthProvider | GithubAuthProvider
+    providerFactory: () => AuthProvider
   ) => {
     const currentUser = user()
     if (!currentUser) return
@@ -184,12 +191,48 @@ const LinkedAccountsCard: Component = () => {
       setProviderVersion((v) => v + 1)
       toast.success("Account linked successfully!")
     } catch (error) {
-      if (
-        error instanceof FirebaseError &&
-        error.code === "auth/provider-already-linked"
-      ) {
-        toast.info("This provider is already linked to your account.")
-        return
+      if (error instanceof FirebaseError) {
+        // User dismissed the provider popup — not a real error, stay quiet.
+        if (
+          error.code === "auth/popup-closed-by-user" ||
+          error.code === "auth/cancelled-popup-request"
+        ) {
+          return
+        }
+
+        if (error.code === "auth/provider-already-linked") {
+          toast.info("This provider is already linked to your account.")
+          return
+        }
+
+        // The provider credential (e.g. Apple ID, Google account) is already
+        // linked to a *different* Ditto user — commonly happens when Apple
+        // Private Relay created a phantom account on a prior sign-in.
+        if (error.code === "auth/credential-already-in-use") {
+          const providerName =
+            AUTH_PROVIDERS.find((p) => p.id === providerId)?.name ??
+            "this account"
+          const conflictEmail = error.customData?.email as string | undefined
+          const message = conflictEmail
+            ? `${providerName} (${conflictEmail}) is already linked to another Ditto account. Sign out and sign in with it instead.`
+            : `This ${providerName} account is already linked to another Ditto account. Sign out and sign in with it instead.`
+          // The Apple + Private Relay case has a dedicated troubleshooting
+          // guide; link to it so users know how to merge accounts.
+          const action =
+            providerId === "apple.com"
+              ? {
+                  label: "Learn more",
+                  onClick: () =>
+                    window.open(
+                      "https://heyditto.ai/docs/apple-private-relay",
+                      "_blank",
+                      "noopener"
+                    ),
+                }
+              : undefined
+          toast.error(message, { duration: 20000, action })
+          return
+        }
       }
       console.error("Error linking provider:", error)
       toast.error("Failed to link account. Please try again.")
@@ -266,6 +309,7 @@ const LinkedAccountsCard: Component = () => {
                       size="sm"
                       disabled={linkingProvider() !== null}
                       onClick={() => handleLink(provider.id, provider.provider)}
+                      aria-label={`Link ${provider.name} account`}
                     >
                       <Link class="h-3 w-3 mr-1" />
                       {linkingProvider() === provider.id
@@ -282,8 +326,9 @@ const LinkedAccountsCard: Component = () => {
                     title={
                       totalLinkedProviders() <= 1
                         ? "Cannot unlink your only sign-in method"
-                        : `Unlink ${provider.name}`
+                        : `Unlink ${provider.name} account`
                     }
+                    aria-label={`Unlink ${provider.name} account`}
                   >
                     <Unlink class="h-3 w-3 mr-1" />
                     Unlink
@@ -303,10 +348,27 @@ const FONT_SIZE_OPTIONS = ["small", "medium", "large"] as const
 // Supported auth providers for account linking
 const AUTH_PROVIDERS = [
   {
+    id: "apple.com",
+    name: "Apple",
+    icon: SiApple,
+    provider: () => {
+      const p = new OAuthProvider("apple.com")
+      p.addScope("email")
+      p.addScope("name")
+      return p
+    },
+  },
+  {
     id: "google.com",
     name: "Google",
     icon: SiGoogle,
     provider: () => new GoogleAuthProvider(),
+  },
+  {
+    id: "twitter.com",
+    name: "X",
+    icon: SiTwitter,
+    provider: () => new TwitterAuthProvider(),
   },
   {
     id: "github.com",
@@ -474,6 +536,27 @@ const SubscriptionTabContent: Component = () => {
                       Log Out
                     </Button>
                   </div>
+                  <Show when={userData()}>
+                    <div class="border-t border-border pt-4">
+                      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p class="text-sm font-medium">Ditto handle</p>
+                          <p class="text-xs text-muted-foreground">
+                            {userData()?.handle
+                              ? `@${userData()!.handle}`
+                              : "Claim a public handle for shared files."}
+                          </p>
+                        </div>
+                      </div>
+                      <DittoHandleForm
+                        initialHandle={userData()?.handle ?? ""}
+                        submitLabel={
+                          userData()?.handle ? "Change handle" : "Claim handle"
+                        }
+                        class="max-w-sm"
+                      />
+                    </div>
+                  </Show>
                 </CardContent>
               </Card>
 
@@ -567,30 +650,32 @@ const SubscriptionTabContent: Component = () => {
 
                   {/* Pricing Grid if NOT subscribed (or canceled) */}
                   <Show when={!isSubscribed()}>
-                    <div class="mt-6 border-t pt-6">
-                      <SubscriptionToggle
-                        isYearly={isYearly()}
-                        onChange={handleIntervalChange}
-                        class="mb-6"
-                      />
-                      <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-                        <For each={subscriptionQuery.data?.tiers}>
-                          {(tier) => (
-                            <SubscriptionCard
-                              tier={tier}
-                              isYearly={isYearly()}
-                              isSelected={tier.prices.some(
-                                (p) => p.lookupKey === selectedPlan()
-                              )}
-                              authToken={token.data || ""}
-                              userID={uid}
-                              email={email}
-                              checkoutURL={routes.checkoutSession}
-                            />
-                          )}
-                        </For>
+                    <Show when={!isNativePlatform()}>
+                      <div class="mt-6 border-t pt-6">
+                        <SubscriptionToggle
+                          isYearly={isYearly()}
+                          onChange={handleIntervalChange}
+                          class="mb-6"
+                        />
+                        <div class="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+                          <For each={subscriptionQuery.data?.tiers}>
+                            {(tier) => (
+                              <SubscriptionCard
+                                tier={tier}
+                                isYearly={isYearly()}
+                                isSelected={tier.prices.some(
+                                  (p) => p.lookupKey === selectedPlan()
+                                )}
+                                authToken={token.data || ""}
+                                userID={uid}
+                                email={email}
+                                checkoutURL={routes.checkoutSession}
+                              />
+                            )}
+                          </For>
+                        </div>
                       </div>
-                    </div>
+                    </Show>
                   </Show>
                 </CardContent>
               </Card>
@@ -609,24 +694,44 @@ const SubscriptionTabContent: Component = () => {
                         {formatLargeNumber(userData()?.balance ?? 0)} tokens
                       </span>
                     </div>
-                    <Button
-                      variant="default"
-                      size="sm"
-                      onClick={() => {
-                        closeSettingsModal()
-                        track("subscription", {
-                          action: "view",
-                          context: "checkout",
-                          entry: "settings",
-                        })
-                        openTokenModal()
-                      }}
-                    >
-                      Buy Tokens
-                    </Button>
+                    <Show when={!isNativePlatform()}>
+                      <Button
+                        variant="default"
+                        size="sm"
+                        onClick={() => {
+                          closeSettingsModal()
+                          track("subscription", {
+                            action: "view",
+                            context: "checkout",
+                            entry: "settings",
+                          })
+                          openTokenModal()
+                        }}
+                      >
+                        Buy Tokens
+                      </Button>
+                    </Show>
                   </div>
                 </CardContent>
               </Card>
+
+              <Show when={isNativePlatform()}>
+                <div class="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40 px-4 py-3 text-center">
+                  <p class="text-sm font-medium text-blue-800 dark:text-blue-300">
+                    Visit{" "}
+                    <a
+                      href={DITTO_SUBSCRIBE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="font-semibold underline"
+                    >
+                      heyditto.ai
+                    </a>{" "}
+                    in your browser to purchase tokens and manage your
+                    subscription.
+                  </p>
+                </div>
+              </Show>
 
               <div class="border-t my-2"></div>
 

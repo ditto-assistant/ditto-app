@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   getMemoryById,
-  getTopMemorySubjects,
   MemorySchema,
   searchMemoriesWithDetails,
 } from "./memories"
@@ -93,16 +92,6 @@ function makeExternalMemory(overrides: Record<string, unknown> = {}) {
     description: "A saved memory",
     timestamp: "2026-01-15T10:00:00Z",
     similarity: 0.9,
-    ...overrides,
-  }
-}
-
-function makeGraphSubject(overrides: Record<string, unknown> = {}) {
-  return {
-    id: "subj-001",
-    title: "TypeScript",
-    pairCount: 10,
-    description: "Programming language",
     ...overrides,
   }
 }
@@ -250,6 +239,34 @@ describe("MemorySchema", () => {
     const result = MemorySchema.parse(memory)
     expect(result.input).toHaveLength(1)
     expect(result.output).toHaveLength(1)
+  })
+
+  it("parses backend tool call output without content fields", () => {
+    const memory = makeMemory({
+      output: [
+        {
+          type: "tool_call",
+          toolCall: {
+            id: "call-1",
+            name: "search_memories",
+            args: `{"query":"ditto"}`,
+          },
+        },
+        {
+          type: "tool_result",
+          toolCallResponse: {
+            id: "call-1",
+            output: `{"items":[]}`,
+          },
+        },
+      ],
+    })
+
+    const result = MemorySchema.parse(memory)
+    expect(result.output?.[0].content).toBe("")
+    expect(result.output?.[0].toolCall?.args).toBe(`{"query":"ditto"}`)
+    expect(result.output?.[1].content).toBe("")
+    expect(result.output?.[1].toolCallResponse?.output).toBe(`{"items":[]}`)
   })
 
   it("rejects missing required field: id", () => {
@@ -542,124 +559,6 @@ describe("API functions", () => {
       const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
       const url = urlBuilder("u1")
       expect(url).toContain("queries=single")
-    })
-  })
-
-  // --------------------------------------------------------------------------
-  // getTopMemorySubjects
-  // --------------------------------------------------------------------------
-
-  describe("getTopMemorySubjects", () => {
-    it("calls fetchDittoAPIOrThrow with correct URL (no params)", async () => {
-      mockFetchDittoAPIOrThrow.mockResolvedValue({
-        memories: [],
-        details: {},
-        subjects: [],
-        externalMemories: [],
-      })
-
-      await getTopMemorySubjects()
-
-      expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledOnce()
-      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
-      // Default limit is 7, so no limit param is appended
-      expect(urlBuilder("u1")).toBe("/api/v4/users/u1/memories/top-subjects")
-    })
-
-    it("does not include limit param when limit is 7 (default)", async () => {
-      mockFetchDittoAPIOrThrow.mockResolvedValue({
-        memories: [],
-        details: {},
-        subjects: [],
-        externalMemories: [],
-      })
-
-      await getTopMemorySubjects({ limit: 7 })
-
-      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
-      expect(urlBuilder("u1")).toBe("/api/v4/users/u1/memories/top-subjects")
-    })
-
-    it("includes limit param when limit differs from default", async () => {
-      mockFetchDittoAPIOrThrow.mockResolvedValue({
-        memories: [],
-        details: {},
-        subjects: [],
-        externalMemories: [],
-      })
-
-      await getTopMemorySubjects({ limit: 15 })
-
-      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
-      expect(urlBuilder("u1")).toBe(
-        "/api/v4/users/u1/memories/top-subjects?limit=15"
-      )
-    })
-
-    it("includes stripImages param when option is set", async () => {
-      mockFetchDittoAPIOrThrow.mockResolvedValue({
-        memories: [],
-        details: {},
-        subjects: [],
-        externalMemories: [],
-      })
-
-      await getTopMemorySubjects({ stripImages: true })
-
-      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
-      expect(urlBuilder("u1")).toBe(
-        "/api/v4/users/u1/memories/top-subjects?stripImages=true"
-      )
-    })
-
-    it("includes both limit and stripImages params", async () => {
-      mockFetchDittoAPIOrThrow.mockResolvedValue({
-        memories: [],
-        details: {},
-        subjects: [],
-        externalMemories: [],
-      })
-
-      await getTopMemorySubjects({ limit: 20, stripImages: true })
-
-      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
-      const url = urlBuilder("u1")
-      expect(url).toContain("limit=20")
-      expect(url).toContain("stripImages=true")
-    })
-
-    it("does not include limit when limit is 0 (falsy)", async () => {
-      mockFetchDittoAPIOrThrow.mockResolvedValue({
-        memories: [],
-        details: {},
-        subjects: [],
-        externalMemories: [],
-      })
-
-      await getTopMemorySubjects({ limit: 0 })
-
-      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
-      // limit 0 is falsy, so the condition `options.limit && options.limit !== 7` is false
-      expect(urlBuilder("u1")).toBe("/api/v4/users/u1/memories/top-subjects")
-    })
-
-    it("returns the result from fetchDittoAPIOrThrow", async () => {
-      const response = {
-        memories: [makeMemory()],
-        details: { "pair-001": makeSearchPair() },
-        subjects: [makeGraphSubject()],
-        externalMemories: [],
-      }
-      mockFetchDittoAPIOrThrow.mockResolvedValue(response)
-
-      const result = await getTopMemorySubjects()
-      expect(result).toEqual(response)
-    })
-
-    it("propagates errors from fetchDittoAPIOrThrow", async () => {
-      mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("Server error"))
-
-      await expect(getTopMemorySubjects()).rejects.toThrow("Server error")
     })
   })
 })

@@ -47,6 +47,12 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ditto needs microphone access for voice messages and live mode.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Ditto needs camera access to capture photos.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -54,6 +60,10 @@
 			<array>
 				<!-- REVERSED_CLIENT_ID from GoogleService-Info.plist — required for Google Sign-In redirect -->
 				<string>com.googleusercontent.apps.22790208601-2qhdek0f32k3qvac0casecrcme11tlk9</string>
+				<!-- Encoded App ID — required for Firebase OAuth redirect (GitHub, etc.) -->
+				<string>app-1-22790208601-ios-589f2e4e8b02c9b71a0548</string>
+				<!-- App Bundle ID — sometimes required for OAuth redirects -->
+				<string>ai.heyditto.assistant</string>
 			</array>
 		</dict>
 	</array>

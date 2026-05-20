@@ -41,29 +41,25 @@ export function useRegionStatus() {
     return {
       queryKey: ["regionStatus", userId],
       queryFn: async (): Promise<RegionStatus> => {
-        try {
-          const result = await fetchDittoAPI(
-            "/api/v4/region/status",
-            RegionStatusSchema
-          )
-          if (result.err) {
-            return { countryCode: "", regionNotice: null, blocked: false }
-          }
-          return (
-            result.ok ?? { countryCode: "", regionNotice: null, blocked: false }
-          )
-        } catch (e) {
-          if (e instanceof ProblemDetailError) {
-            if (e.problem.type === REGION_BLOCKED_TYPE) {
-              return {
-                countryCode: (e.problem.country as string) ?? "",
-                regionNotice: null,
-                blocked: true,
-              }
+        const result = await fetchDittoAPI(
+          "/api/v4/region/status",
+          RegionStatusSchema
+        )
+        if (result.err instanceof ProblemDetailError) {
+          if (result.err.problem.type === REGION_BLOCKED_TYPE) {
+            return {
+              countryCode: (result.err.problem.country as string) ?? "",
+              regionNotice: null,
+              blocked: true,
             }
           }
+        }
+        if (result.err) {
           return { countryCode: "", regionNotice: null, blocked: false }
         }
+        return (
+          result.ok ?? { countryCode: "", regionNotice: null, blocked: false }
+        )
       },
       enabled: !!userId,
       staleTime: Infinity,

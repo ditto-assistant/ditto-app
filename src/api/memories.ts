@@ -2,10 +2,50 @@ import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { formatTimestamp } from "@/lib/time"
 // Import shared types
-import type { Memory } from "@/types/memory"
+import type { ContentV2, Memory } from "@/types/memory"
+import type { StoredContentType } from "@/types/content"
 
 // Re-export types for backwards compatibility
 export type { Memory } from "@/types/memory"
+
+// ============================================================================
+// Zod schemas for ContentV2 (replaces z.any() — see issue #901)
+// ============================================================================
+
+const ToolCallDataSchema = z
+  .object({
+    id: z.coerce.string().optional().default(""),
+    name: z.string().optional().default(""),
+    args: z.string().optional().default(""),
+    rawArguments: z.string().optional(),
+  })
+  .passthrough()
+
+const ToolCallResponseSchema = z
+  .object({
+    id: z.coerce.string().optional().default(""),
+    output: z.string().optional().default(""),
+  })
+  .passthrough()
+
+const OptionalContentStringSchema = z.string().optional().default("")
+
+/** Validates ContentV2 objects from the backend. Uses z.string() for `type`
+ *  to stay forward-compatible with new content types (audio MIME types, etc).
+ *  Cast to ZodType<ContentV2> so downstream schemas infer the correct type. */
+export const ContentV2Schema: z.ZodType<ContentV2> = z
+  .object({
+    type: z.string() as z.ZodType<StoredContentType>,
+    content: OptionalContentStringSchema,
+    toolCall: ToolCallDataSchema.optional(),
+    toolCallResponse: ToolCallResponseSchema.optional(),
+    annotations: z.unknown().optional(),
+    id: z.coerce.string().optional(),
+    originalFilename: z.string().optional(),
+    alt: z.string().optional(),
+    isStreaming: z.boolean().optional(),
+  })
+  .passthrough()
 
 // ============================================================================
 // V3 Memories API
@@ -18,9 +58,10 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   vector_distance: z.number().optional().default(0),
   depth: z.number().optional().default(0),
   similarity: z.number().optional(),
+  source: z.string().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
-  input: z.array(z.any()).optional(),
-  output: z.array(z.any()).optional(),
+  input: z.array(ContentV2Schema).optional(),
+  output: z.array(ContentV2Schema).optional(),
   seedMemories: z
     .array(
       z.object({
@@ -32,6 +73,10 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         recencyScore: z.number().optional(),
         frequencyScore: z.number().optional(),
         compositeScore: z.number().optional(),
+        recencyExp: z.number().optional(),
+        subjectSemMatch: z.number().optional(),
+        sessionContinuity: z.number().optional(),
+        neighborDensity: z.number().optional(),
       })
     )
     .optional(),
@@ -41,8 +86,19 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       w2Recency: z.number(),
       w3Frequency: z.number(),
       predictedIntent: z.string(),
+      v2Cosine: z.number().optional(),
+      v2RecencyLinear: z.number().optional(),
+      v2RecencyExp: z.number().optional(),
+      v2SubjectFrequency: z.number().optional(),
+      v2SubjectSemMatch: z.number().optional(),
+      v2SessionContinuity: z.number().optional(),
+      v2NeighborDensity: z.number().optional(),
+      v2Scale: z.number().optional(),
+      variant: z.string().optional(),
     })
     .optional(),
+  feedbackType: z.enum(["like", "dislike"]).optional(),
+  feedbackComment: z.string().optional(),
   hasImages: z.boolean().optional(),
   imageUrls: z.array(z.string()).optional(),
 })
@@ -120,6 +176,54 @@ const ExternalMemorySchema = z.object({
 
 export type ExternalMemory = z.infer<typeof ExternalMemorySchema>
 
+// Schema for paginated external memories list
+const ExternalMemoryListResultSchema = z.object({
+  id: z.string(),
+  content: z.string(),
+  source: z.string(),
+  sourceContext: z.string().optional(),
+  description: z.string().optional(),
+  timestamp: z.string(),
+  subjectsGenerated: z.boolean().default(false),
+  kgLinked: z.boolean().default(false),
+})
+
+export type ExternalMemoryListResult = z.infer<
+  typeof ExternalMemoryListResultSchema
+>
+
+// Matches backend `pagination.Paginated[ExternalMemoryListResult]`:
+// items, page, nextPage (always page+1), prevPage (omitted when 0), pageSize.
+const PaginatedExternalMemoriesSchema = z.object({
+  items: z.array(ExternalMemoryListResultSchema),
+  page: z.number(),
+  nextPage: z.number(),
+  prevPage: z.number().optional(),
+  pageSize: z.number(),
+})
+
+export async function getExternalMemories(
+  options: { page?: number; pageSize?: number } = {}
+) {
+  const params = new URLSearchParams()
+  if (options.page && options.page !== 1)
+    params.set("page", String(options.page))
+  if (options.pageSize && options.pageSize !== 50)
+    params.set("pageSize", String(options.pageSize))
+  const queryString = params.toString()
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/memories/external${queryString ? `?${queryString}` : ""}`
+  return await fetchDittoAPIOrThrow(url, PaginatedExternalMemoriesSchema)
+}
+
+export async function deleteExternalMemory(id: string) {
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/memories/external/${id}`
+  return await fetchDittoAPIOrThrow(url, z.object({ success: z.boolean() }), {
+    method: "DELETE",
+  })
+}
+
 // Full response schema with memories and details
 const SearchWithDetailsResponseSchema = z.object({
   memories: z.array(MemorySchema),
@@ -166,39 +270,3 @@ export async function searchMemoriesWithDetails(
 // ============================================================================
 // Top Memory Subjects (full response)
 // ============================================================================
-
-// Schema for graph subject (lightweight)
-const GraphSubjectSchema = z.object({
-  id: z.string(),
-  title: z.string(),
-  pairCount: z.number(),
-  description: z.string().nullable().optional(),
-})
-
-// Full response schema for top memory subjects
-const TopMemorySubjectsResponseSchema = z.object({
-  memories: z.array(MemorySchema),
-  details: z.record(z.string(), SearchWithDetailsPairSchema),
-  subjects: z.array(GraphSubjectSchema),
-  externalMemories: z.array(ExternalMemorySchema).optional().default([]),
-})
-
-export type TopMemorySubjectsResponse = z.infer<
-  typeof TopMemorySubjectsResponseSchema
->
-
-export async function getTopMemorySubjects(
-  options: { limit?: number; stripImages?: boolean } = {}
-) {
-  const params = new URLSearchParams()
-  if (options.limit && options.limit !== 7) {
-    params.set("limit", String(options.limit))
-  }
-  if (options.stripImages) {
-    params.set("stripImages", "true")
-  }
-  const queryString = params.toString()
-  const url = (userID: string) =>
-    `/api/v4/users/${userID}/memories/top-subjects${queryString ? `?${queryString}` : ""}`
-  return await fetchDittoAPIOrThrow(url, TopMemorySubjectsResponseSchema)
-}

@@ -15,7 +15,7 @@ const sections: Section[] = [
         type: "new",
         title: "Library: Your Personal Conversation Archive",
         description:
-          "Access all your saved conversations from the new Library button in the top bar. Browse through collections, search across all your bookmarks, and sort by date. Click any bookmark to view the full conversation thread — your best exchanges with Ditto, always at your fingertips.",
+          "Access all your saved conversations from the new Library button in the top bar. Browse through collections, search across all your bookmarks, and sort by date. Click any bookmark to view the full conversation agent — your best exchanges with Ditto, always at your fingertips.",
       },
       {
         type: "new",

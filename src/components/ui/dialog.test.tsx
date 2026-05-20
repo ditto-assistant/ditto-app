@@ -1,0 +1,109 @@
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
+
+import { Dialog, DialogContent } from "./dialog"
+
+function setVisibleRect(element: HTMLElement) {
+  Object.defineProperty(element, "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({
+      width: 100,
+      height: 40,
+      top: 0,
+      left: 0,
+      right: 100,
+      bottom: 40,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }),
+  })
+}
+
+function TestDialog() {
+  const [open, setOpen] = createSignal(false)
+  let triggerRef: HTMLButtonElement | undefined
+
+  return (
+    <>
+      <button
+        ref={(element) => {
+          triggerRef = element
+        }}
+        onClick={() => setOpen(true)}
+      >
+        Open dialog
+      </button>
+
+      <Dialog open={open()} onOpenChange={setOpen}>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            restoreFocusAfterModalClose(triggerRef)
+          }}
+        >
+          <button onClick={() => setOpen(false)}>Close dialog</button>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+describe("DialogContent", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    document.body.innerHTML = ""
+    window.scrollTo = vi.fn()
+  })
+
+  afterEach(() => {
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ""
+  })
+
+  it("releases the app-root lock for controlled dialogs that stay mounted", async () => {
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+
+    render(() => <TestDialog />, { container: appRoot })
+
+    const trigger = screen.getByRole("button", { name: "Open dialog" })
+    setVisibleRect(trigger)
+
+    fireEvent.click(trigger)
+    await Promise.resolve()
+    vi.runAllTimers()
+
+    const closeButton = screen.getByRole("button", {
+      name: "Close dialog",
+    })
+    const dialogContent = closeButton.closest(
+      "[data-slot='dialog-content']"
+    ) as HTMLElement | null
+
+    expect(dialogContent).not.toBeNull()
+    setVisibleRect(dialogContent!)
+
+    expect(document.body).toHaveAttribute("data-modal-root-lock-count", "1")
+    expect(appRoot).toHaveAttribute("aria-hidden", "true")
+    expect((appRoot as HTMLElement & { inert?: boolean }).inert).toBe(true)
+
+    fireEvent.click(closeButton)
+    await Promise.resolve()
+    vi.runAllTimers()
+    await Promise.resolve()
+
+    expect(document.body).not.toHaveAttribute("data-modal-root-lock-count")
+    expect(appRoot).not.toHaveAttribute("aria-hidden")
+    expect((appRoot as HTMLElement & { inert?: boolean }).inert).toBe(false)
+  })
+})

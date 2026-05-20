@@ -9,32 +9,69 @@ import {
   Match,
   on,
   onCleanup,
+  onMount,
   Show,
   Switch,
 } from "solid-js"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import "./ChatFeed.css"
-import { ChevronUp, Loader2 } from "lucide-solid"
-import { toast } from "sonner-solid"
+import {
+  ArrowLeft,
+  Briefcase,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  FolderOpen,
+  Loader2,
+  Settings,
+} from "lucide-solid"
 import type { Memory } from "@/api/memories"
-import { homeRequestCount, setHomeVisible } from "@/hooks/useHomeScreen"
-import { useMemoryCount } from "@/hooks/useMemoryCount"
+import type { Session } from "@/api/sessions"
+import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
+import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
+import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
+import {
+  mainSurface,
+  returnFromSettings,
+  setMainSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
+import {
+  filesSurfaceWorkspaceId,
+  setFilesSurfaceWorkspaceId,
+} from "@/hooks/useFilesSurfaceSelection"
+import { ModalId, useModal } from "@/hooks/useModal"
+import SubjectSurface from "@/components/SubjectSurface"
+import { LazyShow } from "@/lib/LazyShow"
+import { isNativePlatform } from "@/lib/platform"
 import {
   generateStarterPrompts,
   type StarterPrompt,
 } from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import {
   type StreamingAssistant,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
-import { createMemoryNetwork } from "@/hooks/useMemoryNetwork"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
+import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { DITTO_AVATAR } from "@/constants"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import CustomScrollToBottom from "./CustomScrollToBottom"
-import WelcomeDashboard from "./WelcomeDashboard"
+import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 
@@ -49,25 +86,10 @@ interface ChatFeedProps {
 const ChatFeed: Component<ChatFeedProps> = (props) => {
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
-  const { showMemoryNetwork } = createMemoryNetwork()
   const { isLoading: isAuthLoading } = useAuth()
-  const { activeThreadId } = useThreads()
-  const memoryCountData = useMemoryCount()
-
-  // Whether the user wants to see the home screen (intent signal).
-  // Starts true, dismissed on message send or thread switch.
-  const [wantsHome, setWantsHome] = createSignal(true)
-  const setShowHome = setWantsHome
-
-  // Watch for home requests from TopBar's home button (counter-based to avoid toggle issues)
-  let lastHomeCount = homeRequestCount()
-  createEffect(() => {
-    const count = homeRequestCount()
-    if (count !== lastHomeCount) {
-      lastHomeCount = count
-      setWantsHome(true)
-    }
-  })
+  const { activeThreadId, sessions } = useThreads()
+  const liveMode = useLiveMode()
+  let pendingMessageScrollRun = 0
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
@@ -93,6 +115,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     on(
       () => messages(),
       () => {
+        const pendingId = streamingAssistant()?.pendingMessageId
+        if (pendingId && !isLoading()) {
+          scrollPendingMessageIntoView(pendingId)
+        }
+
         if (switchingThread()) {
           clearTimeout(switchTimer)
           setSwitchingThread(false)
@@ -121,50 +148,59 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     fetchNextPage()
   }
 
+  function scrollPendingMessageIntoView(
+    pendingId: string,
+    behavior: ScrollBehavior = "auto"
+  ) {
+    const runId = ++pendingMessageScrollRun
+    let attempts = 0
+
+    const run = () => {
+      if (runId !== pendingMessageScrollRun) return
+      const scrollContainer = document.querySelector(
+        ".messages-scroll-view"
+      ) as HTMLElement | null
+
+      const userMessage = scrollContainer?.querySelector(
+        `[data-message-id="${pendingId}"] .items-end`
+      ) as HTMLElement | null
+
+      if (!scrollContainer || !userMessage) {
+        attempts += 1
+        if (attempts <= 12) {
+          setTimeout(() => requestAnimationFrame(run), 50)
+        }
+        return
+      }
+
+      const sliverHeight = SCROLL_CONSTANTS.USER_MESSAGE_VISIBLE_SLIVER
+      const containerRect = scrollContainer.getBoundingClientRect()
+      const userMessageRect = userMessage.getBoundingClientRect()
+
+      const currentBottomFromTop = userMessageRect.bottom - containerRect.top
+      const desiredBottomFromTop = sliverHeight
+      const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
+
+      if (scrollNeeded > 0) {
+        scrollContainer.scrollTo({
+          top: scrollContainer.scrollTop + scrollNeeded,
+          behavior,
+        })
+      }
+    }
+
+    requestAnimationFrame(run)
+  }
+
   // ChatGPT-style slide-up scroll when new message starts streaming
   createEffect(
     on(
       () => streamingAssistant()?.pendingMessageId,
       (pendingId, prevPendingId) => {
         if (pendingId && !prevPendingId) {
-          // Dismiss welcome dashboard when user sends a message.
-          // Always clear wantsHome unconditionally — for new accounts showHome()
-          // is false (memoryCountData.count === 0) even though wantsHome is true,
-          // so guarding on showHome() would leave wantsHome=true. Once the first
-          // response completes and a memory is created, the welcome dashboard
-          // would flash on screen. See: #1058
-          setShowHome(false)
-          // New streaming message started - scroll user message mostly out of view
-          // to give maximum viewport space to the streaming assistant response
-          requestAnimationFrame(() => {
-            const scrollContainer = document.querySelector(
-              ".messages-scroll-view"
-            ) as HTMLElement
-            if (!scrollContainer) return
-
-            // Find the user message by data-message-id
-            const userMessage = scrollContainer.querySelector(
-              `[data-message-id="${pendingId}"] .items-end`
-            ) as HTMLElement
-            if (!userMessage) return
-
-            const sliverHeight = SCROLL_CONSTANTS.USER_MESSAGE_VISIBLE_SLIVER
-            const containerRect = scrollContainer.getBoundingClientRect()
-            const userMessageRect = userMessage.getBoundingClientRect()
-
-            // We want the bottom of the user message to be `sliverHeight` from the top of the container
-            const currentBottomFromTop =
-              userMessageRect.bottom - containerRect.top
-            const desiredBottomFromTop = sliverHeight
-            const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
-
-            if (scrollNeeded > 0) {
-              scrollContainer.scrollTo({
-                top: scrollContainer.scrollTop + scrollNeeded,
-                behavior: "smooth",
-              })
-            }
-          })
+          // Leave the New Chat surface when user sends a message.
+          setMainSurface("chat")
+          scrollPendingMessageIntoView(pendingId, "smooth")
         }
       }
     )
@@ -174,24 +210,48 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
   const displayMessages = createMemo(() => messages().slice().reverse())
 
+  const isNewChatSurface = createMemo(
+    () => mainSurface() === "new-chat" && !activeThreadId()
+  )
   const isLoading = createMemo(
     () =>
-      isAuthLoading() || conversationHistory.isLoading() || switchingThread()
+      switchingThread() ||
+      (conversationHistory.isLoading() && !isNewChatSurface()) ||
+      (isAuthLoading() && !isNewChatSurface())
   )
-  const hasContent = createMemo(() => messages().length > 0)
+  const hasContentRaw = createMemo(() => messages().length > 0)
 
-  // Welcome dashboard: shows when user wants it, on main thread, has memories,
-  // and not in loading state. Syncs shared isHomeVisible for TopBar to read.
-  const showHome = createMemo(
+  // One-way latch: once content appears for a thread, hasContent stays true
+  // until the thread changes. Prevents transient query.isLoading flickers
+  // (e.g., Solid Query reconcile, token refresh, refetch race) from
+  // unmounting the entire message list via <Switch><Match> and resetting
+  // scrollTop to 0.
+  const [hasContentLatch, setHasContentLatch] = createSignal(false)
+  createEffect(
+    on(
+      () => activeThreadId() ?? "main",
+      () => setHasContentLatch(false)
+    )
+  )
+  createEffect(() => {
+    if (hasContentRaw() && !isLoading()) {
+      setHasContentLatch(true)
+    }
+  })
+  const hasContent = () => hasContentLatch() || hasContentRaw()
+  const showLoadingSkeleton = createMemo(
     () =>
-      wantsHome() &&
-      !activeThreadId() &&
-      !isLoading() &&
-      memoryCountData.count > 0
+      switchingThread() ||
+      ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent())
   )
-  createEffect(() => setHomeVisible(showHome()))
 
-  // Scroll to bottom when dismissing the welcome dashboard
+  // Main surfaces are first-class views, not side effects of the chat feed.
+  const showHome = createMemo(() => isNewChatSurface() && !isLoading())
+  const showFiles = createMemo(() => mainSurface() === "files")
+  const showSettings = createMemo(() => mainSurface() === "settings")
+  const showSubject = createMemo(() => mainSurface() === "subject")
+
+  // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
     on(showHome, (showing, prev) => {
       if (prev === true && showing === false) {
@@ -212,6 +272,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // (e.g. addOptimisticMessage calling queryClient.setQueryData) from
   // scrolling the feed back to the top. See: #752
   const [hasEverHadContent, setHasEverHadContent] = createSignal(false)
+  createEffect(
+    on(
+      () => activeThreadId() ?? "main",
+      () => {
+        setHasEverHadContent(false)
+      }
+    )
+  )
   createEffect(() => {
     if (hasContent() && !isLoading() && !hasEverHadContent()) {
       setHasEverHadContent(true)
@@ -224,10 +292,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       () => activeThreadId(),
       (_id, prevId) => {
         if (_id !== prevId) {
-          // Dismiss welcome dashboard when switching to a named thread
-          if (_id !== null) setShowHome(false)
-          // Show welcome dashboard when returning to main thread (no named thread)
-          if (_id === null && prevId !== undefined) setShowHome(true)
+          const pendingId = streamingAssistant()?.pendingMessageId
+          if (pendingId) {
+            scrollPendingMessageIntoView(pendingId)
+            return
+          }
           // Wait for DOM to update with new thread's messages, then scroll to bottom
           requestAnimationFrame(() => {
             requestAnimationFrame(() => {
@@ -242,73 +311,125 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   )
 
-  const handleShowMemories = (message: Memory) => {
-    try {
-      showMemoryNetwork(message)
-    } catch (error) {
-      console.error("Error showing memory network:", error)
-      toast.error("Failed to show memory network")
-    }
-  }
+  // Scroll the summarizing indicator into view when it first appears
+  createEffect(
+    on(
+      () => liveMode.isSummarizing(),
+      (isSummarizing) => {
+        if (isSummarizing) {
+          requestAnimationFrame(() => {
+            const el = document.querySelector(
+              ".messages-scroll-view"
+            ) as HTMLElement
+            if (el) {
+              el.scrollTo({
+                top: el.scrollHeight,
+                behavior: "smooth",
+              })
+            }
+          })
+        }
+      }
+    )
+  )
+
+  // Auto-clear the summarizing indicator when new messages arrive.
+  // Track the newest message's ID rather than array length because the
+  // conversation query uses a fixed page size — new items push old ones
+  // off the page, keeping the count constant and preventing the old
+  // length-based check from ever firing.
+  createEffect(
+    on(
+      () => messages()[0]?.id,
+      (id, prevId) => {
+        if (liveMode.isSummarizing() && prevId !== undefined && id !== prevId) {
+          liveMode.clearSummarizing()
+        }
+      }
+    )
+  )
 
   return (
     <div class="chat-feed-container">
-      <CustomScrollToBottom
-        class="messages-container"
-        scrollViewClassName="messages-scroll-view"
-        scrollOnReady={hasEverHadContent() && !showHome()}
-        style={{
-          // opacity: messagesVisible() ? 1 : 0,
-          transition: UI_CONSTANTS.OPACITY_TRANSITION,
-        }}
-        role="log"
-        aria-label="Chat messages"
-      >
-        <Switch>
-          <Match when={isLoading()}>
-            <ConversationSkeleton />
-          </Match>
+      <Switch>
+        <Match when={showFiles()}>
+          <FilesSurface
+            initialWorkspaceId={activeThreadId()}
+            sessions={sessions()}
+          />
+        </Match>
 
-          <Match
-            when={showHome() && !activeThreadId() && memoryCountData.count > 0}
+        <Match when={showSettings()}>
+          <SettingsSurface />
+        </Match>
+
+        <Match when={showSubject()}>
+          <SubjectSurface />
+        </Match>
+
+        <Match when={true}>
+          <CustomScrollToBottom
+            class="messages-container"
+            scrollViewClassName="messages-scroll-view"
+            scrollOnReady={hasEverHadContent() && !showHome()}
+            style={{
+              // opacity: messagesVisible() ? 1 : 0,
+              transition: UI_CONSTANTS.OPACITY_TRANSITION,
+            }}
+            role="log"
+            aria-label="Chat messages"
+            scrollStabilityKey={activeThreadId() ?? "main"}
           >
-            <WelcomeDashboard onDismiss={() => setShowHome(false)} />
-          </Match>
+            <Switch>
+              <Match when={showLoadingSkeleton()}>
+                <ConversationSkeleton />
+              </Match>
 
-          <Match when={!hasContent() && activeThreadId()}>
-            <ThreadEmptyState />
-          </Match>
+              <Match when={showHome() && !activeThreadId()}>
+                <NewChat />
+              </Match>
 
-          <Match when={!hasContent()}>
-            <OnboardingEmptyState />
-          </Match>
+              <Match when={!hasContent() && activeThreadId()}>
+                <ThreadEmptyState />
+              </Match>
 
-          <Match when={hasContent()}>
-            {/* With normal column flow: DOM order = visual order (top to bottom) */}
-            {/* 1. LoadMoreButton - first in DOM = visual TOP */}
-            <LoadMoreButton
-              hasNextPage={conversationHistory.hasNextPage()}
-              isLoading={conversationHistory.isLoading()}
-              isFetchingNextPage={conversationHistory.isFetchingNextPage()}
-              fetchNextPage={fetchNextPageWithScrollPreservation}
-            />
-            {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
-            {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
-            {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
-            <MessagesList
-              messages={displayMessages()}
-              streamingAssistant={streamingAssistant()}
-              onShowMemories={handleShowMemories}
-              isStreaming={!!streamingAssistant()}
-            />
-          </Match>
-        </Switch>
-        {/* 4. SendMessage (sticky bottom) - last in DOM = visual bottom */}
-        {/* mt-auto pushes to bottom when messages don't fill the scroll view */}
-        <div class="sticky bottom-0 z-20 bg-background mt-auto">
-          {props.sendMessage}
-        </div>
-      </CustomScrollToBottom>
+              <Match when={!hasContent()}>
+                <OnboardingEmptyState />
+              </Match>
+
+              <Match when={hasContent()}>
+                {/* With normal column flow: DOM order = visual order (top to bottom) */}
+                {/* 1. LoadMoreButton - first in DOM = visual TOP */}
+                <LoadMoreButton
+                  hasNextPage={conversationHistory.hasNextPage()}
+                  isLoading={conversationHistory.isLoading()}
+                  isFetchingNextPage={conversationHistory.isFetchingNextPage()}
+                  fetchNextPage={fetchNextPageWithScrollPreservation}
+                />
+                {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
+                {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
+                {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
+                <MessagesList
+                  messages={displayMessages()}
+                  streamingAssistant={streamingAssistant()}
+                  isStreaming={!!streamingAssistant()}
+                  isSummarizing={liveMode.isSummarizing()}
+                />
+              </Match>
+            </Switch>
+            {/* 4. SendMessage - keep one stable DOM subtree across home -> feed. */}
+            <div
+              class={
+                showHome()
+                  ? "home-compose-shell home-compose-floating"
+                  : "chat-compose-boundary sticky bottom-0 z-20 bg-background mt-auto"
+              }
+            >
+              {props.sendMessage}
+            </div>
+          </CustomScrollToBottom>
+        </Match>
+      </Switch>
     </div>
   )
 }
@@ -318,6 +439,187 @@ export default ChatFeed
 // ============================================================================
 // Subcomponents
 // ============================================================================
+
+const FilesSurface: Component<{
+  initialWorkspaceId: string | null
+  sessions: Session[]
+}> = (props) => {
+  const [searchQuery, setSearchQuery] = createSignal("")
+  onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
+
+  const workspaceName = (threadId: string | null) => {
+    if (!threadId) return "All conversations"
+    return (
+      props.sessions.find((session) => session.id === threadId)?.title ||
+      "Agent"
+    )
+  }
+
+  return (
+    <section
+      class="main-surface-shell"
+      aria-label="Files"
+      data-main-surface="files"
+    >
+      <div class="main-surface-header main-surface-header-files">
+        <div class="main-surface-title flex items-center gap-2.5 min-w-0">
+          <Briefcase class="h-4 w-4 shrink-0 text-primary" />
+          <div class="min-w-0 shrink-0">
+            <h1 class="truncate font-serif text-lg font-bold leading-tight text-foreground">
+              Files
+            </h1>
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              class={cn(
+                "ml-1 flex h-8 min-w-0 max-w-[15rem] items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2.5",
+                "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
+                "focus:outline-none focus:ring-2 focus:ring-primary/35"
+              )}
+              aria-label="Select file workspace"
+            >
+              <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span class="truncate">
+                {workspaceName(filesSurfaceWorkspaceId())}
+              </span>
+              <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent class="w-60">
+              <DropdownMenuItem
+                onClick={() => setFilesSurfaceWorkspaceId(null)}
+                class="flex cursor-pointer items-center justify-between gap-2"
+              >
+                <span class="min-w-0 truncate">All conversations</span>
+                <Check
+                  class={cn(
+                    "h-4 w-4 shrink-0 text-primary",
+                    filesSurfaceWorkspaceId() === null
+                      ? "opacity-100"
+                      : "opacity-0"
+                  )}
+                />
+              </DropdownMenuItem>
+              <For each={props.sessions}>
+                {(session) => (
+                  <DropdownMenuItem
+                    onClick={() => setFilesSurfaceWorkspaceId(session.id)}
+                    class="flex cursor-pointer items-center justify-between gap-2"
+                  >
+                    <span class="min-w-0 truncate">
+                      {workspaceName(session.id)}
+                    </span>
+                    <Check
+                      class={cn(
+                        "h-4 w-4 shrink-0 text-primary",
+                        filesSurfaceWorkspaceId() === session.id
+                          ? "opacity-100"
+                          : "opacity-0"
+                      )}
+                    />
+                  </DropdownMenuItem>
+                )}
+              </For>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+      <div class="main-surface-body">
+        <ArtifactsWorkspace
+          context="modal"
+          variant="workspace"
+          agentId={filesSurfaceWorkspaceId()}
+          threadTitle={workspaceName(filesSurfaceWorkspaceId())}
+          searchQuery={searchQuery()}
+          onSearchQueryChange={setSearchQuery}
+          hideBrowserTitle
+          browserPaneWidth="w-[680px]"
+        />
+      </div>
+    </section>
+  )
+}
+
+const SettingsSurface: Component = () => {
+  const modal = useModal()
+  const showInlineSettingsHeader = () => !isNativePlatform()
+  const settingsSurfaceTitle = () =>
+    settingsNavTitleForTab(settingsSurfaceTab())
+
+  const closeSettingsSurface = (entry: string) => {
+    track("settings", {
+      action: "close",
+      context: "surface",
+      entry,
+    })
+    returnFromSettings()
+  }
+
+  const hasOpenModal = () =>
+    Object.values(ModalId).some((id) => modal.getModalState(id))
+
+  createHotkey(
+    "Escape",
+    (event) => {
+      if (event.defaultPrevented || hasOpenModal()) return
+      event.preventDefault()
+      closeSettingsSurface("keyboard_escape")
+    },
+    {
+      ignoreInputs: false,
+      preventDefault: false,
+      stopPropagation: false,
+    }
+  )
+
+  return (
+    <section
+      class="main-surface-shell"
+      aria-label="Settings"
+      data-main-surface="settings"
+    >
+      <Show when={showInlineSettingsHeader()}>
+        <div class="main-surface-header">
+          <div class="flex items-center gap-3 min-w-0">
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-9 w-9 rounded-full md:hidden"
+              onClick={() => closeSettingsSurface("settings_header")}
+              aria-label="Back to previous screen"
+              title="Back to previous screen"
+            >
+              <ArrowLeft class="h-4 w-4 text-primary" />
+            </Button>
+            <Settings class="h-5 w-5 text-primary" />
+            <div class="min-w-0">
+              <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Settings
+              </p>
+              <h1 class="truncate font-serif text-xl font-bold text-foreground">
+                {settingsSurfaceTitle()}
+              </h1>
+            </div>
+          </div>
+        </div>
+      </Show>
+      <div class="main-surface-body">
+        <LazyShow
+          load={() =>
+            import("@/components/modals/Settings").then((mod) => ({
+              default: mod.SettingsSurfaceContent,
+            }))
+          }
+          cacheKey="settings-surface"
+          fallback={<SettingsSkeleton />}
+        >
+          {(SettingsSurfaceContent) => (
+            <SettingsSurfaceContent showDesktopSidebar={false} />
+          )}
+        </LazyShow>
+      </div>
+    </section>
+  )
+}
 
 // ----------------------------------------------------------------------------
 // OnboardingEmptyState - Shown to new users with no conversation history
@@ -360,18 +662,9 @@ const OnboardingEmptyState: Component = () => {
   return (
     <div class="empty-chat-message flex-1">
       <div class="onboarding-welcome">
-        <div class="onboarding-avatar" aria-hidden="true">
-          <img
-            src="/icons/round/ditto-avatar-192x192.png"
-            alt=""
-            width={64}
-            height={64}
-          />
-        </div>
-        <h2 class="onboarding-title">Hey, I'm Ditto!</h2>
+        <h2 class="onboarding-title">What do you want to work on?</h2>
         <p class="onboarding-subtitle">
-          Your personal AI — I remember what matters to you and get smarter over
-          time.
+          I remember what matters to you and get smarter over time.
         </p>
         <p class="onboarding-cta">Start the conversation or try a prompt:</p>
         <div class="onboarding-starters" role="list">
@@ -394,8 +687,8 @@ const OnboardingEmptyState: Component = () => {
 }
 
 // ----------------------------------------------------------------------------
-// ThreadEmptyState - Shown when a new thread has no messages yet.
-// Fetches dynamic starter prompts from the backend based on thread context.
+// AgentEmptyState - Shown when a new agent has no messages yet.
+// Fetches dynamic starter prompts from the backend based on agent context.
 // Unlike OnboardingEmptyState, this acknowledges the user's existing memories.
 // ----------------------------------------------------------------------------
 
@@ -410,7 +703,7 @@ const ThreadEmptyState: Component = () => {
     return sessions().find((s) => s.id === threadId) ?? null
   })
 
-  const threadTitle = createMemo(() => activeSession()?.title || "New Thread")
+  const threadTitle = createMemo(() => activeSession()?.title || "New Agent")
 
   // Fetch dynamic starter prompts from the backend
   const [dynamicPrompts] = createResource(
@@ -441,17 +734,9 @@ const ThreadEmptyState: Component = () => {
   return (
     <div class="empty-chat-message flex-1">
       <div class="onboarding-welcome">
-        <div class="onboarding-avatar" aria-hidden="true">
-          <img
-            src="/icons/round/ditto-avatar-192x192.png"
-            alt=""
-            width={64}
-            height={64}
-          />
-        </div>
         <h2 class="onboarding-title">{threadTitle()}</h2>
         <p class="onboarding-subtitle">
-          All your memories from every thread are available here. Let's dive in!
+          All your memories from every agent are available here. Let's dive in!
         </p>
         <Switch>
           <Match when={dynamicPrompts.loading}>
@@ -544,8 +829,8 @@ const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
 interface MessagesListProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
-  onShowMemories: (message: Memory) => void
   isStreaming: boolean
+  isSummarizing: boolean
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
@@ -598,8 +883,45 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       <ServerMessages
         messages={props.messages}
         streamingAssistant={props.streamingAssistant}
-        onShowMemories={props.onShowMemories}
       />
+      <Show when={props.isSummarizing}>
+        <SummarizingIndicator />
+      </Show>
+    </div>
+  )
+}
+
+// ----------------------------------------------------------------------------
+// SummarizingIndicator - Animated bubble shown while backend generates a
+// session summary after live mode ends
+// ----------------------------------------------------------------------------
+
+const SummarizingIndicator: Component = () => {
+  return (
+    <div class="flex flex-col w-full items-start">
+      <div class="max-w-[95%] pt-2 overflow-visible relative">
+        <Card class="py-0 bg-orange-50 dark:bg-orange-950/30 text-card-foreground border-orange-200 dark:border-orange-800 rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm">
+          <CardContent class="p-3 sm:p-4 relative">
+            <div class="flex items-center gap-2 text-sm text-orange-700 dark:text-orange-300">
+              <Loader2 class="h-4 w-4 animate-spin" />
+              <span>Generating session summary...</span>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+      <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
+        <div class="shrink-0" role="img" aria-label="Ditto assistant message">
+          <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
+            <AvatarImage
+              src={DITTO_AVATAR}
+              alt="Ditto Avatar"
+              class="object-cover"
+              draggable={false}
+            />
+            <AvatarFallback aria-hidden="true">AI</AvatarFallback>
+          </Avatar>
+        </div>
+      </div>
     </div>
   )
 }
@@ -612,7 +934,6 @@ const MessagesList: Component<MessagesListProps> = (props) => {
 interface ServerMessagesProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
-  onShowMemories: (message: Memory) => void
 }
 
 // ----------------------------------------------------------------------------
@@ -624,7 +945,6 @@ interface ServerMessagesProps {
 interface MessageRowProps {
   message: Memory
   streamingAssistant: StreamingAssistant | null
-  onShowMemories: (message: Memory) => void
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
@@ -632,13 +952,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // Recalculates only when streamingAssistant changes — not when other messages update.
   const isPending = createMemo(
     () => props.streamingAssistant?.pendingMessageId === props.message.id
-  )
-
-  // Memoize the stable callback so it doesn't create a new function reference
-  // on every render of the parent. ChatMessage receives the same reference
-  // across renders, avoiding unnecessary child re-renders.
-  const handleShowMemories = createMemo(
-    () => () => props.onShowMemories(props.message)
   )
 
   // Memoize the finalized outputParts array so that:
@@ -676,7 +989,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           isUser={true}
           menuProps={{
             id: props.message.id,
-            onShowMemories: handleShowMemories(),
           }}
         />
       </Show>
@@ -697,9 +1009,11 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               outputParts={finalizedOutputParts()}
               timestamp={props.message.timestamp}
               isUser={false}
+              source={props.message.source}
+              feedbackType={props.message.feedbackType}
+              feedbackComment={props.message.feedbackComment}
               menuProps={{
                 id: props.message.id,
-                onShowMemories: handleShowMemories(),
               }}
             />
           </Show>
@@ -715,7 +1029,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           imagePartial={props.streamingAssistant!.generatedImagePartial}
           menuProps={{
             id: props.message.id,
-            onShowMemories: handleShowMemories(),
           }}
         />
       </Show>
@@ -726,14 +1039,24 @@ const MessageRow: Component<MessageRowProps> = (props) => {
 const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // With normal column flow, content grows downward (away from scroll origin)
   // No spacer or ResizeObserver needed - scroll position is structurally stable
+  //
+  // Keep row identity tied to message IDs, not Memory object references.
+  // Background refetches parse fresh Memory objects from the conversations API;
+  // Solid's <For> keys by item identity, so using objects here remounts every
+  // row and can clamp scrollTop while the DOM list is replaced.
+  const messageIds = createMemo(() =>
+    props.messages.map((message) => message.id)
+  )
+  const messagesById = createMemo(
+    () => new Map(props.messages.map((message) => [message.id, message]))
+  )
 
   return (
-    <For each={props.messages}>
-      {(message) => (
+    <For each={messageIds()}>
+      {(messageId) => (
         <MessageRow
-          message={message}
+          message={messagesById().get(messageId)!}
           streamingAssistant={props.streamingAssistant}
-          onShowMemories={props.onShowMemories}
         />
       )}
     </For>

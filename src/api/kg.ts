@@ -9,44 +9,7 @@ import {
   SubjectSearchResultSchema,
 } from "@/types/common"
 
-/**
- * Sanitizes subject text input to prevent injection attacks
- * @param text - The subject text to sanitize
- * @returns Sanitized subject text
- */
-function stripControlChars(text: string): string {
-  return Array.from(text)
-    .filter((char) => {
-      const code = char.charCodeAt(0)
-      return code > 0x1f && code !== 0x7f
-    })
-    .join("")
-}
-
-function sanitizeSubjectText(text: string): string {
-  const sanitizedText = text
-    .trim() // Remove leading/trailing whitespace
-    .slice(0, 200) // Limit to 200 characters
-    .replace(/[<>]/g, "") // Remove potential HTML/XML tags
-
-  return stripControlChars(sanitizedText)
-}
-
-/**
- * Validates that sanitized subject text is not empty
- * @param text - The sanitized subject text
- * @returns true if valid, false otherwise
- */
-function isValidSubjectText(text: string): boolean {
-  return text.length > 0 && text.length <= 200
-}
-
-const RenameSubjectResponseSchema = z.object({
-  success: z.boolean(),
-  subject: SubjectSchema,
-  message: z.string(),
-})
-type RenameSubjectResponse = z.infer<typeof RenameSubjectResponseSchema>
+const COMPREHENSIVE_PAIR_DETAILS_MAX_IDS_PER_REQUEST = 50
 
 const GetTopSubjectsResponseSchema = z.object({
   results: z.array(SubjectSchema),
@@ -94,7 +57,7 @@ export function getTopSubjects({
 
 /**
  * Fetch a single subject by ID.
- * Used by subject links (ditto://subject/{id}) to resolve subject name for search.
+ * Used by `ditto://subject/{id}` markdown links to resolve subject metadata.
  */
 export function getSubjectById({
   subjectId,
@@ -107,16 +70,22 @@ export function getSubjectById({
   )
 }
 
-// PatchSubjectRequest represents fields that can be updated on a subject
 interface PatchSubjectRequest {
   subjectText?: string
   description?: string
 }
 
+const PatchSubjectResponseSchema = z.object({
+  success: z.boolean(),
+  subject: SubjectSchema,
+  message: z.string(),
+})
+
+export type PatchSubjectResponse = z.infer<typeof PatchSubjectResponseSchema>
+
 /**
  * Patch a subject's text and/or description.
  * At least one field must be provided.
- * Empty strings are not allowed for either field.
  */
 export function patchSubject({
   subjectId,
@@ -124,44 +93,19 @@ export function patchSubject({
 }: {
   subjectId: string
   updates: PatchSubjectRequest
-}): Promise<Result<RenameSubjectResponse>> {
-  // Validate that at least one field is provided
+}): Promise<Result<PatchSubjectResponse>> {
   if (updates.subjectText === undefined && updates.description === undefined) {
     return Promise.resolve({
-      err: "At least one field (subjectText or description) is required",
+      err: new Error(
+        "At least one field (subjectText or description) is required"
+      ),
     })
-  }
-
-  // Build the request body with only provided fields
-  const body: PatchSubjectRequest = {}
-
-  if (updates.subjectText !== undefined) {
-    // Sanitize subject text
-    const sanitizedText = sanitizeSubjectText(updates.subjectText)
-    if (!isValidSubjectText(sanitizedText)) {
-      return Promise.resolve({
-        err: "Invalid subject text: must be between 1 and 200 characters after sanitization",
-      })
-    }
-    body.subjectText = sanitizedText
-  }
-
-  if (updates.description !== undefined) {
-    // Sanitize description (allow up to 1000 chars)
-    const sanitizedDescription = stripControlChars(
-      updates.description.trim().slice(0, 1000).replace(/[<>]/g, "")
-    )
-
-    if (sanitizedDescription === "") {
-      return Promise.resolve({ err: "Description cannot be empty" })
-    }
-    body.description = sanitizedDescription
   }
 
   return fetchDittoAPI(
     (userId) => `/api/v4/users/${userId}/kg/subjects/${subjectId}`,
-    RenameSubjectResponseSchema,
-    { method: "PATCH", body }
+    PatchSubjectResponseSchema,
+    { method: "PATCH", body: updates }
   )
 }
 
@@ -178,6 +122,8 @@ const ComprehensivePairDetailsItemSchema = z
   .object({
     id: z.string(),
     firestorePairId: z.string().optional(),
+    input: z.array(z.any()).optional(),
+    output: z.array(z.any()).optional(),
     title: z.string().nullable().optional(),
     description: z.string().nullable().optional(),
     timestamp: z.string().nullable(),
@@ -208,6 +154,14 @@ const ComprehensivePairDetailsResponseSchema = z
   })
 type ComprehensivePairDetailsResponse = Record<string, ComprehensivePairDetails>
 
+function chunkPairIDs(pairIDs: string[], chunkSize: number): string[][] {
+  const chunks: string[][] = []
+  for (let i = 0; i < pairIDs.length; i += chunkSize) {
+    chunks.push(pairIDs.slice(i, i + chunkSize))
+  }
+  return chunks
+}
+
 const SubjectPairsResponseSchema = z.object({
   pairIds: z.array(z.string()),
   subjectCount: z.number().optional(),
@@ -235,7 +189,7 @@ export function getPairIdsBySubjectId(
  * @param pairIDs - Array of pair IDs to fetch details for
  * @returns Result containing pair details keyed by pair ID
  */
-export function getComprehensivePairDetails({
+export async function getComprehensivePairDetails({
   pairIDs,
 }: {
   pairIDs: string[]
@@ -244,12 +198,35 @@ export function getComprehensivePairDetails({
     return Promise.resolve({ ok: {} })
   }
 
-  // Sort pair IDs alphabetically for consistent cache keys
-  const sortedPairIDs = [...pairIDs].sort()
-  const pairIdsParam = sortedPairIDs.join(",")
-
-  return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/pairs/details?pairIds=${pairIdsParam}`,
-    ComprehensivePairDetailsResponseSchema
+  const sortedUniquePairIDs = [...new Set(pairIDs)].sort()
+  const pairIDChunks = chunkPairIDs(
+    sortedUniquePairIDs,
+    COMPREHENSIVE_PAIR_DETAILS_MAX_IDS_PER_REQUEST
   )
+
+  const results = await Promise.all(
+    pairIDChunks.map((pairIDChunk) => {
+      const pairIdsParam = pairIDChunk.join(",")
+      return fetchDittoAPI(
+        (userId) =>
+          `/api/v4/users/${userId}/pairs/details?pairIds=${pairIdsParam}`,
+        ComprehensivePairDetailsResponseSchema
+      )
+    })
+  )
+
+  const firstError = results.find((result) => result.err)
+  if (firstError?.err) {
+    return { err: firstError.err }
+  }
+
+  return {
+    ok: results.reduce<Record<string, ComprehensivePairDetails>>(
+      (merged, result) => ({
+        ...merged,
+        ...(result.ok ?? {}),
+      }),
+      {}
+    ),
+  }
 }

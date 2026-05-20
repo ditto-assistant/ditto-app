@@ -1,15 +1,19 @@
+import { useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
   createContext,
   createSignal,
   type JSX,
   onCleanup,
+  onMount,
   useContext,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import { BASE_URL } from "@/firebaseConfig"
+import { track } from "@/lib/analytics"
+import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
+import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 
 type LiveModeState =
@@ -18,11 +22,30 @@ type LiveModeState =
   | "listening"
   | "speaking"
   | "tool_calling"
+  | "muted"
 
 interface Transcript {
   role: "user" | "assistant"
   text: string
   timestamp: number
+}
+
+export const MIN_SUMMARIZABLE_LIVE_SESSION_MS = 10_000
+export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
+
+export function shouldPollForLiveSessionSummary(
+  transcripts: Transcript[],
+  sessionDurationMs: number
+) {
+  const transcriptChars = transcripts.reduce(
+    (total, transcript) => total + transcript.text.trim().length,
+    0
+  )
+
+  return (
+    sessionDurationMs >= MIN_SUMMARIZABLE_LIVE_SESSION_MS &&
+    transcriptChars >= MIN_SUMMARIZABLE_TRANSCRIPT_CHARS
+  )
 }
 
 interface ToolCallInfo {
@@ -37,6 +60,10 @@ interface LiveModeContextValue {
   transcripts: Accessor<Transcript[]>
   activeToolCall: Accessor<ToolCallInfo | null>
   amplitude: Accessor<number>
+  /** True while the backend is generating a session summary after voice mode ends */
+  isSummarizing: Accessor<boolean>
+  /** Call to dismiss the summarizing indicator (e.g. when new messages arrive) */
+  clearSummarizing: () => void
   startLiveMode: () => Promise<void>
   stopLiveMode: () => void
   sendText: (text: string) => void
@@ -64,6 +91,19 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const auth = useAuth()
   const audio = useLiveModeAudio()
   const userQuery = useUser()
+  const queryClient = useQueryClient()
+  const { activeThreadId } = useThreads()
+
+  // Invalidate the active thread's conversation history so the chat feed
+  // re-fetches the realtime turns the backend just persisted. Called on
+  // every session-end path (server-acked, ws close, error, manual stop).
+  function invalidateConversationHistory() {
+    const uid = auth.user()?.uid
+    if (!uid) return
+    queryClient.invalidateQueries({
+      queryKey: ["conversations", uid, activeThreadId() ?? "main"],
+    })
+  }
 
   const [isActive, setIsActive] = createSignal(false)
   const [state, setState] = createSignal<LiveModeState>("idle")
@@ -71,8 +111,69 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [activeToolCall, setActiveToolCall] = createSignal<ToolCallInfo | null>(
     null
   )
+  const [isSummarizing, setIsSummarizing] = createSignal(false)
 
   let ws: WebSocket | null = null
+  let wakeLock: WakeLockSentinel | null = null
+  let sessionStartedAt = 0
+
+  // Track last audio received time to detect silence after tool responses
+  let lastAudioTime = 0
+  let silenceCheckTimer: ReturnType<typeof setTimeout> | null = null
+  // Timer to transition from "speaking" back to "listening" when audio stops
+  let speakingEndTimer: ReturnType<typeof setTimeout> | null = null
+  // Polling timer for summary generation detection
+  let summaryPollTimer: ReturnType<typeof setInterval> | null = null
+  let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
+
+  onMount(() => {
+    if (!import.meta.env.VITE_SIMULATOR) return
+    if (typeof window === "undefined") return
+    const params = new URL(window.location.href).searchParams
+    if (params.get("snapshot") !== "live-mode") return
+
+    setIsActive(true)
+    setState("listening")
+    setTranscripts([
+      {
+        role: "user",
+        text: "Turn the Drive access plan into a board update.",
+        timestamp: Date.now() - 6_000,
+      },
+      {
+        role: "assistant",
+        text: "I found the CASA notes, launch checklist, and investor memo.",
+        timestamp: Date.now() - 3_000,
+      },
+    ])
+    setActiveToolCall({
+      id: "snapshot-tool-call",
+      name: "search_memories",
+      args: { query: "Drive access CASA launch checklist investor memo" },
+    })
+  })
+
+  const SILENCE_TIMEOUT_MS = 8_000 // 8s with no audio after tool = likely stuck
+  const SPEAKING_GAP_MS = 300 // 300ms gap in audio chunks = done speaking
+
+  function resetSilenceTimer() {
+    if (silenceCheckTimer) clearTimeout(silenceCheckTimer)
+    silenceCheckTimer = null
+  }
+
+  function startSilenceTimer() {
+    resetSilenceTimer()
+    silenceCheckTimer = setTimeout(() => {
+      const currentState = state()
+      // If we're still "listening" after a tool result and no audio came, model is likely stuck
+      if (currentState === "listening" && isActive()) {
+        const elapsed = Date.now() - lastAudioTime
+        if (elapsed >= SILENCE_TIMEOUT_MS) {
+          toast.info("Ditto seems unresponsive — try speaking again")
+        }
+      }
+    }, SILENCE_TIMEOUT_MS)
+  }
 
   function handleMessage(event: MessageEvent) {
     let data: Record<string, unknown>
@@ -91,11 +192,23 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "session_ended":
+        toast.info("Ditto ended the call")
+        resetSilenceTimer()
         cleanupSession()
         break
 
       case "audio":
-        setState("speaking")
+        if (state() !== "speaking") setState("speaking")
+        lastAudioTime = Date.now()
+        resetSilenceTimer()
+        // Reset the speaking-end timer — when audio stops arriving for
+        // SPEAKING_GAP_MS, transition back to "listening".
+        if (speakingEndTimer) clearTimeout(speakingEndTimer)
+        speakingEndTimer = setTimeout(() => {
+          if (state() === "speaking") {
+            setState(audio.isMuted() ? "muted" : "listening")
+          }
+        }, SPEAKING_GAP_MS)
         if (typeof data.data === "string") {
           audio.playPCM(data.data)
         }
@@ -109,9 +222,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             ...prev,
             { role, text, timestamp: Date.now() },
           ])
-          // If assistant transcript arrives, we may be back to listening
-          if (role === "assistant") {
-            setState("listening")
+          // turnComplete on assistant transcript means model is done speaking
+          if (role === "assistant" && state() === "speaking") {
+            setState(audio.isMuted() ? "muted" : "listening")
           }
         }
         break
@@ -128,11 +241,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "tool_result":
         setActiveToolCall(null)
-        setState("listening")
+        // Don't set "listening" yet — Gemini may still produce audio after the
+        // tool response. Stay in "tool_calling" briefly; the next audio or
+        // transcript message will transition the state.
+        startSilenceTimer()
         break
 
       case "interrupt":
         audio.flushPlayback()
+        resetSilenceTimer()
         setState("listening")
         break
 
@@ -173,8 +290,21 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
     setState("connecting")
     setIsActive(true)
+    sessionStartedAt = Date.now()
     setTranscripts([])
     setActiveToolCall(null)
+
+    // Keep screen awake during live mode
+    try {
+      if ("wakeLock" in navigator) {
+        wakeLock = await navigator.wakeLock.request("screen")
+        wakeLock.addEventListener("release", () => {
+          wakeLock = null
+        })
+      }
+    } catch {
+      // Wake lock not supported or denied — non-fatal
+    }
 
     try {
       // Start audio capture first to request mic permissions
@@ -184,9 +314,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         }
       })
 
-      // Build WebSocket URL
-      const wsBase = BASE_URL.replace(/^http/, "ws")
-      const wsUrl = `${wsBase}/api/v2/realtime/ws?token=${encodeURIComponent(token)}`
+      // Build WebSocket URL — include the active thread's session ID so the
+      // backend persists the voice-session memory to the correct agent thread.
+      const wsBase = getAPIBaseURL().replace(/^http/, "ws")
+      const threadId = activeThreadId() ?? "main"
+      const wsUrl = `${wsBase}/api/v2/realtime/ws?token=${encodeURIComponent(token)}&session_id=${encodeURIComponent(threadId)}`
 
       ws = new WebSocket(wsUrl)
 
@@ -203,6 +335,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           })
         )
         setState("listening")
+        track("Live Mode Started", {
+          wakeLock: wakeLock != null,
+        })
       }
 
       ws.onmessage = handleMessage
@@ -221,6 +356,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           cleanupSession()
         }
       }
+
+      // Re-acquire wake lock when screen turns back on (browser releases it on screen lock)
+      document.addEventListener("visibilitychange", handleVisibilityChange)
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Failed to start live mode"
@@ -236,9 +374,80 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     cleanupSession()
   }
 
+  async function handleVisibilityChange() {
+    if (document.visibilityState === "visible" && isActive()) {
+      // Screen came back on — re-acquire wake lock
+      try {
+        if ("wakeLock" in navigator && !wakeLock) {
+          wakeLock = await navigator.wakeLock.request("screen")
+          wakeLock.addEventListener("release", () => {
+            wakeLock = null
+          })
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
+  }
+
+  function clearSummarizing() {
+    if (summaryPollTimer) {
+      clearInterval(summaryPollTimer)
+      summaryPollTimer = null
+    }
+    if (summaryPollTimeout) {
+      clearTimeout(summaryPollTimeout)
+      summaryPollTimeout = null
+    }
+    setIsSummarizing(false)
+  }
+
+  function startSummaryPolling() {
+    clearSummarizing()
+    setIsSummarizing(true)
+    // Poll every 2.5s — invalidate cache so the query refetches
+    summaryPollTimer = setInterval(() => {
+      invalidateConversationHistory()
+    }, 2500)
+    // Auto-stop after 30s to avoid indefinite polling
+    summaryPollTimeout = setTimeout(() => {
+      clearSummarizing()
+    }, 30_000)
+  }
+
   function cleanupSession() {
+    const sessionDurationMs = sessionStartedAt
+      ? Date.now() - sessionStartedAt
+      : 0
+    const shouldPollForSummary = shouldPollForLiveSessionSummary(
+      transcripts(),
+      sessionDurationMs
+    )
+
+    // Refresh chat feed so persisted realtime turns appear after the session
+    // ends — covers ws close, error, balance-depleted, and manual stop paths.
+    // The session_ended handler also calls this directly; invalidateQueries is
+    // idempotent within React Query's bookkeeping so duplicate calls are safe.
+    if (isActive()) {
+      invalidateConversationHistory()
+      if (shouldPollForSummary) {
+        startSummaryPolling()
+      } else {
+        clearSummarizing()
+      }
+    }
+    resetSilenceTimer()
+    if (speakingEndTimer) clearTimeout(speakingEndTimer)
+    speakingEndTimer = null
     audio.stopCapture()
     audio.flushPlayback()
+    document.removeEventListener("visibilitychange", handleVisibilityChange)
+
+    // Release wake lock
+    if (wakeLock) {
+      wakeLock.release().catch(() => {})
+      wakeLock = null
+    }
 
     if (ws) {
       ws.onopen = null
@@ -257,6 +466,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setState("idle")
     setIsActive(false)
     setActiveToolCall(null)
+    sessionStartedAt = 0
   }
 
   function sendText(text: string) {
@@ -267,6 +477,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   onCleanup(() => {
     cleanupSession()
+    clearSummarizing()
   })
 
   const value: LiveModeContextValue = {
@@ -275,11 +486,18 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     transcripts,
     activeToolCall,
     amplitude: audio.amplitude,
+    isSummarizing,
+    clearSummarizing,
     startLiveMode,
     stopLiveMode,
     sendText,
     isMuted: audio.isMuted,
-    toggleMute: audio.toggleMute,
+    toggleMute: () => {
+      audio.toggleMute()
+      if (isActive()) {
+        setState(audio.isMuted() ? "muted" : "listening")
+      }
+    },
   }
 
   return (

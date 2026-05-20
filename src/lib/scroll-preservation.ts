@@ -1,10 +1,13 @@
 // scroll-preservation.ts
 // Shared scroll preservation utility for sidebar/layout changes
 
-let transitionTimeoutId: ReturnType<typeof setTimeout> | null = null
+import {
+  captureChatScrollState,
+  DEFAULT_CHAT_SCROLL_SELECTOR,
+  restoreChatScrollState,
+} from "@/lib/chat-scroll"
 
-// Tolerance for "at bottom" detection (accounts for rounding and subpixel rendering)
-const BOTTOM_TOLERANCE = 20
+let transitionTimeoutId: ReturnType<typeof setTimeout> | null = null
 
 /**
  * Preserves scroll position during layout changes that affect viewport width.
@@ -15,70 +18,65 @@ const BOTTOM_TOLERANCE = 20
  * - scrollTop = 0 means at the top (oldest messages)
  * - scrollTop = scrollHeight - clientHeight means at the bottom (newest messages)
  *
+ * Capture runs after **two** nested requestAnimationFrames so layout from a
+ * just-sent message / streaming token has settled. One frame proved brittle
+ * when the sidebar trigger fires mid-stream — width reflow plus token paint
+ * often land on consecutive frames before scroll metrics stabilize. Reading too
+ * early can see scrollTop=0 vs a large scrollHeight, yielding ratio=0 and a
+ * jump to the oldest messages.
+ *
  * @param action - The synchronous action that causes the layout change
  * @param scrollSelector - CSS selector for the scroll container (default: ".messages-scroll-view")
  */
 export function withScrollPreservation(
   action: () => void,
-  scrollSelector: string = ".messages-scroll-view"
+  scrollSelector: string = DEFAULT_CHAT_SCROLL_SELECTOR
 ): void {
   // Clear any pending transition timeout
+  if (transitionTimeoutId !== null) {
+    clearTransitionTimeout()
+  }
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      // If we could not read the scroll container before the layout action,
+      // skip programmatic restore and let the browser keep whatever position
+      // it had after reflow.
+      const snapshot = captureChatScrollState(scrollSelector)
+
+      action()
+
+      // Restore scroll position after layout settles
+      // Triple RAF ensures the browser has painted the new layout and transitions have started
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            if (!snapshot) {
+              transitionTimeoutId = setTimeout(() => {
+                transitionTimeoutId = null
+              }, 100)
+              return
+            }
+
+            restoreChatScrollState(snapshot, {
+              selector: scrollSelector,
+              mode: "ratio",
+            })
+
+            // Clear timeout reference after restoration
+            transitionTimeoutId = setTimeout(() => {
+              transitionTimeoutId = null
+            }, 100)
+          })
+        })
+      })
+    })
+  })
+}
+
+function clearTransitionTimeout() {
   if (transitionTimeoutId !== null) {
     clearTimeout(transitionTimeoutId)
     transitionTimeoutId = null
   }
-
-  const scrollContainer = document.querySelector(
-    scrollSelector
-  ) as HTMLElement | null
-
-  let scrollRatio = 0
-  let wasAtBottom = false
-
-  if (scrollContainer) {
-    const { scrollTop, scrollHeight, clientHeight } = scrollContainer
-    const maxScroll = scrollHeight - clientHeight
-
-    // Normal column flow: at bottom when scrollTop is near maxScroll
-    const distanceFromBottom = maxScroll - scrollTop
-    wasAtBottom = distanceFromBottom < BOTTOM_TOLERANCE
-
-    // Save scroll ratio for relative position restoration
-    // This handles content reflow when width changes
-    if (maxScroll > 0) {
-      scrollRatio = scrollTop / maxScroll
-    }
-  }
-
-  action()
-
-  // Restore scroll position after layout settles
-  // Triple RAF ensures the browser has painted the new layout and transitions have started
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const container = document.querySelector(
-          scrollSelector
-        ) as HTMLElement | null
-        if (container) {
-          const newMaxScroll = container.scrollHeight - container.clientHeight
-
-          if (wasAtBottom) {
-            // User was at bottom, keep them at bottom
-            // Normal column flow: scrollTop = maxScroll is at bottom
-            container.scrollTop = newMaxScroll
-          } else {
-            // User was scrolled up, restore relative position
-            // This accounts for content height changes due to width reflow
-            container.scrollTop = scrollRatio * newMaxScroll
-          }
-        }
-
-        // Clear timeout reference after restoration
-        transitionTimeoutId = setTimeout(() => {
-          transitionTimeoutId = null
-        }, 100)
-      })
-    })
-  })
 }

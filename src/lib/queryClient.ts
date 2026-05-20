@@ -1,6 +1,7 @@
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister"
 import { QueryClient } from "@tanstack/solid-query"
 import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
+import { getAPIBaseURL } from "@/firebaseConfig"
 
 // Cache configuration
 const FIVE_MINUTES_MS = 1000 * 60 * 5
@@ -11,6 +12,7 @@ const CACHE_BUSTER = "v2" // Increment to invalidate all caches on deploy
 const DB_NAME = "ditto-query-cache"
 const STORE_NAME = "query-cache"
 const DB_VERSION = 1
+const QUERY_CACHE_KEY = `ditto-solid-query:${getAPIBaseURL().replace(/[^a-z0-9]+/gi, "-")}`
 
 // Track IndexedDB availability and initialization state
 let dbUnavailable = false
@@ -181,7 +183,7 @@ export const queryClient = new QueryClient({
  */
 export const persister = createAsyncStoragePersister({
   storage: indexedDBStorage,
-  key: "ditto-solid-query",
+  key: QUERY_CACHE_KEY,
 })
 
 export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {

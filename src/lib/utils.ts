@@ -2,8 +2,81 @@ import { type ClassValue, clsx } from "clsx"
 import { toast } from "sonner-solid"
 import { twMerge } from "tailwind-merge"
 
+const MIME_BY_EXTENSION: Record<string, string> = {
+  aac: "audio/aac",
+  avif: "image/avif",
+  bmp: "image/bmp",
+  flac: "audio/flac",
+  gif: "image/gif",
+  heic: "image/heic",
+  heif: "image/heif",
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+  m4a: "audio/m4a",
+  markdown: "text/markdown",
+  md: "text/markdown",
+  mdown: "text/markdown",
+  mp3: "audio/mpeg",
+  oga: "audio/ogg",
+  ogg: "audio/ogg",
+  opus: "audio/opus",
+  pdf: "application/pdf",
+  png: "image/png",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  wav: "audio/wav",
+  webm: "audio/webm",
+  webp: "image/webp",
+}
+
+function normalizeMimeType(type: string): string {
+  return type.trim().toLowerCase().split(";")[0] ?? ""
+}
+
+function isGenericMimeType(type: string): boolean {
+  const normalizedType = normalizeMimeType(type)
+  return (
+    normalizedType === "" ||
+    normalizedType === "application/octet-stream" ||
+    normalizedType.endsWith("/*")
+  )
+}
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
+}
+
+export function inferMimeTypeFromFilename(name: string): string | null {
+  const match = /\.([^.]+)$/.exec(name)
+  if (!match) return null
+
+  return MIME_BY_EXTENSION[match[1].toLowerCase()] ?? null
+}
+
+export function getEffectiveFileType(file: File): string {
+  const normalizedType = normalizeMimeType(file.type)
+  if (!isGenericMimeType(normalizedType)) {
+    return normalizedType
+  }
+
+  return inferMimeTypeFromFilename(file.name) ?? normalizedType
+}
+
+export function isImageFile(file: File): boolean {
+  return getEffectiveFileType(file).startsWith("image/")
+}
+
+export function isPDFFile(file: File): boolean {
+  return getEffectiveFileType(file) === "application/pdf"
+}
+
+export function isMarkdownFile(file: File): boolean {
+  const type = getEffectiveFileType(file)
+  return type === "text/markdown" || type === "text/x-markdown"
+}
+
+export function isAudioFile(file: File): boolean {
+  return getEffectiveFileType(file).startsWith("audio/")
 }
 
 // File size limits

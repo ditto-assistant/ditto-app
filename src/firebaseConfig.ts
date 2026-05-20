@@ -1,25 +1,26 @@
+import { getAPIBaseURL } from "@/lib/apiBase"
+
 const MODE = import.meta.env.MODE
 
-function getBaseURL(dittoEnv: string) {
-  switch (dittoEnv) {
-    case "simulator":
-      // Use same-origin when running in iframe (SW intercepts /api/* paths)
-      // Fall back to localhost:4100 for standalone dev mode
-      return typeof window !== "undefined" && window.location.origin !== "null"
-        ? window.location.origin
-        : "http://localhost:4100"
-    case "development":
-      return "http://localhost:3400"
-    case "production":
-      return "https://api.heyditto.ai"
-    case "staging":
-      return "https://staging-api.heyditto.ai"
-    default:
-      return "https://api.heyditto.ai"
-  }
-}
+export {
+  DEV_API_BASE_LOCAL_STORAGE_KEY,
+  DEV_API_BASE_OPTIONS,
+  DEV_API_BASE_QUERY_PARAMS,
+  STAGING_API_BASE_OPTIONS,
+  clearConfiguredDevAPIBaseURL,
+  getAPIBaseURL,
+  getConfiguredDevAPIBaseURL,
+  getDefaultAPIBaseURL,
+  getDevAPIBaseOptionByURL,
+  getShareBaseURL,
+  isDevAPIBaseSelectionEnabled,
+  normalizeDevAPIBaseURL,
+  readDevAPIBaseURLFromSearch,
+  resolveShareURL,
+  setConfiguredDevAPIBaseURL,
+} from "@/lib/apiBase"
 
-export const BASE_URL = getBaseURL(MODE)
+export const BASE_URL = getAPIBaseURL()
 
 /**
  * Legacy routes object - Only keep routes that REQUIRE full URLs.
@@ -34,11 +35,17 @@ export const BASE_URL = getBaseURL(MODE)
  */
 export const routes = {
   // Stripe forms - require full URLs for HTML form action attribute
-  checkoutSession: BASE_URL + "/v1/stripe/checkout-session",
-  createPortalSession: BASE_URL + "/v1/stripe/portal-session",
+  get checkoutSession() {
+    return getAPIBaseURL() + "/v1/stripe/checkout-session"
+  },
+  get createPortalSession() {
+    return getAPIBaseURL() + "/v1/stripe/portal-session"
+  },
 
   // SSE streaming endpoint - used with fetchEventSource which needs full URL
-  promptV2: BASE_URL + "/api/v2/prompt",
+  get promptV2() {
+    return getAPIBaseURL() + "/api/v2/prompt"
+  },
 }
 
 // Firebase Configuration

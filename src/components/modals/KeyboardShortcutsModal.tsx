@@ -1,0 +1,125 @@
+import { Keyboard } from "lucide-solid"
+import { Component, For, Show } from "solid-js"
+import Modal from "@/components/modals/Modal"
+import { ModalId } from "@/hooks/useModal"
+import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
+import { getPlatformInfo } from "@/lib/platform"
+
+const { modKey, isMac } = getPlatformInfo()
+// Strip trailing "+" from modKey for clean <kbd> display (modKey is "⌘" or "Ctrl+")
+const mod = modKey.replace(/\+$/, "")
+const altKey = isMac ? "⌥" : "Alt"
+interface Shortcut {
+  keys: string[]
+  description: string
+}
+
+interface ShortcutSection {
+  title: string
+  shortcuts: Shortcut[]
+}
+
+const KeyboardShortcutsModal: Component = () => {
+  const { enterKeyBehavior } = useEnterKeyBehavior()
+
+  const messagingShortcuts = (): Shortcut[] => {
+    const sendsBehavior = enterKeyBehavior() === "newline"
+    return [
+      {
+        keys: [
+          sendsBehavior ? `${mod}` : "Enter",
+          sendsBehavior ? "Enter" : "",
+        ],
+        description: "Send message",
+      },
+      {
+        keys: [
+          sendsBehavior ? "Enter" : `${mod}`,
+          sendsBehavior ? "" : "Enter",
+        ],
+        description: "New line",
+      },
+      { keys: ["Shift", "↑"], description: "Open compose (expand editor)" },
+    ]
+  }
+
+  const sections = (): ShortcutSection[] => [
+    {
+      title: "Navigation",
+      shortcuts: [
+        { keys: ["Shift", "/"], description: "Show keyboard shortcuts" },
+        { keys: [`${mod}`, "K"], description: "Quick search memories" },
+        { keys: [`${mod}`, ","], description: "Open settings" },
+        { keys: [altKey, "N"], description: "New chat" },
+      ],
+    },
+    {
+      title: "Messaging",
+      shortcuts: messagingShortcuts().filter((s) =>
+        s.keys.some((k) => k !== "")
+      ),
+    },
+    {
+      title: "General",
+      shortcuts: [{ keys: ["Esc"], description: "Close modal or cancel" }],
+    },
+  ]
+
+  return (
+    <Modal
+      id={ModalId.keyboardShortcuts}
+      title="Keyboard Shortcuts"
+      icon={<Keyboard class="h-5 w-5 text-primary" />}
+      fixedCentered
+      initialSize={{ width: 440, height: 400 }}
+      notResizable
+    >
+      <div class="p-5 space-y-5">
+        <For each={sections()}>
+          {(section) => (
+            <div>
+              <h3 class="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2.5">
+                {section.title}
+              </h3>
+              <div class="space-y-2">
+                <For each={section.shortcuts}>
+                  {(shortcut) => {
+                    const filteredKeys = shortcut.keys.filter((k) => k !== "")
+                    return (
+                      <div class="flex items-center justify-between">
+                        <span class="text-sm text-foreground">
+                          {shortcut.description}
+                        </span>
+                        <div class="flex items-center gap-1">
+                          <For each={filteredKeys}>
+                            {(key, i) => (
+                              <>
+                                <Show when={i() > 0}>
+                                  <span class="text-xs text-muted-foreground">
+                                    +
+                                  </span>
+                                </Show>
+                                <kbd class="inline-flex items-center justify-center px-1.5 py-0.5 text-xs font-medium bg-muted text-muted-foreground rounded border border-border min-w-[24px]">
+                                  {key}
+                                </kbd>
+                              </>
+                            )}
+                          </For>
+                        </div>
+                      </div>
+                    )
+                  }}
+                </For>
+              </div>
+            </div>
+          )}
+        </For>
+        <p class="text-xs text-muted-foreground pt-1 border-t border-border">
+          Enter key behavior can be changed in Settings → Voice & Input.
+        </p>
+      </div>
+    </Modal>
+  )
+}
+
+export default KeyboardShortcutsModal

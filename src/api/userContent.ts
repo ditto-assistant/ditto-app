@@ -4,6 +4,7 @@ import { compressImage } from "@/lib/imageCompression"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { auth } from "@/lib/firebase"
+import { getEffectiveFileType } from "@/lib/utils"
 
 // Response schemas
 const UploadFileResponseSchema = z.object({
@@ -58,6 +59,12 @@ type CreatePresignedUploadRequest = z.infer<
   typeof CreatePresignedUploadRequestSchema
 >
 
+function asError(error: unknown, fallbackMessage: string): Error {
+  return error instanceof Error
+    ? error
+    : new Error(String(error || fallbackMessage))
+}
+
 /**
  * Create a presigned upload URL for file upload
  */
@@ -76,7 +83,7 @@ async function createPresignedUpload(
   )
 
   if (result.err) {
-    return new Error(result.err)
+    return asError(result.err, "Failed to create presigned upload URL")
   }
   if (!result.ok) {
     return new Error("Failed to create presigned upload URL")
@@ -92,8 +99,16 @@ export async function uploadFile(
   subfolder?: string
 ): Promise<UploadFileResponse | Error> {
   try {
+    const effectiveType = getEffectiveFileType(fileData)
+    const uploadData =
+      effectiveType && effectiveType !== fileData.type
+        ? new File([fileData], fileData.name, {
+            type: effectiveType,
+            lastModified: fileData.lastModified,
+          })
+        : fileData
     const formData = new FormData()
-    formData.append("file", fileData)
+    formData.append("file", uploadData)
     if (subfolder) {
       formData.append("subfolder", subfolder)
     }
@@ -150,12 +165,15 @@ export async function uploadImage(
     } else {
       // Already a File
       file = imageData
-      contentType = file.type || "image/jpeg"
+      contentType = getEffectiveFileType(file) || "image/jpeg"
+      if (contentType && contentType !== file.type) {
+        file = new File([file], file.name, { type: contentType })
+      }
     }
 
     // Compress image before upload to reduce size and token costs
     file = await compressImage(file)
-    contentType = file.type || "image/jpeg"
+    contentType = getEffectiveFileType(file) || "image/jpeg"
 
     // Get presigned upload URL
     const presignedResponse = await createPresignedUpload(
@@ -220,7 +238,7 @@ export async function deleteConversation(
   )
 
   if (result.err) {
-    return new Error(result.err)
+    return asError(result.err, "Failed to delete conversation")
   }
   if (!result.ok) {
     return new Error("Failed to delete conversation")
@@ -229,20 +247,46 @@ export async function deleteConversation(
 }
 
 /**
- * Delete user account and all associated data
+ * Schema for the async privacy-request response returned from
+ * `DELETE /api/v2/users/{userId}/account`. Backend returns HTTP 202 with this
+ * body while the account-deletion pipeline runs async (auth → backblaze → pg).
+ *
+ * Only `id` is strictly validated (we log it for debugging). Other fields
+ * (type/status/progress/created) are intentionally loose via `.passthrough()`
+ * so backend type drifts can't regress the whole delete flow — every field
+ * here is informational, not functional, for the client.
  */
-export async function deleteUserAccount(): Promise<void | Error> {
-  // Use z.undefined() to allow 204 No Content responses
+const DeleteAccountResponseSchema = z
+  .object({
+    id: z.string(),
+  })
+  .passthrough()
+type DeleteAccountResponse = z.infer<typeof DeleteAccountResponseSchema>
+
+/**
+ * Delete user account and all associated data.
+ *
+ * Backend handles Firebase auth deletion via the Admin SDK (no client-side
+ * `deleteUser()` needed, and no recent-login requirement). Deletion is
+ * scheduled asynchronously; the response body carries the privacy-request id
+ * so callers can optionally poll for progress.
+ */
+export async function deleteUserAccount(): Promise<
+  DeleteAccountResponse | Error
+> {
   const result = await fetchDittoAPI(
     (userId) => `/api/v2/users/${userId}/account`,
-    z.undefined(),
+    DeleteAccountResponseSchema,
     { method: "DELETE" }
   )
 
   if (result.err) {
-    return new Error(result.err)
+    return asError(result.err, "Failed to delete user account")
   }
-  return
+  if (!result.ok) {
+    return new Error("Failed to delete user account")
+  }
+  return result.ok
 }
 
 /**

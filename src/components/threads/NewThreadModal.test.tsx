@@ -9,6 +9,7 @@ const mockSetEditingSession = vi.fn()
 const mockSetActiveThreadId = vi.fn()
 const mockCreateCloseHandler = vi.fn(() => vi.fn())
 const mockTrack = vi.fn()
+const mockFocusMainInput = vi.fn()
 
 const mockTopSubjects = [
   { id: "top-1", subjectText: "Finance", description: "" },
@@ -122,6 +123,12 @@ vi.mock("@/lib/analytics", () => ({
   track: (...args: Parameters<typeof mockTrack>) => mockTrack(...args),
 }))
 
+vi.mock("@/contexts/ComposeContext", () => ({
+  useComposeContext: () => ({
+    focusMainInput: mockFocusMainInput,
+  }),
+}))
+
 import { NewThreadModal } from "@/components/threads/NewThreadModal"
 
 describe("NewThreadModal", () => {
@@ -133,6 +140,7 @@ describe("NewThreadModal", () => {
     mockSetActiveThreadId.mockReset()
     mockCreateCloseHandler.mockClear()
     mockTrack.mockReset()
+    mockFocusMainInput.mockReset()
     mockSearchState.search.mockClear()
     mockSearchState.clear.mockClear()
   })
@@ -168,5 +176,18 @@ describe("NewThreadModal", () => {
 
     expect(input).toHaveValue("bud")
     expect(screen.getByLabelText("Remove memory Budget")).toBeInTheDocument()
+  })
+
+  it("focuses the main composer after creating an agent", async () => {
+    mockCreateThread.mockResolvedValue({ id: "thread-123" })
+
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Create Agent" }))
+    await Promise.resolve()
+
+    expect(mockCreateThread).toHaveBeenCalledOnce()
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-123")
+    expect(mockFocusMainInput).toHaveBeenCalledOnce()
   })
 })

@@ -3,7 +3,7 @@ import { createEffect } from "solid-js"
 import { getTopSubjects } from "@/api/kg"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { Subject } from "@/types/common"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 
 const FIVE_MINUTES_MS = 1000 * 60 * 5
 const PAGE_SIZE = 15
@@ -70,9 +70,9 @@ export function useTopSubjects(): TopSubjectsResult {
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset,
     enabled: !!user()?.uid,
-    staleTime: FIVE_MINUTES_MS,
+    staleTime: 0, // Always refetch — subjects change after every sync
     gcTime: FIVE_MINUTES_MS,
-    refetchOnMount: true,
+    refetchOnMount: "always",
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   }))

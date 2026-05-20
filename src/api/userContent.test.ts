@@ -446,6 +446,21 @@ describe("uploadFile", () => {
     expect(formData.get("subfolder")).toBe("gallery")
   })
 
+  it("should infer Markdown content type from filename before upload", async () => {
+    mockFetchWithDittoHeaders.mockResolvedValue(
+      createMockResponse(validUploadFileResponse)
+    )
+
+    const file = new File(["# Notes"], "notes.md", { type: "" })
+    await uploadFile(file, "gallery")
+
+    const [, options] = mockFetchWithDittoHeaders.mock.calls[0]
+    const formData = options.body as FormData
+    const uploadedFile = formData.get("file") as File
+    expect(uploadedFile.name).toBe("notes.md")
+    expect(uploadedFile.type).toBe("text/markdown")
+  })
+
   it("should not include subfolder in FormData when not provided", async () => {
     mockFetchWithDittoHeaders.mockResolvedValue(
       createMockResponse(validUploadFileResponse)
@@ -683,6 +698,76 @@ describe("uploadImage", () => {
     // Verify contentType passed to createPresignedUpload
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.body.contentType).toBe("image/jpeg")
+  })
+
+  it("should infer image/png from Android screenshot filename when MIME type is generic", async () => {
+    const file = new File(["image data"], "Screenshot_20260325-114422.png", {
+      type: "application/octet-stream",
+    })
+
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: {
+        uploadURL: "https://s3.example.com/upload",
+        fileURL:
+          "https://storage.example.com/test-user-456/attachments/gallery/Screenshot_20260325-114422.png",
+        expiration: new Date("2026-03-01T00:00:00Z"),
+      },
+    })
+
+    mockGlobalFetch.mockResolvedValue(createMockResponse("", { status: 200 }))
+
+    mockPresignURLV2.mockResolvedValue({
+      presignedURL:
+        "https://cdn.example.com/presigned/Screenshot_20260325-114422.png",
+      expiration: new Date(),
+    })
+
+    const result = await uploadImage(file)
+    expect(result).not.toBeInstanceOf(Error)
+
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options.body.contentType).toBe("image/png")
+    expect(mockGlobalFetch).toHaveBeenCalledWith(
+      "https://s3.example.com/upload",
+      expect.objectContaining({
+        headers: { "Content-Type": "image/png" },
+      })
+    )
+  })
+
+  it("should infer image/png from wildcard MIME types before uploading small Android screenshots", async () => {
+    const file = new File(["image data"], "Screenshot_20260325-114422.png", {
+      type: "image/*",
+    })
+
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: {
+        uploadURL: "https://s3.example.com/upload",
+        fileURL:
+          "https://storage.example.com/test-user-456/attachments/gallery/Screenshot_20260325-114422.png",
+        expiration: new Date("2026-03-01T00:00:00Z"),
+      },
+    })
+
+    mockGlobalFetch.mockResolvedValue(createMockResponse("", { status: 200 }))
+
+    mockPresignURLV2.mockResolvedValue({
+      presignedURL:
+        "https://cdn.example.com/presigned/Screenshot_20260325-114422.png",
+      expiration: new Date(),
+    })
+
+    const result = await uploadImage(file)
+    expect(result).not.toBeInstanceOf(Error)
+
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options.body.contentType).toBe("image/png")
+    expect(mockGlobalFetch).toHaveBeenCalledWith(
+      "https://s3.example.com/upload",
+      expect.objectContaining({
+        headers: { "Content-Type": "image/png" },
+      })
+    )
   })
 
   it("should return Error when createPresignedUpload fails with err", async () => {
@@ -943,16 +1028,17 @@ describe("deleteUserAccount", () => {
     vi.restoreAllMocks()
   })
 
-  it("should delete user account successfully (returns undefined)", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+  it("should delete user account successfully (returns privacy-request response)", async () => {
+    const privacyRequest = { id: "pr-abc-123" }
+    mockFetchDittoAPI.mockResolvedValue({ ok: privacyRequest })
 
     const result = await deleteUserAccount()
 
-    expect(result).toBeUndefined()
+    expect(result).toEqual(privacyRequest)
   })
 
   it("should build the correct URL", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    mockFetchDittoAPI.mockResolvedValue({ ok: { id: "pr-abc-123" } })
 
     await deleteUserAccount()
 
@@ -961,7 +1047,7 @@ describe("deleteUserAccount", () => {
   })
 
   it("should use DELETE method", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    mockFetchDittoAPI.mockResolvedValue({ ok: { id: "pr-abc-123" } })
 
     await deleteUserAccount()
 
@@ -969,17 +1055,23 @@ describe("deleteUserAccount", () => {
     expect(options.method).toBe("DELETE")
   })
 
-  it("should pass z.undefined() as schema", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+  it("should pass a schema that accepts the privacy-request body", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { id: "pr-abc-123" } })
 
     await deleteUserAccount()
 
     const [, schema] = mockFetchDittoAPI.mock.calls[0]
-    // z.undefined() accepts undefined
-    const validResult = schema.safeParse(undefined)
+    // Schema accepts a privacy-request body with id + passthrough fields
+    const validResult = schema.safeParse({
+      id: "pr-abc-123",
+      type: "account_deletion",
+      status: "pending",
+      progress: 0,
+      created: "2026-04-20T00:00:00Z",
+    })
     expect(validResult.success).toBe(true)
-    // z.undefined() rejects non-undefined
-    const invalidResult = schema.safeParse("something")
+    // Schema rejects bodies missing the required id field
+    const invalidResult = schema.safeParse({ status: "pending" })
     expect(invalidResult.success).toBe(false)
   })
 
@@ -990,6 +1082,15 @@ describe("deleteUserAccount", () => {
 
     expect(result).toBeInstanceOf(Error)
     expect((result as Error).message).toBe("Auth failed")
+  })
+
+  it("should return Error when API returns no ok", async () => {
+    mockFetchDittoAPI.mockResolvedValue({})
+
+    const result = await deleteUserAccount()
+
+    expect(result).toBeInstanceOf(Error)
+    expect((result as Error).message).toBe("Failed to delete user account")
   })
 })
 

@@ -213,7 +213,7 @@ const AudioControlsOverlay: Component = () => {
                 style={{
                   background:
                     duration() > 0
-                      ? `linear-gradient(to right, hsl(var(--primary)) 0%, hsl(var(--primary)) ${progressPercent()}%, hsl(var(--muted)) ${progressPercent()}%, hsl(var(--muted)) 100%)`
+                      ? `linear-gradient(to right, var(--primary) 0%, var(--primary) ${progressPercent()}%, var(--muted) ${progressPercent()}%, var(--muted) 100%)`
                       : undefined,
                 }}
               />

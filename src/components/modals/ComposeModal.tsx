@@ -1,5 +1,6 @@
 import { PlaneTakeoff, X } from "lucide-solid"
-import { createEffect, onCleanup, Show } from "solid-js"
+import { createEffect, Show } from "solid-js"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -24,6 +25,7 @@ export default function ComposeModal() {
     isOpen,
     setIsOpen,
     closeComposeModal,
+    focusMainInput,
   } = useComposeContext()
   const { isMobile, isMac } = getPlatformInfo()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -41,26 +43,20 @@ export default function ComposeModal() {
     closeComposeModal()
   }
 
-  // Handle keyboard shortcuts (Cmd/Ctrl+Enter)
-  createEffect(() => {
-    if (!isOpen()) return // Only listen when modal is open
-
-    const handleKeyDown = (e: KeyboardEvent) => {
+  // Handle keyboard shortcuts (Cmd/Ctrl+Enter) — only fires when modal textarea is focused
+  createHotkey(
+    "Mod+Enter",
+    (e) => {
       // Only trigger if focus is on this modal's textarea
       if (document.activeElement !== textAreaRef) return
-
-      if (!isMobile && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
-        e.preventDefault()
-        if (message().trim()) {
-          handleSubmit()
-          closeComposeModal()
-        }
+      e.preventDefault()
+      if (message().trim()) {
+        handleSubmit()
+        closeComposeModal()
       }
-    }
-
-    window.addEventListener("keydown", handleKeyDown)
-    onCleanup(() => window.removeEventListener("keydown", handleKeyDown))
-  })
+    },
+    () => ({ enabled: isOpen() && !isMobile, ignoreInputs: false })
+  )
 
   // Focus the textarea when the modal opens
   createEffect(() => {
@@ -72,9 +68,16 @@ export default function ComposeModal() {
     }
   })
 
+  const handleOpenChange = (open: boolean) => {
+    setIsOpen(open)
+    if (!open) {
+      requestAnimationFrame(() => focusMainInput())
+    }
+  }
+
   return (
     <Show when={isOpen()}>
-      <Dialog open={isOpen()} onOpenChange={setIsOpen}>
+      <Dialog open={isOpen()} onOpenChange={handleOpenChange}>
         <DialogContent
           hideCloseButton
           class={cn(
@@ -106,11 +109,7 @@ export default function ComposeModal() {
               form="compose-form"
               variant="default"
               size="default"
-              class={cn(
-                "bg-linear-to-r from-primary to-blue-400",
-                "flex items-center gap-2",
-                "h-10 px-6"
-              )}
+              class={cn("flex items-center gap-2", "h-10 px-6")}
               disabled={isWaitingForResponse() || !message().trim()}
             >
               <PlaneTakeoff class="h-5 w-5" />

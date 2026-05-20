@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/solid-query"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 
 /**
  * Hook to get and auto-refresh the Firebase ID token.

@@ -1,11 +1,21 @@
-import { MessageSquare, Pencil, Trash2 } from "lucide-solid"
+import { Bot, Pencil, Plug2, Trash2 } from "lucide-solid"
+import { Show } from "solid-js"
 import { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 interface ThreadItemProps {
   session: Session
   isActive: boolean
+  /** Visual variant; "external" swaps the default Bot icon for a Plug2 glyph. Defaults to "chat". */
+  variant?: "chat" | "external"
+  compact?: boolean
+  disabled?: boolean
   onSwitch: () => void
   onEdit: () => void
   onDelete: () => void
@@ -27,64 +37,110 @@ export function ThreadItem(props: ThreadItemProps) {
     return date.toLocaleDateString()
   }
 
-  return (
+  const renderItem = () => (
     <div
       class={cn(
-        "group relative flex items-center gap-2 px-3 py-2.5 cursor-pointer transition-colors rounded-md",
+        "group relative flex items-center cursor-pointer transition-colors rounded-md",
         "hover:bg-muted/60",
-        props.isActive && "bg-muted border-l-2 border-primary pl-[10px]"
+        props.compact
+          ? "m-auto h-10 w-10 justify-center px-0 py-0"
+          : "gap-2 px-3 py-2.5",
+        props.isActive && "bg-muted ring-1 ring-border",
+        props.disabled &&
+          "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
       )}
-      onClick={props.onSwitch}
+      onClick={() => {
+        if (props.disabled) return
+        props.onSwitch()
+      }}
       role="button"
-      tabIndex={0}
-      onKeyDown={(e) => e.key === "Enter" && props.onSwitch()}
+      tabIndex={props.disabled ? -1 : 0}
+      onKeyDown={(e) => {
+        if (props.disabled) return
+        if (e.key === "Enter") props.onSwitch()
+      }}
       aria-current={props.isActive ? "true" : undefined}
+      aria-disabled={props.disabled ? "true" : undefined}
+      aria-label={props.session.title || "Untitled Agent"}
     >
-      <MessageSquare
-        class={cn(
-          "h-3.5 w-3.5 flex-shrink-0 text-muted-foreground",
-          props.isActive && "text-primary"
-        )}
-      />
-      <div class="flex-1 min-w-0">
-        <div
+      <Show
+        when={props.variant === "external"}
+        fallback={
+          <Bot
+            class={cn(
+              props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+              "flex-shrink-0 text-muted-foreground",
+              props.isActive && "text-primary"
+            )}
+          />
+        }
+      >
+        <Plug2
           class={cn(
-            "text-sm truncate",
-            props.isActive && "font-medium text-foreground"
+            props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+            "flex-shrink-0 text-primary/80",
+            props.isActive && "text-primary"
           )}
-        >
-          {props.session.title || "Untitled Thread"}
+        />
+      </Show>
+      <Show when={!props.compact}>
+        <div class="flex-1 min-w-0">
+          <div
+            class={cn(
+              "text-sm truncate",
+              props.isActive && "font-medium text-foreground"
+            )}
+          >
+            {props.session.title || "Untitled Agent"}
+          </div>
+          <div class="text-xs text-muted-foreground">
+            {formatDate(props.session.updatedAt)}
+          </div>
         </div>
-        <div class="text-xs text-muted-foreground">
-          {formatDate(props.session.updatedAt)}
-        </div>
-      </div>
-      <div class="flex gap-0.5 shrink-0">
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-6 w-6"
-          onClick={(e) => {
-            e.stopPropagation()
-            props.onEdit()
-          }}
-          aria-label="Edit thread"
-        >
-          <Pencil class="h-3 w-3" />
-        </Button>
+      </Show>
+      <div class={cn("flex gap-0.5 shrink-0", props.compact && "hidden")}>
+        <Show when={props.variant !== "external"}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-6 w-6"
+            disabled={props.disabled}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (props.disabled) return
+              props.onEdit()
+            }}
+            aria-label="Edit agent"
+          >
+            <Pencil class="h-3 w-3" />
+          </Button>
+        </Show>
         <Button
           variant="ghost"
           size="icon"
           class="h-6 w-6 text-destructive hover:text-destructive"
+          disabled={props.disabled}
           onClick={(e) => {
             e.stopPropagation()
+            if (props.disabled) return
             props.onDelete()
           }}
-          aria-label="Delete thread"
+          aria-label="Delete agent"
         >
           <Trash2 class="h-3 w-3" />
         </Button>
       </div>
     </div>
+  )
+
+  return (
+    <Show when={props.compact} fallback={renderItem()}>
+      <Tooltip placement="right">
+        <TooltipTrigger asChild>{renderItem()}</TooltipTrigger>
+        <TooltipContent side="right" gapSize={8}>
+          {props.session.title || "Untitled Agent"}
+        </TooltipContent>
+      </Tooltip>
+    </Show>
   )
 }

@@ -18,9 +18,9 @@ const sections: Section[] = [
       },
       {
         type: "new",
-        title: "Threads",
+        title: "Agents",
         description:
-          "Full conversation threading with hamburger menu, session management, and offline caching",
+          "Full conversation agenting with hamburger menu, session management, and offline caching",
       },
       {
         type: "new",
@@ -62,7 +62,7 @@ const sections: Section[] = [
       {
         type: "improved",
         title: "Dynamic Starter Prompts",
-        description: "Contextual suggestions for new threads",
+        description: "Contextual suggestions for new agents",
       },
     ],
   },
@@ -77,14 +77,14 @@ const sections: Section[] = [
       },
       {
         type: "fixed",
-        title: "Thread Sorting",
+        title: "Agent Sorting",
         description:
-          "Sort threads by last activity with proper relative timestamps",
+          "Sort agents by last activity with proper relative timestamps",
       },
       {
         type: "fixed",
-        title: "Thread Loading",
-        description: "Fix thread loading state reactivity",
+        title: "Agent Loading",
+        description: "Fix agent loading state reactivity",
       },
       {
         type: "fixed",

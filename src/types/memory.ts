@@ -14,7 +14,7 @@ export type ContentTypeV2 = StoredContentType
 export interface ToolCallData {
   id: string
   name: string
-  args: Record<string, unknown>
+  args: string
   rawArguments?: string // Raw streaming text before JSON parsing
 }
 
@@ -45,6 +45,8 @@ export interface ContentV2 {
 export interface Memory {
   id: string
   timestamp: Date
+  // Source identifies the origin of this memory (e.g. "realtime" for live mode summaries)
+  source?: string
   // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
   input?: ContentV2[]
   output?: ContentV2[]
@@ -64,6 +66,9 @@ export interface Memory {
     w3Frequency: number
     predictedIntent: string
   }
+  // Feedback data (populated by conversations endpoint)
+  feedbackType?: "like" | "dislike"
+  feedbackComment?: string
   // Fields populated by memory search endpoints (not single memory fetch)
   score?: number
   vector_distance?: number

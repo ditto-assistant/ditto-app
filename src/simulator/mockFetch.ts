@@ -3,20 +3,27 @@
  * Bypasses Firebase auth entirely — no TDZ issues.
  */
 
-import { SIMULATOR_TOKEN, SIMULATOR_USER_ID } from "./simulatorConfig"
+import {
+  SIMULATOR_EMAIL,
+  SIMULATOR_TOKEN,
+  SIMULATOR_USER_ID,
+} from "./simulatorConfig"
+import {
+  createSimulatorSession,
+  deleteSimulatorSession,
+  listSimulatorSessions,
+  simulatorRawResponse,
+  updateSimulatorSession,
+} from "./mockChatState"
 
-// Use same-origin for SW interception in iframe mode,
-// or localhost:4100 for standalone simulator dev mode
 const BASE_URL =
-  typeof window !== "undefined" && window.location.origin !== "null"
-    ? window.location.origin
-    : "http://localhost:4100"
+  import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"
 
 /** No-op — auth is always "ready" in simulator mode */
 export function waitForAuthReady(): Promise<any> {
   return Promise.resolve({
     uid: SIMULATOR_USER_ID,
-    email: "alex.demo@university.edu",
+    email: SIMULATOR_EMAIL,
     getIdToken: async () => SIMULATOR_TOKEN,
   })
 }
@@ -34,7 +41,7 @@ export async function fetchWithDittoHeaders(
   headers.set("X-App-Version", "simulator-0.1.0")
   headers.set("X-Platform", "web")
   headers.set("Authorization", `Bearer ${SIMULATOR_TOKEN}`)
-  headers.set("X-Email", "alex.demo@university.edu")
+  headers.set("X-Email", SIMULATOR_EMAIL)
 
   let url: string
   if (typeof urlOrFn === "function") {
@@ -43,6 +50,47 @@ export async function fetchWithDittoHeaders(
     url = urlOrFn
   } else {
     url = `${BASE_URL}${urlOrFn}`
+  }
+
+  const parsedURL = new URL(url)
+  const path = parsedURL.pathname + parsedURL.search
+  const method = options.method ?? "GET"
+  const sessionsMatch = parsedURL.pathname.match(
+    /^\/api\/v3\/users\/[^/]+\/sessions(?:\/([^/]+))?$/
+  )
+  if (sessionsMatch) {
+    if (method === "GET" && !sessionsMatch[1]) {
+      return simulatorRawResponse(listSimulatorSessions())
+    }
+    if (method === "POST" && !sessionsMatch[1]) {
+      const body = options.body ? JSON.parse(String(options.body)) : {}
+      return simulatorRawResponse(createSimulatorSession(body), { status: 201 })
+    }
+    if (method === "PATCH" && sessionsMatch[1]) {
+      const body = options.body ? JSON.parse(String(options.body)) : {}
+      const updated = updateSimulatorSession(
+        decodeURIComponent(sessionsMatch[1]),
+        body
+      )
+      return updated
+        ? simulatorRawResponse(updated)
+        : simulatorRawResponse({ error: "session not found" }, { status: 404 })
+    }
+    if (method === "DELETE" && sessionsMatch[1]) {
+      const deleted = deleteSimulatorSession(
+        decodeURIComponent(sessionsMatch[1])
+      )
+      return deleted
+        ? simulatorRawResponse(undefined, { status: 204 })
+        : simulatorRawResponse({ error: "session not found" }, { status: 404 })
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/thought-trains/.test(path)) {
+    return simulatorRawResponse(
+      method === "POST" ? { id: Date.now() } : { thought_trains: [] },
+      { status: method === "POST" ? 201 : 200 }
+    )
   }
 
   return fetch(url, { ...options, headers })

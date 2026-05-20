@@ -69,7 +69,7 @@
 
 .whats-new-button {
   background-color: var(--primary);
-  color: var(--text-white);
+  color: var(--primary-foreground);
   border: none;
   padding: 10px 20px;
   border-radius: var(--border-radius-md);

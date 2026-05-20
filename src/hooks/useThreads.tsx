@@ -14,7 +14,7 @@ import {
   UpdateSessionParams,
 } from "@/api/sessions"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
-import { BASE_URL } from "@/firebaseConfig"
+import { getAPIBaseURL } from "@/firebaseConfig"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -22,7 +22,10 @@ type SessionList = z.infer<typeof SessionListSchema>
 
 interface ThreadContextType {
   activeThreadId: Accessor<string | null>
-  setActiveThreadId: (id: string | null) => void
+  setActiveThreadId: (
+    id: string | null,
+    options?: { invalidateConversations?: boolean }
+  ) => void
   editingSession: Accessor<Session | null>
   setEditingSession: (session: Session | null) => void
   sessions: Accessor<Session[]>
@@ -60,8 +63,12 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
   })
 
-  const setActiveThreadId = (id: string | null) => {
+  const setActiveThreadId = (
+    id: string | null,
+    options: { invalidateConversations?: boolean } = {}
+  ) => {
     setActiveThreadIdSignal(id)
+    if (options.invalidateConversations === false) return
     // Invalidate conversation cache so it reloads with new session filter
     const uid = user()?.uid
     if (uid) {
@@ -75,7 +82,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
     const res = await fetchWithDittoHeaders(
-      `${BASE_URL}/api/v3/users/${uid}/sessions`,
+      `${getAPIBaseURL()}/api/v3/users/${uid}/sessions`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -98,7 +105,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
     await fetchWithDittoHeaders(
-      `${BASE_URL}/api/v3/users/${uid}/sessions/${sessionId}`,
+      `${getAPIBaseURL()}/api/v3/users/${uid}/sessions/${sessionId}`,
       {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -126,7 +133,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
     await fetchWithDittoHeaders(
-      `${BASE_URL}/api/v3/users/${uid}/sessions/${sessionId}`,
+      `${getAPIBaseURL()}/api/v3/users/${uid}/sessions/${sessionId}`,
       {
         method: "DELETE",
       }

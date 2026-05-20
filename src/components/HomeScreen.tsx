@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, onMount } from "solid-js"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
+import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
 import LayoutSelector from "@/components/LayoutSelector"
 import CameraModal from "@/components/modals/CameraModal"
 import SendMessage from "@/components/SendMessage"
@@ -164,8 +165,10 @@ export default function HomeScreen() {
       <TermsOfServiceDialog
         open={showTOS}
         onOpenChange={setShowTOS}
-        isNewAccount={true} // Always show Accept/Decline for users who haven't accepted TOS
+        requiresAcceptance
       />
+
+      <FreeUsernamePrompt blocked={showTOS()} />
     </>
   )
 }

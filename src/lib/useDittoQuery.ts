@@ -50,6 +50,9 @@ interface DittoQueryOptions<
   /** Request body for non-GET requests */
   body?: unknown | (() => unknown)
 
+  /** Browser HTTP cache mode for this request */
+  cache?: RequestCache
+
   /**
    * Enable/disable query (combined with auth check if requiresAuth is true)
    * - `true`: Always enabled (still respects auth check)
@@ -155,6 +158,7 @@ export function useDittoQuery<
         try {
           const data = await fetchDittoAPIOrThrow(options.url, options.schema, {
             method: options.method,
+            cache: options.cache,
             body:
               typeof options.body === "function"
                 ? options.body()

@@ -1,59 +1,60 @@
 // External dependencies
-import { deleteUser, getAuth } from "firebase/auth"
-import {
-  Crown,
-  KeyRound,
-  LayoutGrid,
-  MemoryStick,
-  Server,
-  Settings as SettingsIcon,
-  Skull,
-  SlidersHorizontal,
-  Volume2,
-} from "lucide-solid"
+import { Settings as SettingsIcon } from "lucide-solid"
 import { toast } from "sonner-solid"
+import { For, JSX, Match, Show, Switch } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
 // UI Components
 import Modal, { ModalTab } from "@/components/modals/Modal"
+import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
+import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
+import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 // Settings Components
 import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
+import {
+  setSettingsSurfaceTab,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
-import { clearStorage } from "@/lib/deviceId"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
+import { cn } from "@/lib/utils"
+import { settingsNavItems } from "./settingsNav"
 
-export default function Settings() {
+function ShowDesktopSettingsSidebar(props: {
+  when: boolean
+  children: JSX.Element
+}) {
+  return (
+    <Show when={props.when}>
+      <aside
+        class="hidden w-64 shrink-0 border-r border-border bg-muted/20 p-2 md:flex md:flex-col"
+        aria-label="Settings sections"
+      >
+        {props.children}
+      </aside>
+    </Show>
+  )
+}
+
+function useSettingsContent() {
   const { signOut, user } = useAuth()
-  const auth = getAuth()
   const { createCloseHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const { gate, isSimulator } = useSimulatorGate()
   const closeModal = createCloseHandler(ModalId.settings)
 
   const handleLogout = () => {
-    // Preserve keys that should survive logout (user prefs and local-only data)
-    const keysToPreserve = ["hasSeenTOS"]
-    const preserved: Record<string, string> = {}
-    for (const key of keysToPreserve) {
-      const value = localStorage.getItem(key)
-      if (value !== null) preserved[key] = value
-    }
-    localStorage.clear()
-    for (const [key, value] of Object.entries(preserved)) {
-      localStorage.setItem(key, value)
-    }
     signOut()
     closeModal()
   }
@@ -68,60 +69,21 @@ export default function Settings() {
       return
     }
 
-    const openReauthenticationDialog = () =>
-      showConfirmationDialog({
-        title: "Re-authentication Required",
-        content:
-          "For security reasons, you need to sign in again before deleting your account. Would you like to sign out now?",
-        confirmLabel: "Sign Out",
-        cancelLabel: "Cancel",
-        onConfirm: handleLogout,
-        variant: "default",
-      })
-
-    try {
-      const currentUser = auth.currentUser
-      if (!currentUser) {
-        throw new Error("Firebase auth user not found")
-      }
-
-      const metadata = currentUser.metadata
-      // Handle case where lastSignInTime might be undefined
-      const lastSignInTime = metadata.lastSignInTime
-        ? new Date(metadata.lastSignInTime).getTime()
-        : 0
-      const now = new Date().getTime()
-      const fiveMinutes = 5 * 60 * 1000
-
-      if (now - lastSignInTime > fiveMinutes) {
-        openReauthenticationDialog()
-        return
-      }
-
-      // Delete user data from backend first (while still authenticated)
-      const result = await deleteUserAccount()
-      if (result instanceof Error) {
-        console.error("Error deleting user data:", result)
-        toast.error("Failed to delete user data")
-        return
-      }
-
-      // Then delete the Firebase user account
-      await deleteUser(currentUser)
-      clearStorage()
-      closeModal()
-    } catch (error: unknown) {
-      if (error instanceof Error) {
-        console.error("Error deleting account: ", error)
-        if (error.message === "auth/requires-recent-login") {
-          openReauthenticationDialog()
-        } else {
-          toast.error(`Error deleting account: ${error.message}`)
-        }
-      } else {
-        console.error("Error deleting account: ", error)
-      }
+    // The backend privacy pipeline handles Firebase auth deletion via the
+    // Admin SDK (no recent-login requirement, no client-side `deleteUser()`
+    // needed). We kick off the async deletion, then sign out locally. The
+    // Admin SDK revokes refresh tokens but the current ID token remains
+    // valid up to ~1 hour, so the explicit signOut() is required.
+    const result = await deleteUserAccount()
+    if (result instanceof Error) {
+      console.error("Error deleting account: ", result)
+      toast.error(`Error deleting account: ${result.message}`)
+      return
     }
+
+    console.log("Account deletion scheduled:", result.id)
+    toast.success("Account deletion scheduled. Signing you out…")
+    handleLogout()
   }
 
   const openDeleteDialog = () => {
@@ -141,6 +103,14 @@ export default function Settings() {
   const generalTabContent = (
     <div class="h-full">
       <SubscriptionTabContent />
+    </div>
+  )
+
+  const mcpTabContent = (
+    <div class="min-h-full">
+      <MCPKeysTabContent />
+      <div class="mx-4 border-t" />
+      <MCPServersTabContent />
     </div>
   )
 
@@ -164,74 +134,152 @@ export default function Settings() {
     </div>
   )
 
-  // Define the tabs with icons
-  const modalTabs: ModalTab[] = [
-    {
-      id: "general",
-      label: "Account",
-      content: generalTabContent,
-      icon: <Crown size={16} />,
-    },
-    {
-      id: "apps",
-      label: "Apps",
-      content: <AppsTabContent />,
-      icon: <LayoutGrid size={16} />,
-    },
-    {
-      id: "models",
-      label: "Models",
-      content: <ModelPreferencesModal />,
-      icon: <SlidersHorizontal size={16} />,
-    },
-    {
-      id: "memory",
-      label: "Memory",
-      content: <MemoryControlsModal />,
-      icon: <MemoryStick size={16} />,
-    },
-    {
-      id: "voice",
-      label: "Voice",
-      content: <VoiceSettingsContent />,
-      icon: <Volume2 size={16} />,
-    },
-    {
-      id: "mcp",
-      label: "MCP Keys",
-      content: <MCPKeysTabContent />,
-      icon: <KeyRound size={16} />,
-    },
-    {
-      id: "mcp-servers",
-      label: "MCP Servers",
-      content: <MCPServersTabContent />,
-      icon: <Server size={16} />,
-    },
-    {
-      id: "danger",
-      label: "Danger Zone",
-      content: dangerTabContent,
-      customClass: "danger",
-      icon: <Skull size={16} />,
-    },
-  ]
+  const tabContent = (tabId: string) => {
+    switch (tabId) {
+      case "general":
+        return generalTabContent
+      case "apps":
+        return <AppsTabContent />
+      case "agents":
+        return <AgentIntegrationsTabContent />
+      case "models":
+        return <ModelPreferencesModal />
+      case "memory":
+        return <MemoryControlsModal />
+      case "voice":
+        return <VoiceSettingsContent />
+      case "personality":
+        return <PersonalitySidebarContent />
+      case "mcp":
+        return mcpTabContent
+      case "dev":
+        return <DevTabContent />
+      case "danger":
+        return dangerTabContent
+      default:
+        return generalTabContent
+    }
+  }
+
+  const modalTabs: ModalTab[] = settingsNavItems().map((item) => ({
+    id: item.id,
+    label: item.label,
+    content: tabContent(item.id),
+    customClass: item.customClass,
+    icon: item.icon,
+  }))
 
   const handleTabChange = (tabId: string) => {
     track("settings", { action: "navigate", context: tabId })
   }
 
+  return {
+    modalTabs,
+    tabContent,
+    handleTabChange,
+  }
+}
+
+export function SettingsSurfaceContent(props: {
+  showDesktopSidebar?: boolean
+}) {
+  const content = useSettingsContent()
+
+  const selectTab = (
+    tabId: ReturnType<typeof settingsNavItems>[number]["id"]
+  ) => {
+    setSettingsSurfaceTab(tabId)
+    content.handleTabChange(tabId)
+  }
+
+  return (
+    <div class="settings-surface-content flex h-full min-h-0 bg-background text-foreground">
+      <ShowDesktopSettingsSidebar when={props.showDesktopSidebar !== false}>
+        <div class="px-3 py-3">
+          <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Settings
+          </p>
+        </div>
+        <nav class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+          <For each={settingsNavItems()}>
+            {(item) => (
+              <button
+                type="button"
+                onClick={() => selectTab(item.id)}
+                class={cn(
+                  "flex h-10 w-full items-center gap-2 rounded-md px-3 text-left text-sm font-medium transition-colors",
+                  settingsSurfaceTab() === item.id
+                    ? "bg-muted text-foreground ring-1 ring-border/70"
+                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                  item.customClass === "danger" && "text-destructive"
+                )}
+                aria-current={
+                  settingsSurfaceTab() === item.id ? "page" : undefined
+                }
+              >
+                <span class="shrink-0">{item.icon}</span>
+                <span class="truncate">{item.label}</span>
+              </button>
+            )}
+          </For>
+        </nav>
+      </ShowDesktopSettingsSidebar>
+      <div class="settings-surface-panel flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div class="settings-surface-scroll min-h-0 flex-1 overflow-auto">
+          <Switch fallback={content.tabContent("general")}>
+            <Match when={settingsSurfaceTab() === "general"}>
+              {content.tabContent("general")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "apps"}>
+              {content.tabContent("apps")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "agents"}>
+              {content.tabContent("agents")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "models"}>
+              {content.tabContent("models")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "memory"}>
+              {content.tabContent("memory")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "voice"}>
+              {content.tabContent("voice")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "personality"}>
+              {content.tabContent("personality")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "mcp"}>
+              {content.tabContent("mcp")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "dev"}>
+              {content.tabContent("dev")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "danger"}>
+              {content.tabContent("danger")}
+            </Match>
+          </Switch>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default function Settings() {
+  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const content = useSettingsContent()
+
   return (
     <Modal
       id={ModalId.settings}
       title="Settings"
-      icon={<SettingsIcon class="h-5 w-5 text-green-500" />}
-      tabs={modalTabs}
+      icon={<SettingsIcon class="h-5 w-5 text-primary" />}
+      tabs={content.modalTabs}
       defaultTabId="general"
-      onTabChange={handleTabChange}
+      onTabChange={content.handleTabChange}
       persistTabKey="settings:lastTab"
       fixedCentered={isWidescreen()}
       initialSize={{ width: 1300, height: 850 }}
+      sidebarTabs={isWidescreen()}
     />
   )
 }

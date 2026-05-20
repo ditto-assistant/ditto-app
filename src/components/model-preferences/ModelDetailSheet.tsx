@@ -3,21 +3,25 @@ import { ChevronRight, ImageIcon, Sparkles, XIcon } from "lucide-solid"
 import { Component, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Badge } from "@/components/ui/badge"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { VENDOR_COLORS } from "@/lib/vendor-utils"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
+
+const MODEL_DETAIL_SHEET_Z_INDEX = 50
 
 interface ModelDetailSheetProps {
   model: LLMModel | ImageModel | null
   isOpen: boolean
   onClose: () => void
   onViewDetails: () => void
+  returnFocusTo?: HTMLElement | null
 }
 
 export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
   const provider = () =>
     props.model ? (props.model.provider.toLowerCase() as Vendor) : "openai"
-  const vendorColor = () => VENDOR_COLORS[provider()] || "#666"
+  const vendorColor = () => VENDOR_COLORS[provider()] || "var(--primary)"
 
   const isLLMModel = () => props.model && "attachableImageCount" in props.model
   const imageCount = () =>
@@ -28,9 +32,18 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
       open={props.isOpen}
       onOpenChange={(open) => !open && props.onClose()}
     >
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay class="fixed inset-0 z-50 bg-black/50 data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0" />
+      <DialogPrimitive.Portal
+        mount={document.getElementById("modal-root") ?? document.body}
+      >
+        <DialogPrimitive.Overlay class="fixed inset-0 z-50 bg-background/80 data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0" />
         <DialogPrimitive.Content
+          data-modal-root="true"
+          data-modal-z-index={String(MODEL_DETAIL_SHEET_Z_INDEX)}
+          aria-modal="true"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            restoreFocusAfterModalClose(props.returnFocusTo)
+          }}
           class={cn(
             "fixed bottom-0 left-0 right-0 z-50",
             "bg-background border-t rounded-t-2xl shadow-xl",
@@ -51,14 +64,20 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
                 {/* Header: Model Name + Close */}
                 <div class="flex items-start justify-between gap-2">
                   <div class="flex-1 min-w-0">
-                    <h3 class="font-semibold text-lg truncate">
+                    <DialogPrimitive.Title class="font-semibold text-lg truncate">
                       {model().displayName}
-                    </h3>
+                    </DialogPrimitive.Title>
+                    <DialogPrimitive.Description class="sr-only">
+                      Quick details for {model().displayName}
+                    </DialogPrimitive.Description>
                     <p class="text-sm text-muted-foreground">
                       {model().provider} • {model().modelFlavor}
                     </p>
                   </div>
-                  <DialogPrimitive.CloseButton class="p-1 rounded-full hover:bg-muted transition-colors">
+                  <DialogPrimitive.CloseButton
+                    class="p-1 rounded-full hover:bg-muted transition-colors"
+                    aria-label={`Close ${model().displayName} details`}
+                  >
                     <XIcon class="w-5 h-5 text-muted-foreground" />
                   </DialogPrimitive.CloseButton>
                 </div>
@@ -66,10 +85,11 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
                 {/* Class Badge + Image Capability */}
                 <div class="flex items-center justify-between gap-2">
                   <Badge
-                    class="text-xs uppercase tracking-wider font-semibold"
+                    class="text-xs uppercase tracking-wider font-semibold border"
                     style={{
-                      "background-color": vendorColor(),
-                      color: "white",
+                      "background-color": "var(--muted)",
+                      "border-color": vendorColor(),
+                      color: "var(--foreground)",
                     }}
                   >
                     {model().characterClass}

@@ -1,7 +1,15 @@
 import { AlertCircle, RefreshCw, X } from "lucide-solid"
-import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  Show,
+} from "solid-js"
+import { Portal } from "solid-js/web"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 
 interface CameraModalProps {
   isOpen: boolean
@@ -38,10 +46,10 @@ export default function CameraModal(props: CameraModalProps) {
   const [zoomLevel, setZoomLevel] = createSignal(1)
   const [showZoomIndicator, setShowZoomIndicator] = createSignal(false)
 
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let videoRef!: HTMLVideoElement
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let canvasRef!: HTMLCanvasElement
+  let videoRef: HTMLVideoElement | undefined
+  let canvasRef: HTMLCanvasElement | undefined
+  let modalRef: HTMLDivElement | undefined
+  let closeButtonRef: HTMLButtonElement | undefined
   let streamRef: MediaStream | null = null
   let isMountedRef: boolean = true
   let initialPinchDistance = 0
@@ -153,10 +161,10 @@ export default function CameraModal(props: CameraModalProps) {
   // Track component mount status
   createEffect(() => {
     isMountedRef = true
-    return () => {
+    onCleanup(() => {
       isMountedRef = false
       if (zoomIndicatorTimeout) clearTimeout(zoomIndicatorTimeout)
-    }
+    })
   })
 
   // Handle camera lifecycle based on modal open state
@@ -164,25 +172,27 @@ export default function CameraModal(props: CameraModalProps) {
     if (props.isOpen) {
       startCamera()
       document.body.style.overflow = "hidden"
-
-      // ESC key handler for desktop
-      const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === "Escape") {
-          e.preventDefault()
-          props.onClose()
-        }
-      }
-      document.addEventListener("keydown", handleKeyDown)
-
-      return () => {
-        document.removeEventListener("keydown", handleKeyDown)
-      }
     } else {
       stopCameraFeed()
       document.body.style.overflow = ""
       setError(null)
       setZoomLevel(1) // Reset zoom when closing
     }
+  })
+
+  createEffect(() => {
+    if (!props.isOpen || !modalRef) return
+
+    const activeModalRef = modalRef
+    const releaseFocusTrap = activateModalFocusTrap({
+      initialFocusTarget: closeButtonRef ?? null,
+      modalElement: activeModalRef,
+      onClose: props.onClose,
+    })
+
+    onCleanup(() => {
+      releaseFocusTrap()
+    })
   })
 
   const handleSnap = () => {
@@ -251,119 +261,146 @@ export default function CameraModal(props: CameraModalProps) {
 
   return (
     <Show when={props.isOpen}>
-      <div class="fixed inset-0 bg-black z-300 flex flex-col">
-        {/* Fullscreen video with zoom */}
+      <Portal mount={document.getElementById("modal-root") ?? document.body}>
         <div
-          class="w-full h-full overflow-hidden relative"
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
+          ref={(el) => {
+            modalRef = el
+          }}
+          data-modal-root="true"
+          data-modal-z-index="300"
+          class="fixed inset-0 z-[300] bg-[var(--overlay-background-strong)] flex flex-col"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="camera-modal-title"
+          aria-describedby="camera-modal-description"
+          tabIndex={-1}
         >
-          <video
-            ref={videoRef}
-            autoplay
-            playsinline
-            muted
-            class="w-full h-full object-cover origin-center"
-            style={{
-              transform: `${isFrontCamera() ? "scaleX(-1)" : ""} scale(${zoomLevel()})`,
-            }}
-            onClick={(e) => e.stopPropagation()}
-          />
+          <h2 id="camera-modal-title" class="sr-only">
+            Camera capture
+          </h2>
+          <p id="camera-modal-description" class="sr-only">
+            Capture a photo, switch cameras, or close the camera modal.
+          </p>
 
-          {/* Zoom indicator */}
-          <Show when={showZoomIndicator() && zoomLevel() > 1}>
-            <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-black/60 backdrop-blur-sm px-4 py-2 rounded-full">
-              <span class="text-white text-lg font-semibold">
-                {zoomLevel().toFixed(1)}x
-              </span>
+          {/* Fullscreen video with zoom */}
+          <div
+            class="w-full h-full overflow-hidden relative"
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+          >
+            <video
+              ref={(el) => {
+                videoRef = el
+              }}
+              autoplay
+              playsinline
+              muted
+              class="w-full h-full object-cover origin-center"
+              style={{
+                transform: `${isFrontCamera() ? "scaleX(-1)" : ""} scale(${zoomLevel()})`,
+              }}
+              onClick={(e) => e.stopPropagation()}
+            />
+
+            <Show when={showZoomIndicator() && zoomLevel() > 1}>
+              <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-[var(--overlay-background)] px-4 py-2 rounded-full">
+                <span class="text-[var(--overlay-foreground)] text-lg font-semibold">
+                  {zoomLevel().toFixed(1)}x
+                </span>
+              </div>
+            </Show>
+          </div>
+
+          <Show when={error()}>
+            <div class="absolute inset-0 flex items-center justify-center bg-[var(--overlay-background-strong)] z-10 p-6">
+              <div class="flex flex-col items-center gap-4 max-w-sm text-center">
+                <AlertCircle class="h-16 w-16 text-destructive" />
+                <p class="text-[var(--overlay-foreground)] text-lg font-semibold">
+                  Camera Error
+                </p>
+                <p class="text-[var(--overlay-foreground)] text-sm opacity-80">
+                  {error()}
+                </p>
+                <button
+                  onClick={() => {
+                    triggerHaptic(HapticPattern.Light)
+                    handleClose()
+                  }}
+                  class="mt-2 px-6 py-2 rounded-full bg-primary/20 text-[var(--overlay-foreground)] hover:bg-primary/30 transition-colors"
+                >
+                  Close
+                </button>
+              </div>
             </div>
           </Show>
-        </div>
 
-        {/* Error message */}
-        <Show when={error()}>
-          <div class="absolute inset-0 flex items-center justify-center bg-black/80 backdrop-blur-sm z-10 p-6">
-            <div class="flex flex-col items-center gap-4 max-w-sm text-center">
-              <AlertCircle class="h-16 w-16 text-red-500" />
-              <p class="text-white text-lg font-semibold">Camera Error</p>
-              <p class="text-white/80 text-sm">{error()}</p>
-              <button
-                onClick={() => {
-                  triggerHaptic(HapticPattern.Light)
-                  handleClose()
-                }}
-                class="mt-2 px-6 py-2 rounded-full bg-white/20 backdrop-blur-sm text-white hover:bg-white/30 transition-colors"
-              >
-                Close
-              </button>
-            </div>
+          <div class="absolute top-0 left-0 right-0 flex justify-end p-4 z-10">
+            <button
+              ref={(el) => {
+                closeButtonRef = el
+              }}
+              onClick={() => {
+                triggerHaptic(HapticPattern.Light)
+                handleClose()
+              }}
+              class="p-3 rounded-full bg-[var(--overlay-background)] text-[var(--overlay-foreground)] hover:bg-[var(--overlay-background-strong)] transition-colors"
+              aria-label="Close camera"
+            >
+              <X class="h-6 w-6" />
+            </button>
           </div>
-        </Show>
 
-        {/* Top bar with close button */}
-        <div class="absolute top-0 left-0 right-0 flex justify-end p-4 z-10">
-          <button
-            onClick={() => {
-              triggerHaptic(HapticPattern.Light)
-              handleClose()
+          <div
+            class="absolute bottom-0 left-0 right-0 flex flex-col items-center gap-4 p-6 z-10 bg-[var(--overlay-background)]"
+            style={{
+              "padding-bottom": `calc(1.5rem + env(safe-area-inset-bottom, 0px))`,
             }}
-            class="p-3 rounded-full bg-black/50 backdrop-blur-sm text-white hover:bg-black/70 transition-colors"
-            aria-label="Close camera"
           >
-            <X class="h-6 w-6" />
-          </button>
-        </div>
+            <div class="flex justify-around items-center w-full max-w-md">
+              <Show when={hasMultipleCameras()} fallback={<div class="w-16" />}>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    flipCamera()
+                  }}
+                  class="p-4 rounded-full bg-[var(--overlay-background)] text-[var(--overlay-foreground)] hover:bg-[var(--overlay-background-strong)] transition-colors"
+                  aria-label={
+                    isFrontCamera()
+                      ? "Switch to back camera"
+                      : "Switch to front camera"
+                  }
+                >
+                  <RefreshCw class="h-6 w-6" />
+                </button>
+              </Show>
 
-        {/* Bottom controls */}
-        <div
-          class="absolute bottom-0 left-0 right-0 flex flex-col items-center gap-4 p-6 z-10 bg-linear-to-t from-black/80 via-black/40 to-transparent"
-          style={{
-            "padding-bottom": `calc(1.5rem + env(safe-area-inset-bottom, 0px))`,
-          }}
-        >
-          {/* Main controls row */}
-          <div class="flex justify-around items-center w-full max-w-md">
-            {/* Flip camera button */}
-            <Show when={hasMultipleCameras()} fallback={<div class="w-16" />}>
               <button
                 onClick={(e) => {
                   e.stopPropagation()
-                  flipCamera()
+                  triggerHaptic(VibrationPatterns.Success)
+                  handleSnap()
                 }}
-                class="p-4 rounded-full bg-black/50 backdrop-blur-sm text-white hover:bg-black/70 transition-colors"
-                aria-label={
-                  isFrontCamera()
-                    ? "Switch to back camera"
-                    : "Switch to front camera"
-                }
+                class="w-20 h-20 rounded-full bg-[var(--overlay-foreground)] border-4 border-primary/30 shadow-lg hover:scale-105 transition-transform"
+                aria-label="Take photo"
               >
-                <RefreshCw class="h-6 w-6" />
+                <div class="w-full h-full rounded-full bg-[var(--overlay-foreground)]" />
               </button>
-            </Show>
 
-            {/* Snap button */}
-            <button
-              onClick={(e) => {
-                e.stopPropagation()
-                triggerHaptic(VibrationPatterns.Success)
-                handleSnap()
-              }}
-              class="w-20 h-20 rounded-full bg-white border-4 border-white/20 shadow-lg hover:scale-105 transition-transform"
-              aria-label="Take photo"
-            >
-              <div class="w-full h-full rounded-full bg-white" />
-            </button>
-
-            {/* Spacer to balance layout */}
-            <Show when={hasMultipleCameras()} fallback={<div class="w-16" />}>
-              <div class="w-16" />
-            </Show>
+              <Show when={hasMultipleCameras()} fallback={<div class="w-16" />}>
+                <div class="w-16" />
+              </Show>
+            </div>
           </div>
-        </div>
 
-        <canvas ref={canvasRef} class="hidden" />
-      </div>
+          <canvas
+            ref={(el) => {
+              canvasRef = el
+            }}
+            class="hidden"
+          />
+        </div>
+      </Portal>
     </Show>
   )
 }

@@ -14,5 +14,7 @@ const app = initializeApp(firebaseConfig)
 // fires right away rather than hanging while IndexedDB opens.
 // On web, getAuth() uses the default browser persistence.
 export const auth = Capacitor.isNativePlatform()
-  ? initializeAuth(app, { persistence: browserLocalPersistence })
+  ? initializeAuth(app, {
+      persistence: browserLocalPersistence,
+    })
   : getAuth(app)

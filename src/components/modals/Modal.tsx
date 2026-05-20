@@ -1,11 +1,12 @@
 import { Crown, Maximize2, Minimize2, X } from "lucide-solid"
-import { createEffect, createSignal, For, JSX, Show } from "solid-js"
+import { createEffect, createSignal, For, JSX, onCleanup, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
 
 export interface ModalTab {
@@ -38,6 +39,15 @@ interface ModalProps {
   fixedCentered?: boolean
   /** Initial/fixed size for the modal when not fullscreen */
   initialSize?: { width: number; height: number }
+  /** Dock non-fullscreen modals on small screens instead of using desktop coordinates. */
+  mobileDock?: "top" | "bottom"
+  mobileDockSize?: string
+  mobileDockBreakpoint?: string
+  dockBackgroundInteractive?: boolean
+  /** Allow background interaction for non-modal floating sheets. */
+  backgroundInteractive?: boolean
+  /** Render tabs as a persistent sidebar when viewport allows it. */
+  sidebarTabs?: boolean
 }
 
 const MIN_WIDTH = 280
@@ -78,6 +88,12 @@ export default function Modal({
   persistTabKey,
   fixedCentered = false,
   initialSize,
+  mobileDock,
+  mobileDockSize = "56dvh",
+  mobileDockBreakpoint = "(max-width: 767px)",
+  dockBackgroundInteractive = false,
+  backgroundInteractive = false,
+  sidebarTabs = false,
 }: ModalProps) {
   const {
     createBringToFrontHandler,
@@ -97,16 +113,30 @@ export default function Modal({
   const [size, setSize] = createSignal(
     initialSize ?? { width: 250, height: 400 }
   )
-  // If fixedCentered, never start in fullscreen mode
+  const initialIsSmallViewport =
+    typeof window !== "undefined" &&
+    window.matchMedia(mobileDockBreakpoint).matches
+  // If fixedCentered, never start in fullscreen mode. If mobile docking is
+  // active at mount, start docked so the conversation remains visible.
   const [isFullscreen, setIsFullscreen] = createSignal(
-    fixedCentered ? false : fullScreen
+    fixedCentered
+      ? false
+      : mobileDock && initialIsSmallViewport
+        ? false
+        : fullScreen
   )
+  const [fullscreenTouched, setFullscreenTouched] = createSignal(false)
   const [localTransform, setLocalTransform] = createSignal({ x: 0, y: 0 })
   const [isResizing, setIsResizing] = createSignal(false)
   const [resizeStart, setResizeStart] = createSignal({ x: 0, y: 0 })
   const [resizeEdge, setResizeEdge] = createSignal<string | null>(null)
   const [activeTabId, setActiveTabId] = createSignal<string | undefined>(
     getPersistedTab(persistTabKey, tabs, defaultTabId)
+  )
+  const [isSmallViewport, setIsSmallViewport] = createSignal(
+    typeof window === "undefined"
+      ? false
+      : window.matchMedia(mobileDockBreakpoint).matches
   )
   const [prevInitialTabId, setPrevInitialTabId] = createSignal<
     string | undefined
@@ -116,6 +146,25 @@ export default function Modal({
   const bringToFront = createBringToFrontHandler(id)
   const modalState = getModalState(id)
   const zIndex = modalState?.zIndex ?? DEFAULT_MODAL_STATE.zIndex
+  const titleId = `modal-title-${id}`
+
+  createEffect(() => {
+    if (typeof window === "undefined") return
+    const mediaQuery = window.matchMedia(mobileDockBreakpoint)
+    const handleChange = () => setIsSmallViewport(mediaQuery.matches)
+    handleChange()
+    mediaQuery.addEventListener("change", handleChange)
+    onCleanup(() => mediaQuery.removeEventListener("change", handleChange))
+  })
+
+  createEffect(() => {
+    if (!modalState) {
+      setFullscreenTouched(false)
+      return
+    }
+    if (!mobileDock || fullscreenTouched()) return
+    setIsFullscreen(isSmallViewport() ? false : fullScreen)
+  })
 
   // Update activeTabId when modal opens with an initialTabId
   if (
@@ -134,8 +183,8 @@ export default function Modal({
   const handleStartDrag = (e: MouseEvent | TouchEvent) => {
     // Skip if target is a control element
     if ((e.target as HTMLElement).closest("[data-modal-control]")) return
-    // Skip dragging for fixed centered modals
-    if (fixedCentered) {
+    // Skip dragging for fixed centered and docked modals
+    if (fixedCentered || isDocked()) {
       bringToFront()
       return
     }
@@ -261,25 +310,33 @@ export default function Modal({
       window.addEventListener("touchmove", handleMove)
       window.addEventListener("touchend", handleEnd)
 
-      return () => {
+      onCleanup(() => {
         window.removeEventListener("mousemove", handleMove)
         window.removeEventListener("mouseup", handleEnd)
         window.removeEventListener("touchmove", handleMove)
         window.removeEventListener("touchend", handleEnd)
-      }
+      })
     }
   })
 
-  // Close modal on Escape key press
   createEffect(() => {
-    if (!modalState) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        closeModal()
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown)
-    return () => window.removeEventListener("keydown", handleKeyDown)
+    if (allowsBackgroundInteraction()) return
+    if (!modalState || !modalRef) return
+
+    const activeModalRef = modalRef
+    const activeTabsContainerRef = tabsContainerRef
+    const releaseFocusTrap = activateModalFocusTrap({
+      initialFocusTarget:
+        activeTabsContainerRef?.querySelector<HTMLElement>(
+          "[data-state=active]"
+        ) ?? null,
+      modalElement: activeModalRef,
+      onClose: closeModal,
+    })
+
+    onCleanup(() => {
+      releaseFocusTrap()
+    })
   })
 
   // Focus the active tab content container to capture key events
@@ -312,6 +369,10 @@ export default function Modal({
     const userTier = userQuery.data?.planTier || 0
     return userTier < minimumTier
   }
+
+  const isDocked = () => !!mobileDock && isSmallViewport() && !isFullscreen()
+  const allowsBackgroundInteraction = () =>
+    backgroundInteractive || (dockBackgroundInteractive && isDocked())
 
   if (!modalState) return null
 
@@ -350,6 +411,27 @@ export default function Modal({
       }
     }
 
+    if (isDocked()) {
+      const dockStyle = {
+        "z-index": zIndex,
+        position: "fixed" as const,
+        left: "0",
+        right: "0",
+        width: "100%",
+        height: mobileDockSize,
+        "max-height":
+          "calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom))",
+        "padding-bottom": "env(safe-area-inset-bottom)",
+        "padding-top": "env(safe-area-inset-top)",
+        "padding-left": "env(safe-area-inset-left)",
+        "padding-right": "env(safe-area-inset-right)",
+      }
+
+      return mobileDock === "top"
+        ? { ...dockStyle, top: "0" }
+        : { ...dockStyle, bottom: "0" }
+    }
+
     // Draggable/resizable mode
     return {
       "z-index": zIndex,
@@ -363,7 +445,7 @@ export default function Modal({
   }
 
   return (
-    <Portal mount={document.getElementById("modal-root")!}>
+    <Portal mount={document.getElementById("modal-root") ?? document.body}>
       {/* Backdrop overlay for fixedCentered modals */}
       <Show when={fixedCentered}>
         <div
@@ -373,13 +455,25 @@ export default function Modal({
         />
       </Show>
       <div
-        ref={modalRef}
+        ref={(el) => {
+          modalRef = el
+        }}
+        data-modal-root="true"
+        data-modal-z-index={String(zIndex)}
         class={cn(
           "bg-background border shadow-lg flex flex-col rounded-lg overflow-hidden",
           isFullscreen() ? "fullscreen" : "",
+          isDocked() &&
+            (mobileDock === "top"
+              ? "rounded-t-none rounded-b-xl"
+              : "rounded-b-none rounded-t-xl"),
           fixedCentered && "shadow-2xl"
         )}
         style={modalStyle()}
+        role="dialog"
+        aria-modal={allowsBackgroundInteraction() ? "false" : "true"}
+        aria-labelledby={titleId}
+        tabIndex={-1}
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) {
             closeModal()
@@ -414,6 +508,7 @@ export default function Modal({
               <span class="shrink-0">{icon}</span>
             </Show>
             <h2
+              id={titleId}
               class={cn(
                 "text-lg font-medium truncate",
                 useGradientTitle && "gradient-title font-semibold"
@@ -429,6 +524,7 @@ export default function Modal({
               <button
                 onClick={() => {
                   triggerHaptic(HapticPattern.Light)
+                  setFullscreenTouched(true)
                   setIsFullscreen((prev) => !prev)
                 }}
                 class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors"
@@ -461,15 +557,29 @@ export default function Modal({
           <Tabs
             value={activeTabId()}
             onChange={handleTabChange}
-            class="flex flex-col flex-1 overflow-hidden"
+            class={cn(
+              "flex flex-1 overflow-hidden",
+              sidebarTabs ? "flex-row" : "flex-col"
+            )}
           >
             <div
-              class="overflow-x-auto overflow-y-hidden scrollbar-thin"
-              style={{ "touch-action": "pan-x" }}
+              class={cn(
+                "scrollbar-thin",
+                sidebarTabs
+                  ? "w-56 shrink-0 overflow-y-auto border-r bg-muted/20 p-2"
+                  : "overflow-x-auto overflow-y-hidden"
+              )}
+              style={{ "touch-action": sidebarTabs ? "pan-y" : "pan-x" }}
             >
               <TabsList
-                class="h-12 w-max min-w-full bg-transparent justify-start px-2 rounded-none border-b border-border flex-nowrap"
-                ref={tabsContainerRef}
+                class={cn(
+                  sidebarTabs
+                    ? "h-auto w-full flex-col items-stretch justify-start gap-1 bg-transparent p-0"
+                    : "h-12 w-max min-w-full bg-transparent justify-start px-2 rounded-none border-b border-border flex-nowrap"
+                )}
+                ref={(el) => {
+                  tabsContainerRef = el
+                }}
               >
                 <For each={tabs}>
                   {(tab) => {
@@ -483,7 +593,10 @@ export default function Modal({
                         value={tab.id}
                         data-tab-id={tab.id}
                         class={cn(
-                          "modal-tab hover:bg-muted/50 data-selected:bg-muted data-selected:border-b-2 data-selected:border-primary rounded-t-md rounded-b-none px-4 h-full data-selected:shadow-none transition-colors",
+                          "modal-tab hover:bg-muted/50 data-selected:bg-muted data-selected:shadow-none transition-colors",
+                          sidebarTabs
+                            ? "h-10 w-full justify-start rounded-md px-3 data-selected:ring-1 data-selected:ring-border/70"
+                            : "h-full rounded-t-md rounded-b-none px-4 data-selected:border-b-2 data-selected:border-primary",
                           tab.customClass === "danger" && "text-destructive",
                           locked && "premium-tab relative"
                         )}
@@ -562,8 +675,12 @@ export default function Modal({
           </Tabs>
         </Show>
 
-        {/* Resize Handles - only shown when not fullscreen, not notResizable, and not fixedCentered */}
-        <Show when={!isFullscreen() && !notResizable && !fixedCentered}>
+        {/* Resize Handles - only shown when floating, not fullscreen, not notResizable, and not fixedCentered */}
+        <Show
+          when={
+            !isFullscreen() && !isDocked() && !notResizable && !fixedCentered
+          }
+        >
           <div
             class="absolute top-0 left-1/2 -translate-x-1/2 w-full h-1 cursor-n-resize"
             onMouseDown={(e) => handleStartResize(e, "n")}

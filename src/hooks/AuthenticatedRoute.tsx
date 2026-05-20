@@ -1,6 +1,7 @@
 import { useNavigate } from "@solidjs/router"
 import { createEffect, JSX } from "solid-js"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
+import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 
 type AuthenticatedRouteProps = {
   children: JSX.Element
@@ -15,8 +16,9 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
   createEffect(() => {
     const loading = isLoading()
     const currentUser = user()
-    if (!loading && (!currentUser || !currentUser.emailVerified)) {
-      navigate("/login")
+    if (!loading && !canAccessAuthenticatedRoutes(currentUser)) {
+      const reason = currentUser ? "email-verification-required" : "signed-out"
+      navigate(`/login?authReason=${reason}`)
     }
   })
 

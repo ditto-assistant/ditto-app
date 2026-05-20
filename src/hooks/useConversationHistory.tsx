@@ -24,7 +24,7 @@ import {
   type MemoryUpdatedEventDetail,
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "./useThreads"
 
 // Zod schema for conversation list response
@@ -83,12 +83,20 @@ interface ConversationContextType {
   fetchNextPage: () => void
   refetch: InfiniteQueryResult["refetch"]
   setRollbackData: (data: RollbackData | null) => void
-  addOptimisticMessage: (input: PromptV2Content[]) => string
+  addOptimisticMessage: (
+    input: PromptV2Content[],
+    sessionId?: string | null
+  ) => string
   updateOptimisticResponse: (responseChunk: string) => void
   finalizeOptimisticMessage: (finalizedPairId: string) => void
   rollbackOptimisticMessage: () => RollbackData | null
   setImagePartial: (toolCallId: string, index: number, b64: string) => void
-  setImageCompleted: (toolCallId: string, url: string, title: string) => void
+  setImageCompleted: (
+    toolCallId: string,
+    url: string,
+    title: string,
+    metadata?: Record<string, unknown>
+  ) => void
   addToolCalls: (toolCalls: ToolCallInfo[]) => void
   addToolCallProgress: (toolCallData: ToolCallProgressData) => void
   addToolCallCompleted: (id: string, name: string) => void
@@ -116,21 +124,67 @@ interface ConversationContextType {
   cancelPrompt: () => Promise<boolean>
 }
 
+const isFinalImageResultContent = (content: string | undefined) =>
+  !!content && !content.startsWith("data:")
+
+const parseMetadataRecord = (value: string | undefined) => {
+  if (!value) return {}
+  try {
+    const parsed = JSON.parse(value)
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
+    }
+  } catch {
+    // Plain-text tool outputs have no structured metadata.
+  }
+  return {}
+}
+
+const mergeImageResultMetadata = (
+  existingOutput: string | undefined,
+  title: string,
+  metadata: Record<string, unknown> = {}
+) => {
+  const existing = parseMetadataRecord(existingOutput)
+  const merged = { ...existing, ...metadata }
+  merged.title = title || String(merged.title ?? "Image")
+  return merged
+}
+
 const ConversationContext = createContext<ConversationContextType | null>(null)
 
 export function ConversationProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const { activeThreadId, touchSession } = useThreads()
+  const getConversationSessionId = (sessionId?: string | null) =>
+    sessionId ?? "main"
+  const currentConversationSessionId = () => activeThreadId() ?? "main"
 
   // Streaming assistant store - tracks only the streaming output,
   // the user message is already in the query cache
   const [streamingStore, setStreamingStore] = createStore<{
     pendingMessageId: string | null // temp ID of message in cache
+    pendingSessionId: string | null
+    pendingInput: PromptV2Content[]
     output: ContentV2[]
     generatedImagePartial?: string
     rollbackData: RollbackData | null
-  }>({ pendingMessageId: null, output: [], rollbackData: null })
+  }>({
+    pendingMessageId: null,
+    pendingSessionId: null,
+    pendingInput: [],
+    output: [],
+    rollbackData: null,
+  })
+
+  const hasActivePendingMessage = () => {
+    if (!streamingStore.pendingMessageId) return false
+    return (
+      getConversationSessionId(streamingStore.pendingSessionId) ===
+      (activeThreadId() ?? "main")
+    )
+  }
 
   // Signal-backed map for live streaming tool call args
   // Store proxy reactivity may not propagate through <For> + memo chains for deeply nested
@@ -162,7 +216,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const query = useInfiniteQuery<ConversationResponse>(() => ({
     queryKey: conversationKeys.list(
       user()?.uid ?? "",
-      activeThreadId() ?? "main"
+      currentConversationSessionId()
     ),
     queryFn: async ({ pageParam }) => {
       const uid = user()?.uid
@@ -192,6 +246,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     placeholderData: (previousData) => previousData,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
+    // Prevent refetch when SSE stream closes (browser fires reconnect event)
+    refetchOnReconnect: false,
   }))
 
   // Progressive reveal: track how many pages to display (start with 1 = newest page only)
@@ -207,13 +263,69 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   )
 
-  // Access query.data inside createMemo, only including visible pages
-  // Guard with isLoading to prevent Suspense blocking
-  const messages = createMemo(() => {
-    if (query.isLoading) return []
+  // Access query.data inside createMemo, only including visible pages.
+  const rawMessages = createMemo(() => {
     const pages = query.data?.pages ?? []
     const visiblePages = pages.slice(0, visiblePageCount())
     return visiblePages.flatMap((page) => page.items)
+  })
+
+  const [stableMessagesSessionId, setStableMessagesSessionId] = createSignal(
+    currentConversationSessionId()
+  )
+  const [stableMessages, setStableMessages] = createSignal<Memory[]>([])
+
+  createEffect(
+    on(currentConversationSessionId, (sessionId) => {
+      setStableMessagesSessionId(sessionId)
+      setStableMessages([])
+    })
+  )
+
+  createEffect(() => {
+    if (query.isLoading) return
+    if (
+      !query.data &&
+      stableMessagesSessionId() === currentConversationSessionId() &&
+      stableMessages().length > 0
+    ) {
+      return
+    }
+    setStableMessagesSessionId(currentConversationSessionId())
+    setStableMessages(rawMessages())
+  })
+
+  const messages = createMemo(() => {
+    const currentSessionId = currentConversationSessionId()
+    const items =
+      query.isLoading &&
+      stableMessagesSessionId() === currentSessionId &&
+      stableMessages().length > 0
+        ? stableMessages()
+        : query.isLoading
+          ? []
+          : rawMessages()
+    const pendingId = streamingStore.pendingMessageId
+    if (!pendingId) return items
+
+    const pendingSessionId = getConversationSessionId(
+      streamingStore.pendingSessionId
+    )
+    if (pendingSessionId !== currentSessionId) return items
+    if (items.some((item) => item.id === pendingId)) return items
+
+    return [
+      {
+        id: pendingId,
+        input: streamingStore.pendingInput,
+        output: [],
+        timestamp: new Date(),
+        score: 0,
+        vector_distance: 0,
+        depth: 0,
+      },
+      ...items,
+    ]
   })
 
   // Helper to check if there are more cached pages to reveal
@@ -229,12 +341,35 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (checkHasUnrevealedPages()) {
       // Reveal one more cached page
       setVisiblePageCount((prev) => prev + 1)
-    } else if (query.hasNextPage) {
-      // Fetch from server AND increment visiblePageCount so new page is shown
-      // (slice handles visiblePageCount > pages.length gracefully)
-      setVisiblePageCount((prev) => prev + 1)
-      query.fetchNextPage()
+      return
     }
+    if (!query.hasNextPage) return
+
+    // If every cached page is empty (user deleted all visible messages), the
+    // stored cursors anchor on now-deleted records, so `fetchNextPage` would
+    // reuse a stale cursor and return nothing. Reset the cache so the next
+    // fetch starts from the initial cursor and pulls whatever the server
+    // actually has left.
+    const data = query.data
+    const allEmpty =
+      !!data &&
+      data.pages.length > 0 &&
+      data.pages.every((page) => page.items.length === 0)
+    if (allEmpty) {
+      setVisiblePageCount(1)
+      void queryClient.resetQueries({
+        queryKey: conversationKeys.list(
+          user()?.uid ?? "",
+          activeThreadId() ?? "main"
+        ),
+      })
+      return
+    }
+
+    // Fetch from server AND increment visiblePageCount so new page is shown
+    // (slice handles visiblePageCount > pages.length gracefully)
+    setVisiblePageCount((prev) => prev + 1)
+    query.fetchNextPage()
   }
 
   // Listen for memory updates (deletions) — optimistically remove from cache
@@ -280,9 +415,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Add a new message to cache immediately (user message is stable, not optimistic)
   // Only the assistant response is streaming/optimistic
   // Note: rollbackData should already be set via setRollbackData() before calling this
-  const addOptimisticMessage = (input: PromptV2Content[]): string => {
+  const addOptimisticMessage = (
+    input: PromptV2Content[],
+    sessionId: string | null = activeThreadId()
+  ): string => {
     const timestamp = Date.now()
     const tempPairId = `pending-${timestamp}`
+    const cacheSessionId = getConversationSessionId(sessionId)
 
     // Create the pending message with user input (stable) and empty output (streaming)
     const pendingMessage: Memory = {
@@ -296,14 +435,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
 
     // Optimistically bump thread's updatedAt so it sorts to top immediately
-    const threadId = activeThreadId()
-    if (threadId) {
-      touchSession(threadId)
+    if (sessionId) {
+      touchSession(sessionId)
     }
+
+    const queryKey = conversationKeys.list(user()?.uid ?? "", cacheSessionId)
+    const existingConversationCache =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+    const hasHydratedConversationCache =
+      existingConversationCache !== undefined &&
+      existingConversationCache.pages.length > 0
+
+    void queryClient.cancelQueries({ queryKey })
 
     // Add to query cache immediately - user message is now stable DOM
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", activeThreadId() ?? "main"),
+      queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
         if (!oldData) {
           // Create first page with pending message
@@ -331,7 +478,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             ...oldData.pages.slice(1),
           ],
         }
-      }
+      },
+      // If this send creates the thread cache, keep it stale so activating the
+      // thread still fetches existing history instead of showing only pending.
+      hasHydratedConversationCache ? undefined : { updatedAt: 0 }
     )
 
     // Initialize streaming state for the assistant response
@@ -340,6 +490,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingStore(
       produce((state) => {
         state.pendingMessageId = tempPairId
+        state.pendingSessionId = sessionId
+        state.pendingInput = input
         state.output = []
         state.generatedImagePartial = undefined
         // Don't touch rollbackData - it's already set
@@ -353,11 +505,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const rollbackOptimisticMessage = (): RollbackData | null => {
     const rollbackData = streamingStore.rollbackData
     const pendingId = streamingStore.pendingMessageId
+    const pendingSessionId = getConversationSessionId(
+      streamingStore.pendingSessionId
+    )
 
     // Remove pending message from cache
     if (pendingId) {
       queryClient.setQueryData(
-        conversationKeys.list(user()?.uid ?? "", activeThreadId() ?? "main"),
+        conversationKeys.list(user()?.uid ?? "", pendingSessionId),
         (oldData: InfiniteData<ConversationResponse> | undefined) => {
           if (!oldData) return oldData
 
@@ -381,6 +536,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Clear streaming state
     setStreamingStore({
       pendingMessageId: null,
+      pendingSessionId: null,
+      pendingInput: [],
       output: [],
       generatedImagePartial: undefined,
       rollbackData: null,
@@ -420,6 +577,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Finalize the pending message by updating its ID and output in-place
   const finalizeOptimisticMessage = (finalizedPairId: string) => {
     const pendingId = streamingStore.pendingMessageId
+    const pendingSessionId = getConversationSessionId(
+      streamingStore.pendingSessionId
+    )
+    const pendingInput = streamingStore.pendingInput
     const streamedOutput = streamingStore.output
 
     if (!pendingId) {
@@ -436,35 +597,47 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
-    // Capture scroll position BEFORE the DOM swap.
-    // When we update the cache and clear streaming state, SolidJS For replaces
-    // the message node (pendingId → finalizedPairId) and the Show swaps from
-    // streaming ChatMessage to finalized ChatMessage. During this swap,
-    // scrollHeight temporarily drops, causing the browser to clamp scrollTop.
-    const scrollEl = document.querySelector(
-      ".messages-scroll-view"
-    ) as HTMLElement | null
-    const scrollBefore = scrollEl?.scrollTop ?? 0
+    // Phase 1: Update the pending message output but KEEP the temp ID.
+    // Changing the ID here would cause <For each={messageIds()}> to destroy
+    // and recreate the DOM node, which clamps scrollTop and causes a visible
+    // jump to the top of the feed. By keeping the temp ID, the <For> sees
+    // no change in its items — only the message data (output) updates.
+    const queryKey = conversationKeys.list(user()?.uid ?? "", pendingSessionId)
 
-    // Update the pending message in-place: change ID to final pairId and set output
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", activeThreadId() ?? "main"),
+      queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
-        if (!oldData) return oldData
+        const finalizedMessage: Memory = {
+          id: pendingId,
+          input: pendingInput,
+          output: streamedOutput,
+          timestamp: new Date(),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        }
 
-        return {
+        if (!oldData) {
+          return {
+            pages: [{ items: [finalizedMessage], nextCursor: "" }],
+            pageParams: [""],
+          }
+        }
+
+        let foundPending = false
+
+        const nextData = {
           ...oldData,
           pages: oldData.pages.map((page, idx) => {
             if (idx === 0) {
-              // Find and update the pending message in first page
+              // Update output in-place, keep temp ID for DOM stability
               return {
                 ...page,
                 items: page.items.map((item) => {
                   if (item.id === pendingId) {
-                    // Update in-place: new ID and final output
+                    foundPending = true
                     return {
                       ...item,
-                      id: finalizedPairId,
                       output: streamedOutput,
                     }
                   }
@@ -475,31 +648,68 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             return page
           }),
         }
+
+        if (foundPending) return nextData
+
+        return {
+          ...nextData,
+          pages: [
+            {
+              ...nextData.pages[0],
+              items: [finalizedMessage, ...(nextData.pages[0]?.items ?? [])],
+            },
+            ...nextData.pages.slice(1),
+          ],
+        }
       }
     )
+
+    // Phase 2: Deferred ID swap — update the temp ID to the real pair ID
+    // after the DOM has settled. This causes a <For> row swap, but since
+    // the content is already rendered, the height doesn't change and
+    // scrollTop is stable.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        queryClient.setQueryData(
+          queryKey,
+          (oldData: InfiniteData<ConversationResponse> | undefined) => {
+            if (!oldData) return oldData
+            return {
+              ...oldData,
+              pages: oldData.pages.map((page, idx) => {
+                if (idx === 0) {
+                  return {
+                    ...page,
+                    items: page.items.map((item) =>
+                      item.id === pendingId
+                        ? { ...item, id: finalizedPairId }
+                        : item
+                    ),
+                  }
+                }
+                return page
+              }),
+            }
+          }
+        )
+      })
+    })
 
     // Clear streaming state immediately - user message DOM is stable,
     // only the assistant message DOM updates (no destruction/recreation)
     setStreamingStore({
       pendingMessageId: null,
+      pendingSessionId: null,
+      pendingInput: [],
       output: [],
       generatedImagePartial: undefined,
       rollbackData: null,
     })
 
-    // Restore scroll position after the DOM swap.
-    // Both queueMicrotask (before paint) and rAF (after layout) as safety net.
-    const restore = () => {
-      if (
-        scrollEl &&
-        scrollBefore > 0 &&
-        scrollEl.scrollTop < scrollBefore - 20
-      ) {
-        scrollEl.scrollTop = scrollBefore
-      }
-    }
-    queueMicrotask(restore)
-    requestAnimationFrame(restore)
+    // No scroll restore needed — the temp ID is preserved in phase 1,
+    // so <For> sees no item change and the DOM stays stable. The deferred
+    // ID swap in phase 2 happens after the content is rendered at full
+    // height, so the row recreation doesn't change scrollHeight.
   }
 
   // Image generation progressive updates (partial frames)
@@ -520,6 +730,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
               output[i].type === "tool_result_image" &&
               output[i].toolCallResponse?.id === toolCallId
             ) {
+              if (isFinalImageResultContent(output[i].content)) {
+                state.generatedImagePartial = undefined
+                return
+              }
               output[i].content = dataUrl
               state.generatedImagePartial = undefined
               return
@@ -530,6 +744,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         // Fallback: most recent (handles race where partial arrives before block created)
         for (let i = output.length - 1; i >= 0; i--) {
           if (output[i].type === "tool_result_image") {
+            if (isFinalImageResultContent(output[i].content)) continue
             output[i].content = dataUrl
             state.generatedImagePartial = undefined
             return
@@ -554,7 +769,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const setImageCompleted = (
     toolCallId: string,
     url: string,
-    title: string
+    title: string,
+    metadata: Record<string, unknown> = {}
   ) => {
     if (!url || !toolCallId) return
 
@@ -570,11 +786,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             output[i].type === "tool_result_image" &&
             output[i].toolCallResponse?.id === toolCallId
           ) {
-            const metadata = { title }
+            const mergedMetadata = mergeImageResultMetadata(
+              output[i].toolCallResponse?.output,
+              title,
+              metadata
+            )
             output[i].content = url // Presigned URL (will be replaced with downloadURL on save)
             output[i].toolCallResponse = {
               id: toolCallId,
-              output: JSON.stringify(metadata),
+              output: JSON.stringify(mergedMetadata),
             }
             state.generatedImagePartial = undefined
             return
@@ -582,13 +802,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         }
 
         // If not found, create new tool_result_image block
-        const metadata = { title }
+        const mergedMetadata = mergeImageResultMetadata(
+          undefined,
+          title,
+          metadata
+        )
         const toolResultImageContent: ContentV2 = {
           type: "tool_result_image",
           content: url,
           toolCallResponse: {
             id: toolCallId,
-            output: JSON.stringify(metadata),
+            output: JSON.stringify(mergedMetadata),
           },
         }
         output.push(toolResultImageContent)
@@ -698,7 +922,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             toolCall: {
               id: toolCallData.id!,
               name: toolCallData.name || "",
-              args: {},
+              args: "",
               rawArguments: initialArgs,
             },
           })
@@ -730,12 +954,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
                   string,
                   unknown
                 >
-                toolCall.args = toolCallArgs
               } catch {
                 // Keep rawArguments if parsing fails
               }
             } else if (toolCall?.args) {
-              toolCallArgs = toolCall.args
+              try {
+                toolCallArgs = JSON.parse(toolCall.args) as Record<
+                  string,
+                  unknown
+                >
+              } catch {
+                // Keep default empty args if stored args are malformed.
+              }
             }
             break
           }
@@ -746,20 +976,40 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           const title = (toolCallArgs.title ||
             toolCallArgs.prompt ||
             "Image") as string
-          const metadata = { title }
-          const toolResultImageContent: ContentV2 = {
-            type: "tool_result_image",
-            content: "", // Will be set when image.completed arrives
-            toolCallResponse: {
-              id: id,
-              output: JSON.stringify(metadata),
-            },
+          const existingImageResult = output.find(
+            (item) =>
+              item.type === "tool_result_image" &&
+              item.toolCallResponse?.id === id
+          )
+          if (existingImageResult) {
+            existingImageResult.toolCallResponse = {
+              id,
+              output: JSON.stringify(
+                mergeImageResultMetadata(
+                  existingImageResult.toolCallResponse?.output,
+                  title
+                )
+              ),
+            }
+          } else {
+            const metadata = { title }
+            const toolResultImageContent: ContentV2 = {
+              type: "tool_result_image",
+              content: "", // Finalized by image.completed or artifact.present.
+              toolCallResponse: {
+                id: id,
+                output: JSON.stringify(metadata),
+              },
+            }
+            output.push(toolResultImageContent)
           }
-          output.push(toolResultImageContent)
 
           // Auto-collapse the tool call now that result is created
           const toolCall = output[toolCallIndex]?.toolCall
           if (toolCall) {
+            if (!toolCall.args && toolCall.rawArguments) {
+              toolCall.args = toolCall.rawArguments
+            }
             toolCall.rawArguments = undefined
           }
         }
@@ -866,7 +1116,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             part.toolCallResponse?.id === toolResult.id
         )
 
-        if (!isImageResult) {
+        if (isImageResult) {
+          for (let i = output.length - 1; i >= 0; i--) {
+            if (
+              output[i].type === "tool_result_image" &&
+              output[i].toolCallResponse?.id === toolResult.id
+            ) {
+              output[i].toolCallResponse = {
+                id: toolResult.id,
+                output: toolResult.output,
+              }
+              break
+            }
+          }
+        } else {
           // Create regular tool_result block
           const toolResultContent: ContentV2 = {
             type: "tool_result",
@@ -888,6 +1151,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           ) {
             // Mark tool call as collapsed by removing rawArguments (signals completion)
             if (outputItem.toolCall) {
+              if (
+                !outputItem.toolCall.args &&
+                outputItem.toolCall.rawArguments
+              ) {
+                outputItem.toolCall.args = outputItem.toolCall.rawArguments
+              }
               outputItem.toolCall.rawArguments = undefined
             }
             break
@@ -902,7 +1171,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const value = {
     messages,
     streamingAssistant,
-    isLoading: () => query.isLoading,
+    isLoading: () => query.isLoading && !hasActivePendingMessage(),
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server

@@ -53,20 +53,6 @@ export function registerKGRoutes() {
     }
   )
 
-  // Get subject by ID
-  route(
-    "GET",
-    "/api/v4/users/:user_id/kg/subjects/:subject_id",
-    (_req, _url, params, scenario) => {
-      const subject = scenario.subjects?.results?.find(
-        (s: Subject) => s.id === params.subject_id
-      )
-      if (!subject)
-        return Response.json({ error: "not found" }, { status: 404 })
-      return Response.json(subject)
-    }
-  )
-
   // Pairs by subject
   route(
     "GET",
@@ -81,6 +67,20 @@ export function registerKGRoutes() {
         subjectCount: subjectIds.length,
         totalPairs: pairIds.length,
       })
+    }
+  )
+
+  // Get subject by ID
+  route(
+    "GET",
+    "/api/v4/users/:user_id/kg/subjects/:subject_id",
+    (_req, _url, params, scenario) => {
+      const subject = scenario.subjects?.results?.find(
+        (s: Subject) => s.id === params.subject_id
+      )
+      if (!subject)
+        return Response.json({ error: "not found" }, { status: 404 })
+      return Response.json(subject)
     }
   )
 

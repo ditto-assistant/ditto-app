@@ -1,5 +1,7 @@
 import { $ } from "bun"
-import { existsSync } from "fs"
+import { existsSync, mkdtempSync, rmSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
 
 // Directory paths
 const baseIconsDir = "public/icons"
@@ -7,7 +9,6 @@ const roundIconsDir = `${baseIconsDir}/round`
 const squareIconsDir = `${baseIconsDir}/square`
 const clearIconsDir = `${baseIconsDir}/clear`
 const placeholdersDir = "public/placeholders"
-const logosDir = "public/assets/logos"
 const originalsDir = "public/assets/originals"
 
 // Mobile directories
@@ -16,28 +17,39 @@ const iosAppIconDir = "ios/App/App/Assets.xcassets/AppIcon.appiconset"
 const iosSplashDir = "ios/App/App/Assets.xcassets/Splash.imageset"
 
 // Source files
-const ultimateSource = `${originalsDir}/heyditto-icon-words.png`
-const originalDittoIcon = `${originalsDir}/ditto-icon.png`
-const originalDittoClear = `${originalsDir}/ditto-icon-clear.png`
-const originalDittoSquare = `${originalsDir}/ditto-icon-square.png`
+const paperDittoSource = `${originalsDir}/paperditto.svg`
 const originalUserAvatar = `${originalsDir}/user-avatar.png`
-const originalDittoAvatar = `${originalsDir}/ditto-avatar.png`
-const originalNotFound = `${originalsDir}/not-found.png`
-const originalImageLoading = `${originalsDir}/image-loading.png`
+const notFoundSource = `${originalsDir}/not-found.png`
+const imageLoadingSource = `${originalsDir}/image-loading.png`
 
 // Ensure all directories exist
-await $`mkdir -p ${roundIconsDir} ${squareIconsDir} ${clearIconsDir} ${placeholdersDir} ${logosDir}`.quiet()
+await $`mkdir -p ${roundIconsDir} ${squareIconsDir} ${clearIconsDir} ${placeholdersDir}`.quiet()
 
-// Check if the ultimate source exists
-if (!(await Bun.file(ultimateSource).exists())) {
-  console.error(`Error: Ultimate source file missing: ${ultimateSource}`)
+// Check if the Paper Ditto source exists
+if (!(await Bun.file(paperDittoSource).exists())) {
+  console.error(`Error: Paper Ditto source file missing: ${paperDittoSource}`)
   console.log(
-    "Please ensure the heyditto-icon-words.png file exists before running this script."
+    "Please ensure the paperditto.svg file exists before running this script."
   )
   process.exit(1)
 }
 
-console.log(`Using ultimate high-quality source: ${ultimateSource}`)
+try {
+  await $`rsvg-convert --version`.quiet()
+} catch {
+  console.error(
+    "Error: rsvg-convert is required to generate icons from paperditto.svg."
+  )
+  console.log("Install librsvg, then rerun bun run generate:icons.")
+  process.exit(1)
+}
+
+console.log(`Using Paper Ditto source: ${paperDittoSource}`)
+
+const tempDir = mkdtempSync(join(tmpdir(), "ditto-icons-"))
+const paperDittoRaster = `${tempDir}/paperditto-2048.png`
+
+await $`rsvg-convert -w 2048 -h 2048 ${paperDittoSource} -o ${paperDittoRaster}`.quiet()
 
 // Helper to run ffmpeg with common flags
 const ffmpeg = (
@@ -57,21 +69,21 @@ console.log("Generating all icons in parallel...")
 await Promise.all([
   // Favicons from ditto icon, then combine into .ico
   Promise.all([
-    ffmpeg(originalDittoIcon, "16:16", `${roundIconsDir}/favicon-16x16.png`),
-    ffmpeg(originalDittoIcon, "32:32", `${roundIconsDir}/favicon-32x32.png`),
+    ffmpeg(paperDittoRaster, "16:16", `${roundIconsDir}/favicon-16x16.png`),
+    ffmpeg(paperDittoRaster, "32:32", `${roundIconsDir}/favicon-32x32.png`),
   ]).then(() =>
     $`ffmpeg -i ${roundIconsDir}/favicon-16x16.png -i ${roundIconsDir}/favicon-32x32.png -filter_complex "[0]scale=16:16[16x16];[1]scale=32:32[32x32]" -map "[16x16]" -map "[32x32]" ${roundIconsDir}/favicon.ico -y`.quiet()
   ),
-  ffmpeg(originalDittoIcon, "64:64", `${roundIconsDir}/favicon-64x64.png`),
+  ffmpeg(paperDittoRaster, "64:64", `${roundIconsDir}/favicon-64x64.png`),
 
   // Android icons from ditto icon
   ffmpeg(
-    originalDittoIcon,
+    paperDittoRaster,
     "192:192",
     `${roundIconsDir}/android-chrome-192x192.png`
   ),
   ffmpeg(
-    originalDittoIcon,
+    paperDittoRaster,
     "512:512",
     `${roundIconsDir}/ditto-icon-512x512.png`
   ),
@@ -83,69 +95,61 @@ await Promise.all([
       "192:192",
       `${roundIconsDir}/user-avatar-192x192.png`
     ),
-  (await Bun.file(originalDittoAvatar).exists()) &&
-    ffmpegSimple(
-      originalDittoAvatar,
-      "192:192",
-      `${roundIconsDir}/ditto-avatar-192x192.png`
-    ),
+  ffmpegSimple(
+    paperDittoRaster,
+    "192:192",
+    `${roundIconsDir}/ditto-avatar-192x192.png`
+  ),
 
   // Clear icon
   ffmpeg(
-    originalDittoClear,
+    paperDittoRaster,
     "192:192",
     `${clearIconsDir}/ditto-icon-192x192.png`
   ),
 
   // Apple touch icons from square source
+  ffmpeg(paperDittoRaster, "180:180", `${squareIconsDir}/apple-touch-icon.png`),
   ffmpeg(
-    originalDittoSquare,
-    "180:180",
-    `${squareIconsDir}/apple-touch-icon.png`
-  ),
-  ffmpeg(
-    originalDittoSquare,
+    paperDittoRaster,
     "180:180",
     `${squareIconsDir}/apple-touch-icon-180x180.png`
   ),
   ffmpeg(
-    originalDittoSquare,
+    paperDittoRaster,
     "167:167",
     `${squareIconsDir}/apple-touch-icon-167x167.png`
   ),
   ffmpeg(
-    originalDittoSquare,
+    paperDittoRaster,
     "152:152",
     `${squareIconsDir}/apple-touch-icon-152x152.png`
   ),
   ffmpeg(
-    originalDittoSquare,
+    paperDittoRaster,
     "512:512",
     `${squareIconsDir}/ditto-icon-512x512.png`
   ),
   ffmpeg(
-    originalDittoSquare,
+    paperDittoRaster,
     "1024:1024",
     `${squareIconsDir}/ditto-icon-square.png`
   ),
 
-  // Placeholders (conditional)
-  (await Bun.file(originalNotFound).exists()) &&
-    ffmpegSimple(
-      originalNotFound,
-      "192:192",
-      `${placeholdersDir}/not-found-192.png`
-    ),
-  (await Bun.file(originalImageLoading).exists()) &&
-    ffmpegSimple(
-      originalImageLoading,
-      "192:192",
-      `${placeholdersDir}/image-loading-192.png`
-    ),
-
-  // Logo sizes from ultimate source
-  ...[32, 48, 64, 96, 128, 256].map((h) =>
-    $`ffmpeg -i ${ultimateSource} -vf scale=-1:${h}:flags=lanczos ${logosDir}/heyditto-icon-words-${h}.png -y`.quiet()
+  // Placeholders
+  ffmpegSimple(
+    (await Bun.file(notFoundSource).exists())
+      ? notFoundSource
+      : paperDittoRaster,
+    "192:192",
+    `${placeholdersDir}/not-found-192.png`
+  ),
+  ffmpegSimple(
+    (await Bun.file(imageLoadingSource).exists())
+      ? imageLoadingSource
+      : paperDittoRaster,
+    "192:192",
+    `${placeholdersDir}/image-loading-192.png`
   ),
 ])
 
@@ -160,6 +164,7 @@ const hasIos = existsSync(iosAppIconDir)
 
 if (!hasAndroid && !hasIos) {
   console.log("\nNo mobile directories found, skipping mobile icon generation.")
+  rmSync(tempDir, { recursive: true, force: true })
   process.exit(0)
 }
 
@@ -167,19 +172,30 @@ console.log("\nGenerating mobile app icons...")
 
 // Scale a square icon to an exact size
 const scaleSquare = (size: number, output: string) =>
-  $`ffmpeg -i ${originalDittoSquare} -vf scale=${size}:${size}:flags=lanczos ${output} -y`.quiet()
+  $`ffmpeg -i ${paperDittoRaster} -vf scale=${size}:${size}:flags=lanczos ${output} -y`.quiet()
+
+// iOS app icons must be fully opaque; App Store Connect rejects PNGs with alpha.
+const opaqueSquareIcon = (
+  size: number,
+  output: string,
+  background = "0xf6f4ee"
+) => {
+  const lavfi = `color=c=${background}:s=${size}x${size}:r=1`
+  const fc = `[1:v]scale=${size}:${size}:flags=lanczos[icon];[0:v][icon]overlay=(W-w)/2:(H-h)/2:shortest=1,format=rgb24`
+  return $`ffmpeg -f lavfi -i ${lavfi} -i ${paperDittoRaster} -filter_complex ${fc} -frames:v 1 ${output} -y`.quiet()
+}
 
 // Circular-cropped icon (uses round ditto icon, clips to circle)
 const roundIcon = (size: number, output: string) => {
   const vf = `scale=${size}:${size}:flags=lanczos,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(lte(hypot(X-(W/2),Y-(H/2)),min(W,H)/2),255,0)'`
-  return $`ffmpeg -i ${originalDittoIcon} -vf ${vf} ${output} -y`.quiet()
+  return $`ffmpeg -i ${paperDittoRaster} -vf ${vf} ${output} -y`.quiet()
 }
 
 // Adaptive icon foreground: icon scaled to 2/3 safe zone, centered on transparent canvas
 const foregroundIcon = (canvasSize: number, output: string) => {
   const safeSize = Math.round((canvasSize * 2) / 3)
   const vf = `scale=${safeSize}:${safeSize}:flags=lanczos,format=rgba,pad=${canvasSize}:${canvasSize}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`
-  return $`ffmpeg -i ${originalDittoClear} -vf ${vf} ${output} -y`.quiet()
+  return $`ffmpeg -i ${paperDittoRaster} -vf ${vf} ${output} -y`.quiet()
 }
 
 // Splash screen: white background with icon centered at 35% of shorter dimension
@@ -187,7 +203,7 @@ const splashScreen = (w: number, h: number, output: string) => {
   const iconSize = Math.round(Math.min(w, h) * 0.35)
   const lavfi = `color=c=white:s=${w}x${h}:r=1`
   const fc = `[1:v]scale=${iconSize}:${iconSize}:flags=lanczos[icon];[0:v][icon]overlay=(W-w)/2:(H-h)/2:shortest=1`
-  return $`ffmpeg -f lavfi -i ${lavfi} -i ${originalDittoSquare} -filter_complex ${fc} -frames:v 1 ${output} -y`.quiet()
+  return $`ffmpeg -f lavfi -i ${lavfi} -i ${paperDittoRaster} -filter_complex ${fc} -frames:v 1 ${output} -y`.quiet()
 }
 
 const mobileJobs: Promise<unknown>[] = []
@@ -233,7 +249,7 @@ if (hasAndroid) {
 
 if (hasIos) {
   // iOS app icon: single 1024x1024 (AppIcon-512@2x)
-  mobileJobs.push(scaleSquare(1024, `${iosAppIconDir}/AppIcon-512@2x.png`))
+  mobileJobs.push(opaqueSquareIcon(1024, `${iosAppIconDir}/AppIcon-512@2x.png`))
 
   // iOS splash screens: 2732x2732 at 1x/2x/3x (all same image, Capacitor convention)
   const iosSplashSize = 2732
@@ -247,12 +263,14 @@ if (hasIos) {
     "splash-2732x2732-2.png",
   ]) {
     mobileJobs.push(
-      $`ffmpeg -f lavfi -i ${iosSplashLavfi} -i ${originalDittoSquare} -filter_complex ${iosSplashFc} -frames:v 1 ${iosSplashDir}/${filename} -y`.quiet()
+      $`ffmpeg -f lavfi -i ${iosSplashLavfi} -i ${paperDittoRaster} -filter_complex ${iosSplashFc} -frames:v 1 ${iosSplashDir}/${filename} -y`.quiet()
     )
   }
 }
 
 await Promise.all(mobileJobs)
+
+rmSync(tempDir, { recursive: true, force: true })
 
 console.log("✨ Mobile icon generation completed!")
 if (hasAndroid) {

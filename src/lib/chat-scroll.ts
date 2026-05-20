@@ -1,0 +1,206 @@
+import { SCROLL_CONSTANTS } from "@/components/ChatFeed/constants"
+
+export const DEFAULT_CHAT_SCROLL_SELECTOR = ".messages-scroll-view"
+
+const TOP_RESET_TOLERANCE_PX = 2
+const ANCHOR_VISIBILITY_GUARD_PX = 4
+
+export interface ChatScrollMetrics {
+  scrollTop: number
+  clientHeight: number
+  scrollHeight: number
+  maxScroll: number
+  distanceFromBottom: number
+  fractionFromTop: number
+  wasAtBottom: boolean
+  wasAtTop: boolean
+}
+
+export interface ChatScrollAnchor {
+  messageId: string
+  offsetTop: number
+}
+
+export interface ChatScrollSnapshot extends ChatScrollMetrics {
+  anchor?: ChatScrollAnchor
+}
+
+export type ChatScrollRestoreMode = "ratio" | "prepend" | "anchor-only"
+
+interface RestoreOptions {
+  container?: HTMLElement | null
+  selector?: string
+  mode?: ChatScrollRestoreMode
+}
+
+const resolveContainer = (
+  containerOrSelector?: HTMLElement | string | null
+): HTMLElement | null => {
+  if (containerOrSelector instanceof HTMLElement) return containerOrSelector
+
+  const selector = containerOrSelector || DEFAULT_CHAT_SCROLL_SELECTOR
+  return document.querySelector(selector) as HTMLElement | null
+}
+
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(Math.max(value, min), max)
+
+const escapeAttributeValue = (value: string) =>
+  typeof CSS !== "undefined" && CSS.escape
+    ? CSS.escape(value)
+    : value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
+
+const readMetrics = (container: HTMLElement): ChatScrollMetrics => {
+  const scrollTop = container.scrollTop
+  const scrollHeight = container.scrollHeight
+  const clientHeight = container.clientHeight
+  const maxScroll = Math.max(0, scrollHeight - clientHeight)
+  const distanceFromBottom = maxScroll - scrollTop
+
+  return {
+    scrollTop,
+    clientHeight,
+    scrollHeight,
+    maxScroll,
+    distanceFromBottom,
+    fractionFromTop: maxScroll > 0 ? scrollTop / maxScroll : 0,
+    wasAtBottom:
+      distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE,
+    wasAtTop: scrollTop <= TOP_RESET_TOLERANCE_PX,
+  }
+}
+
+const findVisibleMessageAnchor = (
+  container: HTMLElement
+): ChatScrollAnchor | undefined => {
+  const containerRect = container.getBoundingClientRect()
+  const topBoundary = containerRect.top + ANCHOR_VISIBILITY_GUARD_PX
+  const bottomBoundary = containerRect.bottom - ANCHOR_VISIBILITY_GUARD_PX
+  let bestAnchor: ChatScrollAnchor | undefined
+  let bestDistance = Number.POSITIVE_INFINITY
+
+  const rows = container.querySelectorAll<HTMLElement>(
+    ".message-pair[data-message-id]"
+  )
+
+  for (const row of rows) {
+    const messageId = row.dataset.messageId
+    if (!messageId) continue
+
+    const rowRect = row.getBoundingClientRect()
+    if (rowRect.bottom <= topBoundary || rowRect.top >= bottomBoundary) {
+      continue
+    }
+
+    const distanceFromViewportTop =
+      rowRect.top <= topBoundary ? 0 : rowRect.top - topBoundary
+    if (distanceFromViewportTop < bestDistance) {
+      bestDistance = distanceFromViewportTop
+      bestAnchor = {
+        messageId,
+        offsetTop: rowRect.top - containerRect.top,
+      }
+    }
+  }
+
+  return bestAnchor
+}
+
+export const readChatScrollMetrics = (
+  containerOrSelector?: HTMLElement | string | null
+): ChatScrollMetrics | null => {
+  const container = resolveContainer(containerOrSelector)
+  return container ? readMetrics(container) : null
+}
+
+export const captureChatScrollState = (
+  containerOrSelector?: HTMLElement | string | null
+): ChatScrollSnapshot | null => {
+  const container = resolveContainer(containerOrSelector)
+  if (!container) return null
+
+  return {
+    ...readMetrics(container),
+    anchor: findVisibleMessageAnchor(container),
+  }
+}
+
+export const restoreChatScrollState = (
+  snapshot: ChatScrollSnapshot | null,
+  options: RestoreOptions = {}
+): boolean => {
+  if (!snapshot) return false
+
+  const container =
+    options.container ??
+    resolveContainer(options.selector || DEFAULT_CHAT_SCROLL_SELECTOR)
+  if (!container) return false
+
+  const mode = options.mode ?? "ratio"
+  const nextMaxScroll = Math.max(
+    0,
+    container.scrollHeight - container.clientHeight
+  )
+
+  if (snapshot.wasAtBottom && mode !== "anchor-only") {
+    container.scrollTop = nextMaxScroll
+    return true
+  }
+
+  if (snapshot.anchor) {
+    const anchorElement = container.querySelector<HTMLElement>(
+      `.message-pair[data-message-id="${escapeAttributeValue(
+        snapshot.anchor.messageId
+      )}"]`
+    )
+
+    if (anchorElement) {
+      const containerRect = container.getBoundingClientRect()
+      const anchorRect = anchorElement.getBoundingClientRect()
+      const currentOffsetTop = anchorRect.top - containerRect.top
+      const offsetDelta = currentOffsetTop - snapshot.anchor.offsetTop
+      container.scrollTop = clamp(
+        container.scrollTop + offsetDelta,
+        0,
+        nextMaxScroll
+      )
+      return true
+    }
+  }
+
+  if (mode === "anchor-only") return false
+
+  if (mode === "prepend") {
+    const heightDelta = container.scrollHeight - snapshot.scrollHeight
+    container.scrollTop = clamp(
+      snapshot.scrollTop + heightDelta,
+      0,
+      nextMaxScroll
+    )
+    return true
+  }
+
+  container.scrollTop = clamp(
+    snapshot.fractionFromTop * nextMaxScroll,
+    0,
+    nextMaxScroll
+  )
+  return true
+}
+
+export const restoreChatScrollStateAfterFrames = (
+  snapshot: ChatScrollSnapshot | null,
+  options: RestoreOptions & { frames?: number } = {}
+) => {
+  const frames = Math.max(0, options.frames ?? 2)
+
+  const run = (remainingFrames: number) => {
+    if (remainingFrames <= 0) {
+      restoreChatScrollState(snapshot, options)
+      return
+    }
+    requestAnimationFrame(() => run(remainingFrames - 1))
+  }
+
+  run(frames)
+}

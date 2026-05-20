@@ -1,16 +1,20 @@
+import { ChevronDown, ChevronRight, Mic, Pencil } from "lucide-solid"
 import {
-  Accessor,
+  type Accessor,
   createMemo,
   createSignal,
   mergeProps,
-  onCleanup,
-  onMount,
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
-import { ContentV2 } from "@/api/getMemories"
+import type { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
 import { useFontSize } from "@/hooks/useFontSize"
@@ -29,14 +33,14 @@ interface ChatMessageProps {
   timestamp: number | Date
   isUser: boolean
   isOptimistic?: boolean
+  // Source identifies the origin (e.g. "realtime" for live mode summaries)
+  source?: string
   // Action visibility control
   hideActions?: {
     delete?: boolean
-    memories?: boolean
   }
   menuProps: {
     id: string
-    onShowMemories: () => void
   }
   // Progressive image rendering (only for partial images during streaming)
   imagePartial?: string
@@ -45,6 +49,9 @@ interface ChatMessageProps {
   outputParts?: ContentV2[]
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
+  /** Feedback data from conversations endpoint */
+  feedbackType?: "like" | "dislike"
+  feedbackComment?: string
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -58,11 +65,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   )
 
   const userAvatar = useUserAvatar()
-  // Memoize avatar: only recomputes when isUser or userAvatar change, not on
-  // every streamed token that triggers parent re-evaluation.
-  const avatar = createMemo(() =>
-    props.isUser ? (userAvatar ?? DEFAULT_USER_AVATAR) : DITTO_AVATAR
-  )
+  // Memoize the user avatar so streamed assistant tokens do not force image work.
+  const avatar = createMemo(() => userAvatar ?? DEFAULT_USER_AVATAR)
   const { fontSize } = useFontSize()
   const { confirmMemoryDeletion } = createMemoryDeletion()
 
@@ -71,27 +75,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     if (props.isOptimistic) return
     confirmMemoryDeletion(props.menuProps.id)
   }
-
-  // IntersectionObserver: track when assistant messages scroll into view
-  // so we can lazy-load existing feedback from the server
-  const [isVisible, setIsVisible] = createSignal(false)
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let messageRef: HTMLDivElement | undefined
-
-  onMount(() => {
-    if (props.isUser || props.isOptimistic || !messageRef) return
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setIsVisible(true)
-          observer.disconnect()
-        }
-      },
-      { threshold: 0.1 }
-    )
-    observer.observe(messageRef)
-    onCleanup(() => observer.disconnect())
-  })
 
   // Memoize hasContent: avoids re-evaluating array length checks on every
   // reactive read. For finalized messages this never changes; for the streaming
@@ -103,10 +86,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       (props.inputParts && props.inputParts.length > 0)
   )
 
+  const isRealtimeSummary = () => props.source === "realtime" && !props.isUser
+  const isArtifactEdit = () => props.source === "artifact_edit"
+  const [summaryOpen, setSummaryOpen] = createSignal(false)
+
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
-      ref={messageRef}
       class={cn(
         "flex flex-col w-full", // stack each message
         props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
@@ -115,69 +101,199 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       {/* Chat bubble - render for content OR optimistic messages without content */}
       <Show when={hasContent() || props.isOptimistic}>
         <div class="max-w-[95%] pt-2 overflow-visible relative">
-          <Card
-            class={cn(
-              "py-0",
-              props.isUser
-                ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
-                : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
-              props.isOptimistic && "border border-dashed border-opacity-20"
-            )}
-          >
-            <CardContent class="p-3 sm:p-4 relative">
-              {/* Message content with markdown rendering */}
-              <div
-                class={cn(
-                  "prose dark:prose-invert max-w-none",
-                  fontSize() === "small" && "text-sm",
-                  fontSize() === "medium" && "text-base",
-                  fontSize() === "large" && "text-lg"
-                )}
+          <Show
+            when={isRealtimeSummary()}
+            fallback={
+              <Show
+                when={isArtifactEdit()}
+                fallback={
+                  <Card
+                    class={cn(
+                      "py-0",
+                      props.isUser
+                        ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
+                        : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
+                      props.isOptimistic &&
+                        "border border-dashed border-opacity-20"
+                    )}
+                  >
+                    <CardContent class="p-3 sm:p-4 relative">
+                      {/* Message content with markdown rendering */}
+                      <div
+                        class={cn(
+                          "prose dark:prose-invert max-w-none",
+                          fontSize() === "small" && "text-sm",
+                          fontSize() === "medium" && "text-base",
+                          fontSize() === "large" && "text-lg"
+                        )}
+                      >
+                        {/* Show skeleton placeholder for optimistic messages without content */}
+                        <Show when={props.isOptimistic && !hasContent()}>
+                          <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
+                            <div class="h-3 bg-muted-foreground/20 rounded w-3/4"></div>
+                            <div class="h-3 bg-muted-foreground/20 rounded w-1/2"></div>
+                          </div>
+                        </Show>
+
+                        {/* Render v2 parts if provided (images/files already presigned) */}
+                        <Show when={props.inputParts && props.isUser}>
+                          <MessagePartsRenderer
+                            parts={props.inputParts!}
+                            keyPrefix="in"
+                          />
+                        </Show>
+                        <Show when={props.outputParts && !props.isUser}>
+                          <MessagePartsRenderer
+                            parts={props.outputParts!}
+                            keyPrefix="out"
+                            streamingArgs={props.streamingArgs}
+                          />
+                        </Show>
+
+                        {/* Only render plain text content as fallback when no v2 parts exist.
+                            This prevents double rendering: input/output parts already contain
+                            the text content, so rendering content (derived from the same data
+                            via getMemoryText) would duplicate it. */}
+                        <Show
+                          when={
+                            !(
+                              (props.inputParts &&
+                                props.inputParts.length > 0 &&
+                                props.isUser) ||
+                              (props.outputParts &&
+                                props.outputParts.length > 0 &&
+                                !props.isUser)
+                            )
+                          }
+                        >
+                          <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                        </Show>
+                      </div>
+                    </CardContent>
+                  </Card>
+                }
               >
-                {/* Show skeleton placeholder for optimistic messages without content */}
-                <Show when={props.isOptimistic && !hasContent()}>
-                  <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
-                    <div class="h-3 bg-muted-foreground/20 rounded w-3/4"></div>
-                    <div class="h-3 bg-muted-foreground/20 rounded w-1/2"></div>
+                {/* File edit bubble — violet card for both user and assistant */}
+                <div class="bg-violet-50 dark:bg-violet-950/30 rounded-md border border-violet-200 dark:border-violet-800">
+                  <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
+                    <Pencil
+                      size={14}
+                      class="text-violet-600 dark:text-violet-400"
+                    />
+                    <span class="text-xs font-medium text-violet-600 dark:text-violet-400">
+                      {props.isUser
+                        ? "File edit request"
+                        : "File edit response"}
+                    </span>
                   </div>
-                </Show>
-
-                {/* Render v2 parts if provided (images/files already presigned) */}
-                <Show when={props.inputParts && props.isUser}>
-                  <MessagePartsRenderer
-                    parts={props.inputParts!}
-                    keyPrefix="in"
-                  />
-                </Show>
-                <Show when={props.outputParts && !props.isUser}>
-                  <MessagePartsRenderer
-                    parts={props.outputParts!}
-                    keyPrefix="out"
-                    streamingArgs={props.streamingArgs}
-                  />
-                </Show>
-
-                {/* Only render plain text content as fallback when no v2 parts exist.
-                    This prevents double rendering: input/output parts already contain
-                    the text content, so rendering content (derived from the same data
-                    via getMemoryText) would duplicate it. */}
-                <Show
-                  when={
-                    !(
-                      (props.inputParts &&
+                  <div
+                    class={cn(
+                      "prose dark:prose-invert max-w-none px-3 pb-3 text-violet-900 dark:text-violet-100",
+                      fontSize() === "small" && "text-sm",
+                      fontSize() === "medium" && "text-base",
+                      fontSize() === "large" && "text-lg"
+                    )}
+                  >
+                    <Show
+                      when={
+                        props.inputParts &&
                         props.inputParts.length > 0 &&
-                        props.isUser) ||
-                      (props.outputParts &&
+                        props.isUser
+                      }
+                    >
+                      <MessagePartsRenderer
+                        parts={props.inputParts!}
+                        keyPrefix="in"
+                      />
+                    </Show>
+                    <Show
+                      when={
+                        props.outputParts &&
                         props.outputParts.length > 0 &&
-                        !props.isUser)
-                    )
-                  }
-                >
-                  <MarkdownRenderer>{props.content}</MarkdownRenderer>
-                </Show>
+                        !props.isUser
+                      }
+                    >
+                      <MessagePartsRenderer
+                        parts={props.outputParts!}
+                        keyPrefix="out"
+                      />
+                    </Show>
+                    <Show
+                      when={
+                        !(
+                          (props.inputParts &&
+                            props.inputParts.length > 0 &&
+                            props.isUser) ||
+                          (props.outputParts &&
+                            props.outputParts.length > 0 &&
+                            !props.isUser)
+                        )
+                      }
+                    >
+                      <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                    </Show>
+                  </div>
+                </div>
+              </Show>
+            }
+          >
+            {/* Collapsible voice session summary */}
+            <Collapsible open={summaryOpen()} onOpenChange={setSummaryOpen}>
+              <div class="bg-orange-50 dark:bg-orange-950/30 rounded-md border border-orange-200 dark:border-orange-800">
+                <CollapsibleTrigger asChild>
+                  <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-orange-100 dark:hover:bg-orange-900/30 transition-colors rounded-md">
+                    <Mic
+                      size={16}
+                      class="text-orange-600 dark:text-orange-400"
+                    />
+                    <span class="flex-1 text-sm font-medium text-orange-700 dark:text-orange-300">
+                      Voice session summary
+                    </span>
+                    <Show
+                      when={summaryOpen()}
+                      fallback={
+                        <ChevronRight
+                          size={16}
+                          class="text-orange-600 dark:text-orange-400"
+                        />
+                      }
+                    >
+                      <ChevronDown
+                        size={16}
+                        class="text-orange-600 dark:text-orange-400"
+                      />
+                    </Show>
+                  </div>
+                </CollapsibleTrigger>
+                <CollapsibleContent class="px-3 pb-3">
+                  <div
+                    class={cn(
+                      "prose dark:prose-invert max-w-none text-orange-900 dark:text-orange-100",
+                      fontSize() === "small" && "text-sm",
+                      fontSize() === "medium" && "text-base",
+                      fontSize() === "large" && "text-lg"
+                    )}
+                  >
+                    <Show
+                      when={props.outputParts && props.outputParts.length > 0}
+                    >
+                      <MessagePartsRenderer
+                        parts={props.outputParts!}
+                        keyPrefix="out"
+                      />
+                    </Show>
+                    <Show
+                      when={
+                        !(props.outputParts && props.outputParts.length > 0)
+                      }
+                    >
+                      <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                    </Show>
+                  </div>
+                </CollapsibleContent>
               </div>
-            </CardContent>
-          </Card>
+            </Collapsible>
+          </Show>
         </div>
       </Show>
 
@@ -194,15 +310,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           role="img"
           aria-label={props.isUser ? "User message" : "Ditto assistant message"}
         >
-          <Avatar class="h-7 w-7 ring-1 ring-blue-500/70 shadow-sm shadow-blue-500/50">
+          <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
             <AvatarImage
-              src={avatar()}
+              src={props.isUser ? avatar() : DITTO_AVATAR}
               alt={props.isUser ? "User Avatar" : "Ditto Avatar"}
               class="object-cover"
               draggable={false}
             />
             <AvatarFallback aria-hidden="true">
-              {props.isUser ? "U" : "D"}
+              {props.isUser ? "U" : "AI"}
             </AvatarFallback>
           </Avatar>
         </div>
@@ -227,7 +343,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 pairID={props.menuProps.id}
                 hideActions={props.hideActions}
                 isOptimistic={props.isOptimistic}
-                isVisible={isVisible}
+                initialFeedbackType={props.feedbackType}
+                initialFeedbackComment={props.feedbackComment}
                 onCopy={async () => {
                   triggerHaptic(HapticPattern.Light)
 
@@ -265,7 +382,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   return false
                 }}
                 onDelete={onDelete}
-                onShowMemories={props.menuProps.onShowMemories}
               />
             }
           >

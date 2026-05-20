@@ -1,0 +1,17 @@
+/* Android-specific styles for Ditto app */
+/* Handles safe area insets for edge-to-edge display (target SDK 35+) */
+
+/* App container — push content below the status bar/display cutout.
+   Bottom padding is NOT applied here because SendMessage already handles
+   env(safe-area-inset-bottom) on its own wrapper. */
+body.platform-android .app {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Thread drawer panel already applies the top safe area. Keep only the bottom
+   inset here so the menu content does not get a second Android status-bar gap. */
+body.platform-android [data-menu-panel] {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}

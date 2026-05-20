@@ -19,12 +19,18 @@ vi.mock("@/api/auth", () => ({
 
 const mockGetDeviceID = vi.fn(() => "test-device-id")
 vi.mock("@/lib/deviceId", () => ({
+  APP_VERSION: "1.0.0-test",
   getDeviceID: () => mockGetDeviceID(),
 }))
 
 const mockGetUserTimezoneOffset = vi.fn(() => -300)
 vi.mock("@/lib/time", () => ({
   getUserTimezoneOffset: () => mockGetUserTimezoneOffset(),
+}))
+
+const mockGetPlatformString = vi.fn(() => "web")
+vi.mock("@/lib/platform", () => ({
+  getPlatformString: () => mockGetPlatformString(),
 }))
 
 const mockFetchEventSource = vi.fn()
@@ -301,7 +307,6 @@ describe("prompt", () => {
       input: [{ type: "text", content: "Hello, world!" }],
       personalitySummary: "friendly",
       timezoneOffset: -300,
-      deviceID: "test-device-id",
       memoryStats: "100 memories",
     })
   })
@@ -323,6 +328,10 @@ describe("prompt", () => {
     expect(init.headers).toEqual({
       "Content-Type": "application/json",
       Authorization: "Bearer test-token-123",
+      "X-Device-ID": "test-device-id",
+      "X-App-Version": "1.0.0-test",
+      "X-Platform": "web",
+      "X-Email": "test@example.com",
     })
   })
 
@@ -340,12 +349,12 @@ describe("prompt", () => {
     expect(init.method).toBe("POST")
   })
 
-  it("uses device ID from getDeviceID()", async () => {
+  it("uses device ID from getDeviceID() in headers", async () => {
     mockGetDeviceID.mockReturnValue("custom-device")
     await promptFn({ input: [makeInput()] })
 
-    const body = JSON.parse(mockFetchEventSource.mock.calls[0][1].body)
-    expect(body.deviceID).toBe("custom-device")
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.headers["X-Device-ID"]).toBe("custom-device")
   })
 
   it("uses timezone offset from getUserTimezoneOffset()", async () => {
@@ -578,6 +587,28 @@ describe("prompt SSE events", () => {
     })
   })
 
+  it("serializes object tool outputs before invoking onToolResult", async () => {
+    const onToolResult = vi.fn()
+    const resultData = {
+      id: "tc-1",
+      output: {
+        type: "artifact.edit_plan",
+        artifactId: "artifact-1",
+        baseRevision: 1,
+        operations: [{ type: "append", content: "Done" }],
+      },
+    }
+    simulateSSE([
+      { event: "tool.result", data: JSON.stringify({ data: resultData }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).toHaveBeenCalledWith({
+      id: "tc-1",
+      output: JSON.stringify(resultData.output),
+    })
+  })
+
   it("does not invoke onToolResult when id is empty", async () => {
     const onToolResult = vi.fn()
     simulateSSE([
@@ -676,6 +707,31 @@ describe("prompt SSE events", () => {
     )
   })
 
+  it("accepts artifact-backed image.completed payloads", async () => {
+    const onImageCompleted = vi.fn()
+    simulateSSE([
+      {
+        event: "image.completed",
+        data: JSON.stringify({
+          data: {
+            toolCallID: "tc-img-artifact",
+            artifact: {
+              title: "Generated cat",
+              downloadURL: "https://cdn.example.com/generated-cat.png",
+            },
+          },
+        }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onImageCompleted })
+    expect(onImageCompleted).toHaveBeenCalledWith(
+      "tc-img-artifact",
+      "https://cdn.example.com/generated-cat.png",
+      "Generated cat"
+    )
+  })
+
   it("does not invoke onImageCompleted when url is empty", async () => {
     const onImageCompleted = vi.fn()
     simulateSSE([
@@ -743,8 +799,8 @@ describe("prompt SSE events", () => {
   it("invokes onToolCalls with array of tool call info", async () => {
     const onToolCalls = vi.fn()
     const toolCalls: ToolCallInfo[] = [
-      { id: "tc-1", name: "web_search", args: { query: "test" } },
-      { id: "tc-2", name: "code_run", args: { code: "console.log(1)" } },
+      { id: "tc-1", name: "web_search", args: `{"query":"test"}` },
+      { id: "tc-2", name: "code_run", args: `{"code":"console.log(1)"}` },
     ]
     simulateSSE([
       { event: "tool.calls", data: JSON.stringify({ data: toolCalls }) },
@@ -969,7 +1025,7 @@ describe("prompt complex scenarios", () => {
       {
         event: "tool.calls",
         data: JSON.stringify({
-          data: [{ id: "tc-1", name: "search", args: { q: "test" } }],
+          data: [{ id: "tc-1", name: "search", args: `{"q":"test"}` }],
         }),
       },
       {

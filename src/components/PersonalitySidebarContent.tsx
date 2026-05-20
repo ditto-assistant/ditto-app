@@ -6,13 +6,9 @@ import {
   AlertCircle,
   Brain,
   ChevronRight,
-  Coffee,
   Heart,
   Info,
-  X as LucideX,
-  MessageSquare,
   Sparkles,
-  Target,
   TrendingUp,
   Users,
 } from "lucide-solid"
@@ -25,9 +21,9 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { Portal } from "solid-js/web"
 import { toast } from "sonner-solid"
 import { triggerPersonalityAssessment } from "@/api/personalitySync"
+import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import BigFiveResults from "@/components/modals/PersonalityAssessments/components/BigFiveResults"
 import DISCResults from "@/components/modals/PersonalityAssessments/components/DISCResults"
 import MBTIResults from "@/components/modals/PersonalityAssessments/components/MBTIResults"
@@ -49,7 +45,6 @@ import {
   usePersonalityJobStatus,
   usePersonalityLastSync,
 } from "@/hooks/usePersonalitySyncStatus"
-import { formatShortDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 
 interface LastSyncStatus {
@@ -75,26 +70,27 @@ const ASSESSMENT_CONFIG: Record<
   "big-five": {
     label: "Big Five",
     subtitle: "Core personality traits",
-    gradient: "from-blue-500 to-cyan-500",
-    bgColor: "bg-blue-950/40",
-    iconBg: "bg-blue-500/20",
-    textColor: "text-blue-400",
+    gradient: "from-[var(--construction-red)] to-[var(--construction-red)]",
+    bgColor: "bg-card", // Solid light paper sheet
+    iconBg: "bg-[var(--construction-red)]",
+    textColor: "text-primary-foreground",
   },
   disc: {
     label: "DISC",
     subtitle: "Communication style",
-    gradient: "from-emerald-500 to-teal-500",
-    bgColor: "bg-emerald-950/40",
-    iconBg: "bg-emerald-500/20",
-    textColor: "text-emerald-400",
+    gradient: "from-[var(--construction-green)] to-[var(--construction-green)]",
+    bgColor: "bg-card",
+    iconBg: "bg-[var(--construction-green)]",
+    textColor: "text-primary-foreground",
   },
   mbti: {
     label: "MBTI",
     subtitle: "Personality type",
-    gradient: "from-purple-500 to-pink-500",
-    bgColor: "bg-purple-950/40",
-    iconBg: "bg-purple-500/20",
-    textColor: "text-purple-400",
+    gradient:
+      "from-[var(--construction-purple)] to-[var(--construction-purple)]",
+    bgColor: "bg-card",
+    iconBg: "bg-[var(--construction-purple)]",
+    textColor: "text-primary-foreground",
   },
 }
 
@@ -131,6 +127,35 @@ const compactDimensionName = (name: string): string => {
   }
 }
 
+const formatSidebarLastUpdated = (
+  dateString: string | null,
+  fallback = "Never"
+): string => {
+  if (!dateString) return fallback
+
+  const date = new Date(dateString)
+  if (Number.isNaN(date.getTime())) return fallback
+
+  const options: Intl.DateTimeFormatOptions = {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+  }
+
+  if (date.getFullYear() !== new Date().getFullYear()) {
+    options.year = "numeric"
+  }
+
+  return new Intl.DateTimeFormat("en-US", options).format(date)
+}
+
+const formatHoursUntilNextSync = (hours: number | null | undefined): string => {
+  if (typeof hours !== "number" || !Number.isFinite(hours)) return "24h"
+  if (hours <= 0) return "soon"
+
+  return `${Math.max(1, Math.round(hours))}h`
+}
+
 export default function PersonalitySidebarContent() {
   const { user } = useAuth()
   const memoryCount = useMemoryCount()
@@ -141,6 +166,11 @@ export default function PersonalitySidebarContent() {
   const [selectedAssessment, setSelectedAssessment] =
     createSignal<PersonalityAssessment | null>(null)
   const [showInfoModal, setShowInfoModal] = createSignal(false)
+  const [infoModalReturnFocusTo, setInfoModalReturnFocusTo] =
+    createSignal<HTMLElement | null>(null)
+  const [lastHandledJobState, setLastHandledJobState] = createSignal<
+    string | null
+  >(null)
 
   // Derive sync state from API data
   const isSyncing = createMemo(() => {
@@ -187,12 +217,27 @@ export default function PersonalitySidebarContent() {
   createEffect(() => {
     if (jobStatusQuery.isLoading) return
     const jobData = jobStatusQuery.data?.status
-    if (jobData?.status === "completed") {
+    if (!jobData) return
+
+    const jobStateKey = [
+      jobData.status,
+      jobData.startedAt ?? "",
+      jobData.completedAt ?? "",
+      jobData.errorMessage ?? "",
+    ].join("|")
+
+    if (jobStateKey === lastHandledJobState()) return
+
+    if (jobData.status === "completed") {
+      setLastHandledJobState(jobStateKey)
       personalityQuery.refetch()
-    } else if (jobData?.status === "error") {
+    } else if (jobData.status === "error") {
+      setLastHandledJobState(jobStateKey)
       toast.error(
         jobData.errorMessage || "Ditto couldn't update their understanding"
       )
+    } else {
+      setLastHandledJobState(null)
     }
   })
 
@@ -255,147 +300,11 @@ export default function PersonalitySidebarContent() {
 
   return (
     <>
-      {/* Info Modal - rendered via Portal to escape stacking context */}
-      <Show when={showInfoModal()}>
-        <Portal>
-          <div class="fixed inset-0 z-[300] flex items-center justify-center bg-black/50 backdrop-blur-sm">
-            <div class="bg-background border border-border rounded-lg shadow-xl max-w-md mx-4 max-h-[90vh] overflow-y-auto">
-              <div class="flex items-center justify-between p-4 border-b border-border sticky top-0 bg-background z-10">
-                <h2 class="text-lg font-semibold text-foreground">
-                  How Ditto Learns About You
-                </h2>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowInfoModal(false)}
-                  class="text-muted-foreground hover:text-foreground"
-                >
-                  <LucideX class="h-4 w-4" />
-                </Button>
-              </div>
-
-              <div class="p-6 space-y-6">
-                <div class="text-center">
-                  <div class="w-16 h-16 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <Heart class="h-8 w-8 text-white" />
-                  </div>
-                  <h3 class="text-xl font-bold text-foreground mb-2">
-                    Building a Meaningful Friendship with Ditto
-                  </h3>
-                  <p class="text-muted-foreground">
-                    The more you share, the better Ditto understands who you are
-                  </p>
-                </div>
-
-                <div class="space-y-4">
-                  <Card class="border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20">
-                    <CardContent class="p-4">
-                      <div class="flex items-start gap-3">
-                        <div class="p-2 rounded-lg bg-blue-100 dark:bg-blue-900/50">
-                          <MessageSquare class="h-5 w-5 text-blue-600 dark:text-blue-400" />
-                        </div>
-                        <div>
-                          <h4 class="font-semibold text-blue-900 dark:text-blue-100 mb-1">
-                            Share Your Daily Life
-                          </h4>
-                          <p class="text-sm text-blue-700 dark:text-blue-300">
-                            Tell Ditto about your day, challenges, wins,
-                            thoughts, and feelings. The more authentic
-                            conversations you have, the better they understand
-                            you.
-                          </p>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  <Card class="border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-900/20">
-                    <CardContent class="p-4">
-                      <div class="flex items-start gap-3">
-                        <div class="p-2 rounded-lg bg-purple-100 dark:bg-purple-900/50">
-                          <Users class="h-5 w-5 text-purple-600 dark:text-purple-400" />
-                        </div>
-                        <div>
-                          <h4 class="font-semibold text-purple-900 dark:text-purple-100 mb-1">
-                            Talk About Relationships
-                          </h4>
-                          <p class="text-sm text-purple-700 dark:text-purple-300">
-                            Share stories about friends, family, colleagues, and
-                            meaningful connections. How you relate to others
-                            reveals a lot about your personality.
-                          </p>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  <Card class="border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20">
-                    <CardContent class="p-4">
-                      <div class="flex items-start gap-3">
-                        <div class="p-2 rounded-lg bg-green-100 dark:bg-green-900/50">
-                          <Target class="h-5 w-5 text-green-600 dark:text-green-400" />
-                        </div>
-                        <div>
-                          <h4 class="font-semibold text-green-900 dark:text-green-100 mb-1">
-                            Share Goals & Aspirations
-                          </h4>
-                          <p class="text-sm text-green-700 dark:text-green-300">
-                            Discuss your dreams, goals, what motivates you, and
-                            what you&apos;re working toward. Your ambitions
-                            shape who you are.
-                          </p>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-
-                  <Card class="border-orange-200 dark:border-orange-800 bg-orange-50 dark:bg-orange-900/20">
-                    <CardContent class="p-4">
-                      <div class="flex items-start gap-3">
-                        <div class="p-2 rounded-lg bg-orange-100 dark:bg-orange-900/50">
-                          <Coffee class="h-5 w-5 text-orange-600 dark:text-orange-400" />
-                        </div>
-                        <div>
-                          <h4 class="font-semibold text-orange-900 dark:text-orange-100 mb-1">
-                            Be Naturally Yourself
-                          </h4>
-                          <p class="text-sm text-orange-700 dark:text-orange-300">
-                            Don&apos;t try to impress or perform. Just be
-                            genuine in your conversations. Ditto learns best
-                            when you&apos;re being authentically you.
-                          </p>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </div>
-
-                <div class="bg-linear-to-r from-purple-500/10 to-pink-500/10 rounded-lg p-4 border border-purple-200 dark:border-purple-800">
-                  <div class="flex items-center gap-2 mb-2">
-                    <Sparkles class="h-5 w-5 text-purple-600 dark:text-purple-400" />
-                    <span class="font-semibold text-purple-900 dark:text-purple-100">
-                      Pro Tip
-                    </span>
-                  </div>
-                  <p class="text-sm text-purple-700 dark:text-purple-300">
-                    Think of Ditto as a close friend you&apos;re meeting for
-                    coffee. Share the good, the challenging, and everything in
-                    between. The richer your conversations, the deeper their
-                    understanding.
-                  </p>
-                </div>
-
-                <Button
-                  onClick={() => setShowInfoModal(false)}
-                  class="w-full bg-linear-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white"
-                >
-                  Got it!
-                </Button>
-              </div>
-            </div>
-          </div>
-        </Portal>
-      </Show>
+      <PersonalityInfoDialog
+        isOpen={showInfoModal()}
+        onClose={() => setShowInfoModal(false)}
+        returnFocusTo={infoModalReturnFocusTo()}
+      />
 
       <Show
         when={!selectedAssessment()}
@@ -416,7 +325,10 @@ export default function PersonalitySidebarContent() {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setShowInfoModal(true)}
+                onClick={(event) => {
+                  setInfoModalReturnFocusTo(event.currentTarget)
+                  setShowInfoModal(true)
+                }}
                 class="text-muted-foreground hover:text-foreground shrink-0"
                 aria-label="How Ditto learns about you"
               >
@@ -426,20 +338,26 @@ export default function PersonalitySidebarContent() {
 
             {/* Syncing indicator */}
             <Show when={isSyncing()}>
-              <div class="mb-4">
-                <Card class="border-border bg-linear-to-r from-purple-500/10 to-pink-500/10">
+              <div class="mb-6">
+                <Card class="border-0 shadow-paper bg-card ring-1 ring-border overflow-hidden">
+                  <div class="h-1 w-full bg-[var(--construction-purple)] animate-pulse" />
                   <CardContent class="p-4">
-                    <div class="flex items-center gap-3">
-                      <div class="relative">
-                        <Spinner size="md" />
-                        <Brain class="absolute inset-0 m-auto h-4 w-4 text-primary" />
+                    <div class="flex items-center gap-4">
+                      <div class="relative shrink-0">
+                        <div class="h-12 w-12 rounded-xl bg-[var(--construction-purple)] flex items-center justify-center text-primary-foreground shadow-sm">
+                          <Brain class="h-6 w-6" />
+                        </div>
+                        <div class="absolute -top-1 -right-1">
+                          <Spinner size="xs" />
+                        </div>
                       </div>
                       <div class="flex-1 min-w-0">
-                        <h3 class="font-medium text-sm text-foreground">
-                          Analyzing...
+                        <h3 class="font-bold text-sm text-foreground">
+                          Ditto is Learning...
                         </h3>
                         <p class="text-xs text-muted-foreground truncate">
-                          {syncStatus() || "Learning from your conversations"}
+                          {syncStatus() ||
+                            "Analyzing your recent conversations"}
                         </p>
                       </div>
                     </div>
@@ -452,8 +370,8 @@ export default function PersonalitySidebarContent() {
             <Switch
               fallback={
                 <div class="text-center py-8">
-                  <div class="w-16 h-16 bg-linear-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <Brain class="h-8 w-8 text-white" />
+                  <div class="w-16 h-16 bg-primary rounded-full flex items-center justify-center mx-auto mb-4">
+                    <Brain class="h-8 w-8 text-primary-foreground" />
                   </div>
                   <h3 class="font-bold text-foreground mb-2">
                     Help Ditto Know You
@@ -467,7 +385,6 @@ export default function PersonalitySidebarContent() {
                     <Button
                       onClick={handleStartAssessment}
                       disabled={!lastSyncStatus()?.canSync}
-                      class="bg-linear-to-r from-purple-500 to-pink-500 text-white"
                     >
                       <Sparkles class="h-4 w-4 mr-2" />
                       Start Analysis
@@ -506,7 +423,9 @@ export default function PersonalitySidebarContent() {
                   <Show when={lastSyncStatus()?.lastSyncTime}>
                     <div class="text-xs text-muted-foreground mb-2">
                       Last updated:{" "}
-                      {formatShortDateTime(lastSyncStatus()!.lastSyncTime!)}
+                      {formatSidebarLastUpdated(
+                        lastSyncStatus()!.lastSyncTime!
+                      )}
                     </div>
                   </Show>
 
@@ -521,7 +440,7 @@ export default function PersonalitySidebarContent() {
                       return (
                         <Card
                           class={cn(
-                            "border-0 cursor-pointer transition-all hover:scale-[1.02] hover:shadow-lg overflow-hidden",
+                            "border-0 shadow-paper pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
                             config?.bgColor
                           )}
                           onClick={() => setSelectedAssessment(assessment)}
@@ -538,13 +457,11 @@ export default function PersonalitySidebarContent() {
                               {/* Icon */}
                               <div
                                 class={cn(
-                                  "p-2 rounded-lg shrink-0",
+                                  "p-2.5 rounded-xl text-primary-foreground shadow-sm shrink-0 mt-0.5",
                                   config?.iconBg
                                 )}
                               >
-                                <IconComponent
-                                  class={cn("h-5 w-5", config?.textColor)}
-                                />
+                                <IconComponent class="h-5 w-5" />
                               </div>
 
                               {/* Content */}
@@ -574,22 +491,22 @@ export default function PersonalitySidebarContent() {
                                       .sort(([, a], [, b]) => b.score - a.score)
                                       .slice(0, 3)
                                     return (
-                                      <div class="space-y-1.5">
+                                      <div class="space-y-2 mt-2">
                                         <For each={scores}>
                                           {([, dim]) => (
                                             <div class="flex items-center gap-2 min-w-0">
                                               <span class="text-xs text-muted-foreground w-24 shrink-0 truncate">
                                                 {compactDimensionName(dim.name)}
                                               </span>
-                                              <div class="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden min-w-8">
+                                              <div class="flex-1 h-2 bg-secondary/30 rounded-full overflow-hidden min-w-8">
                                                 <div
-                                                  class="h-full bg-linear-to-r from-blue-400 to-cyan-400 rounded-full"
+                                                  class="h-full bg-[var(--construction-red)] rounded-full transition-all duration-500"
                                                   style={{
                                                     width: `${(dim.score / 5) * 100}%`,
                                                   }}
                                                 />
                                               </div>
-                                              <span class="text-xs text-blue-400 w-8 text-right shrink-0">
+                                              <span class="text-xs text-[var(--construction-red)] w-8 text-right shrink-0">
                                                 {dim.score.toFixed(1)}
                                               </span>
                                             </div>
@@ -611,7 +528,7 @@ export default function PersonalitySidebarContent() {
                                       <div class="flex flex-wrap gap-1.5">
                                         <Badge
                                           variant="secondary"
-                                          class="bg-emerald-500/20 text-emerald-300 border-0 text-xs"
+                                          class="bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-0 text-xs shadow-sm font-medium"
                                         >
                                           <Heart class="h-3 w-3 mr-1" />
                                           {results.primary_style?.name ||
@@ -620,7 +537,7 @@ export default function PersonalitySidebarContent() {
                                         <Show when={results.secondary_style}>
                                           <Badge
                                             variant="secondary"
-                                            class="bg-teal-500/20 text-teal-300 border-0 text-xs"
+                                            class="bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-0 text-xs shadow-sm font-medium"
                                           >
                                             {results.secondary_style?.name}
                                           </Badge>
@@ -652,11 +569,11 @@ export default function PersonalitySidebarContent() {
                                       <div class="flex items-center gap-2">
                                         <Badge
                                           variant="secondary"
-                                          class="bg-purple-500/30 text-purple-200 border-0 font-bold"
+                                          class="bg-[var(--construction-purple-light)] text-[var(--construction-purple-text)] border-0 font-bold shadow-sm"
                                         >
                                           {results.personality_type || "—"}
                                         </Badge>
-                                        <span class="text-xs text-muted-foreground">
+                                        <span class="text-xs text-muted-foreground font-medium">
                                           {Math.round(avgStrength)}% clarity
                                         </span>
                                       </div>
@@ -674,16 +591,22 @@ export default function PersonalitySidebarContent() {
                   {/* Update button */}
                   <Show when={hasEnoughMessages() && !isSyncing()}>
                     <Button
-                      variant="outline"
+                      variant="ghost"
                       size="sm"
                       onClick={handleStartAssessment}
                       disabled={!lastSyncStatus()?.canSync}
-                      class="w-full mt-4"
+                      class={cn(
+                        "w-full mt-6 py-5 rounded-xl border-none shadow-paper bg-card",
+                        "text-[var(--construction-purple-text)] font-bold tracking-tight",
+                        "hover:-translate-y-0.5 hover:shadow-lg hover:bg-transparent transition-all"
+                      )}
                     >
                       <Sparkles class="h-4 w-4 mr-2" />
                       {lastSyncStatus()?.canSync
-                        ? "Update Analysis"
-                        : `Available in ${lastSyncStatus()?.hoursUntilNextSync}h`}
+                        ? "Update Ditto's Understanding"
+                        : `Available in ${formatHoursUntilNextSync(
+                            lastSyncStatus()?.hoursUntilNextSync
+                          )}`}
                     </Button>
                   </Show>
                 </div>
