@@ -52,6 +52,19 @@ vi.mock("virtual:pwa-register", () => ({
   })),
 }))
 
+// pdfjs-dist touches browser-only globals (DOMMatrix, Path2D, OffscreenCanvas)
+// at import time. Components like PdfPreview pull it in, so any test that
+// transitively imports such a component crashes under jsdom. Stub the package
+// to no-ops — tests don't exercise PDF rendering.
+vi.mock("pdfjs-dist", () => ({
+  GlobalWorkerOptions: { workerSrc: "" },
+  getDocument: vi.fn(),
+  version: "test",
+}))
+vi.mock("pdfjs-dist/build/pdf.worker.mjs?url", () => ({
+  default: "data:application/javascript,",
+}))
+
 // ============================================================================
 // Firebase Mocks
 // ============================================================================
