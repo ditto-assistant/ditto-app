@@ -126,10 +126,13 @@
           ) {
             var fontSizeVar =
               savedFontSize === "small"
-                ? "var(--font-size-small) !important"
+                ? "var(--font-size-small)"
                 : savedFontSize === "large"
-                  ? "var(--font-size-large) !important"
-                  : "var(--font-size-medium) !important"
+                  ? "var(--font-size-large)"
+                  : "var(--font-size-medium)"
+            // Match useFontSize.tsx: plain setProperty (no !important).
+            // Passing "!important" inside the value would be a no-op in
+            // Chromium's CSSOM — it must be the 3rd argument instead.
             root.style.setProperty("--font-size-default", fontSizeVar)
             // body may not exist yet (script in head); apply on DOMContentLoaded as well.
             var apply = function () {
