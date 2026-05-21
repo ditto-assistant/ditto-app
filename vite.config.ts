@@ -259,6 +259,14 @@ export default defineConfig({
     outDir: "build",
     sourcemap: false,
     cssMinify: "esbuild",
+    // Linear-style modern-only target. tsconfig.json already targets ESNext;
+    // dropping the legacy transpile output saves ~10-15% on entry chunk
+    // gzip size. Combined with modulePreload polyfill disable, this removes
+    // the small inline IIFE Vite injects at the top of every page to
+    // shim <link rel="modulepreload"> for older browsers (irrelevant on
+    // every browser we currently support).
+    target: "esnext",
+    modulePreload: { polyfill: false },
     rolldownOptions: {
       input: {
         main: resolve(__dirname, "index.html"),

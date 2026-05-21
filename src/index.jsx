@@ -12,3 +12,18 @@ if (!root) {
 }
 
 render(() => <App />, root)
+
+// Boot perf marker — paired with the `ditto:boot:prepaint` mark in
+// index.html so cold-load measurements (custom harness or perf tooling)
+// can compute pre-paint → app-mounted duration without relying on
+// vendor-specific TTI heuristics.
+try {
+  performance.mark("ditto:boot:rendered")
+  performance.measure(
+    "ditto:boot:render-duration",
+    "ditto:boot:prepaint",
+    "ditto:boot:rendered"
+  )
+} catch (_) {
+  /* performance API may be unavailable in some webviews */
+}

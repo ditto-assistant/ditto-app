@@ -14,7 +14,12 @@
       content="black-translucent"
     />
     <meta name="apple-touch-fullscreen" content="yes" />
-    <meta name="theme-color" content="#f7f2e6" />
+    <!--
+      Default to dark since the pre-paint script lands users on dark by
+      default; the script overwrites this to match the resolved theme. If a
+      no-JS user lands here, dark matches the inlined critical CSS fallback.
+    -->
+    <meta name="theme-color" content="#1d2233" />
     <meta name="description" content="Hey Ditto!" />
     <link
       rel="apple-touch-icon"
@@ -48,8 +53,155 @@
       sizes="16x16"
     />
     <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!--
+      Linear-style network warm-up: open TCP+TLS to the API origin before
+      the bundle parses so the first auth/balance fetch saves ~80-200ms of
+      handshake on cold load. crossorigin=anonymous matches the fetch credentials
+      mode used by the auth probe; without it the connection isn't reused.
+    -->
+    <link rel="preconnect" href="https://api.heyditto.ai" crossorigin />
+    <link rel="dns-prefetch" href="https://staging-api.heyditto.ai" />
+
+    <!--
+      Non-blocking serif font (Lora only — Playfair Display is unreferenced).
+      Pattern: preload as=style then swap rel=stylesheet onload. This removes
+      the @import in src/styles/global.css from the critical path. With the
+      @import, Vite resolved the URL via the bundle's CSS chunk so the entry
+      JS could not execute until Google Fonts had returned — easily 200-400ms
+      on cold WiFi.
+    -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&display=swap"
+      onload="
+        this.onload = null
+        this.rel = 'stylesheet'
+      "
+    />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&display=swap"
+      />
+    </noscript>
+
+    <!--
+      Critical shell CSS. Paint the correct background, root font, and
+      bare-minimum reset before any external stylesheet has loaded. This
+      eliminates the white-flash that would otherwise stretch from "first
+      paint" to "global.css evaluated" in dark-mode users (the dominant
+      cohort). All values mirror src/styles/variables.css and global.css.
+    -->
+    <style>
+      :root {
+        color-scheme: light dark;
+        --boot-bg: #f7f2e6;
+        --boot-fg: #1d2233;
+      }
+      :root.dark {
+        --boot-bg: #1d2233;
+        --boot-fg: #f2ecde;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background-color: var(--boot-bg);
+        color: var(--boot-fg);
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+          "Helvetica Neue", Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
+      #root {
+        min-height: 100%;
+        background-color: var(--boot-bg);
+      }
+    </style>
+
     <title>Ditto</title>
     <script>
+      // ---------------------------------------------------------------
+      // Pre-paint theme + font-size restore.
+      //
+      // Resolve the user's last theme + font size from localStorage and
+      // apply them BEFORE Vite's entry chunk parses. Without this, dark
+      // users see a light flash and the iOS PWA status bar momentarily
+      // renders the light theme-color. Keep this in sync with
+      // src/components/theme-provider.tsx and src/hooks/useFontSize.tsx.
+      // ---------------------------------------------------------------
+      ;(function () {
+        var THEME_KEY = "ditto-ui-theme"
+        var FONT_SIZE_KEY = "fontSizePreference"
+        var DARK = "#1d2233"
+        var LIGHT = "#f7f2e6"
+        var resolved = "dark"
+        try {
+          var stored = localStorage.getItem(THEME_KEY)
+          var theme =
+            stored === "light" || stored === "dark" || stored === "system"
+              ? stored
+              : "dark"
+          resolved =
+            theme === "system"
+              ? window.matchMedia &&
+                window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light"
+              : theme
+        } catch (_) {}
+        var root = document.documentElement
+        root.classList.remove("light", "dark")
+        root.classList.add(resolved)
+        var meta = document.querySelector('meta[name="theme-color"]')
+        if (meta) {
+          meta.setAttribute("content", resolved === "dark" ? DARK : LIGHT)
+        }
+        try {
+          var savedFontSize = localStorage.getItem(FONT_SIZE_KEY)
+          if (
+            savedFontSize === "small" ||
+            savedFontSize === "medium" ||
+            savedFontSize === "large"
+          ) {
+            // variables.css declares --font-size-default with !important so
+            // an inline style without the priority arg silently loses.
+            var fontSizeVar =
+              savedFontSize === "small"
+                ? "var(--font-size-small)"
+                : savedFontSize === "large"
+                  ? "var(--font-size-large)"
+                  : "var(--font-size-medium)"
+            root.style.setProperty(
+              "--font-size-default",
+              fontSizeVar,
+              "important"
+            )
+            var apply = function () {
+              if (document.body)
+                document.body.setAttribute("data-font-size", savedFontSize)
+            }
+            apply()
+            if (!document.body) {
+              document.addEventListener("DOMContentLoaded", apply, {
+                once: true,
+              })
+            }
+          }
+        } catch (_) {}
+        // Drop a perf mark so TTI/FCP-relative measurements have a stable
+        // pre-bundle anchor.
+        try {
+          performance.mark("ditto:boot:prepaint")
+        } catch (_) {}
+      })()
+
       // Detect if the app is running as a standalone PWA on iOS
       if (
         ("standalone" in window.navigator && window.navigator.standalone) ||
