@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, onMount } from "solid-js"
 import { toast } from "sonner-solid"
+import { track } from "@/lib/analytics"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
