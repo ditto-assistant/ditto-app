@@ -52,10 +52,15 @@
     <!-- Non-blocking serif font preload (replaces render-blocking @import in global.css) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!--
+      Lora only — Playfair Display had no references in src/ so it was
+      removed from the preload to roughly halve the font payload on cold
+      load. If a serif display face is reintroduced, add it back here.
+    -->
     <link
       rel="preload"
       as="style"
-      href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&display=swap"
       onload="
         this.onload = null
         this.rel = 'stylesheet'
@@ -64,7 +69,7 @@
     <noscript>
       <link
         rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&display=swap"
       />
     </noscript>
 
@@ -154,9 +159,17 @@
           }
         } catch (e) {
           // localStorage may be unavailable (privacy mode, sandboxed iframes).
-          // Fall back to the default dark class so the first paint is still consistent.
+          // Fall back to the default dark class so the first paint is still
+          // consistent, and update the theme-color meta so the iOS PWA
+          // status bar doesn't briefly flash the light value.
           try {
             document.documentElement.classList.add("dark")
+            var fallbackMeta = document.querySelector(
+              'meta[name="theme-color"]'
+            )
+            if (fallbackMeta) {
+              fallbackMeta.setAttribute("content", "#1d2233")
+            }
           } catch (_) {}
         }
       })()
