@@ -129,6 +129,27 @@ const safeLocalStorage = {
   },
 }
 
+const clearBuildCaches = async () => {
+  if (!("caches" in window)) return
+
+  const staleCachePattern = /vite|workbox|js-assets|styles/i
+  const cacheNames = await caches.keys()
+  await Promise.all(
+    cacheNames
+      .filter((cacheName) => staleCachePattern.test(cacheName))
+      .map((cacheName) => {
+        logger.info(`Clearing cache: ${cacheName}`)
+        return caches.delete(cacheName)
+      })
+  )
+}
+
+const clearBuildCachesWithLogging = () => {
+  clearBuildCaches().catch((err) => {
+    logger.error("Failed to clear build caches", err)
+  })
+}
+
 // Attempt to check for updates with retry logic
 const checkForUpdatesWithRetry = (
   registration: ServiceWorkerRegistration,
@@ -189,25 +210,11 @@ export const initUpdateService = () => {
       logger.info("Update detected", { from: storedVersion, to: appVersion })
 
       // Force clear webpack/vite chunk cache to reload all lazy components
-      try {
-        if ("caches" in window) {
-          caches.keys().then((cacheNames) => {
-            cacheNames.forEach((cacheName) => {
-              // Target Vite/Workbox caches specifically
-              if (cacheName.includes("vite") || cacheName.includes("workbox")) {
-                logger.info(`Clearing cache: ${cacheName}`)
-                caches.delete(cacheName)
-              }
-            })
-          })
-        }
+      clearBuildCachesWithLogging()
 
-        // Set flag to force reload lazy components
-        safeLocalStorage.setItem("force-reload-lazy", "true")
-        logger.info("Lazy components will be refreshed on next access")
-      } catch (err) {
-        logger.error("Failed to clear cache", err)
-      }
+      // Set flag to force reload lazy components
+      safeLocalStorage.setItem("force-reload-lazy", "true")
+      logger.info("Lazy components will be refreshed on next access")
     }
 
     // Save current version (only if valid)
@@ -281,6 +288,7 @@ export const initUpdateService = () => {
         logger.info("Applying update")
         // Set flag to force refreshing lazy components
         safeLocalStorage.setItem("force-reload-lazy", "true")
+        clearBuildCachesWithLogging()
         // Activate the service worker
         updateSW(true)
         // Force a complete reload after a short delay
@@ -398,6 +406,7 @@ export const applyUpdate = () => {
       window.__updateSW()
     } else {
       logger.warn("Update function not available, falling back to hard reload")
+      clearBuildCachesWithLogging()
       // Force a hard reload to clear browser cache
       window.location.reload()
     }
