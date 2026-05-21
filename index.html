@@ -130,10 +130,15 @@
                 : savedFontSize === "large"
                   ? "var(--font-size-large)"
                   : "var(--font-size-medium)"
-            // Match useFontSize.tsx: plain setProperty (no !important).
-            // Passing "!important" inside the value would be a no-op in
-            // Chromium's CSSOM — it must be the 3rd argument instead.
-            root.style.setProperty("--font-size-default", fontSizeVar)
+            // variables.css declares `--font-size-default: ... !important`
+            // at `:root`, so an inline style without "important" loses the
+            // cascade. Pass "important" as the 3rd arg — putting it inside
+            // the value string is silently a no-op in Chromium's CSSOM.
+            root.style.setProperty(
+              "--font-size-default",
+              fontSizeVar,
+              "important"
+            )
             // body may not exist yet (script in head); apply on DOMContentLoaded as well.
             var apply = function () {
               if (document.body) {
