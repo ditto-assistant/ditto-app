@@ -82,9 +82,12 @@ const BillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   >(null)
 
   const user = () => (userQuery.isLoading ? undefined : userQuery.data)
-  const paidTiers = createMemo(() =>
-    (tiersQuery.data?.tiers ?? []).filter((tier) => monthlyPriceForTier(tier))
-  )
+  const paidTiers = createMemo(() => {
+    if (tiersQuery.isLoading) return []
+    return (tiersQuery.data?.tiers ?? []).filter((tier) =>
+      monthlyPriceForTier(tier)
+    )
+  })
   const fallbackTier = () =>
     paidTiers().find((tier) => tier.mostPopular) ?? paidTiers()[0]
   const selectedTier = () =>
