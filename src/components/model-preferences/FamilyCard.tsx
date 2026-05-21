@@ -1,10 +1,11 @@
-import { Brain, Loader2, Lock, Play, Zap } from "lucide-solid"
+import { Loader2, Lock, Play, Star } from "lucide-solid"
 import { Component, createSignal, For, onCleanup, Show } from "solid-js"
 import { LLMModel } from "@/api/services"
 import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailSheet"
 import { ModelQuickPeek } from "@/components/model-preferences/ModelQuickPeek"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getBestFlavor, ModelFamily } from "@/lib/model-families"
+import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
@@ -21,6 +22,8 @@ interface FamilyCardProps {
   onSelectDefault: () => void
   onInaccessibleSelect: () => void
   onShowDetails: (model: LLMModel) => void
+  isStarred?: (model: LLMModel) => boolean
+  onToggleStar?: (model: LLMModel) => void
 }
 
 const LONG_PRESS_DURATION = 400
@@ -42,8 +45,15 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
 
   const hasFlavors = () => props.family.flavors.length > 1
 
+  const isFlavorAccessible = (flavor: LLMModel) => {
+    if (isOpenRouterRoutedModel(flavor)) {
+      return true
+    }
+    return flavor.minimumTier <= props.userTier
+  }
+
   const isFamilyAccessible = () =>
-    props.family.flavors.some((f) => f.minimumTier <= props.userTier)
+    props.family.flavors.some((flavor) => isFlavorAccessible(flavor))
 
   const isPendingInFamily = () =>
     props.isPending &&
@@ -143,17 +153,39 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
         </div>
 
         {/* Character class badge (hover) */}
-        <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 transform scale-90 group-hover:scale-100">
+        <div class="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 transform scale-90 group-hover:scale-100">
           <div class="bg-card text-foreground text-[10px] px-1.5 py-0.5 rounded font-medium border border-border">
             {displayModel().characterClass}
           </div>
         </div>
 
+        <button
+          type="button"
+          class="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-md bg-card/90 text-muted-foreground shadow-sm ring-1 ring-border transition-colors hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          aria-pressed={props.isStarred?.(displayModel()) ?? false}
+          aria-label={
+            props.isStarred?.(displayModel())
+              ? `Remove ${displayModel().displayName} from favorites`
+              : `Add ${displayModel().displayName} to favorites`
+          }
+          onClick={(event) => {
+            event.stopPropagation()
+            props.onToggleStar?.(displayModel())
+          }}
+        >
+          <Star
+            class={cn(
+              "h-3.5 w-3.5",
+              props.isStarred?.(displayModel()) && "fill-current text-amber-500"
+            )}
+          />
+        </button>
+
         {/* Premium badge */}
         <div class="absolute bottom-2 left-2 right-2 flex justify-between items-end">
           <Show when={!isFamilyAccessible()}>
             <div class="bg-card text-foreground text-[10px] px-1.5 py-0.5 rounded font-medium uppercase tracking-wider border border-border">
-              Premium
+              API key
             </div>
           </Show>
         </div>
@@ -180,7 +212,7 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
                 const isSelected = () => flavor.name === props.currentModelName
                 const isPending = () =>
                   props.isPending && props.pendingModel === flavor.name
-                const accessible = () => flavor.minimumTier <= props.userTier
+                const accessible = () => isFlavorAccessible(flavor)
 
                 return (
                   <button
@@ -218,42 +250,6 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
             </For>
           </div>
         </Show>
-
-        {/* Stats for the active/default flavor */}
-        <div class="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">
-          <div class="flex items-center gap-1" title="Speed">
-            <Zap class="w-3 h-3" />
-            <div class="flex gap-0.5 h-1.5 items-end">
-              <For each={Array.from({ length: 10 }, (_, i) => i)}>
-                {(i) => (
-                  <div
-                    class={cn(
-                      "w-0.5 rounded-full bg-muted-foreground/30",
-                      i < displayModel().speedLevel &&
-                        "bg-muted-foreground h-full"
-                    )}
-                  />
-                )}
-              </For>
-            </div>
-          </div>
-          <div class="flex items-center gap-1" title="Intelligence">
-            <Brain class="w-3 h-3" />
-            <div class="flex gap-0.5 h-1.5 items-end">
-              <For each={Array.from({ length: 10 }, (_, i) => i)}>
-                {(i) => (
-                  <div
-                    class={cn(
-                      "w-0.5 rounded-full bg-muted-foreground/30",
-                      i < displayModel().intelligenceLevel &&
-                        "bg-muted-foreground h-full"
-                    )}
-                  />
-                )}
-              </For>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   )

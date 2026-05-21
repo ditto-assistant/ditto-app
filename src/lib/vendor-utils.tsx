@@ -20,11 +20,12 @@ import {
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
 
-export const VENDOR_COLORS: Record<Vendor, string> = {
+export const VENDOR_COLORS: Record<string, string> = {
   google: "#4285F4",
   openai: "#00A67E",
   anthropic: "#5436DA",
   mistral: "#7A88FF",
+  mistralai: "#7A88FF",
   meta: "#0668E1",
   cerebras: "#FF4B4B",
   xai: "#7A7A7A",
@@ -52,6 +53,7 @@ const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
     anthropic: (p) => <SiAnthropic {...p} />,
     xai: (p) => <SiX {...p} />,
     mistral: (p) => <SiMistral {...p} />,
+    mistralai: (p) => <SiMistral {...p} />,
     meta: (p) => <Bolt {...p} />,
     cerebras: (p) => <Microchip {...p} />,
     moonshotai: (p) => <SiMoonshot {...p} />,
@@ -74,7 +76,11 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["gemini", "google"],
   ["grok", "xai"],
   ["kimi", "moonshotai"],
+  ["magistral", "mistral"],
   ["mistral", "mistral"],
+  ["ministral", "mistral"],
+  ["pixtral", "mistral"],
+  ["voxtral", "mistral"],
   ["codestral", "mistral"],
   ["llama", "meta"],
   ["qwen", "qwen"],
@@ -101,7 +107,7 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
  */
 export const getModelIcon = (
   modelName: string,
-  vendor?: Vendor,
+  vendor?: Vendor | string,
   className?: string
 ): JSXElement | null => {
   const props = { class: cn("w-full h-full", className) }
@@ -117,8 +123,8 @@ export const getModelIcon = (
   }
 
   // 2. Use vendor if provided
-  if (vendor) {
-    return VENDOR_ICONS[vendor]?.(props) ?? null
+  if (vendor && VENDOR_ICONS[vendor]) {
+    return VENDOR_ICONS[vendor](props)
   }
 
   // 3. Infer vendor from model name

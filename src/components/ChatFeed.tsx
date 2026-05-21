@@ -16,25 +16,21 @@ import {
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import "./ChatFeed.css"
 import {
-  ArrowLeft,
   Briefcase,
   Check,
   ChevronDown,
   ChevronUp,
   FolderOpen,
   Loader2,
-  Settings,
 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
-import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
   returnFromSettings,
   setMainSurface,
-  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import {
   filesSurfaceWorkspaceId,
@@ -43,7 +39,6 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import SubjectSurface from "@/components/SubjectSurface"
 import { LazyShow } from "@/lib/LazyShow"
-import { isNativePlatform } from "@/lib/platform"
 import {
   generateStarterPrompts,
   type StarterPrompt,
@@ -62,7 +57,6 @@ import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { DITTO_AVATAR } from "@/constants"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import {
   DropdownMenu,
@@ -541,9 +535,6 @@ const FilesSurface: Component<{
 
 const SettingsSurface: Component = () => {
   const modal = useModal()
-  const showInlineSettingsHeader = () => !isNativePlatform()
-  const settingsSurfaceTitle = () =>
-    settingsNavTitleForTab(settingsSurfaceTab())
 
   const closeSettingsSurface = (entry: string) => {
     track("settings", {
@@ -577,31 +568,6 @@ const SettingsSurface: Component = () => {
       aria-label="Settings"
       data-main-surface="settings"
     >
-      <Show when={showInlineSettingsHeader()}>
-        <div class="main-surface-header">
-          <div class="flex items-center gap-3 min-w-0">
-            <Button
-              variant="ghost"
-              size="icon"
-              class="h-9 w-9 rounded-full md:hidden"
-              onClick={() => closeSettingsSurface("settings_header")}
-              aria-label="Back to previous screen"
-              title="Back to previous screen"
-            >
-              <ArrowLeft class="h-4 w-4 text-primary" />
-            </Button>
-            <Settings class="h-5 w-5 text-primary" />
-            <div class="min-w-0">
-              <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Settings
-              </p>
-              <h1 class="truncate font-serif text-xl font-bold text-foreground">
-                {settingsSurfaceTitle()}
-              </h1>
-            </div>
-          </div>
-        </div>
-      </Show>
       <div class="main-surface-body">
         <LazyShow
           load={() =>

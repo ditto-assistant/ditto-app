@@ -41,6 +41,8 @@ export { activeSubjectData }
 
 export type SettingsSurfaceTab =
   | "general"
+  | "preferences"
+  | "usage"
   | "apps"
   | "agents"
   | "models"
@@ -57,6 +59,8 @@ const readSettingsTab = (): SettingsSurfaceTab => {
     const stored = localStorage.getItem("settings:lastTab")
     if (
       stored === "general" ||
+      stored === "preferences" ||
+      stored === "usage" ||
       stored === "apps" ||
       stored === "agents" ||
       stored === "models" ||
@@ -69,6 +73,7 @@ const readSettingsTab = (): SettingsSurfaceTab => {
     ) {
       return stored
     }
+    if (stored === "billing" || stored === "api-keys") return "usage"
   } catch {
     // localStorage not available
   }

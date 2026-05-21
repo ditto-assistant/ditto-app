@@ -1,4 +1,8 @@
-import { useQuery, UseQueryResult } from "@tanstack/solid-query"
+import {
+  type QueryOptions,
+  useQuery,
+  UseQueryResult,
+} from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
 import { z, ZodType } from "zod"
 import { useAuth } from "@/hooks/useAuth"
@@ -6,11 +10,17 @@ import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 
 /**
  * Solid-query options passed through to useQuery.
- * Uses primitive types only (solid-query allows function overloads we don't need).
+ * Keeps this wrapper narrow around the solid-query options the app uses.
  */
-interface QueryOptionsPassthrough {
+interface QueryOptionsPassthrough<TData> {
   staleTime?: number
   gcTime?: number
+  placeholderData?: QueryOptions<
+    TData,
+    Error,
+    TData,
+    readonly unknown[]
+  >["placeholderData"]
   refetchOnWindowFocus?: boolean
   refetchOnMount?: boolean | "always"
   refetchInterval?: number | false
@@ -24,7 +34,7 @@ interface QueryOptionsPassthrough {
 interface DittoQueryOptions<
   TSchema extends ZodType<unknown>,
   TData = z.infer<TSchema>,
-> extends QueryOptionsPassthrough {
+> extends QueryOptionsPassthrough<TData> {
   /**
    * Unique query key. Can be:
    * - A string (will be wrapped in array, userId auto-appended)
@@ -183,6 +193,7 @@ export function useDittoQuery<
       enabled,
       staleTime: options.staleTime,
       gcTime: options.gcTime,
+      placeholderData: options.placeholderData,
       refetchOnWindowFocus: options.refetchOnWindowFocus,
       refetchOnMount: options.refetchOnMount,
       refetchInterval: options.refetchInterval,

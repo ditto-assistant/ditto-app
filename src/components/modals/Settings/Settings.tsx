@@ -1,18 +1,16 @@
-// External dependencies
-import { Settings as SettingsIcon } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { For, JSX, Match, Show, Switch } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
-// UI Components
-import Modal, { ModalTab } from "@/components/modals/Modal"
+import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
-import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
+import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
+import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 // Settings Components
@@ -24,8 +22,6 @@ import {
 } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
@@ -49,14 +45,11 @@ function ShowDesktopSettingsSidebar(props: {
 
 function useSettingsContent() {
   const { signOut, user } = useAuth()
-  const { createCloseHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
   const { gate, isSimulator } = useSimulatorGate()
-  const closeModal = createCloseHandler(ModalId.settings)
 
   const handleLogout = () => {
     signOut()
-    closeModal()
   }
 
   const handleDeleteAccount = async () => {
@@ -99,10 +92,10 @@ function useSettingsContent() {
     })
   }
 
-  // Create the combined general and subscription tab content
+  // Create the account tab content.
   const generalTabContent = (
     <div class="h-full">
-      <SubscriptionTabContent />
+      <AccountTabContent onLogout={handleLogout} />
     </div>
   )
 
@@ -138,6 +131,10 @@ function useSettingsContent() {
     switch (tabId) {
       case "general":
         return generalTabContent
+      case "preferences":
+        return <PreferencesTabContent />
+      case "usage":
+        return <UsageTabContent />
       case "apps":
         return <AppsTabContent />
       case "agents":
@@ -161,20 +158,11 @@ function useSettingsContent() {
     }
   }
 
-  const modalTabs: ModalTab[] = settingsNavItems().map((item) => ({
-    id: item.id,
-    label: item.label,
-    content: tabContent(item.id),
-    customClass: item.customClass,
-    icon: item.icon,
-  }))
-
   const handleTabChange = (tabId: string) => {
     track("settings", { action: "navigate", context: tabId })
   }
 
   return {
-    modalTabs,
     tabContent,
     handleTabChange,
   }
@@ -230,6 +218,12 @@ export function SettingsSurfaceContent(props: {
             <Match when={settingsSurfaceTab() === "general"}>
               {content.tabContent("general")}
             </Match>
+            <Match when={settingsSurfaceTab() === "preferences"}>
+              {content.tabContent("preferences")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "usage"}>
+              {content.tabContent("usage")}
+            </Match>
             <Match when={settingsSurfaceTab() === "apps"}>
               {content.tabContent("apps")}
             </Match>
@@ -264,22 +258,4 @@ export function SettingsSurfaceContent(props: {
   )
 }
 
-export default function Settings() {
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
-  const content = useSettingsContent()
-
-  return (
-    <Modal
-      id={ModalId.settings}
-      title="Settings"
-      icon={<SettingsIcon class="h-5 w-5 text-primary" />}
-      tabs={content.modalTabs}
-      defaultTabId="general"
-      onTabChange={content.handleTabChange}
-      persistTabKey="settings:lastTab"
-      fixedCentered={isWidescreen()}
-      initialSize={{ width: 1300, height: 850 }}
-      sidebarTabs={isWidescreen()}
-    />
-  )
-}
+export default SettingsSurfaceContent

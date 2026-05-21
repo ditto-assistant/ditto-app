@@ -455,7 +455,7 @@ describe("fetchDittoAPI", () => {
       expect(result.err).toBe(ErrorPaymentRequired)
       expectErrorResult(result, {
         type: DittoBackendError,
-        message: "Payment Required. Please check your token balance.",
+        message: "Payment Required. Please check your account balance.",
         status: 402,
       })
     })
@@ -989,7 +989,7 @@ describe("fetchDittoAPIOrThrow", () => {
 
       await expect(
         fetchDittoAPIOrThrow("/api/premium", SimpleSchema)
-      ).rejects.toThrow("Payment Required. Please check your token balance.")
+      ).rejects.toThrow("Payment Required. Please check your account balance.")
     })
 
     it("should throw on 500 Server Error", async () => {

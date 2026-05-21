@@ -3,11 +3,10 @@
  *
  * These queries are prefetched after auth to warm the cache for:
  * - PersonalityAssessmentModal (usePersonalityAssessments, useMemoryCount)
- * - Settings (useUser, useSubscriptionTiers)
+ * - Settings (useUser)
  * - Main chat (useConversationHistory) - most critical for page load
  */
 import { getUser } from "@/api/getUser"
-import { getSubscriptionTiers } from "@/api/subscriptions"
 import { getConversationCount } from "@/api/userContent"
 import {
   fetchAssessmentsFromAPI,
@@ -53,12 +52,6 @@ export function prefetchQueries(uid: string) {
       queryFn: fetchAssessmentsFromAPI,
       staleTime: TWENTY_FOUR_HOURS_MS,
       gcTime: TWENTY_FOUR_HOURS_MS, // match staleTime to prevent early GC
-    })
-
-    // useSubscriptionTiers - Settings subscription tab
-    queryClient.prefetchQuery({
-      queryKey: ["subscriptionTiers"],
-      queryFn: getSubscriptionTiers,
     })
 
     // useConversationHistory - Main chat feed (most critical for page load)

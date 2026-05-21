@@ -56,9 +56,15 @@
   height: 16px;
 }
 
+.provider-icon span {
+  width: 16px;
+  height: 16px;
+}
+
 .model-text {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   min-width: 0;
   flex: 1;
 }
@@ -71,14 +77,13 @@
   text-overflow: ellipsis;
 }
 
-/* Meter Columns */
-.col-speed,
-.col-intelligence,
-.col-cost {
-  text-align: center;
-  font-size: 1rem;
-  font-weight: 500;
-  letter-spacing: 0;
+.model-subtitle {
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Actions Column */
@@ -86,6 +91,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 0.25rem;
 }
 
 .info-btn {

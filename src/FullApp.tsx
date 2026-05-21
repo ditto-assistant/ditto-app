@@ -1,10 +1,5 @@
 import { Route, Router } from "@solidjs/router"
-import {
-  Briefcase,
-  Image,
-  Settings as SettingsIcon,
-  UserCheck,
-} from "lucide-solid"
+import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -20,8 +15,6 @@ import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
 import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
-import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
-import TokenModal from "@/components/modals/TokenModal"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
@@ -61,19 +54,6 @@ const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
-
-const SettingsSkeletonModal = () => (
-  <Modal
-    id={ModalId.settings}
-    title="Settings"
-    icon={<SettingsIcon class="h-5 w-5 text-primary" />}
-    fixedCentered={true}
-    initialSize={{ width: 1300, height: 850 }}
-    sidebarTabs={true}
-  >
-    <SettingsSkeleton />
-  </Modal>
-)
 
 const PersonalitySkeletonModal = () => (
   <Modal
@@ -117,16 +97,6 @@ const modalRegistry: ModalRegistry = {
       </LazyShow>
     ),
   },
-  [ModalId.settings]: {
-    component: () => (
-      <LazyShow
-        load={() => import("@/components/modals/Settings")}
-        fallback={<SettingsSkeletonModal />}
-      >
-        {(Settings) => <Settings />}
-      </LazyShow>
-    ),
-  },
   [ModalId.memoryNodeViewer]: {
     component: () => <MemoryNodeModal />,
   },
@@ -147,9 +117,6 @@ const modalRegistry: ModalRegistry = {
   },
   [ModalId.whatsNew]: {
     component: () => <WhatsNew />,
-  },
-  [ModalId.tokenCheckout]: {
-    component: () => <TokenModal />,
   },
   [ModalId.artifacts]: {
     component: () => (

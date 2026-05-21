@@ -166,6 +166,45 @@
 
       // Initialize error handler for lazy loading errors with retry capability
       window.chunkLoadErrorCount = 0
+      window.chunkLoadRecoveryStarted = false
+      window.recoverFromChunkLoadError = async () => {
+        if (window.chunkLoadRecoveryStarted) return
+        window.chunkLoadRecoveryStarted = true
+
+        const recoveryKey = "ditto-chunk-recovery-attempted"
+        const alreadyAttempted = sessionStorage.getItem(recoveryKey) === "true"
+        sessionStorage.setItem(recoveryKey, "true")
+
+        try {
+          if ("caches" in window) {
+            const cacheNames = await caches.keys()
+            await Promise.all(
+              cacheNames
+                .filter((cacheName) =>
+                  /workbox|vite|js-assets|styles/i.test(cacheName)
+                )
+                .map((cacheName) => caches.delete(cacheName))
+            )
+          }
+
+          if ("serviceWorker" in navigator) {
+            const registrations =
+              await navigator.serviceWorker.getRegistrations()
+            await Promise.all(
+              registrations.map((registration) => registration.update())
+            )
+          }
+        } catch (recoveryError) {
+          console.error("[ChunkLoadRecovery]", recoveryError)
+        }
+
+        if (!alreadyAttempted) {
+          window.setTimeout(() => {
+            window.location.reload()
+          }, 250)
+        }
+      }
+
       window.lazyLoadErrorHandler = (error) => {
         console.error("[LazyLoadError]", error)
 
@@ -204,7 +243,7 @@
           window.dispatchEvent(event)
 
           // Show a basic error message if the app hasn't loaded yet
-          if (!document.getElementById("root").hasChildNodes()) {
+          if (!document.getElementById("chunk-error-overlay")) {
             const existingError = document.getElementById("chunk-error-overlay")
             if (existingError) {
               existingError.remove()
@@ -212,6 +251,8 @@
 
             const errorDiv = document.createElement("div")
             errorDiv.id = "chunk-error-overlay"
+            errorDiv.setAttribute("role", "alert")
+            errorDiv.setAttribute("aria-live", "assertive")
             errorDiv.style.position = "fixed"
             errorDiv.style.top = "0"
             errorDiv.style.left = "0"
@@ -230,18 +271,21 @@
               "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
 
             errorDiv.innerHTML = `
-              <h2 style="margin: 0 0 16px 0; font-size: 24px; font-weight: 600;">App Update Required</h2>
+              <h2 style="margin: 0 0 14px 0; font-size: 24px; font-weight: 600;">Refreshing Ditto</h2>
               <p style="margin: 0 0 20px 0; font-size: 16px; line-height: 1.5; opacity: 0.9;">
-                Your app version is out of date. Please refresh to update to the latest version.
+                We found app files from an older version. Ditto is clearing them and loading the newest version now.
+              </p>
+              <p style="margin: 0 0 22px 0; font-size: 14px; line-height: 1.5; opacity: 0.72;">
+                This usually takes a moment. If the page does not refresh, use the button below.
               </p>
               <div style="display: flex; gap: 12px; flex-direction: column; width: 100%; max-width: 300px;">
                 <button id="update-button" style="background-color: #d19e37; color: #1d2233; border: none; padding: 12px 24px;
                   border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: 500; transition: background-color 0.2s;">
-                  Update Now
+                  Refresh now
                 </button>
                 <button id="retry-button" style="background-color: transparent; color: #d19e37; border: 1px solid #d19e37; padding: 12px 24px;
                   border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: 500; transition: all 0.2s;">
-                  Retry Load
+                  Try again
                 </button>
               </div>
               <p style="margin-top: 20px; font-size: 12px; opacity: 0.6;">Error #${window.chunkLoadErrorCount}</p>
@@ -252,18 +296,21 @@
 
             if (updateBtn) {
               updateBtn.addEventListener("click", () => {
-                window.location.reload(true)
+                sessionStorage.removeItem("ditto-chunk-recovery-attempted")
+                window.recoverFromChunkLoadError()
               })
             }
 
             if (retryBtn) {
               retryBtn.addEventListener("click", () => {
-                window.location.reload(false)
+                window.location.reload()
               })
             }
 
             document.body.appendChild(errorDiv)
           }
+
+          window.recoverFromChunkLoadError()
         }
 
         return isChunkError
@@ -273,6 +320,11 @@
       window.addEventListener("error", (event) => {
         if (event.error) {
           window.lazyLoadErrorHandler(event.error)
+        }
+      })
+      window.addEventListener("unhandledrejection", (event) => {
+        if (event.reason) {
+          window.lazyLoadErrorHandler(event.reason)
         }
       })
 

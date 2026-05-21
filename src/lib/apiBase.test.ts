@@ -29,6 +29,12 @@ describe("apiBase", () => {
     expect(
       normalizeDevAPIBaseURL("https://staging-api-4.heyditto.ai/path")
     ).toBe("https://staging-api-4.heyditto.ai")
+    expect(normalizeDevAPIBaseURL("staging-api-8")).toBe(
+      "https://staging-api-8.heyditto.ai"
+    )
+    expect(
+      normalizeDevAPIBaseURL("https://staging-api-5.heyditto.ai/path")
+    ).toBe("https://staging-api-5.heyditto.ai")
     expect(normalizeDevAPIBaseURL("prod")).toBe("https://api.heyditto.ai")
     expect(normalizeDevAPIBaseURL("production")).toBe("https://api.heyditto.ai")
     expect(normalizeDevAPIBaseURL("https://api.heyditto.ai/path")).toBe(
@@ -50,6 +56,9 @@ describe("apiBase", () => {
     )
     expect(readDevAPIBaseURLFromSearch("?stagingApi=staging-api-4")).toBe(
       "https://staging-api-4.heyditto.ai"
+    )
+    expect(readDevAPIBaseURLFromSearch("?apiBase=staging-api-8")).toBe(
+      "https://staging-api-8.heyditto.ai"
     )
     expect(readDevAPIBaseURLFromSearch("?apiBase=prod")).toBe(
       "https://api.heyditto.ai"
@@ -78,6 +87,12 @@ describe("apiBase", () => {
     expect(getShareBaseURL("https://staging-api-4.heyditto.ai")).toBe(
       "https://staging-share-4.heyditto.ai"
     )
+    expect(getShareBaseURL("https://staging-api-5.heyditto.ai")).toBe(
+      "https://staging-share-5.heyditto.ai"
+    )
+    expect(getShareBaseURL("https://staging-api-8.heyditto.ai")).toBe(
+      "https://staging-share-8.heyditto.ai"
+    )
     expect(getShareBaseURL("https://api.heyditto.ai")).toBe(
       "https://share.heyditto.ai"
     )
@@ -95,9 +110,9 @@ describe("apiBase", () => {
       resolveShareURL(
         "https://staging.heyditto.ai/s/ignored",
         "share-456",
-        "https://staging-api-4.heyditto.ai"
+        "https://staging-api-8.heyditto.ai"
       )
-    ).toBe("https://staging-share-4.heyditto.ai/s/share-456")
+    ).toBe("https://staging-share-8.heyditto.ai/s/share-456")
     expect(
       resolveShareURL(
         "https://staging.heyditto.ai/s/share-789",

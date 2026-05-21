@@ -8,7 +8,7 @@
 
 import "./simulator-global.css"
 import { MemoryRouter, Route } from "@solidjs/router"
-import { Settings as SettingsIcon, UserCheck } from "lucide-solid"
+import { UserCheck } from "lucide-solid"
 import { Component, lazy, onMount, Suspense } from "solid-js"
 import { Toaster } from "sonner-solid"
 import { Portal } from "solid-js/web"
@@ -18,8 +18,6 @@ import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
 import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
-import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
-import TokenModal from "@/components/modals/TokenModal"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
@@ -73,27 +71,6 @@ const modalRegistry: ModalRegistry = {
       </LazyShow>
     ),
   },
-  [ModalId.settings]: {
-    component: () => (
-      <LazyShow
-        load={() => import("@/components/modals/Settings")}
-        fallback={
-          <Modal
-            id={ModalId.settings}
-            title="Settings"
-            icon={<SettingsIcon class="h-5 w-5 text-primary" />}
-            fixedCentered={true}
-            initialSize={{ width: 1300, height: 850 }}
-            sidebarTabs={true}
-          >
-            <SettingsSkeleton />
-          </Modal>
-        }
-      >
-        {(Settings) => <Settings />}
-      </LazyShow>
-    ),
-  },
   [ModalId.memoryNodeViewer]: {
     component: () => <MemoryNodeModal />,
   },
@@ -122,9 +99,6 @@ const modalRegistry: ModalRegistry = {
   },
   [ModalId.whatsNew]: {
     component: () => <WhatsNew />,
-  },
-  [ModalId.tokenCheckout]: {
-    component: () => <TokenModal />,
   },
   [ModalId.artifacts]: {
     component: () => (
