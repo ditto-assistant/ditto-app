@@ -113,7 +113,7 @@
   width: min(100%, 68rem);
   margin-inline: auto;
   padding-bottom: var(--gesture-buffer, 0);
-  transition: padding-bottom 0.4s ease-out;
+  overflow-anchor: none;
 }
 
 .chat-compose-boundary > div {

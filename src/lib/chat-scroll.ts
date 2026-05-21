@@ -204,3 +204,42 @@ export const restoreChatScrollStateAfterFrames = (
 
   run(frames)
 }
+
+/** True when the user is reading mid-history and scroll should not jump. */
+export const shouldPreserveChatScroll = (
+  snapshot: ChatScrollSnapshot | null
+): snapshot is ChatScrollSnapshot =>
+  !!snapshot && !snapshot.wasAtBottom && snapshot.maxScroll > 300
+
+/** Restore a mid-history reading position after layout/DOM changes. */
+export const restoreReaderScrollAfterLayout = (
+  snapshot: ChatScrollSnapshot | null,
+  options: RestoreOptions & { frames?: number } = {}
+) => {
+  if (!shouldPreserveChatScroll(snapshot)) return
+  restoreChatScrollStateAfterFrames(snapshot, {
+    ...options,
+    mode: "anchor-only",
+  })
+}
+
+/**
+ * Run a layout mutation and restore the user's reading anchor when they were
+ * not pinned to the bottom. Skips restore when already at bottom.
+ */
+export const preserveChatScrollThroughLayoutChange = (
+  action: () => void,
+  options: RestoreOptions = {}
+) => {
+  const snapshot = captureChatScrollState(options.container ?? options.selector)
+  action()
+  restoreReaderScrollAfterLayout(snapshot, options)
+}
+
+export const scrollChatFeedToBottom = (
+  containerOrSelector?: HTMLElement | string | null
+) => {
+  const container = resolveContainer(containerOrSelector)
+  if (!container) return
+  container.scrollTop = container.scrollHeight
+}

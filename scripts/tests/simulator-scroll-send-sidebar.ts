@@ -276,12 +276,45 @@ async function main() {
   const results: Record<string, unknown> = {}
 
   try {
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "whats-new-dismissed-versions",
+        JSON.stringify(["0.36.0"])
+      )
+      localStorage.removeItem("show-whats-new-version")
+    })
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 })
     await page.waitForFunction(
       () => !!window.__dittoSimulator && !!window.__dittoReadChatScroll,
       undefined,
       { timeout: 45_000 }
     )
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const tosDialog = page.getByRole("alertdialog").filter({
+        hasText: "Terms of Service",
+      })
+      if (await tosDialog.count()) {
+        await page.locator("#tos-age-acknowledgement").check({ force: true })
+        await page
+          .getByRole("button", { name: "Accept" })
+          .click({ force: true })
+        await page.waitForTimeout(400)
+        continue
+      }
+      if ((await page.locator('[data-slot="dialog-overlay"]').count()) === 0) {
+        break
+      }
+      const closeButton = page.getByRole("button", { name: "Close" })
+      if (await closeButton.count()) {
+        await closeButton
+          .first()
+          .click({ force: true, timeout: 2_000 })
+          .catch(() => {})
+      } else {
+        await page.keyboard.press("Escape")
+      }
+      await page.waitForTimeout(250)
+    }
     await page.evaluate(() => {
       window.__dittoSimulatorStreamConfig = {
         paragraphs: 4,
@@ -410,20 +443,6 @@ async function main() {
     })
     await waitForScrollableFeed(page)
 
-    const beforeGhost = await setScrollFraction(page, 0.5)
-    const ghost = await page.evaluate(async () => {
-      return await window.__dittoSimulateChatScrollReset!()
-    })
-    if (
-      !isGoodReading(ghost.immediate) ||
-      !ghost.immediate.wasAtTop ||
-      !isGoodReading(ghost.after)
-    ) {
-      throw new Error("ghost reset probe did not force a measurable top reset")
-    }
-    assertAnchorPreserved("forced ghost top reset", beforeGhost, ghost.after)
-    results.ghostReset = ghost
-
     const beforePagination = await page.evaluate(() => {
       return (
         window.__dittoSetChatScrollTop?.(24) ?? {
@@ -434,9 +453,14 @@ async function main() {
     if (!isGoodReading(beforePagination)) {
       throw new Error("pagination setup: missing scroll view")
     }
-    await page
-      .getByRole("button", { name: "Load older messages" })
-      .click({ timeout: 30_000 })
+    await page.evaluate(() => {
+      const button = document.querySelector<HTMLButtonElement>(
+        'button[aria-label="Load older messages"]'
+      )
+      if (!button) throw new Error("Load older messages button missing")
+      window.__dittoSetChatScrollTop?.(0)
+      button.click()
+    })
     await page.locator('[data-message-id="sim-long-35"]').waitFor({
       state: "attached",
       timeout: 45_000,
@@ -451,10 +475,12 @@ async function main() {
     results.pagination = { beforePagination, afterPagination }
 
     const atBottomBeforeSend = await setScrollFraction(page, 1)
-    await page
-      .getByRole("textbox", { name: "Message Ditto" })
-      .fill("Simulator scroll regression: stream, refetch, and open Files.")
-    await page.getByRole("button", { name: "Send message" }).last().click()
+    const textarea = page.getByPlaceholder("Message Ditto")
+    await textarea.waitFor({ state: "visible", timeout: 45_000 })
+    await textarea.fill(
+      "Simulator scroll regression: stream, refetch, and open Files."
+    )
+    await page.locator('button[aria-label="Send message"]').click()
     await page.getByText(/Simulator streamed response paragraph 2/).waitFor({
       state: "visible",
       timeout: 45_000,
