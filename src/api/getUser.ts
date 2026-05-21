@@ -27,6 +27,12 @@ const MemoryPreferencesSchema = z.object({
 
 const EnterKeyBehaviorSchema = z.enum(["send", "newline"])
 
+const BYOKKeyStatusSchema = z.object({
+  configured: z.boolean(),
+  enabled: z.boolean(),
+  keyHint: z.string().optional(),
+})
+
 // Define the preferences schema
 const UserPreferencesSchema = z.object({
   preferredModels: PreferredModelsSchema,
@@ -62,6 +68,14 @@ export const UserSchema = z.object({
   trialEnd: z.coerce.date().optional(),
   planTier: z.number(),
   stripeCustomerID: z.string().optional(),
+  openRouterKey: BYOKKeyStatusSchema.optional(),
+  braveSearchKey: BYOKKeyStatusSchema.optional(),
+  googleSearchKey: BYOKKeyStatusSchema.optional(),
+  parallelKey: BYOKKeyStatusSchema.optional(),
+  exaKey: BYOKKeyStatusSchema.optional(),
+  perplexityKey: BYOKKeyStatusSchema.optional(),
+  jinaKey: BYOKKeyStatusSchema.optional(),
+  firecrawlKey: BYOKKeyStatusSchema.optional(),
   preferences: UserPreferencesSchema,
 })
 

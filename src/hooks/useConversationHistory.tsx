@@ -265,7 +265,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   // Access query.data inside createMemo, only including visible pages.
   const rawMessages = createMemo(() => {
-    const pages = query.data?.pages ?? []
+    const pages =
+      query.isLoading || query.isPending ? [] : (query.data?.pages ?? [])
     const visiblePages = pages.slice(0, visiblePageCount())
     return visiblePages.flatMap((page) => page.items)
   })
@@ -283,7 +284,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   )
 
   createEffect(() => {
-    if (query.isLoading) return
+    if (query.isLoading || query.isPending) return
     if (
       !query.data &&
       stableMessagesSessionId() === currentConversationSessionId() &&
@@ -297,12 +298,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   const messages = createMemo(() => {
     const currentSessionId = currentConversationSessionId()
+    const isQueryPending = query.isLoading || query.isPending
     const items =
-      query.isLoading &&
+      isQueryPending &&
       stableMessagesSessionId() === currentSessionId &&
       stableMessages().length > 0
         ? stableMessages()
-        : query.isLoading
+        : isQueryPending
           ? []
           : rawMessages()
     const pendingId = streamingStore.pendingMessageId
@@ -331,7 +333,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Helper to check if there are more cached pages to reveal
   // Not a memo - computed fresh each call to ensure reactive tracking
   const checkHasUnrevealedPages = () => {
-    if (query.isLoading) return false
+    if (query.isLoading || query.isPending) return false
     const totalPages = query.data?.pages.length ?? 0
     return visiblePageCount() < totalPages
   }
@@ -1175,11 +1177,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server
+      if (query.isLoading || query.isPending) return false
       const totalPages = query.data?.pages.length ?? 0
       return visiblePageCount() < totalPages || query.hasNextPage
     },
     hasUnrevealedPages: () => {
       // More cached pages than currently visible
+      if (query.isLoading || query.isPending) return false
       const totalPages = query.data?.pages.length ?? 0
       return visiblePageCount() < totalPages
     },

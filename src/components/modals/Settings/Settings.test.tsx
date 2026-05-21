@@ -22,15 +22,16 @@ vi.mock("lucide-solid", () => {
   )
   return {
     Bot: Icon,
-    Crown: Icon,
     FlaskConical: Icon,
     KeyRound: Icon,
     LayoutGrid: Icon,
     MemoryStick: Icon,
+    Palette: Icon,
     Settings: Icon,
     Skull: Icon,
     SlidersHorizontal: Icon,
     UserCheck: Icon,
+    UserCircle: Icon,
     Volume2: Icon,
   }
 })
@@ -63,7 +64,15 @@ vi.mock("@/components/modals/Settings/MemoryControlsModal", () => ({
   default: () => <div>Memory settings content</div>,
 }))
 
-vi.mock("@/components/modals/Settings/SubscriptionTabContent", () => ({
+vi.mock("@/components/modals/Settings/PreferencesTabContent", () => ({
+  default: () => <div>Preferences settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/UsageTabContent", () => ({
+  default: () => <div>Usage settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/AccountTabContent", () => ({
   default: () => <div>Account settings content</div>,
 }))
 
@@ -101,17 +110,6 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   settingsSurfaceTab: () => mocks.settingsTab,
   setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
-}))
-
-vi.mock("@/hooks/useMediaQuery", () => ({
-  useMediaQuery: () => () => false,
-}))
-
-vi.mock("@/hooks/useModal", () => ({
-  ModalId: { settings: 2 },
-  useModal: () => ({
-    createCloseHandler: () => mocks.closeSettingsModal,
-  }),
 }))
 
 vi.mock("@/lib/analytics", () => ({

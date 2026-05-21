@@ -247,6 +247,11 @@ const simulatorUser = {
   subscriptionStatus: "active",
   cancelAtPeriodEnd: false,
   planTier: 2,
+  openRouterKey: {
+    configured: true,
+    enabled: true,
+    keyHint: "sk-or-...demo",
+  },
   preferences: {
     preferredModels: {
       mainModel: "gpt-5.4-mini",
@@ -269,8 +274,171 @@ const simulatorUser = {
   },
 }
 
+const simulatorKeyStorageProviders = [
+  {
+    id: "openrouter",
+    displayName: "OpenRouter",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://openrouter.ai/keys",
+  },
+  {
+    id: "openai",
+    displayName: "OpenAI",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://platform.openai.com/api-keys",
+  },
+  {
+    id: "claude",
+    displayName: "Claude",
+    category: "llm",
+    keyType: "x-api-key",
+    docsUrl: "https://console.anthropic.com/settings/keys",
+  },
+  {
+    id: "nvidia",
+    displayName: "NVIDIA",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://build.nvidia.com/",
+  },
+  {
+    id: "cerebras",
+    displayName: "Cerebras",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://cloud.cerebras.ai/platform/",
+  },
+  {
+    id: "chutes",
+    displayName: "Chutes",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://chutes.ai/app/api",
+  },
+  {
+    id: "google-ai",
+    displayName: "Google AI Studio",
+    category: "llm",
+    keyType: "api-key",
+    docsUrl: "https://aistudio.google.com/app/apikey",
+  },
+  {
+    id: "brave-search",
+    displayName: "Brave Search",
+    category: "search",
+    keyType: "x-subscription-token",
+    docsUrl: "https://api.search.brave.com/app/keys",
+  },
+  {
+    id: "perplexity",
+    displayName: "Perplexity",
+    category: "search",
+    keyType: "bearer",
+    docsUrl: "https://www.perplexity.ai/settings/api",
+  },
+  {
+    id: "google-search",
+    displayName: "Google Search",
+    category: "search",
+    keyType: "api-key",
+    docsUrl: "https://console.cloud.google.com/apis/credentials",
+  },
+  {
+    id: "parallel",
+    displayName: "Parallel",
+    category: "search",
+    keyType: "x-api-key",
+    docsUrl: "https://platform.parallel.ai/settings/api-keys",
+  },
+  {
+    id: "exa",
+    displayName: "Exa",
+    category: "search",
+    keyType: "x-api-key",
+    docsUrl: "https://dashboard.exa.ai/api-keys",
+  },
+  {
+    id: "jina",
+    displayName: "Jina",
+    category: "link-reader",
+    keyType: "bearer",
+    docsUrl: "https://jina.ai/api-dashboard/",
+  },
+  {
+    id: "firecrawl",
+    displayName: "Firecrawl",
+    category: "link-reader",
+    keyType: "bearer",
+    docsUrl: "https://www.firecrawl.dev/app/api-keys",
+  },
+]
+
+const simulatorKeyStorage = [
+  {
+    configured: true,
+    provider: "openrouter",
+    enabled: true,
+    keyHint: "sk-or-...demo",
+    keyType: "bearer",
+  },
+]
+
+const simulatorOpenRouterModels = [
+  {
+    id: "openai/gpt-5.4-mini",
+    canonicalSlug: "openai/gpt-5.4-mini",
+    name: "GPT-5.4 Mini",
+    created: 1800000000,
+    description: "Fast tool-capable simulator model.",
+    contextLength: 256000,
+    maxCompletionTokens: 16000,
+    inputModalities: ["text", "image"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools", "temperature"],
+    pricing: { prompt: "0.0000004", completion: "0.0000016", request: "0" },
+    free: false,
+    recommended: true,
+    zeroDataRetentionSupported: true,
+  },
+  {
+    id: "openai/gpt-5.5",
+    canonicalSlug: "openai/gpt-5.5",
+    name: "GPT-5.5",
+    created: 1810000000,
+    description: "High capability OpenRouter simulator model.",
+    contextLength: 1050000,
+    maxCompletionTokens: 128000,
+    inputModalities: ["text", "image", "audio", "file"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools", "reasoning"],
+    pricing: { prompt: "0.00003", completion: "0.00018", request: "0" },
+    free: false,
+    recommended: true,
+    zeroDataRetentionSupported: false,
+  },
+  {
+    id: "google/gemma-3n-e2b-it:free",
+    canonicalSlug: "google/gemma-3n-e2b-it",
+    name: "Gemma 3n E2B Free",
+    created: 1790000000,
+    description: "Free OpenRouter model with tool support.",
+    contextLength: 32000,
+    maxCompletionTokens: 4096,
+    inputModalities: ["text"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools"],
+    pricing: { prompt: "0", completion: "0", request: "0" },
+    free: true,
+    recommended: false,
+    zeroDataRetentionSupported: false,
+  },
+]
+
 const simulatorMainModel = {
   name: simulatorUser.preferences.preferredModels.mainModel,
+  openrouterName: "openai/gpt-5.4-mini",
   displayName: "GPT-5.4 Mini",
   description: "Fast simulator model for local UI checks.",
   version: "simulator",
@@ -292,8 +460,11 @@ const simulatorMainModel = {
   supportsTools: true,
   isDateTagged: false,
   attachableImageCount: 4,
+  attachableAudioFiles: 0,
   costPerMillionInputTokens: 0,
   costPerMillionOutputTokens: 0,
+  maxReasoningLevel: 3,
+  zeroDataRetentionSupported: true,
 }
 
 const requestPathFor = (url: string | ((userId: string) => string)) => {
@@ -541,14 +712,100 @@ const handleSimulatorRequest = (
 ): SimulatorResponse => {
   const method = options.method ?? "GET"
 
-  const modelDetailsMatch = path.match(/^\/api\/v2\/services\/prompt\/([^?]+)/)
+  const modelDetailsMatch = path.match(
+    /^\/api\/v5\/models\/prompt\?modelId=([^&]+)/
+  )
   if (method === "GET" && modelDetailsMatch) {
+    const modelId = decodeURIComponent(modelDetailsMatch[1])
+    const openRouterModel = simulatorOpenRouterModels.find(
+      (model) => model.id === modelId
+    )
     return {
       handled: true,
       status: 200,
       body: {
         ...simulatorMainModel,
-        name: decodeURIComponent(modelDetailsMatch[1]),
+        name: modelId,
+        openrouterName: modelId.includes("/") ? modelId : undefined,
+        displayName: openRouterModel?.name ?? simulatorMainModel.displayName,
+        description:
+          openRouterModel?.description ?? simulatorMainModel.description,
+        provider: modelId.includes("/")
+          ? modelId.split("/")[0]
+          : simulatorMainModel.provider,
+        modelFamilyDisplayName:
+          openRouterModel?.name ?? simulatorMainModel.modelFamilyDisplayName,
+        modelFlavor: openRouterModel?.free ? "Free" : "Mini",
+        minimumTier: modelId.includes("/") ? 1 : simulatorMainModel.minimumTier,
+        zeroDataRetentionSupported:
+          openRouterModel?.zeroDataRetentionSupported ??
+          simulatorMainModel.zeroDataRetentionSupported,
+        attachableImageCount: openRouterModel
+          ? openRouterModel.inputModalities.includes("image")
+            ? 5
+            : 0
+          : simulatorMainModel.attachableImageCount,
+        attachableAudioFiles: openRouterModel
+          ? openRouterModel.inputModalities.includes("audio")
+            ? 5
+            : 0
+          : simulatorMainModel.attachableAudioFiles,
+        contextLength: openRouterModel?.contextLength,
+      },
+    }
+  }
+
+  if (method === "GET" && path.startsWith("/api/v5/models/prompt-catalog")) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const includeLegacy = params.get("includeLegacy") === "true"
+    const page = Number(params.get("page") || "1")
+    const pageSize = Number(params.get("pageSize") || "50")
+    const catalogModels = [
+      simulatorMainModel,
+      {
+        ...simulatorMainModel,
+        name: "google/gemini-3.1-flash-lite",
+        openrouterName: "google/gemini-3.1-flash-lite",
+        displayName: "Gemini 3.1 Lite",
+        provider: "google",
+        modelFamily: "gemini-3",
+        modelFamilyDisplayName: "Gemini 3.1",
+        modelFlavor: "Lite",
+        speedLevel: 10,
+        intelligenceLevel: 7,
+        minimumTier: 0,
+        zeroDataRetentionSupported: true,
+      },
+      {
+        ...simulatorMainModel,
+        name: "google/gemma-3n-e2b-it:free",
+        openrouterName: "google/gemma-3n-e2b-it:free",
+        displayName: "Gemma 3n E2B Free",
+        provider: "google",
+        modelFamily: "gemma",
+        modelFamilyDisplayName: "Gemma",
+        modelFlavor: "Free",
+        speedLevel: 4,
+        intelligenceLevel: 4,
+        minimumTier: 1,
+        costPerMillionInputTokens: 0,
+        costPerMillionOutputTokens: 0,
+        zeroDataRetentionSupported: false,
+      },
+    ]
+    const models = catalogModels
+    const offset = Math.max(page - 1, 0) * pageSize
+    const pageModels = models.slice(offset, offset + pageSize)
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        models: pageModels,
+        page,
+        nextPage: offset + pageSize < models.length ? page + 1 : 0,
+        prevPage: page > 1 ? page - 1 : 0,
+        pageSize,
+        releaseWindowMonths: includeLegacy ? undefined : 12,
       },
     }
   }
@@ -558,6 +815,178 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { families: [] },
+    }
+  }
+
+  if (method === "GET" && path === "/api/v5/key-storage/providers") {
+    return {
+      handled: true,
+      status: 200,
+      body: { providers: simulatorKeyStorageProviders },
+    }
+  }
+
+  if (method === "GET" && path.startsWith("/api/v5/models/openrouter")) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const query = params.get("q")?.toLowerCase() ?? ""
+    const includeLegacy = params.get("includeLegacy") === "true"
+    const pricing = params.get("pricing")
+    const zdrOnly = params.get("zdr") === "true"
+    const inputModality = params.get("inputModality")
+    const minContextLength = Number(params.get("minContextLength") || "0")
+    const sort = params.get("sort") || "release_desc"
+    const page = Number(params.get("page") || "1")
+    const pageSize = Number(params.get("pageSize") || "50")
+    const filteredModels = simulatorOpenRouterModels.filter((model) => {
+      if (
+        query &&
+        !(
+          model.id.toLowerCase().includes(query) ||
+          model.name.toLowerCase().includes(query) ||
+          model.description.toLowerCase().includes(query)
+        )
+      ) {
+        return false
+      }
+      if (pricing === "free" && !model.free) return false
+      if (pricing === "paid" && model.free) return false
+      if (zdrOnly && !model.zeroDataRetentionSupported) return false
+      if (inputModality && !model.inputModalities.includes(inputModality)) {
+        return false
+      }
+      if (minContextLength > 0 && model.contextLength < minContextLength) {
+        return false
+      }
+      return true
+    })
+    const models = [...filteredModels].sort((a, b) => {
+      if (sort === "release_asc") return a.created - b.created
+      return b.created - a.created
+    })
+    const offset = Math.max(page - 1, 0) * pageSize
+    const pageModels = models.slice(offset, offset + pageSize)
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        models: pageModels,
+        recommendedModelIds: ["openai/gpt-5.4-mini"],
+        filterOptions: {
+          providers: [
+            { id: "openai", label: "OpenAI", count: 2 },
+            { id: "google", label: "Google", count: 1 },
+          ],
+          inputModalities: [
+            { id: "text", label: "Text", count: 3 },
+            { id: "image", label: "Image", count: 2 },
+            { id: "audio", label: "Audio", count: 1 },
+            { id: "file", label: "File", count: 1 },
+          ],
+          supportedParameters: [
+            { id: "tools", label: "Tools", count: 3 },
+            { id: "reasoning", label: "Reasoning", count: 1 },
+            { id: "temperature", label: "Temperature", count: 1 },
+          ],
+          flags: [
+            { id: "recommended", label: "Ditto picks", count: 2 },
+            { id: "image", label: "Image input", count: 2 },
+            { id: "audio", label: "Audio input", count: 1 },
+            { id: "free", label: "Free", count: 1 },
+            { id: "reasoning", label: "Reasoning", count: 1 },
+            {
+              id: "zero_data_retention",
+              label: "Zero data retention",
+              count: 1,
+            },
+          ],
+        },
+        page,
+        nextPage: offset + pageSize < models.length ? page + 1 : 0,
+        prevPage: page > 1 ? page - 1 : 0,
+        pageSize,
+        releaseWindowMonths: includeLegacy ? undefined : 12,
+      },
+    }
+  }
+
+  if (method === "GET" && path === "/api/v5/models/preferences") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        dittoPicks: [
+          {
+            modelId: "google/gemini-3.1-flash-lite",
+            rank: 10,
+            label: "Fast default",
+            metadata: { reason: "Simulator pick" },
+          },
+          {
+            modelId: "google/gemini-3.1-pro-preview-customtools",
+            rank: 15,
+            label: "Gemini frontier",
+            metadata: { reason: "Simulator pick" },
+          },
+          {
+            modelId: "openai/gpt-5.4-mini",
+            rank: 20,
+            label: "Balanced",
+            metadata: { reason: "Simulator pick" },
+          },
+          {
+            modelId: "openai/gpt-5.5",
+            rank: 60,
+            label: "Deep work",
+            metadata: { reason: "Simulator pick" },
+          },
+        ],
+        starredModelIds: ["google/gemma-3n-e2b-it:free"],
+      },
+    }
+  }
+
+  if (
+    (method === "PUT" || method === "DELETE") &&
+    path.startsWith("/api/v5/models/stars")
+  ) {
+    const modelId =
+      method === "DELETE"
+        ? new URLSearchParams(path.split("?")[1] ?? "").get("modelId") || ""
+        : ((options.body as { modelId?: string } | undefined)?.modelId ?? "")
+    return {
+      handled: true,
+      status: 200,
+      body: { modelId },
+    }
+  }
+
+  if (method === "GET" && path.startsWith("/api/v5/user-acknowledgements")) {
+    return {
+      handled: true,
+      status: 200,
+      body: { acknowledgements: [] },
+    }
+  }
+
+  if (method === "PUT" && path === "/api/v5/user-acknowledgements") {
+    const body = options.body as
+      | { acknowledgementKey?: string; metadata?: Record<string, unknown> }
+      | undefined
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        acknowledgementKey: body?.acknowledgementKey ?? "",
+        metadata: body?.metadata ?? {},
+      },
+    }
+  }
+
+  if (path.startsWith("/api/v5/key-storage")) {
+    return {
+      handled: true,
+      status: 200,
+      body: { keys: simulatorKeyStorage },
     }
   }
 
@@ -573,7 +1002,37 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { tiers: [] },
+      body: {
+        tiers: [
+          {
+            name: "Starter",
+            description: "Simulator subscription tier",
+            features: ["Monthly inference balance"],
+            prices: [
+              {
+                lookupKey: "ditto_starter_monthly_simulator",
+                amount: 500,
+                currency: "usd",
+                interval: "month",
+              },
+            ],
+            mostPopular: true,
+            planTier: 1,
+          },
+        ],
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    (path.endsWith("/billing/subscription-checkout") ||
+      path.endsWith("/billing/portal"))
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { url: window.location.href },
     }
   }
 
@@ -582,6 +1041,14 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { keys: [] },
+    }
+  }
+
+  if (path === "/api/v2/mcp/servers") {
+    return {
+      handled: true,
+      status: 200,
+      body: { servers: [] },
     }
   }
 
@@ -666,6 +1133,23 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v2\/users\/[^/]+$/.test(path)) {
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as {
+        preferredModels?: Partial<
+          typeof simulatorUser.preferences.preferredModels
+        >
+        reasoningEffort?: string
+      }
+      if (body.preferredModels) {
+        simulatorUser.preferences.preferredModels = {
+          ...simulatorUser.preferences.preferredModels,
+          ...body.preferredModels,
+        }
+      }
+      if (body.reasoningEffort !== undefined) {
+        simulatorUser.preferences.reasoningEffort = body.reasoningEffort
+      }
+    }
     return {
       handled: true,
       status: 200,
@@ -701,6 +1185,60 @@ const handleSimulatorRequest = (
         medianInputTokens: 0,
         medianOutputTokens: 0,
         source: "global",
+      },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/google\/status/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        isConnected: false,
+        gmailEnabled: false,
+        calendarEnabled: false,
+        docsEnabled: false,
+        sheetsEnabled: false,
+        gcpProjectId: null,
+        accounts: [],
+      },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/personality\/assessments/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { results: [] },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/personality\/job-status/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        status: {
+          userId: SIMULATOR_USER_ID,
+          status: "completed",
+          lastAssessmentTime: simulatorTimestamp,
+          messageCount: 0,
+          completedAt: simulatorTimestamp,
+        },
+      },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/personality\/rate-limit/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        rateLimit: {
+          canRun: true,
+          lastAssessmentTime: simulatorTimestamp,
+          hoursRemaining: 0,
+        },
       },
     }
   }
@@ -756,6 +1294,9 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v3\/users\/[^/]+\/app-preferences\/whats-new/.test(path)) {
+    if (method === "POST") {
+      return { handled: true, status: 204 }
+    }
     return {
       handled: true,
       status: 200,
@@ -1133,7 +1674,10 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     }
     return { ok: parseResult.data }
   } catch (error) {
-    console.error("[fetchDittoAPI] Error:", error)
+    console.error(
+      `[fetchDittoAPI] Error for simulator path ${requestPathFor(url)}:`,
+      error
+    )
     return {
       err: error instanceof Error ? error : new Error("Unknown error occurred"),
     }

@@ -46,6 +46,7 @@ export function useMemoryCount(): MemoryCountData {
   // Use getters to maintain SolidJS reactivity
   return {
     get count() {
+      if (query.isLoading || query.isPending) return 0
       return query.data?.count ?? 0
     },
     get loading() {

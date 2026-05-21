@@ -1,4 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import {
+  keepPreviousData,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import { normalizeUserHandle, User, UserSchema } from "@/api/getUser"
 import {
@@ -25,6 +29,7 @@ export function useUser() {
     schema: UserSchema,
     transform: normalizeUserHandle,
     staleTime: 30 * 1000, // 30 seconds - balance changes with every message
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: true,
   })
 }
@@ -49,7 +54,7 @@ export function useUserPreferences() {
     },
     onError: (error) => {
       if (isPaymentRequiredError(error)) {
-        toast.error("Please add more tokens to your account")
+        toast.error("Please add funds to your account balance")
         return
       }
 

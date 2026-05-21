@@ -12,7 +12,6 @@ import { useAuth } from "@/hooks/useAuth"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
-import { track } from "@/lib/analytics"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
 
@@ -53,14 +52,8 @@ export default function HomeScreen() {
     ) {
       queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
     }
-    // Handle token success redirect
-    if (tokenSuccess === "true") {
-      const openTokenModal = modal.createOpenHandler(ModalIdEnum.tokenCheckout)
-      track("subscription", { action: "view", context: "checkout" })
-      openTokenModal()
-      window.sessionStorage.setItem("token_success", "true")
-      return
-    }
+    // Legacy Stripe redirects may still return here; account data was already
+    // invalidated above, and the checkout UI is no longer opened in-app.
     // Handle modal opening from URL params
     // Convert string param to numeric ModalId
     const openModal =

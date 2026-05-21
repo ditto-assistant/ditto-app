@@ -83,10 +83,17 @@ const mockModelPreferences = {
 let mockModelPreferencesIsLoading = false
 let mockModelPreferencesIsError = false
 let mockModelDetailsData:
-  | { displayName: string; provider?: string }
+  | {
+      displayName: string
+      provider?: string
+      attachableImageCount?: number
+      attachableAudioFiles?: number
+    }
   | undefined = {
   displayName: "Claude Sonnet 4",
   provider: "anthropic",
+  attachableImageCount: 1,
+  attachableAudioFiles: 1,
 }
 let mockModelDetailsIsLoading = false
 let mockModelDetailsIsError = false
@@ -542,10 +549,10 @@ vi.mock("lucide-solid", () => ({
   AudioLines: () => <span data-testid="icon-audio" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
-  Crown: () => <span data-testid="icon-crown" />,
   Expand: () => <span data-testid="icon-expand" />,
   FileText: () => <span data-testid="icon-filetext" />,
   Image: () => <span data-testid="icon-image" />,
+  KeyRound: () => <span data-testid="icon-key" />,
   Loader2: () => <span data-testid="icon-loader" />,
   Mic: () => <span data-testid="icon-mic" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
@@ -634,6 +641,8 @@ beforeEach(() => {
   mockModelDetailsData = {
     displayName: "Claude Sonnet 4",
     provider: "anthropic",
+    attachableImageCount: 1,
+    attachableAudioFiles: 1,
   }
   mockModelDetailsIsLoading = false
   mockModelDetailsIsError = false
@@ -664,6 +673,7 @@ beforeEach(() => {
   Object.assign(mockUserData, {
     balance: 1000,
     planTier: 1,
+    openRouterKey: undefined,
     preferences: { enterKeyBehavior: "send" },
   })
 })
@@ -1199,7 +1209,10 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Please upgrade to a paid plan to continue"
+          "Add an OpenRouter key to continue",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "API Keys" }),
+          })
         )
       })
       expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
@@ -1231,7 +1244,10 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Please upgrade to a paid plan to continue"
+          "Add an OpenRouter key to continue",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "API Keys" }),
+          })
         )
       })
     })
@@ -2095,32 +2111,40 @@ describe("SendMessage", () => {
   })
 
   // --------------------------------------------------------------------------
-  // Out of Tokens / Sales Pitch
+  // BYOK Required
   // --------------------------------------------------------------------------
-  describe("out of tokens (sales pitch)", () => {
-    it("shows sales pitch card when balance is zero", () => {
+  describe("BYOK required card", () => {
+    it("shows API key card when balance is zero", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      // The Card component renders with "Out of Ditto Tokens" text
-      expect(screen.getByText("Out of Ditto Tokens")).toBeInTheDocument()
+      expect(screen.getByText("Add an API Key")).toBeInTheDocument()
     })
 
-    it("shows 'Subscribe to a Plan' for free users", () => {
+    it("shows API Keys action for users without BYOK", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Subscribe to a Plan")).toBeInTheDocument()
+      expect(screen.getByText("API Keys")).toBeInTheDocument()
     })
 
-    it("shows 'Manage Subscription' for paid users", () => {
-      Object.assign(mockUserData, { balance: 0, planTier: 1 })
+    it("does not block composer when OpenRouter BYOK is enabled", () => {
+      Object.assign(mockUserData, {
+        balance: 0,
+        planTier: 0,
+        openRouterKey: {
+          configured: true,
+          enabled: true,
+          keyHint: "sk-...abcd",
+        },
+      })
       renderSendMessage()
 
-      expect(screen.getByText("Manage Subscription")).toBeInTheDocument()
+      expect(screen.queryByText("Add an API Key")).not.toBeInTheDocument()
+      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
     })
 
-    it("hides the message input when sales pitch is shown", () => {
+    it("hides the message input when API key card is shown", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
