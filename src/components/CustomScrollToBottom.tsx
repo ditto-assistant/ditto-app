@@ -234,7 +234,9 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     // Only clear selection once per gesture to avoid fighting with intentional taps
     let selectionCleared = false
     // Threshold (px) before we treat the gesture as a scroll vs a tap/select
-    const SCROLL_INTENT_THRESHOLD = 8
+    // Lowered from 8 to 5 to detect vertical scroll intent earlier, preventing
+    // the browser from extending text selection to off-screen content (#762)
+    const SCROLL_INTENT_THRESHOLD = 5
 
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 1) {
