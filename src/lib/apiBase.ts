@@ -53,6 +53,42 @@ export const DEV_API_BASE_OPTIONS: readonly DevAPIBaseOption[] = [
     queryValue: "staging-api-4",
   },
   {
+    id: "staging-5",
+    label: "Staging 5",
+    host: "staging-api-5.heyditto.ai",
+    url: "https://staging-api-5.heyditto.ai",
+    shareHost: "staging-share-5.heyditto.ai",
+    shareUrl: "https://staging-share-5.heyditto.ai",
+    queryValue: "staging-api-5",
+  },
+  {
+    id: "staging-6",
+    label: "Staging 6",
+    host: "staging-api-6.heyditto.ai",
+    url: "https://staging-api-6.heyditto.ai",
+    shareHost: "staging-share-6.heyditto.ai",
+    shareUrl: "https://staging-share-6.heyditto.ai",
+    queryValue: "staging-api-6",
+  },
+  {
+    id: "staging-7",
+    label: "Staging 7",
+    host: "staging-api-7.heyditto.ai",
+    url: "https://staging-api-7.heyditto.ai",
+    shareHost: "staging-share-7.heyditto.ai",
+    shareUrl: "https://staging-share-7.heyditto.ai",
+    queryValue: "staging-api-7",
+  },
+  {
+    id: "staging-8",
+    label: "Staging 8",
+    host: "staging-api-8.heyditto.ai",
+    url: "https://staging-api-8.heyditto.ai",
+    shareHost: "staging-share-8.heyditto.ai",
+    shareUrl: "https://staging-share-8.heyditto.ai",
+    queryValue: "staging-api-8",
+  },
+  {
     id: "production",
     label: "Production",
     host: "api.heyditto.ai",
@@ -205,7 +241,7 @@ function inferShareBaseURLFromPublicURL(publicURL: string) {
     if (
       hostname === "share.heyditto.ai" ||
       hostname === "staging-share.heyditto.ai" ||
-      /^staging-share-[2-4]\.heyditto\.ai$/.test(hostname)
+      /^staging-share-[2-8]\.heyditto\.ai$/.test(hostname)
     ) {
       return origin
     }
