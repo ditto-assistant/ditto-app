@@ -53,6 +53,10 @@ import {
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import { useThreads } from "@/hooks/useThreads"
 import {
+  expandFrozenMessage,
+  messageHeightFreezes,
+} from "@/lib/message-height-preservation"
+import {
   preserveChatScrollThroughLayoutChange,
   scrollChatFeedToBottom,
 } from "@/lib/chat-scroll"
@@ -900,8 +904,27 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return msg.output || []
   })
 
+  const heightFreeze = () => messageHeightFreezes[props.message.id]
+
   return (
-    <div class="message-pair" data-message-id={props.message.id}>
+    <div
+      class={cn(
+        "message-pair",
+        heightFreeze()?.overflow &&
+          !heightFreeze()?.expanded &&
+          "message-pair-height-frozen"
+      )}
+      data-message-id={props.message.id}
+      data-streaming={isPending() ? "true" : undefined}
+      style={
+        heightFreeze() && !heightFreeze()?.expanded
+          ? {
+              "max-height": `${heightFreeze()!.height}px`,
+              overflow: "hidden",
+            }
+          : undefined
+      }
+    >
       {/* User message - always from cache (stable DOM) */}
       <Show when={props.message.input && props.message.input.length > 0}>
         <ChatMessage
@@ -952,6 +975,18 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             id: props.message.id,
           }}
         />
+      </Show>
+
+      <Show when={heightFreeze()?.overflow && !heightFreeze()?.expanded}>
+        <button
+          type="button"
+          class="message-pair-expand"
+          onClick={() => expandFrozenMessage(props.message.id)}
+          aria-label="Show full message"
+        >
+          <span>Show more</span>
+          <ChevronDown class="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
       </Show>
     </div>
   )

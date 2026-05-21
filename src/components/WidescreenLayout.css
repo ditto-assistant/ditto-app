@@ -48,6 +48,38 @@
   gap: 0;
 }
 
+/* Chat + files share a center column so fullscreen can overlay files
+   without collapsing chat width (avoids message reflow / scroll jumps). */
+.widescreen-center {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: row;
+  position: relative;
+}
+
+.widescreen-center-fullscreen {
+  overflow: hidden;
+}
+
+.widescreen-chat-content-fullscreen-hidden {
+  visibility: hidden;
+  pointer-events: none;
+  transition: none !important;
+}
+
+.widescreen-sidebar-fullscreen {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  width: 100% !important;
+  min-width: 0 !important;
+  flex: none !important;
+  border-left: none !important;
+  transition: none !important;
+}
+
 .widescreen-chat-content {
   flex: 1;
   min-width: 0;
