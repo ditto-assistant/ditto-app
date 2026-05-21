@@ -25,9 +25,17 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { routes } from "@/firebaseConfig"
+import { isNativePlatform } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
 const INFERENCE_TOKENS_PER_DOLLAR = 1_000_000_000
+const TOKEN_PURCHASE_AMOUNTS = [5, 10, 25, 50, 100] as const
+const dollarFormatter = new Intl.NumberFormat("en-US", {
+  currency: "USD",
+  maximumFractionDigits: 0,
+  style: "currency",
+})
 
 function formatDollarBalance(balance?: number) {
   return new Intl.NumberFormat("en-US", {
@@ -66,6 +74,10 @@ function formatMonthlyPrice(tier?: SubscriptionTier) {
   }).format(amount)}/mo`
 }
 
+function formatTokenPurchaseAmount(amount: number) {
+  return dollarFormatter.format(amount)
+}
+
 const BillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   const { user: authUser } = useAuth()
   const userQuery = useUser()
@@ -77,8 +89,9 @@ const BillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   const [selectedPlanTier, setSelectedPlanTier] = createSignal<number | null>(
     null
   )
+  const [selectedTokenAmount, setSelectedTokenAmount] = createSignal<number>(10)
   const [billingAction, setBillingAction] = createSignal<
-    "checkout" | "portal" | null
+    "checkout" | "portal" | "tokens" | null
   >(null)
 
   const user = () => (userQuery.isLoading ? undefined : userQuery.data)
@@ -139,6 +152,57 @@ const BillingTabContent: Component<{ embedded?: boolean }> = (props) => {
         error instanceof Error
           ? error.message
           : "Unable to open subscription portal"
+      )
+      setBillingAction(null)
+    }
+  }
+
+  const submitTokenPurchaseForm = async () => {
+    const currentAuthUser = authUser()
+    if (!currentAuthUser?.email) {
+      toast.error("Sign in with an email address before buying tokens")
+      return
+    }
+    setBillingAction("tokens")
+    try {
+      const token = await currentAuthUser.getIdToken()
+      const baseURL = `${window.location.origin}${window.location.pathname}`
+      const successParams = new URLSearchParams({
+        openModal: "settings",
+        openTab: "usage",
+        tokenSuccess: "true",
+      })
+      const cancelParams = new URLSearchParams({
+        openModal: "settings",
+        openTab: "usage",
+      })
+      const fields: Record<string, string> = {
+        product_type: "ditto_tokens",
+        user_id: currentAuthUser.uid,
+        email: currentAuthUser.email,
+        success_url: `${baseURL}?${successParams.toString()}`,
+        cancel_url: `${baseURL}?${cancelParams.toString()}`,
+        usd: String(selectedTokenAmount()),
+        authorization: `Bearer ${token}`,
+      }
+      const form = document.createElement("form")
+      form.method = "post"
+      form.action = routes.checkoutSession
+      form.style.display = "none"
+      for (const [name, value] of Object.entries(fields)) {
+        const input = document.createElement("input")
+        input.type = "hidden"
+        input.name = name
+        input.value = value
+        form.appendChild(input)
+      }
+      document.body.appendChild(form)
+      form.submit()
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to start token checkout"
       )
       setBillingAction(null)
     }
@@ -248,6 +312,75 @@ const BillingTabContent: Component<{ embedded?: boolean }> = (props) => {
               </div>
             </Show>
           </Show>
+
+          <section class="border-t pt-5">
+            <div class="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+              <div>
+                <h3 class="text-sm font-semibold">Buy Ditto tokens</h3>
+                <p class="mt-1 text-sm text-muted-foreground">
+                  Add prepaid balance manually for Ditto-managed usage.
+                </p>
+              </div>
+              <div class="text-sm font-medium text-foreground">
+                {formatTokenPurchaseAmount(selectedTokenAmount())}
+              </div>
+            </div>
+            <div
+              class="mt-4 grid gap-1 rounded-lg border bg-background/60 p-1 sm:grid-cols-5"
+              aria-label="Token purchase amount"
+            >
+              <For each={TOKEN_PURCHASE_AMOUNTS}>
+                {(amount) => {
+                  const isSelected = () => selectedTokenAmount() === amount
+                  return (
+                    <button
+                      type="button"
+                      class={cn(
+                        "min-h-10 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        isSelected()
+                          ? "bg-primary text-primary-foreground shadow-xs"
+                          : "text-muted-foreground hover:bg-muted/45 hover:text-foreground"
+                      )}
+                      aria-pressed={isSelected()}
+                      onClick={() => setSelectedTokenAmount(amount)}
+                    >
+                      {formatTokenPurchaseAmount(amount)}
+                    </button>
+                  )
+                }}
+              </For>
+            </div>
+            <Show
+              when={!isNativePlatform()}
+              fallback={
+                <div class="mt-3 rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
+                  Token checkout is available on the web app.
+                </div>
+              }
+            >
+              <Button
+                class="mt-4 w-full"
+                disabled={billingAction() !== null}
+                onClick={submitTokenPurchaseForm}
+              >
+                <Show
+                  when={billingAction() === "tokens"}
+                  fallback={
+                    <>
+                      <CreditCard class="h-4 w-4" />
+                      Buy {formatTokenPurchaseAmount(
+                        selectedTokenAmount()
+                      )}{" "}
+                      tokens
+                    </>
+                  }
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                  Opening checkout
+                </Show>
+              </Button>
+            </Show>
+          </section>
 
           <Show
             when={canManageSubscription()}
