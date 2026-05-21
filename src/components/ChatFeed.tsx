@@ -687,7 +687,8 @@ const ThreadEmptyState: Component = () => {
         console.warn("Failed to generate starter prompts:", err)
         return null
       }
-    }
+    },
+    { initialValue: null }
   )
 
   const handleStarterClick = (label: string, prompt: string) => {
