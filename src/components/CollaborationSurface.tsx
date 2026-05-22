@@ -405,6 +405,19 @@ export const agentMessageHasPendingPermission = (
       event.status === "pending"
   )
 
+export const agentChatEventBelongsToThread = (
+  event: AgentChatEvent,
+  agentID: string,
+  threadID: string
+) => {
+  const eventAgentID = event.agentID.trim()
+  const eventThreadID = event.threadID.trim()
+  return (
+    (!eventAgentID || eventAgentID === agentID) &&
+    (!eventThreadID || eventThreadID === threadID)
+  )
+}
+
 export const agentHasPendingPermissionForAction = (
   events: AgentChatEvent[],
   actionType: string,
@@ -2068,6 +2081,13 @@ function AgentCommandCenter(props: {
   const queuedMessages = createMemo(() =>
     events().filter((event) => event.type === "message")
   )
+  const threadEvents = createMemo(() =>
+    events().filter((event) =>
+      props.agent
+        ? agentChatEventBelongsToThread(event, props.agent.id, threadId())
+        : false
+    )
+  )
   const runningMessages = createMemo(() =>
     queuedMessages().filter((event) => event.status === "running")
   )
@@ -2116,45 +2136,45 @@ function AgentCommandCenter(props: {
       linkedResources()[0]
   )
   const pendingNewProjectApproval = createMemo(() =>
-    agentHasPendingPermissionForAction(events(), "project.create")
+    agentHasPendingPermissionForAction(threadEvents(), "project.create")
   )
   const pendingProjectApproval = createMemo(() =>
     agentHasPendingPermissionForAction(
-      events(),
+      threadEvents(),
       "project.update",
       approvalProject()?.id
     )
   )
   const pendingResourceGrantApproval = createMemo(() =>
     agentHasPendingPermissionForAction(
-      events(),
+      threadEvents(),
       "resource.grant",
       approvalProject()?.id
     )
   )
   const pendingResourceRevokeApproval = createMemo(() =>
     agentHasPendingPermissionForAction(
-      events(),
+      threadEvents(),
       "resource.revoke",
       approvalResourceAcl()?.id
     )
   )
   const pendingOrgApproval = createMemo(() =>
     agentHasPendingPermissionForAction(
-      events(),
+      threadEvents(),
       "org.update",
       approvalOrg()?.id
     )
   )
   const pendingNewOrgApproval = createMemo(() =>
-    agentHasPendingPermissionForAction(events(), "org.create")
+    agentHasPendingPermissionForAction(threadEvents(), "org.create")
   )
   const pendingNewAgentApproval = createMemo(() =>
-    agentHasPendingPermissionForAction(events(), "agent.create")
+    agentHasPendingPermissionForAction(threadEvents(), "agent.create")
   )
   const pendingAgentApproval = createMemo(() =>
     agentHasPendingPermissionForAction(
-      events(),
+      threadEvents(),
       "agent.update",
       props.agent?.id
     )

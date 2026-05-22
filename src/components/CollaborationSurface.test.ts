@@ -4,6 +4,7 @@ import { CollaborationAgentSchema } from "@/api/collaboration"
 import {
   agentApprovalActionsDisabled,
   agentApprovalDecisionLabel,
+  agentChatEventBelongsToThread,
   agentCommandPermissionBlocker,
   type AgentConfigurationDraft,
   agentConfigurationDraftFromAgent,
@@ -138,6 +139,43 @@ describe("agentMessageHasPendingPermission", () => {
     expect(agentMessageHasPendingPermission(events, "message-1")).toBe(true)
     expect(agentMessageHasPendingPermission(events, "message-2")).toBe(false)
     expect(agentMessageHasPendingPermission(events, "message-3")).toBe(false)
+  })
+})
+
+describe("agentChatEventBelongsToThread", () => {
+  it("scopes global pending approvals to the active command thread", () => {
+    expect(
+      agentChatEventBelongsToThread(
+        AgentChatEventSchema.parse({
+          type: "permission_request",
+          agentID: "main",
+          threadID: "main",
+        }),
+        "main",
+        "main"
+      )
+    ).toBe(true)
+    expect(
+      agentChatEventBelongsToThread(
+        AgentChatEventSchema.parse({
+          type: "permission_request",
+          agentID: "research",
+          threadID: "research",
+        }),
+        "main",
+        "main"
+      )
+    ).toBe(false)
+    expect(
+      agentChatEventBelongsToThread(
+        AgentChatEventSchema.parse({
+          type: "permission_request",
+          actionType: "project.update",
+        }),
+        "main",
+        "main"
+      )
+    ).toBe(true)
   })
 })
 
