@@ -1,4 +1,4 @@
-import { ArrowUpRight, Bot, ChevronDown, Plus } from "lucide-solid"
+import { ArrowUpRight, Bot, Plus } from "lucide-solid"
 import {
   Component,
   createMemo,
@@ -15,12 +15,6 @@ import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import {
   Tooltip,
   TooltipContent,
@@ -75,7 +69,7 @@ const NewChat: Component = () => {
         (a, b) =>
           new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
       )
-      .slice(0, 10) // Increased slightly for dropdown
+      .slice(0, 6)
   })
 
   const selectedAgentName = createMemo(() => {
@@ -128,91 +122,104 @@ const NewChat: Component = () => {
         </div>
 
         <div class="space-y-4">
-          <div class="flex justify-center">
-            <div class="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1.5 shadow-paper">
-              <span class="pl-2.5 text-xs font-medium text-muted-foreground">
-                Send to
-              </span>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  class={cn(
-                    "flex items-center gap-1.5 rounded-full px-3 py-2",
-                    "text-sm font-semibold text-foreground hover:bg-muted",
-                    "focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  )}
-                >
-                  <Bot class="h-3.5 w-3.5 text-primary" />
-                  <span class="max-w-[180px] truncate">
-                    {selectedAgentName()}
-                  </span>
-                  <ChevronDown class="h-3.5 w-3.5 text-muted-foreground" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent class="w-64">
-                  <DropdownMenuItem
-                    onClick={() => {
-                      track("new_chat", {
-                        action: "agent_select",
-                        agent: "main",
-                      })
-                      setSelectedAgentId(null)
-                    }}
-                    class="cursor-pointer"
-                  >
-                    <div class="flex items-center gap-2 min-w-0">
-                      <Bot class="h-3.5 w-3.5 text-primary shrink-0" />
-                      <span class="truncate">Main Agent</span>
-                    </div>
-                  </DropdownMenuItem>
-                  <For each={recentAgents()}>
-                    {(session) => (
-                      <DropdownMenuItem
-                        onClick={() => handleAgentClick(session.id)}
-                        class="flex items-center justify-between gap-2 cursor-pointer"
-                      >
-                        <div class="flex items-center gap-2 min-w-0">
-                          <Bot class="h-3.5 w-3.5 text-primary/70 shrink-0" />
-                          <span class="truncate">
-                            {session.title || "Untitled"}
-                          </span>
-                        </div>
-                        <span class="text-[10px] text-muted-foreground shrink-0 ml-2">
-                          {formatRelativeTime(session.updatedAt)}
-                        </span>
-                      </DropdownMenuItem>
-                    )}
-                  </For>
-                  <DropdownMenuItem
-                    onClick={() => {
-                      track("new_chat", { action: "new_agent" })
-                      setEditingSession(null)
-                      modal.createOpenHandler(ModalId.newThread)()
-                    }}
-                    class="cursor-pointer"
-                  >
-                    <Plus class="mr-2 h-3.5 w-3.5" />
-                    New agent
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+          <div class="mx-auto max-w-3xl rounded-md border border-border bg-card p-3 shadow-paper">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Send to
+                </p>
+                <p class="mt-0.5 truncate text-sm font-medium text-foreground">
+                  {selectedAgentName()}
+                </p>
+              </div>
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
                     type="button"
                     class={cn(
-                      "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+                      "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
                       "border border-border/80 text-primary transition-colors",
                       "hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
                     )}
                     onClick={handleOpenSelectedAgent}
                     aria-label={`Open ${selectedAgentName()} chat`}
                   >
-                    <ArrowUpRight class="h-3.5 w-3.5" />
+                    <ArrowUpRight class="h-4 w-4" />
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="top">
                   Open {selectedAgentName()} chat
                 </TooltipContent>
               </Tooltip>
+            </div>
+            <div class="mt-3 flex gap-2 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => {
+                  track("new_chat", {
+                    action: "agent_select",
+                    agent: "main",
+                  })
+                  setSelectedAgentId(null)
+                }}
+                aria-pressed={selectedAgentId() === null}
+                class={cn(
+                  "flex min-h-12 min-w-[9rem] shrink-0 items-center gap-2 rounded-md border px-3 text-left transition-colors",
+                  selectedAgentId() === null
+                    ? "border-primary bg-primary/10 text-foreground"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Bot class="h-4 w-4 shrink-0 text-primary" />
+                <span class="min-w-0">
+                  <span class="block truncate text-sm font-semibold">
+                    Main Agent
+                  </span>
+                  <span class="block text-xs text-muted-foreground">
+                    Default
+                  </span>
+                </span>
+              </button>
+              <For each={recentAgents()}>
+                {(session) => (
+                  <button
+                    type="button"
+                    onClick={() => handleAgentClick(session.id)}
+                    aria-pressed={selectedAgentId() === session.id}
+                    class={cn(
+                      "flex min-h-12 min-w-[10rem] shrink-0 items-center gap-2 rounded-md border px-3 text-left transition-colors",
+                      selectedAgentId() === session.id
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Bot class="h-4 w-4 shrink-0 text-primary/80" />
+                    <span class="min-w-0">
+                      <span class="block truncate text-sm font-semibold">
+                        {session.title || "Untitled"}
+                      </span>
+                      <span class="block text-xs text-muted-foreground">
+                        {formatRelativeTime(session.updatedAt)}
+                      </span>
+                    </span>
+                  </button>
+                )}
+              </For>
+              <button
+                type="button"
+                onClick={() => {
+                  track("new_chat", { action: "new_agent" })
+                  setEditingSession(null)
+                  modal.createOpenHandler(ModalId.newThread)()
+                }}
+                class={cn(
+                  "flex min-h-12 min-w-[8rem] shrink-0 items-center gap-2 rounded-md border border-dashed border-border px-3 text-left",
+                  "text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
+                )}
+              >
+                <Plus class="h-4 w-4 shrink-0" />
+                <span class="text-sm font-semibold">New agent</span>
+              </button>
             </div>
           </div>
         </div>
