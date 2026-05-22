@@ -60,8 +60,8 @@ function JobListView(props: {
           <Terminal class="h-8 w-8 text-muted-foreground/50" />
           <p class="text-sm text-muted-foreground">No agent tasks yet</p>
           <p class="max-w-xs text-[12px] text-muted-foreground/70">
-            Agent tasks will appear here when you use the execute_agent_job tool
-            via MCP.
+            Agent tasks will appear here when Ditto runs a coding or research
+            task for you.
           </p>
         </div>
       </Show>
