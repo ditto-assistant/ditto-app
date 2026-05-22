@@ -766,6 +766,17 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
+    it("makes follow-up queueing explicit while the current thread streams", () => {
+      mockIsWaitingForResponse[1](true)
+
+      renderSendMessage()
+
+      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+        "placeholder",
+        "Queue a follow-up for this agent..."
+      )
+    })
+
     it("renders the send button", () => {
       renderSendMessage()
       const sendBtn = screen.getByLabelText("Send message")
@@ -936,11 +947,14 @@ describe("SendMessage", () => {
   // Placeholder States
   // --------------------------------------------------------------------------
   describe("placeholder states", () => {
-    it("shows 'Ditto is typing...' when waiting for response", () => {
+    it("shows follow-up queueing copy when waiting for response", () => {
       mockIsWaitingForResponse[1](true)
       renderSendMessage()
       const textarea = screen.getByTestId("message-textarea")
-      expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
+      expect(textarea).toHaveAttribute(
+        "placeholder",
+        "Queue a follow-up for this agent..."
+      )
     })
 
     it("keeps the composer prompt visible when auth is loading", () => {

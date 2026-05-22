@@ -1794,7 +1794,7 @@ export default function SendMessage(props: SendMessageProps) {
                   onInput={handleTextareaChange}
                   placeholder={
                     isCurrentThreadStreaming()
-                      ? "Ditto is typing..."
+                      ? "Queue a follow-up for this agent..."
                       : "Message Ditto"
                   }
                   disabled={isUploading()}
