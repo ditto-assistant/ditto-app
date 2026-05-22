@@ -866,10 +866,50 @@ describe("agent chat api", () => {
     expect(resourceGrant?.resourceID).toBe(projectDecision.payload?.resourceID)
 
     requestAgentPermission(socket, {
+      actionType: "resource.grant",
+      title: "Promote simulator project link",
+      payload: {
+        agentID: "main",
+        resourceType: "project",
+        resourceID: projectDecision.payload?.resourceID,
+        role: "editor",
+        metadata: { reason: "approval update" },
+      },
+    })
+    const duplicateResourceHistory = await listAgentChatMessages(
+      "main",
+      "thread-resource-state"
+    )
+    const duplicateResourcePermission = duplicateResourceHistory.items.find(
+      (item) =>
+        item.actionType === "resource.grant" &&
+        item.permissionID !== resourcePermission?.permissionID
+    )
+    const duplicateResourceDecision = await decideAgentPermissionRequest({
+      permissionID: duplicateResourcePermission?.permissionID ?? "",
+      decision: "approved",
+    })
+    expect(duplicateResourceDecision.payload?.resourceID).toBe(
+      resourceDecision.payload?.resourceID
+    )
+    const resourcesAfterDuplicate = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/agents/main/resources",
+      ACLListSchema
+    )
+    const duplicateProjectGrants = resourcesAfterDuplicate.items.filter(
+      (resource) => resource.resourceID === projectDecision.payload?.resourceID
+    )
+    expect(duplicateProjectGrants).toHaveLength(1)
+    expect(duplicateProjectGrants[0]?.id).toBe(
+      resourceDecision.payload?.resourceID
+    )
+    expect(duplicateProjectGrants[0]?.role).toBe("editor")
+
+    requestAgentPermission(socket, {
       actionType: "resource.revoke",
       title: "Unlink simulator project",
       payload: {
-        aclID: resourceDecision.payload?.resourceID,
+        aclID: duplicateResourceDecision.payload?.resourceID,
         resourceID: projectDecision.payload?.resourceID,
       },
     })
@@ -885,7 +925,7 @@ describe("agent chat api", () => {
       decision: "approved",
     })
     expect(revokeDecision.payload?.resourceID).toBe(
-      resourceDecision.payload?.resourceID
+      duplicateResourceDecision.payload?.resourceID
     )
     const resourcesAfterRevoke = await fetchSimulatorDittoAPIOrThrow(
       () => "/api/v5/agents/main/resources",
@@ -893,7 +933,8 @@ describe("agent chat api", () => {
     )
     expect(
       resourcesAfterRevoke.items.some(
-        (resource) => resource.id === resourceDecision.payload?.resourceID
+        (resource) =>
+          resource.id === duplicateResourceDecision.payload?.resourceID
       )
     ).toBe(false)
     socket.close()

@@ -841,28 +841,52 @@ export function applySimulatorApprovedAgentAction(input: {
   }
 
   if (input.actionType === "resource.grant") {
+    const targetAgentID = stringValue(input.payload.agentID)
     const agent = simulatorCollaborationAgents.find(
-      (item) =>
-        item.id === stringValue(input.payload.agentID) || item.id === "main"
+      (item) => item.id === (targetAgentID || "main")
     )
+    const resourceType = stringValue(input.payload.resourceType) || "project"
+    const resourceID = stringValue(input.payload.resourceID)
+    const role = stringValue(input.payload.role) || "runner"
+    const metadata =
+      input.payload.metadata &&
+      typeof input.payload.metadata === "object" &&
+      !Array.isArray(input.payload.metadata)
+        ? (input.payload.metadata as Record<string, unknown>)
+        : { source: "simulator-agent-approval" }
+    const existingGrant = simulatorResourceACLs.find(
+      (acl) =>
+        acl.status === "active" &&
+        acl.subjectType === "agent" &&
+        acl.subjectAgentUUID === (agent?.uuid ?? simulatorAgentUUID) &&
+        acl.resourceType === resourceType &&
+        acl.resourceID === resourceID
+    )
+    if (existingGrant) {
+      const updatedGrant: SimulatorResourceACL = {
+        ...existingGrant,
+        role,
+        metadata,
+        updatedAt: now,
+      }
+      simulatorResourceACLs = simulatorResourceACLs.map((acl) =>
+        acl.id === updatedGrant.id ? updatedGrant : acl
+      )
+      return updatedGrant
+    }
     const grant: SimulatorResourceACL = {
       id: input.resourceID,
-      resourceType: stringValue(input.payload.resourceType) || "project",
-      resourceID: stringValue(input.payload.resourceID),
+      resourceType,
+      resourceID,
       subjectType: "agent",
       subjectUserID: "",
       subjectOrgID: "",
       subjectAgentUUID: agent?.uuid ?? simulatorAgentUUID,
-      role: stringValue(input.payload.role) || "runner",
+      role,
       status: "active",
       grantedByUserID: SIMULATOR_USER_ID,
       expiresAt: "",
-      metadata:
-        input.payload.metadata &&
-        typeof input.payload.metadata === "object" &&
-        !Array.isArray(input.payload.metadata)
-          ? (input.payload.metadata as Record<string, unknown>)
-          : { source: "simulator-agent-approval" },
+      metadata,
       createdAt: now,
       updatedAt: now,
     }

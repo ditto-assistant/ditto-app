@@ -478,14 +478,22 @@ const simulatorActionResult = (
         payload: requested,
       })
     : undefined
+  const resolvedResourceID =
+    resource &&
+    typeof resource === "object" &&
+    "id" in resource &&
+    typeof resource.id === "string" &&
+    resource.id
+      ? resource.id
+      : resourceID
   return {
     actionType: permission.actionType,
     resourceType,
-    resourceID,
+    resourceID: resolvedResourceID,
     resource: {
       ...requested,
       ...(resource && typeof resource === "object" ? resource : {}),
-      id: resourceID,
+      id: resolvedResourceID,
       createdBy: "simulator-main-agent",
     },
   }
