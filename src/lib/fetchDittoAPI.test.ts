@@ -633,8 +633,16 @@ describe("fetchDittoAPI", () => {
       expect(result.err).toBeInstanceOf(ResponseValidationError)
       expect(result.err?.message).toContain("Invalid response:")
       expect(consoleSpy).toHaveBeenCalledWith(
-        expect.stringContaining("[fetchDittoAPI] Zod validation failed"),
-        expect.anything()
+        "[fetchDittoAPI] Response validation failed",
+        expect.objectContaining({
+          path: "http://localhost:3400/api/users/123",
+          issues: expect.arrayContaining([
+            expect.objectContaining({
+              path: "id",
+              code: "invalid_type",
+            }),
+          ]),
+        })
       )
     })
 
@@ -803,7 +811,7 @@ describe("fetchDittoAPI", () => {
   // --------------------------------------------------------------------------
 
   describe("error logging", () => {
-    it("should log Zod validation errors with path info", async () => {
+    it("should log Zod validation errors with path and issue summaries", async () => {
       mockFetchWithDittoHeaders.mockResolvedValue(
         mockResponse({ invalid: true })
       )
@@ -813,10 +821,27 @@ describe("fetchDittoAPI", () => {
       await fetchDittoAPI("/api/v2/users/123", UserSchema)
 
       expect(consoleSpy).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "[fetchDittoAPI] Zod validation failed: for path http://localhost:3400/api/v2/users/123"
-        ),
-        expect.anything()
+        "[fetchDittoAPI] Response validation failed",
+        expect.objectContaining({
+          path: "http://localhost:3400/api/v2/users/123",
+          issues: expect.arrayContaining([
+            expect.objectContaining({
+              path: "id",
+              code: "invalid_type",
+              message: expect.any(String),
+            }),
+            expect.objectContaining({
+              path: "name",
+              code: "invalid_type",
+              message: expect.any(String),
+            }),
+            expect.objectContaining({
+              path: "email",
+              code: "invalid_type",
+              message: expect.any(String),
+            }),
+          ]),
+        })
       )
     })
 
