@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest"
 import {
   AgentChatEventSchema,
   agentChatWebSocketURL,
+  connectAgentChat,
   decideAgentPermission,
+  listAgentChatMessages,
   requestAgentPermission,
   sendAgentMessage,
 } from "./agentChat"
@@ -71,5 +73,54 @@ describe("agent chat api", () => {
       "permission_decision",
     ])
     expect(JSON.parse(sent[2]).decision).toBe("approved")
+  })
+
+  it("shares simulator websocket events with history reads", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: string[] = []
+    const socket = connectAgentChat(
+      "test-agent",
+      "thread-1",
+      "token",
+      (event) => received.push(event.type)
+    )
+
+    await Promise.resolve()
+    sendAgentMessage(socket, {
+      clientMessageID: "client-sim-1",
+      content: "Queue this",
+      metadata: { source: "test" },
+    })
+    requestAgentPermission(socket, {
+      actionType: "project.update",
+      title: "Update project",
+    })
+
+    const history = await listAgentChatMessages("test-agent", "thread-1")
+
+    expect(received).toEqual(["ready", "message", "permission_request"])
+    expect(history.items.map((item) => item.type)).toEqual([
+      "permission_request",
+      "message",
+    ])
+
+    const permission = history.items.find(
+      (item) => item.type === "permission_request"
+    )
+    expect(permission?.status).toBe("pending")
+
+    decideAgentPermission(socket, {
+      permissionID: permission?.permissionID ?? "",
+      decision: "approved",
+    })
+
+    const decidedHistory = await listAgentChatMessages("test-agent", "thread-1")
+    expect(
+      decidedHistory.items.find(
+        (item) => item.permissionID === permission?.permissionID
+      )?.status
+    ).toBe("approved")
+    socket.close()
+    vi.unstubAllEnvs()
   })
 })

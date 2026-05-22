@@ -87,6 +87,14 @@ export function connectAgentChat(
 }
 
 export function listAgentChatMessages(agentId: string, threadId: string) {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return Promise.resolve(
+      AgentChatHistorySchema.parse({
+        items: simulatorEventsFor(agentId, threadId),
+      })
+    )
+  }
+
   const params = new URLSearchParams({ thread_id: threadId })
   return fetchDittoAPIOrThrow(
     () =>
@@ -139,11 +147,36 @@ export function decideAgentPermission(
   )
 }
 
-const simulatorQueues = new Map<string, AgentChatEvent[]>()
-let simulatorSequence = 0
+const seededSimulatorEvents = AgentChatEventSchema.array().parse([
+  {
+    type: "message",
+    id: "sim-seed-1",
+    clientMessageID: "seed-project-plan",
+    messageID: "sim-seed-1",
+    status: "queued",
+    sequence: 1,
+    payload: {
+      source: "simulator",
+      summary: "Prepare a launch checklist for the active project.",
+    },
+    createdAt: "2026-05-21T12:00:00Z",
+  },
+])
+const simulatorQueues = new Map<string, AgentChatEvent[]>([
+  ["main:main", seededSimulatorEvents],
+])
+let simulatorSequence = seededSimulatorEvents.length
 
 const simulatorKey = (agentId: string, threadId: string) =>
   `${agentId}:${threadId}`
+
+const simulatorEventsFor = (agentId: string, threadId: string) => {
+  const key = simulatorKey(agentId, threadId)
+  if (!simulatorQueues.has(key)) simulatorQueues.set(key, [])
+  return [...(simulatorQueues.get(key) ?? [])].sort(
+    (left, right) => right.sequence - left.sequence
+  )
+}
 
 function connectSimulatorAgentChat(
   agentId: string,
@@ -194,26 +227,36 @@ function connectSimulatorAgentChat(
           id: `sim-permission-${++simulatorSequence}`,
           permissionID: `sim-permission-${simulatorSequence}`,
           status: "pending",
+          sequence: simulatorSequence,
           actionType: event.actionType,
           title: event.title,
           body: event.body,
           payload: event.payload,
           createdAt: now,
         })
+        simulatorQueues.get(key)?.push(response)
         onEvent(response)
         return
       }
       if (event.type === "permission_decision") {
-        onEvent(
-          AgentChatEventSchema.parse({
-            type: "permission_decision",
-            id: event.permissionID,
-            permissionID: event.permissionID,
-            status: event.decision,
-            payload: event.payload,
-            createdAt: now,
-          })
+        const response = AgentChatEventSchema.parse({
+          type: "permission_decision",
+          id: event.permissionID,
+          permissionID: event.permissionID,
+          status: event.decision,
+          sequence: ++simulatorSequence,
+          payload: event.payload,
+          createdAt: now,
+        })
+        simulatorQueues.set(
+          key,
+          (simulatorQueues.get(key) ?? []).map((item) =>
+            item.permissionID === event.permissionID
+              ? { ...item, status: event.decision ?? item.status }
+              : item
+          )
         )
+        onEvent(response)
       }
     },
     close() {

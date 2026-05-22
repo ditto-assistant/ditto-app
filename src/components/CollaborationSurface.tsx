@@ -37,6 +37,7 @@ import {
   type AgentChatSocket,
   connectAgentChat,
   decideAgentPermission,
+  listAgentChatMessages,
   requestAgentPermission,
   sendAgentMessage,
 } from "@/api/agentChat"
@@ -235,6 +236,34 @@ const subjectTypeLabel = (type: string) => {
 
 const selectClass =
   "h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-primary/35"
+
+const agentChatEventKey = (event: AgentChatEvent) =>
+  event.permissionID ||
+  event.messageID ||
+  event.clientMessageID ||
+  event.id ||
+  `${event.type}:${event.sequence}`
+
+const upsertAgentChatEvent = (
+  events: AgentChatEvent[],
+  nextEvent: AgentChatEvent
+) => {
+  const key = agentChatEventKey(nextEvent)
+  if (nextEvent.type === "permission_decision" && nextEvent.permissionID) {
+    return events.map((event) =>
+      event.permissionID === nextEvent.permissionID
+        ? { ...event, status: nextEvent.status, payload: nextEvent.payload }
+        : event
+    )
+  }
+  const existingIndex = events.findIndex(
+    (event) => agentChatEventKey(event) === key
+  )
+  if (existingIndex === -1) return [nextEvent, ...events]
+  return events.map((event, index) =>
+    index === existingIndex ? { ...event, ...nextEvent } : event
+  )
+}
 
 export default function CollaborationSurface() {
   const [activeTab, setActiveTab] = createSignal<CollaborationTab>(
@@ -1522,12 +1551,25 @@ function AgentCommandCenter(props: {
     setEvents([])
     setConnectionState("connecting")
 
+    void listAgentChatMessages(agent.id, threadId())
+      .then((history) =>
+        setEvents((current) =>
+          history.items.reduce(upsertAgentChatEvent, current)
+        )
+      )
+      .catch(() => setConnectionState("error"))
+
     const tokenPromise = import.meta.env.VITE_SIMULATOR
       ? Promise.resolve("simulator-token")
       : auth.user()?.getIdToken()
 
+    if (!tokenPromise) {
+      setConnectionState("error")
+      return agent.id
+    }
+
     void tokenPromise
-      ?.then((token) => {
+      .then((token) => {
         const nextSocket = connectAgentChat(
           agent.id,
           threadId(),
@@ -1537,7 +1579,7 @@ function AgentCommandCenter(props: {
               setConnectionState("connected")
               return
             }
-            setEvents((current) => [event, ...current])
+            setEvents((current) => upsertAgentChatEvent(current, event))
           },
           () => setConnectionState("error")
         )
@@ -1640,6 +1682,7 @@ function AgentCommandCenter(props: {
         <div class="grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div class="space-y-3">
             <Textarea
+              data-testid="agent-command-input"
               value={draft()}
               onInput={(event) => setDraft(event.currentTarget.value)}
               placeholder="Ask the agent to create a project, organize resources, or prep team access..."
@@ -1647,6 +1690,7 @@ function AgentCommandCenter(props: {
             />
             <div class="flex flex-wrap gap-2">
               <Button
+                data-testid="agent-command-queue"
                 size="sm"
                 onClick={queueMessage}
                 disabled={!socket() || draft().trim().length === 0}
@@ -1655,6 +1699,7 @@ function AgentCommandCenter(props: {
                 Queue message
               </Button>
               <Button
+                data-testid="agent-command-project-approval"
                 variant="outline"
                 size="sm"
                 onClick={() => askForPermission("project")}
@@ -1664,6 +1709,7 @@ function AgentCommandCenter(props: {
                 Project approval
               </Button>
               <Button
+                data-testid="agent-command-team-approval"
                 variant="outline"
                 size="sm"
                 onClick={() => askForPermission("org")}
@@ -1725,6 +1771,7 @@ function AgentCommandCenter(props: {
                   </p>
                   <div class="mt-3 grid grid-cols-2 gap-2">
                     <Button
+                      data-testid="agent-permission-approve"
                       size="sm"
                       onClick={() => decide(permission, "approved")}
                     >
@@ -1732,6 +1779,7 @@ function AgentCommandCenter(props: {
                       Approve
                     </Button>
                     <Button
+                      data-testid="agent-permission-deny"
                       variant="outline"
                       size="sm"
                       onClick={() => decide(permission, "denied")}
