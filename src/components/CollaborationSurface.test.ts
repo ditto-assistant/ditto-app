@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { type AgentChatEvent, AgentChatEventSchema } from "@/api/agentChat"
 import { CollaborationAgentSchema } from "@/api/collaboration"
 import {
+  agentApprovalActionsDisabled,
   agentCommandPermissionBlocker,
   type AgentConfigurationDraft,
   agentConfigurationDraftFromAgent,
@@ -232,6 +233,37 @@ describe("agentHasQueuedMessages", () => {
           status: "queued",
         }),
       ])
+    ).toBe(true)
+  })
+})
+
+describe("agentApprovalActionsDisabled", () => {
+  it("disables approval actions while work is pending or the permission is no longer pending", () => {
+    const permission = AgentChatEventSchema.parse({
+      type: "permission_request",
+      permissionID: "permission-1",
+      status: "pending",
+    })
+
+    expect(agentApprovalActionsDisabled(permission, false)).toBe(false)
+    expect(agentApprovalActionsDisabled(permission, true)).toBe(true)
+    expect(
+      agentApprovalActionsDisabled(
+        AgentChatEventSchema.parse({
+          ...permission,
+          status: "approved",
+        }),
+        false
+      )
+    ).toBe(true)
+    expect(
+      agentApprovalActionsDisabled(
+        AgentChatEventSchema.parse({
+          type: "permission_request",
+          status: "pending",
+        }),
+        false
+      )
     ).toBe(true)
   })
 })

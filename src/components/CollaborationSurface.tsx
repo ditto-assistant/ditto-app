@@ -439,6 +439,14 @@ export const filterChoiceGridOptions = (
 export const agentHasQueuedMessages = (events: AgentChatEvent[]) =>
   events.some((event) => event.type === "message" && event.status === "queued")
 
+export const agentApprovalActionsDisabled = (
+  permission: AgentChatEvent,
+  queueActionPending: boolean
+) =>
+  queueActionPending ||
+  !permission.permissionID ||
+  permission.status !== "pending"
+
 const agentEventPayloadRecord = (event: AgentChatEvent) =>
   event.payload && typeof event.payload === "object"
     ? (event.payload as Record<string, unknown>)
@@ -3063,6 +3071,7 @@ function AgentCommandCenter(props: {
                   <AgentPendingApprovals
                     permissions={pendingPermissions()}
                     messages={queuedMessages()}
+                    actionPending={queueActionPending()}
                     onApprove={(permission) => decide(permission, "approved")}
                     onDeny={(permission) => decide(permission, "denied")}
                   />
@@ -3095,6 +3104,7 @@ function AgentCommandCenter(props: {
                   linkedMessage={queuedMessages().find(
                     (message) => message.messageID === permission.messageID
                   )}
+                  actionPending={queueActionPending()}
                   onApprove={() => decide(permission, "approved")}
                   onDeny={() => decide(permission, "denied")}
                 />
@@ -3114,6 +3124,7 @@ function AgentCommandCenter(props: {
 function AgentPendingApprovals(props: {
   permissions: AgentChatEvent[]
   messages: AgentChatEvent[]
+  actionPending: boolean
   onApprove: (permission: AgentChatEvent) => void
   onDeny: (permission: AgentChatEvent) => void
 }) {
@@ -3132,6 +3143,7 @@ function AgentPendingApprovals(props: {
           linkedMessage={props.messages.find(
             (message) => message.messageID === permission.messageID
           )}
+          actionPending={props.actionPending}
           onApprove={() => props.onApprove(permission)}
           onDeny={() => props.onDeny(permission)}
         />
@@ -3143,11 +3155,15 @@ function AgentPendingApprovals(props: {
 function AgentApprovalCard(props: {
   permission: AgentChatEvent
   linkedMessage?: AgentChatEvent
+  actionPending: boolean
   onApprove: () => void
   onDeny: () => void
 }) {
   const previewItems = createMemo(() =>
     agentPermissionPreviewItems(props.permission)
+  )
+  const actionsDisabled = createMemo(() =>
+    agentApprovalActionsDisabled(props.permission, props.actionPending)
   )
   return (
     <div class="rounded-md border border-primary/25 bg-primary/5 p-3">
@@ -3224,6 +3240,7 @@ function AgentApprovalCard(props: {
           data-testid="agent-permission-approve"
           size="sm"
           onClick={props.onApprove}
+          disabled={actionsDisabled()}
         >
           <Check class="h-4 w-4" />
           Approve
@@ -3233,6 +3250,7 @@ function AgentApprovalCard(props: {
           variant="outline"
           size="sm"
           onClick={props.onDeny}
+          disabled={actionsDisabled()}
         >
           <X class="h-4 w-4" />
           Deny
