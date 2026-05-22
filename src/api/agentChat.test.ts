@@ -16,6 +16,7 @@ import {
   decideAgentPermission,
   decideAgentPermissionRequest,
   enqueueAgentChatMessage,
+  getAgentChatContext,
   listAgentChatMessages,
   listPendingAgentPermissions,
   requestAgentPermission,
@@ -156,6 +157,47 @@ describe("agent chat api", () => {
     expect(event.clientMessageID).toBe("client-helper-1")
     expect(history.items).toHaveLength(1)
     expect(history.items[0]?.content).toBe("Queue from composer")
+    vi.unstubAllEnvs()
+  })
+
+  it("returns simulator thread context with seed, compacted state, and raw buffer", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const agentId = "context-agent"
+    const threadId = "thread-context"
+    const socket = connectAgentChat(agentId, threadId, "token", () => undefined)
+    await Promise.resolve()
+
+    for (let index = 1; index <= 13; index++) {
+      sendAgentMessage(socket, {
+        clientMessageID: `context-${index}`,
+        content: `Context task ${index}`,
+      })
+    }
+    const claimed = await claimAgentChatMessages({
+      agentId,
+      threadId,
+      limit: 25,
+    })
+    for (const item of claimed.items) {
+      await updateAgentChatMessageStatus({
+        agentId,
+        threadId,
+        messageID: item.messageID,
+        status: "completed",
+      })
+    }
+
+    const context = await getAgentChatContext(agentId, threadId)
+
+    expect(context.seedPacket?.clientMessageID).toBe("context-1")
+    expect(context.compactedState?.compactedCount).toBeGreaterThan(0)
+    expect(context.lastCompactedSequence).toBeGreaterThan(0)
+    expect(context.rawBuffer.length).toBeLessThanOrEqual(6)
+    expect(context.rawBuffer[0]?.sequence).toBeGreaterThan(
+      context.lastCompactedSequence
+    )
+    socket.close()
+    vi.unstubAllEnvs()
   })
 
   it("keeps simulator enqueue retries idempotent by client message id", async () => {

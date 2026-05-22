@@ -36,8 +36,23 @@ export const AgentChatHistorySchema = z.object({
   items: z.array(AgentChatEventSchema),
 })
 
+const AgentChatContextJSONSchema = z
+  .record(z.string(), z.unknown())
+  .optional()
+  .nullable()
+
+export const AgentChatContextSchema = z.object({
+  seedPacket: AgentChatContextJSONSchema,
+  compactedState: AgentChatContextJSONSchema,
+  rawBuffer: z.array(AgentChatEventSchema),
+  rawBufferCount: z.number().optional().default(0),
+  lastCompactedSequence: z.number().optional().default(0),
+  compactionStatus: z.string().optional().default("idle"),
+})
+
 export type AgentChatEvent = z.infer<typeof AgentChatEventSchema>
 export type AgentChatHistory = z.infer<typeof AgentChatHistorySchema>
+export type AgentChatContext = z.infer<typeof AgentChatContextSchema>
 
 export interface EnqueueAgentMessageInput {
   clientMessageID: string
@@ -126,6 +141,19 @@ export function listAgentChatMessages(agentId: string, threadId: string) {
     () =>
       `/api/v5/agents/${encodeURIComponent(agentId)}/chat/messages?${params}`,
     AgentChatHistorySchema
+  )
+}
+
+export function getAgentChatContext(agentId: string, threadId: string) {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return Promise.resolve(simulatorContextFor(agentId, threadId))
+  }
+
+  const params = new URLSearchParams({ thread_id: threadId })
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/agents/${encodeURIComponent(agentId)}/chat/context?${params}`,
+    AgentChatContextSchema
   )
 }
 
@@ -336,6 +364,17 @@ const seededSimulatorEvents = AgentChatEventSchema.array().parse([
 const simulatorQueues = new Map<string, AgentChatEvent[]>([
   ["main:main", seededSimulatorEvents],
 ])
+interface SimulatorThreadState {
+  seedPacket?: Record<string, unknown>
+  compactedState?: Record<string, unknown>
+  rawBufferCount: number
+  lastCompactedSequence: number
+  compactionStatus: string
+}
+
+const SIMULATOR_COMPACTION_THRESHOLD = 12
+const SIMULATOR_COMPACTION_RAW_KEEP = 5
+const simulatorThreadStates = new Map<string, SimulatorThreadState>()
 let simulatorSequence = seededSimulatorEvents.length
 
 const simulatorKey = (agentId: string, threadId: string) =>
@@ -396,6 +435,69 @@ const simulatorEventsFor = (agentId: string, threadId: string) => {
   return [...(simulatorQueues.get(key) ?? [])].sort(
     (left, right) => left.sequence - right.sequence
   )
+}
+
+const simulatorEnsureThreadState = (key: string): SimulatorThreadState => {
+  const existing = simulatorThreadStates.get(key)
+  if (existing) return existing
+  const state: SimulatorThreadState = {
+    rawBufferCount: 0,
+    lastCompactedSequence: 0,
+    compactionStatus: "idle",
+  }
+  simulatorThreadStates.set(key, state)
+  return state
+}
+
+const simulatorMaybeCompactThread = (key: string) => {
+  const state = simulatorEnsureThreadState(key)
+  if (state.rawBufferCount < SIMULATOR_COMPACTION_THRESHOLD) return
+  state.compactionStatus = "running"
+  const rows = (simulatorQueues.get(key) ?? [])
+    .filter(
+      (item) =>
+        item.type === "message" &&
+        simulatorMessageStatusIsTerminal(item.status) &&
+        item.sequence > state.lastCompactedSequence
+    )
+    .sort((left, right) => left.sequence - right.sequence)
+  if (rows.length <= SIMULATOR_COMPACTION_RAW_KEEP) {
+    state.rawBufferCount = rows.length
+    state.compactionStatus = "idle"
+    return
+  }
+  const compactUntil = rows.length - SIMULATOR_COMPACTION_RAW_KEEP
+  const compactedMessages = rows.slice(0, compactUntil)
+  const lastCompacted = compactedMessages[compactedMessages.length - 1]
+  state.compactedState = {
+    version: 1,
+    previous: state.compactedState,
+    compactedMessages,
+    compactedCount: compactedMessages.length,
+    retainedRawCount: rows.length - compactUntil,
+    lastCompactedSequence: lastCompacted?.sequence ?? 0,
+    updatedAt: new Date().toISOString(),
+  }
+  state.lastCompactedSequence = lastCompacted?.sequence ?? 0
+  state.rawBufferCount = rows.length - compactUntil
+  state.compactionStatus = "idle"
+}
+
+const simulatorContextFor = (agentId: string, threadId: string) => {
+  simulatorExpirePendingPermissions()
+  const key = simulatorKey(agentId, threadId)
+  if (!simulatorQueues.has(key)) simulatorQueues.set(key, [])
+  const state = simulatorEnsureThreadState(key)
+  return AgentChatContextSchema.parse({
+    seedPacket: state.seedPacket,
+    compactedState: state.compactedState,
+    rawBuffer: (simulatorQueues.get(key) ?? [])
+      .filter((item) => item.sequence > state.lastCompactedSequence)
+      .sort((left, right) => left.sequence - right.sequence),
+    rawBufferCount: state.rawBufferCount,
+    lastCompactedSequence: state.lastCompactedSequence,
+    compactionStatus: state.compactionStatus,
+  })
 }
 
 const simulatorPendingPermissions = () => {
@@ -478,6 +580,9 @@ const simulatorUpdateMessageStatus = (
     })
   )
   if (simulatorMessageStatusIsTerminal(status)) {
+    const state = simulatorEnsureThreadState(key)
+    state.rawBufferCount += 1
+    simulatorMaybeCompactThread(key)
     simulatorQueues.set(
       key,
       (simulatorQueues.get(key) ?? []).map((item) =>
@@ -867,6 +972,16 @@ function connectSimulatorAgentChat(
           updatedAt: now,
         })
         simulatorQueues.get(key)?.push(response)
+        const state = simulatorEnsureThreadState(key)
+        if (!state.seedPacket) {
+          state.seedPacket = {
+            clientMessageID: response.clientMessageID,
+            role: "user",
+            content: response.content,
+            metadata: response.payload,
+            createdAt: response.createdAt,
+          }
+        }
         onEvent(response)
         return
       }
