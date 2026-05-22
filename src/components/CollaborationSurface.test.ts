@@ -12,6 +12,7 @@ import {
   agentHasPendingPermissionForAction,
   agentHasQueuedMessages,
   agentMessageHasPendingPermission,
+  agentQueueStatusCounts,
   filterChoiceGridOptions,
   upsertAgentChatEvent,
 } from "./CollaborationSurface"
@@ -273,6 +274,57 @@ describe("agentHasQueuedMessages", () => {
         }),
       ])
     ).toBe(true)
+  })
+})
+
+describe("agentQueueStatusCounts", () => {
+  it("summarizes all queue terminal and active states", () => {
+    const events: AgentChatEvent[] = [
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "queued",
+        status: "queued",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "running",
+        status: "running",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "waiting",
+        status: "waiting_permission",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "completed",
+        status: "completed",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "failed",
+        status: "failed",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "canceled",
+        status: "canceled",
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-failed-word",
+        status: "failed",
+      }),
+    ]
+
+    expect(agentQueueStatusCounts(events)).toEqual({
+      queued: 1,
+      running: 1,
+      waiting: 1,
+      completed: 1,
+      failed: 1,
+      canceled: 1,
+    })
   })
 })
 

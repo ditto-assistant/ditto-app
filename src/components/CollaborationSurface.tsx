@@ -456,6 +456,27 @@ export const filterChoiceGridOptions = (
 export const agentHasQueuedMessages = (events: AgentChatEvent[]) =>
   events.some((event) => event.type === "message" && event.status === "queued")
 
+export const agentQueueStatusCounts = (events: AgentChatEvent[]) => ({
+  queued: events.filter(
+    (event) => event.type === "message" && event.status === "queued"
+  ).length,
+  running: events.filter(
+    (event) => event.type === "message" && event.status === "running"
+  ).length,
+  waiting: events.filter(
+    (event) => event.type === "message" && event.status === "waiting_permission"
+  ).length,
+  completed: events.filter(
+    (event) => event.type === "message" && event.status === "completed"
+  ).length,
+  failed: events.filter(
+    (event) => event.type === "message" && event.status === "failed"
+  ).length,
+  canceled: events.filter(
+    (event) => event.type === "message" && event.status === "canceled"
+  ).length,
+})
+
 export const agentApprovalActionsDisabled = (
   permission: AgentChatEvent,
   queueActionPending: boolean
@@ -2081,6 +2102,7 @@ function AgentCommandCenter(props: {
   const queuedMessages = createMemo(() =>
     events().filter((event) => event.type === "message")
   )
+  const queueCounts = createMemo(() => agentQueueStatusCounts(events()))
   const threadEvents = createMemo(() =>
     events().filter((event) =>
       props.agent
@@ -2090,12 +2112,6 @@ function AgentCommandCenter(props: {
   )
   const runningMessages = createMemo(() =>
     queuedMessages().filter((event) => event.status === "running")
-  )
-  const waitingMessages = createMemo(() =>
-    queuedMessages().filter((event) => event.status === "waiting_permission")
-  )
-  const completedMessages = createMemo(() =>
-    queuedMessages().filter((event) => event.status === "completed")
   )
   const queuedBacklog = createMemo(() =>
     queuedMessages().filter((event) => event.status === "queued")
@@ -2963,18 +2979,26 @@ function AgentCommandCenter(props: {
                   <p class="text-sm font-semibold text-foreground">
                     Queue runner
                   </p>
+                  <Badge variant="outline">{queueCounts().queued} queued</Badge>
                   <Badge variant="outline">
-                    {queuedBacklog().length} queued
+                    {queueCounts().running} running
                   </Badge>
                   <Badge variant="outline">
-                    {runningMessages().length} running
+                    {queueCounts().completed} done
                   </Badge>
-                  <Badge variant="outline">
-                    {completedMessages().length} done
-                  </Badge>
-                  <Show when={waitingMessages().length > 0}>
+                  <Show when={queueCounts().waiting > 0}>
                     <Badge variant="secondary">
-                      {waitingMessages().length} waiting
+                      {queueCounts().waiting} waiting
+                    </Badge>
+                  </Show>
+                  <Show when={queueCounts().failed > 0}>
+                    <Badge variant="destructive">
+                      {queueCounts().failed} failed
+                    </Badge>
+                  </Show>
+                  <Show when={queueCounts().canceled > 0}>
+                    <Badge variant="secondary">
+                      {queueCounts().canceled} canceled
                     </Badge>
                   </Show>
                 </div>
