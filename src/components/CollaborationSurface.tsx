@@ -299,6 +299,57 @@ const ownerLabel = (project: Project, orgs: Org[]) => {
 const roleLabel = (role: string, labels: Record<string, string>) =>
   labels[role] ?? role
 
+export const friendshipChoiceGridOptions = (friends: Friendship[]) =>
+  friends
+    .filter((friendship) => friendship.friend)
+    .map((friendship) => {
+      const friend = friendship.friend
+      const username = friend?.username ? `@${friend.username}` : ""
+      return {
+        value: friend?.uid ?? "",
+        label: friendshipLabel(friendship),
+        description:
+          username || friendship.friendEmail || friendship.status || undefined,
+      }
+    })
+
+export const orgChoiceGridOptions = (orgs: Org[]) =>
+  orgs.map((org) => ({
+    value: org.id,
+    label: org.name,
+    description: org.description || org.slug,
+  }))
+
+export const agentChoiceGridOptions = (agents: CollaborationAgent[]) =>
+  agents.map((agent) => ({
+    value: agent.id,
+    label: agent.title,
+    description: [
+      agent.agentKind === "orchestrator" ? "Orchestrator" : "Assistant",
+      agent.ownerType === "org" ? "Team-owned" : "Personal",
+      agent.requiresUserApproval ? "Approval gate" : "",
+    ]
+      .filter(Boolean)
+      .join(" / "),
+  }))
+
+export const agentUUIDChoiceGridOptions = (agents: CollaborationAgent[]) =>
+  agentChoiceGridOptions(agents)
+    .map((option, index) => ({
+      ...option,
+      value: agents[index]?.uuid ?? "",
+    }))
+    .filter((option) => option.value)
+
+export const projectChoiceGridOptions = (projects: Project[], orgs: Org[]) =>
+  projects.map((project) => ({
+    value: project.id,
+    label: project.title,
+    description: [ownerLabel(project, orgs), project.visibility]
+      .filter(Boolean)
+      .join(" / "),
+  }))
+
 export const agentCommandPermissionBlocker = (
   agent: CollaborationAgent | null,
   kind: AgentPermissionKind
@@ -1248,10 +1299,7 @@ function CreateProjectPanel(props: {
             <ChoiceGrid
               value={orgId()}
               emptyLabel="No teams yet"
-              options={props.orgs.map((org) => ({
-                value: org.id,
-                label: org.name,
-              }))}
+              options={orgChoiceGridOptions(props.orgs)}
               onChange={setOrgId}
             />
           </Field>
@@ -1276,10 +1324,7 @@ function CreateProjectPanel(props: {
             emptyLabel="No agents yet"
             options={[
               { value: "", label: "None" },
-              ...props.agents.map((agent) => ({
-                value: agent.id,
-                label: agent.title,
-              })),
+              ...agentChoiceGridOptions(props.agents),
             ]}
             onChange={setDefaultAgentId}
           />
@@ -1416,12 +1461,7 @@ function ProjectDetail(props: {
             emptyLabel="No agents yet"
             options={[
               { value: "", label: "None" },
-              ...props.agents
-                .filter((agent) => agent.uuid)
-                .map((agent) => ({
-                  value: agent.uuid,
-                  label: agent.title,
-                })),
+              ...agentUUIDChoiceGridOptions(props.agents),
             ]}
             onChange={setDefaultAgentUUID}
           />
@@ -1544,12 +1584,7 @@ function ProjectAccessPanel(props: {
                   <ChoiceGrid
                     value={friendUid()}
                     emptyLabel="No friends yet"
-                    options={props.friends
-                      .filter((friendship) => friendship.friend)
-                      .map((friendship) => ({
-                        value: friendship.friend?.uid ?? "",
-                        label: friendshipLabel(friendship),
-                      }))}
+                    options={friendshipChoiceGridOptions(props.friends)}
                     onChange={setFriendUid}
                   />
                 </Field>
@@ -1564,10 +1599,7 @@ function ProjectAccessPanel(props: {
                   <ChoiceGrid
                     value={teamId()}
                     emptyLabel="No teams yet"
-                    options={props.orgs.map((org) => ({
-                      value: org.id,
-                      label: org.name,
-                    }))}
+                    options={orgChoiceGridOptions(props.orgs)}
                     onChange={setTeamId}
                   />
                 </Field>
@@ -1577,10 +1609,7 @@ function ProjectAccessPanel(props: {
                   <ChoiceGrid
                     value={agentId()}
                     emptyLabel="No agents yet"
-                    options={props.agents.map((agent) => ({
-                      value: agent.id,
-                      label: agent.title,
-                    }))}
+                    options={agentChoiceGridOptions(props.agents)}
                     onChange={setAgentId}
                   />
                 </Field>
@@ -1756,10 +1785,7 @@ function CreateAgentPanel(props: { orgs: Org[] }) {
             <ChoiceGrid
               value={orgId()}
               emptyLabel="No teams yet"
-              options={props.orgs.map((org) => ({
-                value: org.id,
-                label: org.name,
-              }))}
+              options={orgChoiceGridOptions(props.orgs)}
               onChange={setOrgId}
             />
           </Field>
@@ -3080,16 +3106,7 @@ function AgentCommandCenter(props: {
                 <ChoiceGrid
                   value={approvalProjectId()}
                   emptyLabel="No projects yet"
-                  options={props.projects.map((project) => ({
-                    value: project.id,
-                    label: project.title,
-                    description: [
-                      project.ownerType === "org" ? "Team project" : "Personal",
-                      project.visibility,
-                    ]
-                      .filter(Boolean)
-                      .join(" / "),
-                  }))}
+                  options={projectChoiceGridOptions(props.projects, props.orgs)}
                   onChange={setApprovalProjectId}
                 />
               </Field>
@@ -3097,11 +3114,7 @@ function AgentCommandCenter(props: {
                 <ChoiceGrid
                   value={approvalOrgId()}
                   emptyLabel="No teams yet"
-                  options={props.orgs.map((org) => ({
-                    value: org.id,
-                    label: org.name,
-                    description: org.description || org.slug,
-                  }))}
+                  options={orgChoiceGridOptions(props.orgs)}
                   onChange={setApprovalOrgId}
                 />
               </Field>
@@ -3641,12 +3654,7 @@ function AgentAccessPanel(props: {
                   <ChoiceGrid
                     value={friendUid()}
                     emptyLabel="No friends yet"
-                    options={props.friends
-                      .filter((friendship) => friendship.friend)
-                      .map((friendship) => ({
-                        value: friendship.friend?.uid ?? "",
-                        label: friendshipLabel(friendship),
-                      }))}
+                    options={friendshipChoiceGridOptions(props.friends)}
                     onChange={setFriendUid}
                   />
                 </Field>
@@ -3661,10 +3669,7 @@ function AgentAccessPanel(props: {
                   <ChoiceGrid
                     value={teamId()}
                     emptyLabel="No teams yet"
-                    options={props.orgs.map((org) => ({
-                      value: org.id,
-                      label: org.name,
-                    }))}
+                    options={orgChoiceGridOptions(props.orgs)}
                     onChange={setTeamId}
                   />
                 </Field>
@@ -3730,10 +3735,7 @@ function AgentAccessPanel(props: {
                 <ChoiceGrid
                   value={projectId()}
                   emptyLabel="No projects yet"
-                  options={props.projects.map((project) => ({
-                    value: project.id,
-                    label: project.title,
-                  }))}
+                  options={projectChoiceGridOptions(props.projects, props.orgs)}
                   onChange={setProjectId}
                 />
               </Field>
@@ -4233,12 +4235,7 @@ function OrgMembersPanel(props: {
               <ChoiceGrid
                 value={friendUid()}
                 emptyLabel="No friends yet"
-                options={props.friends
-                  .filter((friendship) => friendship.friend)
-                  .map((friendship) => ({
-                    value: friendship.friend?.uid ?? "",
-                    label: friendshipLabel(friendship),
-                  }))}
+                options={friendshipChoiceGridOptions(props.friends)}
                 onChange={setFriendUid}
               />
             </Field>

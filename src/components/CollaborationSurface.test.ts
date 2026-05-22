@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest"
 import { type AgentChatEvent, AgentChatEventSchema } from "@/api/agentChat"
-import { CollaborationAgentSchema } from "@/api/collaboration"
+import {
+  CollaborationAgentSchema,
+  OrgSchema,
+  ProjectSchema,
+} from "@/api/collaboration"
+import { FriendshipSchema } from "@/api/friends"
 import {
   activeAgentQueueMessages,
   agentApprovalActionsDisabled,
   agentApprovalDecisionLabel,
   agentChatEventBelongsToThread,
+  agentChoiceGridOptions,
   agentClaimBatchSize,
   agentCommandHistoryEvents,
   agentCommandPermissionBlocker,
@@ -19,6 +25,9 @@ import {
   agentPermissionWaitLabel,
   agentQueueStatusCounts,
   filterChoiceGridOptions,
+  friendshipChoiceGridOptions,
+  orgChoiceGridOptions,
+  projectChoiceGridOptions,
   upsertAgentChatEvent,
 } from "./CollaborationSurface"
 
@@ -147,6 +156,61 @@ describe("filterChoiceGridOptions", () => {
     expect(filterChoiceGridOptions(options, "team")).toEqual([options[0]])
     expect(filterChoiceGridOptions(options, "acl-2")).toEqual([options[1]])
     expect(filterChoiceGridOptions(options, "missing")).toEqual([])
+  })
+})
+
+describe("collaboration choice grid options", () => {
+  it("adds context to friend, team, agent, and project choices", () => {
+    const friendOptions = friendshipChoiceGridOptions([
+      FriendshipSchema.parse({
+        id: 1,
+        status: "accepted",
+        requester: { uid: "user-1" },
+        friend: {
+          uid: "friend-1",
+          username: "morgan",
+          firstName: "Morgan",
+          lastName: "Lee",
+        },
+      }),
+    ])
+    expect(friendOptions[0]).toMatchObject({
+      value: "friend-1",
+      label: "Morgan Lee",
+      description: "@morgan",
+    })
+
+    const org = OrgSchema.parse({
+      id: "org-1",
+      slug: "ops",
+      name: "Ops Team",
+      description: "Launch operations",
+    })
+    expect(orgChoiceGridOptions([org])[0]?.description).toBe(
+      "Launch operations"
+    )
+
+    const helper = agent({
+      id: "helper",
+      title: "Helper Agent",
+      ownerType: "org",
+      requiresUserApproval: true,
+    })
+    expect(agentChoiceGridOptions([helper])[0]?.description).toBe(
+      "Assistant / Team-owned / Approval gate"
+    )
+
+    const project = ProjectSchema.parse({
+      id: "project-1",
+      ownerType: "org",
+      orgID: "org-1",
+      title: "Roadmap",
+      slug: "roadmap",
+      visibility: "org",
+    })
+    expect(projectChoiceGridOptions([project], [org])[0]?.description).toBe(
+      "Ops Team / org"
+    )
   })
 })
 
