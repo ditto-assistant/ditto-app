@@ -295,6 +295,18 @@ export function sendAgentMessageStatusUpdate(
   )
 }
 
+export function sendAgentMessageClaim(
+  socket: AgentChatSocket,
+  input: Pick<ClaimAgentMessagesInput, "limit">
+) {
+  socket.send(
+    JSON.stringify({
+      type: "claim_messages",
+      limit: input.limit ?? 1,
+    })
+  )
+}
+
 export async function enqueueAgentChatMessage(
   agentId: string,
   threadId: string,
@@ -1250,6 +1262,7 @@ function connectSimulatorAgentChat(
         expiresAt?: string
         decision?: string
         status?: UpdateAgentMessageStatusInput["status"]
+        limit?: number
       }
       const now = new Date().toISOString()
       if (event.type === "enqueue") {
@@ -1363,6 +1376,15 @@ function connectSimulatorAgentChat(
         ])
         onEvent(response)
         if (waitingMessage) onEvent(waitingMessage)
+        return
+      }
+      if (event.type === "claim_messages") {
+        const claimed = simulatorClaimMessages(
+          agentId,
+          threadId,
+          event.limit ?? 1
+        )
+        claimed.forEach((item) => onEvent(item))
         return
       }
       if (event.type === "permission_decision") {

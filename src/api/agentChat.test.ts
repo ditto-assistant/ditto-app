@@ -22,6 +22,7 @@ import {
   listPendingAgentPermissions,
   requestAgentPermission,
   sendAgentMessage,
+  sendAgentMessageClaim,
   sendAgentMessageStatusUpdate,
   updateAgentChatMessageStatus,
 } from "./agentChat"
@@ -467,14 +468,17 @@ describe("agent chat api", () => {
       clientMessageID: "ws-status-sim-1",
       content: "Complete from the simulator websocket",
     })
-    const claimed = await claimAgentChatMessages({
-      agentId: "ws-status-agent",
-      threadId: "thread-ws",
-      limit: 1,
-    })
+    sendAgentMessageClaim(socket, { limit: 1 })
+    await Promise.resolve()
+    const claimed = events.find(
+      (event) =>
+        event.type === "message" &&
+        event.clientMessageID === "ws-status-sim-1" &&
+        event.status === "running"
+    )
 
     sendAgentMessageStatusUpdate(socket, {
-      messageID: claimed.items[0]?.messageID ?? "",
+      messageID: claimed?.messageID ?? "",
       status: "completed",
     })
     await Promise.resolve()
@@ -485,10 +489,10 @@ describe("agent chat api", () => {
         event.clientMessageID === "ws-status-sim-1" &&
         event.status === "completed"
     )
-    expect(completed?.messageID).toBe(claimed.items[0]?.messageID)
+    expect(completed?.messageID).toBe(claimed?.messageID)
 
     sendAgentMessageStatusUpdate(socket, {
-      messageID: claimed.items[0]?.messageID ?? "",
+      messageID: claimed?.messageID ?? "",
       status: "running",
     })
     await Promise.resolve()

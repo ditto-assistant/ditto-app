@@ -41,7 +41,6 @@ import {
   type AgentChatEvent,
   AgentChatEventSchema,
   type AgentChatSocket,
-  claimAgentChatMessages,
   connectAgentChat,
   decideAgentPermissionRequest,
   getAgentChatContext,
@@ -49,7 +48,8 @@ import {
   listPendingAgentPermissions,
   requestAgentPermission,
   sendAgentMessage,
-  updateAgentChatMessageStatus,
+  sendAgentMessageClaim,
+  sendAgentMessageStatusUpdate,
 } from "@/api/agentChat"
 import type {
   CollaborationAgent,
@@ -2947,16 +2947,12 @@ function AgentCommandCenter(props: {
   const claimNextMessages = async () => {
     const agent = props.agent
     const actionContext = agentCommandActionContext(agent)
-    if (!agent || !actionContext) return
+    const currentSocket = socket()
+    if (!agent || !actionContext || !currentSocket) return
     await runQueueAction(async () => {
-      const claimed = await claimAgentChatMessages({
-        agentId: actionContext.agentId,
-        threadId: actionContext.threadId,
+      sendAgentMessageClaim(currentSocket, {
         limit: claimBatchSize(),
       })
-      setEvents((current) =>
-        claimed.items.reduce(upsertAgentChatEvent, current)
-      )
       await refreshThreadContext(agent, actionContext.threadId)
     }, "Failed to claim agent messages")
   }
@@ -2965,15 +2961,14 @@ function AgentCommandCenter(props: {
     const agent = props.agent
     const actionContext = agentCommandActionContext(agent)
     const running = runningMessages()[0]
-    if (!agent || !actionContext || !running?.messageID) return
+    const currentSocket = socket()
+    if (!agent || !actionContext || !running?.messageID || !currentSocket)
+      return
     await runQueueAction(async () => {
-      const completed = await updateAgentChatMessageStatus({
-        agentId: actionContext.agentId,
-        threadId: actionContext.threadId,
+      sendAgentMessageStatusUpdate(currentSocket, {
         messageID: running.messageID,
         status: "completed",
       })
-      setEvents((current) => upsertAgentChatEvent(current, completed))
       await refreshThreadContext(agent, actionContext.threadId)
     }, "Failed to complete agent message")
   }
@@ -2981,15 +2976,13 @@ function AgentCommandCenter(props: {
   const cancelMessage = async (message: AgentChatEvent) => {
     const agent = props.agent
     const actionContext = agentCommandActionContext(agent)
-    if (!agent || !actionContext || !message.messageID) return
+    const currentSocket = socket()
+    if (!agent || !actionContext || !message.messageID || !currentSocket) return
     await runQueueAction(async () => {
-      const canceled = await updateAgentChatMessageStatus({
-        agentId: actionContext.agentId,
-        threadId: actionContext.threadId,
+      sendAgentMessageStatusUpdate(currentSocket, {
         messageID: message.messageID,
         status: "canceled",
       })
-      setEvents((current) => upsertAgentChatEvent(current, canceled))
       await refreshThreadContext(agent, actionContext.threadId)
     }, "Failed to cancel agent message")
   }
@@ -2997,28 +2990,21 @@ function AgentCommandCenter(props: {
   const processNextQueuedMessage = async () => {
     const agent = props.agent
     const actionContext = agentCommandActionContext(agent)
-    if (!agent || !actionContext) return
+    const currentSocket = socket()
+    if (!agent || !actionContext || !currentSocket) return
     const running = runningMessages()[0]
     await runQueueAction(async () => {
       if (running?.messageID) {
-        const completed = await updateAgentChatMessageStatus({
-          agentId: actionContext.agentId,
-          threadId: actionContext.threadId,
+        sendAgentMessageStatusUpdate(currentSocket, {
           messageID: running.messageID,
           status: "completed",
         })
-        setEvents((current) => upsertAgentChatEvent(current, completed))
         await refreshThreadContext(agent, actionContext.threadId)
         return
       }
-      const claimed = await claimAgentChatMessages({
-        agentId: actionContext.agentId,
-        threadId: actionContext.threadId,
+      sendAgentMessageClaim(currentSocket, {
         limit: 1,
       })
-      setEvents((current) =>
-        claimed.items.reduce(upsertAgentChatEvent, current)
-      )
       await refreshThreadContext(agent, actionContext.threadId)
     }, "Failed to process queued agent message")
   }
@@ -3166,6 +3152,7 @@ function AgentCommandCenter(props: {
                     onClick={claimNextMessages}
                     disabled={
                       !props.agent ||
+                      !socket() ||
                       !agentHasQueuedMessages(queuedMessages()) ||
                       queueActionPending()
                     }
@@ -3182,7 +3169,9 @@ function AgentCommandCenter(props: {
                     class="justify-start"
                     onClick={completeFirstRunningMessage}
                     disabled={
-                      runningMessages().length === 0 || queueActionPending()
+                      !socket() ||
+                      runningMessages().length === 0 ||
+                      queueActionPending()
                     }
                   >
                     <Check class="h-4 w-4" />
