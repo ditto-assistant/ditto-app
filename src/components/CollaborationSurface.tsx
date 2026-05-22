@@ -1767,6 +1767,7 @@ function AgentCommandCenter(props: {
   const [autoProcessEnabled, setAutoProcessEnabled] = createSignal(false)
   const [approvalProjectId, setApprovalProjectId] = createSignal("")
   const [approvalOrgId, setApprovalOrgId] = createSignal("")
+  const [lastSocketError, setLastSocketError] = createSignal("")
   const [connectionState, setConnectionState] = createSignal<
     "idle" | "connecting" | "connected" | "error"
   >("idle")
@@ -1861,6 +1862,7 @@ function AgentCommandCenter(props: {
     if (!agent) {
       closeSocket()
       setEvents([])
+      setLastSocketError("")
       setAutoProcessEnabled(false)
       setConnectionState("idle")
       return undefined
@@ -1868,6 +1870,7 @@ function AgentCommandCenter(props: {
     if (previousAgentId === agent.id) return agent.id
     closeSocket()
     setEvents([])
+    setLastSocketError("")
     setConnectionState("connecting")
 
     void listAgentChatMessages(agent.id, threadId())
@@ -1905,6 +1908,13 @@ function AgentCommandCenter(props: {
               setConnectionState("connected")
               return
             }
+            if (event.type === "error") {
+              const message = event.error || "Agent command failed"
+              setLastSocketError(message)
+              toast.error(message)
+              return
+            }
+            setLastSocketError("")
             setEvents((current) => upsertAgentChatEvent(current, event))
           },
           () => setConnectionState("error")
@@ -1935,6 +1945,7 @@ function AgentCommandCenter(props: {
       })
     })
     setDraft("")
+    setLastSocketError("")
   }
 
   const askForPermission = (
@@ -2085,6 +2096,7 @@ function AgentCommandCenter(props: {
         )
       )
       toast.success(decision === "approved" ? "Approved" : "Denied")
+      setLastSocketError("")
     } catch (error) {
       console.error("Failed to decide agent permission:", error)
       toast.error(agentCommandErrorMessage(error))
@@ -2101,6 +2113,7 @@ function AgentCommandCenter(props: {
     setQueueActionPending(true)
     try {
       await action()
+      setLastSocketError("")
     } catch (error) {
       console.error(failureMessage, error)
       toast.error(agentCommandErrorMessage(error))
@@ -2240,6 +2253,16 @@ function AgentCommandCenter(props: {
               placeholder="Add one task per line..."
               rows={4}
             />
+            <Show when={lastSocketError()}>
+              <div
+                data-testid="agent-command-error"
+                class="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                role="status"
+              >
+                <X class="mt-0.5 h-4 w-4 shrink-0" />
+                <p class="min-w-0 leading-5">{lastSocketError()}</p>
+              </div>
+            </Show>
             <div class="flex flex-wrap gap-2">
               <Button
                 data-testid="agent-command-queue"
