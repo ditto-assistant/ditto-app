@@ -312,6 +312,40 @@ const agentActionTypeLabel = (value: string) => {
   return value || "Action"
 }
 
+const agentPreviewValue = (value: unknown) =>
+  typeof value === "string" ? value.trim() : ""
+
+const agentPermissionPreviewItems = (event: AgentChatEvent) => {
+  const payload = agentEventPayloadRecord(event)
+  const items: Array<{ label: string; value: string }> = []
+  const add = (label: string, value: unknown) => {
+    const preview = agentPreviewValue(value)
+    if (preview) items.push({ label, value: preview })
+  }
+  if (event.actionType.startsWith("project.")) {
+    add("Project", payload.title || payload.resourceID || payload.projectID)
+    add("Goals", payload.goals)
+    add("Visibility", payload.visibility)
+  } else if (event.actionType.startsWith("org.")) {
+    add("Team", payload.name || payload.resourceID || payload.orgID)
+    add("Description", payload.description)
+  } else if (event.actionType.startsWith("agent.")) {
+    add("Agent", payload.title || payload.agentID || payload.id)
+    add("Instructions", payload.instructions)
+    add("Description", payload.description)
+  } else if (event.actionType === "resource.grant") {
+    add("Resource", payload.resourceID)
+    add(
+      "Role",
+      roleLabel(agentPreviewValue(payload.role), agentResourceRoleLabels)
+    )
+    add("Agent", payload.agentID || payload.agentUUID)
+  } else if (event.actionType === "resource.revoke") {
+    add("Access", payload.aclID || payload.resourceID)
+  }
+  return items.slice(0, 3)
+}
+
 const agentEventStatusVariant = (status: string) => {
   if (status === "approved" || status === "completed") return "default"
   if (status === "pending" || status === "queued") return "secondary"
@@ -2488,6 +2522,9 @@ function AgentApprovalCard(props: {
   onApprove: () => void
   onDeny: () => void
 }) {
+  const previewItems = createMemo(() =>
+    agentPermissionPreviewItems(props.permission)
+  )
   return (
     <div class="rounded-md border border-primary/25 bg-primary/5 p-3">
       <div class="flex items-start justify-between gap-3">
@@ -2511,6 +2548,25 @@ function AgentApprovalCard(props: {
           {agentActionTypeLabel(props.permission.actionType)}
         </Badge>
       </div>
+      <Show when={previewItems().length > 0}>
+        <div
+          data-testid="agent-permission-preview"
+          class="mt-3 space-y-2 rounded-md border border-primary/15 bg-background/80 p-2.5"
+        >
+          <For each={previewItems()}>
+            {(item) => (
+              <div class="grid gap-1 sm:grid-cols-[5rem_minmax(0,1fr)]">
+                <span class="text-xs font-medium text-muted-foreground">
+                  {item.label}
+                </span>
+                <span class="line-clamp-2 text-xs leading-5 text-foreground">
+                  {item.value}
+                </span>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
       <Show when={agentEventTimeLabel(props.permission)}>
         <p class="mt-2 text-xs text-muted-foreground">
           Requested {agentEventTimeLabel(props.permission)}
