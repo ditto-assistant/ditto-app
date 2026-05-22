@@ -15,6 +15,7 @@ import {
   agentChatEventBelongsToThread,
   agentChoiceGridOptions,
   agentClaimBatchSize,
+  agentCommandActionContext,
   agentCommandHistoryEvents,
   agentCommandPermissionBlocker,
   agentCommandThreadKey,
@@ -103,6 +104,17 @@ describe("agentCommandThreadKey", () => {
       agentCommandThreadKey(agent({ id: "main", mainThreadID: "thread-b" }))
     ).toBe("main:thread-b")
     expect(agentCommandThreadKey(null)).toBe("")
+  })
+
+  it("pins async command actions to the current agent thread", () => {
+    expect(
+      agentCommandActionContext(agent({ id: "main", mainThreadID: "thread-a" }))
+    ).toEqual({ agentId: "main", threadId: "thread-a" })
+    expect(agentCommandActionContext(agent({ id: "main" }))).toEqual({
+      agentId: "main",
+      threadId: "main",
+    })
+    expect(agentCommandActionContext(null)).toBeNull()
   })
 })
 
