@@ -33,6 +33,9 @@ import {
   agentPermissionWaitLabel,
   agentQueueApprovalPauseLabel,
   agentQueueStatusCounts,
+  agentQueueSummaryActiveTotal,
+  agentQueueSummaryLabel,
+  agentQueueSummaryWaitingCount,
   agentThreadContextLayerLabel,
   agentThreadContextSummary,
   agentThreadRecentContextLabel,
@@ -235,6 +238,41 @@ describe("agentClaimBatchSize", () => {
     expect(agentClaimBatchSize(1)).toBe(1)
     expect(agentClaimBatchSize(7)).toBe(7)
     expect(agentClaimBatchSize(60)).toBe(25)
+  })
+})
+
+describe("agent queue summary helpers", () => {
+  it("prioritizes waiting approvals when labeling active thread work", () => {
+    const summary = {
+      agentID: "main",
+      agentTitle: "Main Agent",
+      threadID: "thread-1",
+      queuedCount: 3,
+      runningCount: 1,
+      waitingCount: 1,
+      pendingPermissionCount: 1,
+      lastActivityAt: "2026-05-22T12:00:00.000Z",
+    }
+
+    expect(agentQueueSummaryWaitingCount(summary)).toBe(2)
+    expect(agentQueueSummaryActiveTotal(summary)).toBe(6)
+    expect(agentQueueSummaryLabel(summary)).toBe("2 waiting")
+  })
+
+  it("labels running and queued work when no approvals are blocking", () => {
+    expect(
+      agentQueueSummaryLabel({
+        agentID: "main",
+        agentTitle: "Main Agent",
+        threadID: "thread-2",
+        queuedCount: 2,
+        runningCount: 1,
+        waitingCount: 0,
+        pendingPermissionCount: 0,
+        lastActivityAt: "2026-05-22T12:00:00.000Z",
+      })
+    ).toBe("1 running / 2 queued")
+    expect(agentQueueSummaryLabel(undefined)).toBe("")
   })
 })
 

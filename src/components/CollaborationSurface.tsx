@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   Bot,
   Building2,
@@ -40,11 +40,13 @@ import {
   type AgentChatContextLayer,
   type AgentChatEvent,
   AgentChatEventSchema,
+  type AgentChatQueueSummary,
   type AgentChatSocket,
   connectAgentChat,
   decideAgentPermission,
   getAgentChatContext,
   listAgentChatMessages,
+  listAgentChatQueueSummaries,
   listPendingAgentPermissions,
   requestAgentPermission,
   sendAgentMessage,
@@ -722,6 +724,30 @@ export const agentQueueStatusCounts = (events: AgentChatEvent[]) => ({
     (event) => event.type === "message" && event.status === "canceled"
   ).length,
 })
+
+export const agentQueueSummaryWaitingCount = (
+  summary: AgentChatQueueSummary | undefined
+) => (summary?.waitingCount ?? 0) + (summary?.pendingPermissionCount ?? 0)
+
+export const agentQueueSummaryActiveTotal = (
+  summary: AgentChatQueueSummary | undefined
+) =>
+  (summary?.queuedCount ?? 0) +
+  (summary?.runningCount ?? 0) +
+  agentQueueSummaryWaitingCount(summary)
+
+export const agentQueueSummaryLabel = (
+  summary: AgentChatQueueSummary | undefined
+) => {
+  const waiting = agentQueueSummaryWaitingCount(summary)
+  const running = summary?.runningCount ?? 0
+  const queued = summary?.queuedCount ?? 0
+  if (waiting > 0) return `${waiting} waiting`
+  if (running > 0 && queued > 0) return `${running} running / ${queued} queued`
+  if (running > 0) return `${running} running`
+  if (queued > 0) return `${queued} queued`
+  return ""
+}
 
 export const agentQueueApprovalPauseLabel = (
   counts: ReturnType<typeof agentQueueStatusCounts>
@@ -2259,9 +2285,22 @@ function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
 
 function AgentThreadsPanel(props: { agent: CollaborationAgent }) {
   const threadsQuery = useAgentThreads(() => props.agent.id)
+  const queueSummariesQuery = useQuery(() => ({
+    queryKey: ["agent-chat-queue-summary", props.agent.id],
+    queryFn: () => listAgentChatQueueSummaries({ agentId: props.agent.id }),
+    staleTime: 5000,
+    refetchInterval: 5000,
+  }))
   const createThreadMutation = useCreateAgentThread()
   const { setActiveThreadId } = useThreads()
   const [title, setTitle] = createSignal("")
+  const queueSummaryByThread = createMemo(() => {
+    const byThread = new Map<string, AgentChatQueueSummary>()
+    for (const item of queueSummariesQuery.data?.items ?? []) {
+      byThread.set(item.threadID, item)
+    }
+    return byThread
+  })
 
   createEffect((previousId: string | undefined) => {
     const nextId = props.agent.id
@@ -2327,25 +2366,45 @@ function AgentThreadsPanel(props: { agent: CollaborationAgent }) {
               </p>
             }
           >
-            {(thread) => (
-              <div class="flex items-center justify-between gap-3 rounded-md border border-border bg-background p-2">
-                <div class="min-w-0">
-                  <p class="truncate text-sm font-medium text-foreground">
-                    {thread.title || "Untitled conversation"}
-                  </p>
-                  <p class="text-xs text-muted-foreground">
-                    Updated {formatTimestamp(thread.updatedAt)}
-                  </p>
+            {(thread) => {
+              const queueSummary = createMemo(() =>
+                queueSummaryByThread().get(thread.id)
+              )
+              return (
+                <div class="flex items-center justify-between gap-3 rounded-md border border-border bg-background p-2">
+                  <div class="min-w-0">
+                    <div class="flex min-w-0 flex-wrap items-center gap-2">
+                      <p class="truncate text-sm font-medium text-foreground">
+                        {thread.title || "Untitled conversation"}
+                      </p>
+                      <Show
+                        when={agentQueueSummaryActiveTotal(queueSummary()) > 0}
+                      >
+                        <Badge
+                          variant={
+                            agentQueueSummaryWaitingCount(queueSummary()) > 0
+                              ? "secondary"
+                              : "outline"
+                          }
+                        >
+                          {agentQueueSummaryLabel(queueSummary())}
+                        </Badge>
+                      </Show>
+                    </div>
+                    <p class="text-xs text-muted-foreground">
+                      Updated {formatTimestamp(thread.updatedAt)}
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openThread(thread.id)}
+                  >
+                    Open
+                  </Button>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openThread(thread.id)}
-                >
-                  Open
-                </Button>
-              </div>
-            )}
+              )
+            }}
           </For>
         </div>
       </Show>
