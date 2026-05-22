@@ -113,6 +113,15 @@ export const ModelList = (props: ModelListProps) => {
 
   const viewMode = () => props.viewMode ?? "grid"
 
+  let scrollRef: HTMLDivElement | undefined
+  const handleScroll = () => {
+    const el = scrollRef
+    if (!el) return
+    if (!props.hasMore || props.isFetchingMore) return
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+    if (distanceFromBottom < 240) props.onLoadMore?.()
+  }
+
   return (
     <Show when={modelPrefs.preferences} fallback={null}>
       <Show
@@ -144,7 +153,11 @@ export const ModelList = (props: ModelListProps) => {
           </div>
 
           {/* Grid Content */}
-          <div class="flex-1 overflow-y-auto px-6 pb-24">
+          <div
+            ref={(el) => (scrollRef = el)}
+            onScroll={handleScroll}
+            class="flex-1 overflow-y-auto px-6 pb-24"
+          >
             <Show
               when={viewMode() === "grid"}
               fallback={
@@ -179,12 +192,11 @@ export const ModelList = (props: ModelListProps) => {
                       />
                     )}
                   </For>
-                  <LoadMoreModelsButton
+                  <ModelListFooter
                     legacyModelsVisible={props.legacyModelsVisible}
                     onShowLegacyModels={props.onShowLegacyModels}
                     hasMore={props.hasMore}
                     isFetchingMore={props.isFetchingMore}
-                    onLoadMore={props.onLoadMore}
                   />
                 </div>
               }
@@ -247,12 +259,11 @@ export const ModelList = (props: ModelListProps) => {
                     )}
                   </For>
                 </div>
-                <LoadMoreModelsButton
+                <ModelListFooter
                   legacyModelsVisible={props.legacyModelsVisible}
                   onShowLegacyModels={props.onShowLegacyModels}
                   hasMore={props.hasMore}
                   isFetchingMore={props.isFetchingMore}
-                  onLoadMore={props.onLoadMore}
                 />
               </div>
             </Show>
@@ -269,65 +280,39 @@ export const ModelList = (props: ModelListProps) => {
   )
 }
 
-function LoadMoreModelsButton(props: {
+function ModelListFooter(props: {
   hasMore?: boolean
   isFetchingMore?: boolean
-  onLoadMore?: () => void
   legacyModelsVisible?: boolean
   onShowLegacyModels?: () => void
 }) {
   return (
-    <div class="flex justify-center pt-6">
+    <div class="flex justify-center items-center pt-6 min-h-12">
+      <Show when={props.isFetchingMore}>
+        <div
+          class="flex items-center gap-2 text-sm text-muted-foreground"
+          role="status"
+          aria-live="polite"
+        >
+          <Loader2 class="h-4 w-4 animate-spin" />
+          <span>Loading more models</span>
+        </div>
+      </Show>
       <Show
-        when={props.legacyModelsVisible}
-        fallback={
-          <Show
-            when={props.hasMore}
-            fallback={
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => props.onShowLegacyModels?.()}
-                class="text-muted-foreground hover:text-foreground"
-              >
-                <ChevronDown class="h-4 w-4" />
-                Show older models
-              </Button>
-            }
-          >
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={props.isFetchingMore}
-              onClick={() => props.onLoadMore?.()}
-            >
-              <Show
-                when={props.isFetchingMore}
-                fallback="Load more recent models"
-              >
-                <Loader2 class="h-4 w-4 animate-spin" />
-                Loading
-              </Show>
-            </Button>
-          </Show>
+        when={
+          !props.isFetchingMore && !props.hasMore && !props.legacyModelsVisible
         }
       >
-        <Show when={props.hasMore}>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={props.isFetchingMore}
-            onClick={() => props.onLoadMore?.()}
-          >
-            <Show when={props.isFetchingMore} fallback="Load more older models">
-              <Loader2 class="h-4 w-4 animate-spin" />
-              Loading
-            </Show>
-          </Button>
-        </Show>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => props.onShowLegacyModels?.()}
+          class="text-muted-foreground hover:text-foreground"
+        >
+          <ChevronDown class="h-4 w-4" />
+          Show older models
+        </Button>
       </Show>
     </div>
   )
