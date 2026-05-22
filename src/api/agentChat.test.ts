@@ -1497,6 +1497,7 @@ describe("agent chat api", () => {
       (item) => item.agentID === "global-ops"
     )
     expect(opsPermission?.createdAt).toBe("2026-02-21T00:00:00.000Z")
+    expect(opsPermission?.expiresAt).toBe("")
     expect(opsPermission?.payload?.expiresAt).toBe("2026-03-21T00:00:00.000Z")
     const decision = await decideAgentPermissionRequest({
       permissionID: opsPermission?.permissionID ?? "",

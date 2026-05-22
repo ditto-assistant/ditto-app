@@ -16,6 +16,7 @@ import {
   agentHasQueuedMessages,
   agentMessageHasPendingPermission,
   agentPermissionIndefiniteWaitLabel,
+  agentPermissionWaitLabel,
   agentQueueStatusCounts,
   filterChoiceGridOptions,
   upsertAgentChatEvent,
@@ -133,6 +134,23 @@ describe("agentPermissionIndefiniteWaitLabel", () => {
     expect(agentPermissionIndefiniteWaitLabel).toBe(
       "Waits until you approve or deny"
     )
+  })
+
+  it("uses backend expiry when an approval has a finite wait", () => {
+    const indefinite = AgentChatEventSchema.parse({
+      type: "permission_request",
+      status: "pending",
+    })
+    const finite = AgentChatEventSchema.parse({
+      type: "permission_request",
+      status: "pending",
+      expiresAt: "2026-03-21T00:00:00.000Z",
+    })
+
+    expect(agentPermissionWaitLabel(indefinite)).toBe(
+      agentPermissionIndefiniteWaitLabel
+    )
+    expect(agentPermissionWaitLabel(finite)).toContain("Expires")
   })
 })
 

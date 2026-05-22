@@ -28,6 +28,7 @@ export const AgentChatEventSchema = z.object({
   error: z.string().optional().default(""),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
+  expiresAt: DateStringSchema,
 })
 
 export const AgentChatHistorySchema = z.object({
