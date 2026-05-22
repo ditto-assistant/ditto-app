@@ -89,6 +89,8 @@ export interface EnqueueAgentMessageInput {
 }
 
 export interface RequestAgentPermissionInput {
+  agentId?: string
+  threadId?: string
   messageID?: string
   actionType: string
   title: string
@@ -401,6 +403,77 @@ export function requestAgentPermission(
       requestedAt: input.requestedAt,
       expiresAt: input.expiresAt,
     })
+  )
+}
+
+export function requestAgentPermissionRequest(
+  input: RequestAgentPermissionInput & { agentId: string; threadId: string }
+) {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return new Promise<AgentChatEvent>((resolve, reject) => {
+      let permission: AgentChatEvent | undefined
+      let linkedMessage: AgentChatEvent | undefined
+      const socket = connectSimulatorAgentChat(
+        input.agentId,
+        input.threadId,
+        (event) => {
+          if (event.type === "error") {
+            socket.close()
+            reject(new Error(event.error || "failed to request permission"))
+            return
+          }
+          if (
+            event.type === "permission_request" &&
+            event.actionType === input.actionType &&
+            event.title === input.title
+          ) {
+            permission = event
+          }
+          if (
+            input.messageID &&
+            event.type === "message" &&
+            event.messageID === input.messageID
+          ) {
+            linkedMessage = event
+          }
+          if (permission && (!input.messageID || linkedMessage)) {
+            socket.close()
+            resolve(
+              AgentChatEventSchema.parse({
+                ...permission,
+                message: linkedMessage,
+              })
+            )
+          }
+        }
+      )
+      requestAgentPermission(socket, {
+        messageID: input.messageID,
+        actionType: input.actionType,
+        title: input.title,
+        body: input.body,
+        payload: input.payload,
+        expiresAt: input.expiresAt,
+      })
+    })
+  }
+
+  const params = new URLSearchParams({ thread_id: input.threadId })
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/agents/${encodeURIComponent(input.agentId)}/chat/permissions?${params}`,
+    AgentChatEventSchema,
+    {
+      method: "POST",
+      body: {
+        messageID: input.messageID,
+        actionType: input.actionType,
+        title: input.title,
+        body: input.body,
+        payload: input.payload,
+        expiresAt: input.expiresAt,
+      },
+    }
   )
 }
 

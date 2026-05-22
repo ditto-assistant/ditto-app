@@ -23,6 +23,7 @@ import {
   listAgentChatQueueSummaries,
   listPendingAgentPermissions,
   requestAgentPermission,
+  requestAgentPermissionRequest,
   sendAgentMessage,
   sendAgentMessageClaim,
   sendAgentMessageStatusUpdate,
@@ -230,6 +231,33 @@ describe("agent chat api", () => {
     expect(history.items).toHaveLength(1)
     expect(history.items[0]?.content).toBe("Queue from composer")
     expect(history.items[0]?.threadID).toBe("thread-helper")
+    vi.unstubAllEnvs()
+  })
+
+  it("requests simulator permission over the REST helper and returns the linked waiting message", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+
+    const queued = await enqueueAgentChatMessage("main", "thread-rest-perm", {
+      clientMessageID: "client-rest-perm-1",
+      content: "Pause for review",
+    })
+    const permission = await requestAgentPermissionRequest({
+      agentId: "main",
+      threadId: "thread-rest-perm",
+      messageID: queued.messageID,
+      actionType: "workflow.review",
+      title: "Review queued message",
+      payload: { scope: "simulator" },
+    })
+    const history = await listAgentChatMessages("main", "thread-rest-perm")
+
+    expect(permission.type).toBe("permission_request")
+    expect(permission.status).toBe("pending")
+    expect(permission.expiresAt).toBe("")
+    expect(permission.message?.status).toBe("waiting_permission")
+    expect(
+      history.items.find((item) => item.messageID === queued.messageID)?.status
+    ).toBe("waiting_permission")
     vi.unstubAllEnvs()
   })
 
