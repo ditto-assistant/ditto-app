@@ -248,12 +248,14 @@ const agentChatEventKey = (event: AgentChatEvent) =>
   event.id ||
   `${event.type}:${event.sequence}`
 
-const upsertAgentChatEvent = (
+export const upsertAgentChatEvent = (
   events: AgentChatEvent[],
   nextEvent: AgentChatEvent
 ) => {
   const key = agentChatEventKey(nextEvent)
   if (nextEvent.type === "permission_decision" && nextEvent.permissionID) {
+    const linkedMessageStatus =
+      nextEvent.status === "denied" ? "canceled" : "running"
     return events.map((event) =>
       event.permissionID === nextEvent.permissionID
         ? { ...event, status: nextEvent.status, payload: nextEvent.payload }
@@ -261,7 +263,7 @@ const upsertAgentChatEvent = (
             event.type === "message" &&
             event.messageID === nextEvent.messageID &&
             event.status === "waiting_permission"
-          ? { ...event, status: "running" }
+          ? { ...event, status: linkedMessageStatus }
           : event
     )
   }
