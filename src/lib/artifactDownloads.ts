@@ -401,8 +401,12 @@ const buildPdf = (lines: PdfLine[]) => {
     const scale = Math.min(maxWidth / image.width, maxHeight / image.height, 1)
     const width = image.width * scale
     const height = image.height * scale
-    if (y - gap - height < PAGE_MARGIN) startNewPage()
-    y -= gap
+    let effectiveGap = gap
+    if (y - gap - height < PAGE_MARGIN) {
+      startNewPage()
+      effectiveGap = 0
+    }
+    y -= effectiveGap
 
     let resourceName = imageResourceNames.get(image)
     if (!resourceName) {
