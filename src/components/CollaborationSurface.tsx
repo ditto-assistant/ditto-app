@@ -2754,6 +2754,7 @@ function AgentCommandCenter(props: {
                 <div class="space-y-2 lg:hidden">
                   <AgentPendingApprovals
                     permissions={pendingPermissions()}
+                    messages={queuedMessages()}
                     onApprove={(permission) => decide(permission, "approved")}
                     onDeny={(permission) => decide(permission, "denied")}
                   />
@@ -2783,6 +2784,9 @@ function AgentCommandCenter(props: {
               {(permission) => (
                 <AgentApprovalCard
                   permission={permission}
+                  linkedMessage={queuedMessages().find(
+                    (message) => message.messageID === permission.messageID
+                  )}
                   onApprove={() => decide(permission, "approved")}
                   onDeny={() => decide(permission, "denied")}
                 />
@@ -2801,6 +2805,7 @@ function AgentCommandCenter(props: {
 
 function AgentPendingApprovals(props: {
   permissions: AgentChatEvent[]
+  messages: AgentChatEvent[]
   onApprove: (permission: AgentChatEvent) => void
   onDeny: (permission: AgentChatEvent) => void
 }) {
@@ -2816,6 +2821,9 @@ function AgentPendingApprovals(props: {
       {(permission) => (
         <AgentApprovalCard
           permission={permission}
+          linkedMessage={props.messages.find(
+            (message) => message.messageID === permission.messageID
+          )}
           onApprove={() => props.onApprove(permission)}
           onDeny={() => props.onDeny(permission)}
         />
@@ -2826,6 +2834,7 @@ function AgentPendingApprovals(props: {
 
 function AgentApprovalCard(props: {
   permission: AgentChatEvent
+  linkedMessage?: AgentChatEvent
   onApprove: () => void
   onDeny: () => void
 }) {
@@ -2855,6 +2864,29 @@ function AgentApprovalCard(props: {
           {agentActionTypeLabel(props.permission.actionType)}
         </Badge>
       </div>
+      <Show when={props.linkedMessage}>
+        {(message) => (
+          <div
+            data-testid="agent-permission-linked-message"
+            class="mt-3 rounded-md border border-border bg-background/80 p-2.5"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex min-w-0 items-center gap-2">
+                <MessageSquare class="h-3.5 w-3.5 shrink-0 text-primary" />
+                <p class="min-w-0 truncate text-xs font-semibold text-foreground">
+                  Waiting task
+                </p>
+              </div>
+              <Badge variant={agentEventStatusVariant(message().status)}>
+                {message().status}
+              </Badge>
+            </div>
+            <p class="mt-2 line-clamp-3 text-xs leading-5 text-muted-foreground">
+              {message().content || message().clientMessageID}
+            </p>
+          </div>
+        )}
+      </Show>
       <Show when={previewItems().length > 0}>
         <div
           data-testid="agent-permission-preview"
