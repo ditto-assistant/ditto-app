@@ -237,9 +237,6 @@ const subjectTypeLabel = (type: string) => {
   return "Shared"
 }
 
-const selectClass =
-  "h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-primary/35"
-
 const agentChatEventKey = (event: AgentChatEvent) =>
   event.permissionID ||
   event.messageID ||
@@ -2355,7 +2352,10 @@ function AgentAccessPanel(props: {
   }
 
   return (
-    <section class="rounded-md border border-border bg-card p-4 shadow-paper">
+    <section
+      class="rounded-md border border-border bg-card p-4 shadow-paper"
+      data-testid="agent-share-panel"
+    >
       <div class="flex items-center gap-2">
         <KeyRound class="h-4 w-4 text-primary" />
         <h2 class="text-sm font-semibold text-foreground">Share agent</h2>
@@ -2374,40 +2374,29 @@ function AgentAccessPanel(props: {
               People and teams
             </p>
             <Field label="Share with">
-              <select
-                class={selectClass}
+              <SegmentedControl
                 value={target()}
-                onChange={(event) =>
-                  setTarget(event.currentTarget.value as AgentShareTarget)
-                }
-              >
-                <option value="friend">Friend</option>
-                <option value="team">Team</option>
-              </select>
+                options={[
+                  { value: "friend", label: "Friend" },
+                  { value: "team", label: "Team" },
+                ]}
+                onChange={(value) => setTarget(value as AgentShareTarget)}
+              />
             </Field>
             <Switch>
               <Match when={target() === "friend"}>
                 <Field label="Friend">
-                  <select
-                    class={selectClass}
+                  <ChoiceGrid
                     value={friendUid()}
-                    onChange={(event) =>
-                      setFriendUid(event.currentTarget.value)
-                    }
-                  >
-                    <option value="">Choose friend</option>
-                    <For each={props.friends}>
-                      {(friendship) => (
-                        <Show when={friendship.friend}>
-                          {(friend) => (
-                            <option value={friend().uid}>
-                              {friendshipLabel(friendship)}
-                            </option>
-                          )}
-                        </Show>
-                      )}
-                    </For>
-                  </select>
+                    emptyLabel="No friends yet"
+                    options={props.friends
+                      .filter((friendship) => friendship.friend)
+                      .map((friendship) => ({
+                        value: friendship.friend?.uid ?? "",
+                        label: friendshipLabel(friendship),
+                      }))}
+                    onChange={setFriendUid}
+                  />
                 </Field>
                 <Show when={props.friends.length === 0}>
                   <p class="text-xs leading-5 text-muted-foreground">
@@ -2417,33 +2406,28 @@ function AgentAccessPanel(props: {
               </Match>
               <Match when={target() === "team"}>
                 <Field label="Team">
-                  <select
-                    class={selectClass}
+                  <ChoiceGrid
                     value={teamId()}
-                    onChange={(event) => setTeamId(event.currentTarget.value)}
-                  >
-                    <option value="">Choose team</option>
-                    <For each={props.orgs}>
-                      {(org) => <option value={org.id}>{org.name}</option>}
-                    </For>
-                  </select>
+                    emptyLabel="No teams yet"
+                    options={props.orgs.map((org) => ({
+                      value: org.id,
+                      label: org.name,
+                    }))}
+                    onChange={setTeamId}
+                  />
                 </Field>
               </Match>
             </Switch>
             <Field label="Role">
-              <select
-                class={selectClass}
+              <SegmentedControl
                 value={role()}
-                onChange={(event) => setRole(event.currentTarget.value)}
-              >
-                <For each={agentRoles}>
-                  {(item) => (
-                    <option value={item}>
-                      {roleLabel(item, agentRoleLabels)}
-                    </option>
-                  )}
-                </For>
-              </select>
+                options={agentRoles.map((item) => ({
+                  value: item,
+                  label: roleLabel(item, agentRoleLabels),
+                }))}
+                columns="grid-cols-2 sm:grid-cols-3"
+                onChange={setRole}
+              />
             </Field>
             <Button
               size="sm"
@@ -2491,35 +2475,26 @@ function AgentAccessPanel(props: {
             </p>
             <div class="mt-2 grid gap-2">
               <Field label="Project">
-                <select
-                  class={selectClass}
+                <ChoiceGrid
                   value={projectId()}
-                  onChange={(event) => setProjectId(event.currentTarget.value)}
-                >
-                  <option value="">Choose project</option>
-                  <For each={props.projects}>
-                    {(project) => (
-                      <option value={project.id}>{project.title}</option>
-                    )}
-                  </For>
-                </select>
+                  emptyLabel="No projects yet"
+                  options={props.projects.map((project) => ({
+                    value: project.id,
+                    label: project.title,
+                  }))}
+                  onChange={setProjectId}
+                />
               </Field>
               <Field label="Role">
-                <select
-                  class={selectClass}
+                <SegmentedControl
                   value={projectRole()}
-                  onChange={(event) =>
-                    setProjectRole(event.currentTarget.value)
-                  }
-                >
-                  <For each={agentResourceRoles}>
-                    {(item) => (
-                      <option value={item}>
-                        {roleLabel(item, agentResourceRoleLabels)}
-                      </option>
-                    )}
-                  </For>
-                </select>
+                  options={agentResourceRoles.map((item) => ({
+                    value: item,
+                    label: roleLabel(item, agentResourceRoleLabels),
+                  }))}
+                  columns="grid-cols-2 sm:grid-cols-3"
+                  onChange={setProjectRole}
+                />
               </Field>
               <Button
                 size="sm"
@@ -2984,7 +2959,10 @@ function OrgMembersPanel(props: {
   }
 
   return (
-    <section class="rounded-md border border-border bg-card p-4 shadow-paper">
+    <section
+      class="rounded-md border border-border bg-card p-4 shadow-paper"
+      data-testid="team-members-panel"
+    >
       <div class="flex items-center gap-2">
         <Users class="h-4 w-4 text-primary" />
         <h2 class="text-sm font-semibold text-foreground">Members</h2>
@@ -3000,24 +2978,17 @@ function OrgMembersPanel(props: {
         <div class="mt-4 space-y-4">
           <div class="grid gap-2">
             <Field label="Friend">
-              <select
-                class={selectClass}
+              <ChoiceGrid
                 value={friendUid()}
-                onChange={(event) => setFriendUid(event.currentTarget.value)}
-              >
-                <option value="">Choose friend</option>
-                <For each={props.friends}>
-                  {(friendship) => (
-                    <Show when={friendship.friend}>
-                      {(friend) => (
-                        <option value={friend().uid}>
-                          {friendshipLabel(friendship)}
-                        </option>
-                      )}
-                    </Show>
-                  )}
-                </For>
-              </select>
+                emptyLabel="No friends yet"
+                options={props.friends
+                  .filter((friendship) => friendship.friend)
+                  .map((friendship) => ({
+                    value: friendship.friend?.uid ?? "",
+                    label: friendshipLabel(friendship),
+                  }))}
+                onChange={setFriendUid}
+              />
             </Field>
             <Show when={props.friends.length === 0}>
               <p class="text-xs leading-5 text-muted-foreground">
@@ -3025,19 +2996,15 @@ function OrgMembersPanel(props: {
               </p>
             </Show>
             <Field label="Role">
-              <select
-                class={selectClass}
+              <SegmentedControl
                 value={role()}
-                onChange={(event) => setRole(event.currentTarget.value)}
-              >
-                <For each={orgRoles}>
-                  {(item) => (
-                    <option value={item}>
-                      {roleLabel(item, teamRoleLabels)}
-                    </option>
-                  )}
-                </For>
-              </select>
+                options={orgRoles.map((item) => ({
+                  value: item,
+                  label: roleLabel(item, teamRoleLabels),
+                }))}
+                columns="grid-cols-2 sm:grid-cols-4"
+                onChange={setRole}
+              />
             </Field>
             <Button
               size="sm"
@@ -3122,17 +3089,17 @@ function OrgMemberRow(props: {
           <Trash2 class="h-3.5 w-3.5" />
         </Button>
       </div>
-      <select
-        class={cn(selectClass, "mt-2 w-full")}
-        value={props.member.role}
-        onChange={(event) => props.onRole(event.currentTarget.value)}
-      >
-        <For each={orgRoles}>
-          {(role) => (
-            <option value={role}>{roleLabel(role, teamRoleLabels)}</option>
-          )}
-        </For>
-      </select>
+      <div class="mt-2">
+        <SegmentedControl
+          value={props.member.role}
+          options={orgRoles.map((role) => ({
+            value: role,
+            label: roleLabel(role, teamRoleLabels),
+          }))}
+          columns="grid-cols-2 sm:grid-cols-4"
+          onChange={props.onRole}
+        />
+      </div>
     </div>
   )
 }
@@ -3194,21 +3161,17 @@ function ACLList(props: {
                   </Badge>
                 }
               >
-                <select
-                  class={cn(selectClass, "mt-2 w-full")}
-                  value={acl.role}
-                  onChange={(event) =>
-                    props.onUpdateRole?.(acl, event.currentTarget.value)
-                  }
-                >
-                  <For each={props.roles}>
-                    {(role) => (
-                      <option value={role}>
-                        {roleLabel(role, props.roleLabels ?? {})}
-                      </option>
-                    )}
-                  </For>
-                </select>
+                <div class="mt-2">
+                  <SegmentedControl
+                    value={acl.role}
+                    options={props.roles.map((role) => ({
+                      value: role,
+                      label: roleLabel(role, props.roleLabels ?? {}),
+                    }))}
+                    columns="grid-cols-2 sm:grid-cols-3"
+                    onChange={(role) => props.onUpdateRole?.(acl, role)}
+                  />
+                </div>
               </Show>
             </div>
           )}
