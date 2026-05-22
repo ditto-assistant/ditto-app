@@ -44,14 +44,14 @@ import {
   type AgentChatQueueSummary,
   type AgentChatSocket,
   connectAgentChat,
-  decideAgentPermission,
+  decideAgentPermissionRequest,
+  enqueueAgentChatMessage,
   getAgentChatContext,
   listAgentChatMessages,
   listAgentChatQueueSummaries,
   listPendingAgentPermissions,
   type RequestAgentPermissionInput,
   requestAgentPermissionRequest,
-  sendAgentMessage,
   sendAgentMessageClaim,
   sendAgentMessageStatusUpdate,
 } from "@/api/agentChat"
@@ -862,6 +862,24 @@ export const agentApprovalActionsDisabled = (
   queueActionPending ||
   !permission.permissionID ||
   permission.status !== "pending"
+
+export const agentCommandQueueDisabled = (
+  agent: CollaborationAgent | null,
+  draftCount: number,
+  queueActionPending: boolean
+) => !agent || draftCount === 0 || queueActionPending
+
+export const agentCommandApprovalDisabled = (
+  agent: CollaborationAgent | null,
+  kind: AgentPermissionKind,
+  hasTarget: boolean,
+  hasPendingPermission: boolean,
+  queueActionPending: boolean
+) =>
+  queueActionPending ||
+  !hasTarget ||
+  hasPendingPermission ||
+  agentCommandPermissionBlocker(agent, kind) !== ""
 
 export const agentApprovalDecisionLabel = (
   pendingDecision: AgentApprovalDecisionPending,
@@ -2795,36 +2813,39 @@ function AgentCommandCenter(props: {
   })
 
   const queueMessage = () => {
-    const currentSocket = socket()
     const actionAgent = props.agent
     const actionContext = agentCommandActionContext(actionAgent)
     const items = draftQueueItems()
-    if (
-      !currentSocket ||
-      !actionAgent ||
-      !actionContext ||
-      items.length === 0
-    ) {
+    if (!actionAgent || !actionContext || items.length === 0) {
       return
     }
     const batchID = Date.now()
-    items.forEach((content, index) => {
-      sendAgentMessage(currentSocket, {
-        clientMessageID: `ui-${batchID}-${index + 1}`,
-        content,
-        metadata: {
-          source: "collaboration-command-center",
-          agentId: actionContext.agentId,
-          threadId: actionContext.threadId,
-          batchID,
-          batchIndex: index + 1,
-          batchSize: items.length,
-        },
-      })
-    })
-    setDraft("")
-    setLastSocketError("")
-    void refreshThreadContext(actionAgent, actionContext.threadId)
+    void runQueueAction(async () => {
+      const queued = await Promise.all(
+        items.map((content, index) =>
+          enqueueAgentChatMessage(
+            actionContext.agentId,
+            actionContext.threadId,
+            {
+              clientMessageID: `ui-${batchID}-${index + 1}`,
+              content,
+              metadata: {
+                source: "collaboration-command-center",
+                agentId: actionContext.agentId,
+                threadId: actionContext.threadId,
+                batchID,
+                batchIndex: index + 1,
+                batchSize: items.length,
+                transport: "rest",
+              },
+            }
+          )
+        )
+      )
+      setEvents((current) => queued.reduce(upsertAgentChatEvent, current))
+      setDraft("")
+      await refreshThreadContext(actionAgent, actionContext.threadId)
+    }, "Failed to queue agent messages")
   }
 
   const askForPermission = (
@@ -3020,20 +3041,31 @@ function AgentCommandCenter(props: {
     if (!permission.permissionID || queueActionPending()) return
     const actionAgent = props.agent
     const actionContext = agentCommandActionContext(actionAgent)
-    const currentSocket = socket()
-    if (!actionContext || !currentSocket) return
+    if (!actionContext) return
     setQueueActionPending(true)
     setPendingApprovalDecision({
       permissionID: permission.permissionID,
       decision,
     })
     try {
-      decideAgentPermission(currentSocket, {
+      const response = await decideAgentPermissionRequest({
         permissionID: permission.permissionID,
         decision,
         payload: { decidedFrom: "collaboration-command-center" },
+        agentId: actionContext.agentId,
+        threadId: actionContext.threadId,
       })
+      setEvents((current) =>
+        upsertAgentPermissionRequestResponse(current, response)
+      )
+      if (response.status === "approved") {
+        await invalidateAfterAgentDecision(response)
+      }
+      await refreshThreadContext(actionAgent, actionContext.threadId)
       setLastSocketError("")
+      toast.success(response.status === "approved" ? "Approved" : "Denied")
+      setPendingApprovalDecision(null)
+      setQueueActionPending(false)
     } catch (error) {
       console.error("Failed to decide agent permission:", error)
       const message = agentCommandErrorMessage(error)
@@ -3258,7 +3290,11 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={queueMessage}
-                    disabled={!socket() || draftQueueItems().length === 0}
+                    disabled={agentCommandQueueDisabled(
+                      props.agent,
+                      draftQueueItems().length,
+                      queueActionPending()
+                    )}
                   >
                     <SendHorizontal class="h-4 w-4" />
                     {draftQueueItems().length > 1 ? "Queue all" : "Queue task"}
@@ -3310,11 +3346,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("new-project")}
-                    disabled={
-                      !socket() ||
-                      !canRequestPermission("new-project") ||
-                      pendingNewProjectApproval()
-                    }
+                    disabled={agentCommandApprovalDisabled(
+                      props.agent,
+                      "new-project",
+                      true,
+                      pendingNewProjectApproval(),
+                      queueActionPending()
+                    )}
                   >
                     <Plus class="h-4 w-4" />
                     Project
@@ -3325,11 +3363,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("new-org")}
-                    disabled={
-                      !socket() ||
-                      !canRequestPermission("new-org") ||
-                      pendingNewOrgApproval()
-                    }
+                    disabled={agentCommandApprovalDisabled(
+                      props.agent,
+                      "new-org",
+                      true,
+                      pendingNewOrgApproval(),
+                      queueActionPending()
+                    )}
                   >
                     <Building2 class="h-4 w-4" />
                     Team
@@ -3340,11 +3380,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("new-agent")}
-                    disabled={
-                      !socket() ||
-                      !canRequestPermission("new-agent") ||
-                      pendingNewAgentApproval()
-                    }
+                    disabled={agentCommandApprovalDisabled(
+                      props.agent,
+                      "new-agent",
+                      true,
+                      pendingNewAgentApproval(),
+                      queueActionPending()
+                    )}
                   >
                     <Bot class="h-4 w-4" />
                     Agent
@@ -3363,12 +3405,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("project")}
-                    disabled={
-                      !socket() ||
-                      !canRequestPermission("project") ||
-                      props.projects.length === 0 ||
-                      pendingProjectApproval()
-                    }
+                    disabled={agentCommandApprovalDisabled(
+                      props.agent,
+                      "project",
+                      props.projects.length > 0,
+                      pendingProjectApproval(),
+                      queueActionPending()
+                    )}
                   >
                     <FolderKanban class="h-4 w-4" />
                     Project
@@ -3379,12 +3422,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("org")}
-                    disabled={
-                      !socket() ||
-                      !canRequestPermission("org") ||
-                      props.orgs.length === 0 ||
-                      pendingOrgApproval()
-                    }
+                    disabled={agentCommandApprovalDisabled(
+                      props.agent,
+                      "org",
+                      props.orgs.length > 0,
+                      pendingOrgApproval(),
+                      queueActionPending()
+                    )}
                   >
                     <Building2 class="h-4 w-4" />
                     Team
@@ -3395,12 +3439,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("agent")}
-                    disabled={
-                      !socket() ||
-                      !canRequestPermission("agent") ||
-                      !props.agent ||
-                      pendingAgentApproval()
-                    }
+                    disabled={agentCommandApprovalDisabled(
+                      props.agent,
+                      "agent",
+                      Boolean(props.agent),
+                      pendingAgentApproval(),
+                      queueActionPending()
+                    )}
                   >
                     <Bot class="h-4 w-4" />
                     Agent
@@ -3419,13 +3464,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("resource")}
-                    disabled={
-                      !socket() ||
-                      !canRequestPermission("resource") ||
-                      props.projects.length === 0 ||
-                      !props.agent ||
-                      pendingResourceGrantApproval()
-                    }
+                    disabled={agentCommandApprovalDisabled(
+                      props.agent,
+                      "resource",
+                      props.projects.length > 0,
+                      pendingResourceGrantApproval(),
+                      queueActionPending()
+                    )}
                   >
                     <Link2 class="h-4 w-4" />
                     Link project
@@ -3436,12 +3481,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("resource-revoke")}
-                    disabled={
-                      !socket() ||
-                      !canRequestPermission("resource-revoke") ||
-                      linkedResources().length === 0 ||
-                      pendingResourceRevokeApproval()
-                    }
+                    disabled={agentCommandApprovalDisabled(
+                      props.agent,
+                      "resource-revoke",
+                      linkedResources().length > 0,
+                      pendingResourceRevokeApproval(),
+                      queueActionPending()
+                    )}
                   >
                     <Trash2 class="h-4 w-4" />
                     Unlink project

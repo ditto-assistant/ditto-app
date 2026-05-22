@@ -16,9 +16,11 @@ import {
   agentChoiceGridOptions,
   agentClaimBatchSize,
   agentCommandActionContext,
+  agentCommandApprovalDisabled,
   agentCommandEventsForThread,
   agentCommandHistoryEvents,
   agentCommandPermissionBlocker,
+  agentCommandQueueDisabled,
   agentCommandThreadKey,
   type AgentConfigurationDraft,
   agentConfigurationDraftFromAgent,
@@ -125,6 +127,35 @@ describe("agentCommandThreadKey", () => {
       threadId: "main",
     })
     expect(agentCommandActionContext(null)).toBeNull()
+  })
+})
+
+describe("agent command action availability", () => {
+  it("keeps durable queue and approval actions independent from socket state", () => {
+    const mainAgent = agent({})
+
+    expect(agentCommandQueueDisabled(mainAgent, 2, false)).toBe(false)
+    expect(agentCommandQueueDisabled(mainAgent, 0, false)).toBe(true)
+    expect(agentCommandQueueDisabled(mainAgent, 2, true)).toBe(true)
+
+    expect(
+      agentCommandApprovalDisabled(mainAgent, "new-project", true, false, false)
+    ).toBe(false)
+    expect(
+      agentCommandApprovalDisabled(mainAgent, "project", false, false, false)
+    ).toBe(true)
+    expect(
+      agentCommandApprovalDisabled(mainAgent, "project", true, true, false)
+    ).toBe(true)
+    expect(
+      agentCommandApprovalDisabled(
+        agent({ id: "research" }),
+        "project",
+        true,
+        false,
+        false
+      )
+    ).toBe(true)
   })
 })
 
