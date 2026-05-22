@@ -1,5 +1,7 @@
+import { useQuery } from "@tanstack/solid-query"
 import { Bot, Pencil, Plug2, Trash2 } from "lucide-solid"
-import { Show } from "solid-js"
+import { createMemo, Show } from "solid-js"
+import { listAgentChatMessages } from "@/api/agentChat"
 import { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
 import {
@@ -22,6 +24,33 @@ interface ThreadItemProps {
 }
 
 export function ThreadItem(props: ThreadItemProps) {
+  const chatQueueQuery = useQuery(() => ({
+    queryKey: ["agent-chat-messages", props.session.id, props.session.id],
+    queryFn: () => listAgentChatMessages(props.session.id, props.session.id),
+    enabled: props.variant !== "external",
+    staleTime: 5000,
+    refetchInterval: 5000,
+  }))
+  const queueSummary = createMemo(() => {
+    const items = chatQueueQuery.data?.items ?? []
+    const queued = items.filter((item) => item.status === "queued").length
+    const running = items.filter((item) => item.status === "running").length
+    const waiting = items.filter(
+      (item) => item.status === "waiting_permission"
+    ).length
+    return { queued, running, waiting, total: queued + running + waiting }
+  })
+  const queueLabel = createMemo(() => {
+    const summary = queueSummary()
+    if (summary.waiting > 0) return `${summary.waiting} waiting`
+    if (summary.running > 0 && summary.queued > 0) {
+      return `${summary.running} running, ${summary.queued} queued`
+    }
+    if (summary.running > 0) return `${summary.running} running`
+    if (summary.queued > 0) return `${summary.queued} queued`
+    return ""
+  })
+
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
     const now = new Date()
@@ -83,18 +112,49 @@ export function ThreadItem(props: ThreadItemProps) {
           )}
         />
       </Show>
+      <Show when={props.compact && queueSummary().total > 0}>
+        <span
+          class="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-background bg-primary px-1 text-[9px] font-semibold leading-none text-primary-foreground shadow-sm"
+          aria-label={queueLabel()}
+          title={queueLabel()}
+        >
+          {Math.min(queueSummary().total, 9)}
+        </span>
+      </Show>
       <Show when={!props.compact}>
         <div class="flex-1 min-w-0">
-          <div
-            class={cn(
-              "text-sm truncate",
-              props.isActive && "font-medium text-foreground"
-            )}
-          >
-            {props.session.title || "Untitled Agent"}
+          <div class="flex min-w-0 items-center gap-2">
+            <div
+              class={cn(
+                "min-w-0 truncate text-sm",
+                props.isActive && "font-medium text-foreground"
+              )}
+            >
+              {props.session.title || "Untitled Agent"}
+            </div>
+            <Show when={queueSummary().total > 0}>
+              <span
+                class={cn(
+                  "shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium leading-none",
+                  queueSummary().waiting > 0
+                    ? "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    : queueSummary().running > 0
+                      ? "border-primary/30 bg-primary/10 text-primary"
+                      : "border-border bg-muted text-muted-foreground"
+                )}
+                aria-label={queueLabel()}
+                title={queueLabel()}
+              >
+                {queueSummary().waiting > 0
+                  ? "waiting"
+                  : queueSummary().running > 0
+                    ? "running"
+                    : queueSummary().queued}
+              </span>
+            </Show>
           </div>
           <div class="text-xs text-muted-foreground">
-            {formatDate(props.session.updatedAt)}
+            {queueLabel() || formatDate(props.session.updatedAt)}
           </div>
         </div>
       </Show>

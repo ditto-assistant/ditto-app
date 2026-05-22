@@ -9,6 +9,12 @@ const mockSetEditingSession = vi.fn()
 const mockSetActiveThreadId = vi.fn()
 const mockDeleteThread = vi.fn()
 const mockTrack = vi.fn()
+const mockAgentChatMessages = vi.fn<
+  (
+    _agentId: string,
+    _threadId: string
+  ) => { items: Array<{ type: string; status: string }> } | undefined
+>(() => undefined)
 
 const threadState = {
   activeThreadId: null as string | null,
@@ -45,6 +51,25 @@ vi.mock("sonner-solid", () => ({
     success: vi.fn(),
     error: vi.fn(),
   },
+}))
+
+vi.mock("@tanstack/solid-query", () => ({
+  useQuery: (factory: () => { queryKey: unknown[] }) => {
+    const query = factory()
+    return {
+      get data() {
+        const result = mockAgentChatMessages(
+          String(query.queryKey[1] ?? ""),
+          String(query.queryKey[2] ?? "")
+        )
+        return result
+      },
+    }
+  },
+}))
+
+vi.mock("@/api/agentChat", () => ({
+  listAgentChatMessages: vi.fn(),
 }))
 
 vi.mock("@/components/ui/tooltip", () => ({
@@ -138,6 +163,7 @@ describe("ThreadSidebarContent", () => {
     mockSetActiveThreadId.mockClear()
     mockDeleteThread.mockClear()
     mockTrack.mockClear()
+    mockAgentChatMessages.mockReset()
   })
 
   it("keeps the full empty-state guidance in expanded mode", () => {
@@ -187,5 +213,55 @@ describe("ThreadSidebarContent", () => {
       screen.getByRole("button", { name: "New agent" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+  })
+
+  it("shows queued agent work in the expanded sidebar", () => {
+    threadState.sessions = [
+      {
+        id: "agent-queue",
+        title: "Ops Agent",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    mockAgentChatMessages.mockImplementation((agentId: string) =>
+      agentId === "agent-queue"
+        ? {
+            items: [
+              { type: "message", status: "running" },
+              { type: "message", status: "queued" },
+              { type: "message", status: "queued" },
+            ],
+          }
+        : undefined
+    )
+
+    render(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("running")).toBeInTheDocument()
+    expect(screen.getByText("1 running, 2 queued")).toBeInTheDocument()
+  })
+
+  it("shows a compact queue badge without expanding text", () => {
+    threadState.sessions = [
+      {
+        id: "agent-wait",
+        title: "Approvals",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    mockAgentChatMessages.mockImplementation((agentId: string) =>
+      agentId === "agent-wait"
+        ? {
+            items: [{ type: "message", status: "waiting_permission" }],
+          }
+        : undefined
+    )
+
+    render(() => <ThreadSidebarContent compact={true} persistent={true} />)
+
+    expect(screen.getByLabelText("1 waiting")).toBeInTheDocument()
+    expect(screen.queryByText("1 waiting")).not.toBeInTheDocument()
   })
 })
