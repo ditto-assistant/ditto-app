@@ -1215,6 +1215,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } finally {
+      setAutoDrainQueuedCounts(drainKey, undefined)
       setDrainingQueuedFollowups(drainKey, undefined)
     }
   }

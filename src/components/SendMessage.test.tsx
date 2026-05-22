@@ -1485,6 +1485,77 @@ describe("SendMessage", () => {
       })
     })
 
+    it("auto-drains a later queue burst with the same queued count", async () => {
+      mockActiveThreadId[1]("thread-repeat-count")
+      mockActiveAgentId[1]("agent-repeat-count")
+      mockAgentChatHistoryByKey.set("agent-repeat-count:thread-repeat-count", {
+        items: [
+          {
+            type: "message",
+            status: "queued",
+            messageID: "queued-repeat-first",
+            content: "First queued item",
+          },
+        ],
+      })
+      mockClaimAgentChatMessages
+        .mockResolvedValueOnce({
+          items: [
+            {
+              type: "message",
+              status: "running",
+              messageID: "queued-repeat-first",
+              content: "First queued item",
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ items: [] })
+        .mockResolvedValueOnce({
+          items: [
+            {
+              type: "message",
+              status: "running",
+              messageID: "queued-repeat-second",
+              content: "Second queued item",
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ items: [] })
+
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
+          agentId: "agent-repeat-count",
+          threadId: "thread-repeat-count",
+          messageID: "queued-repeat-first",
+          status: "completed",
+        })
+      })
+
+      mockAgentChatHistoryByKey.set("agent-repeat-count:thread-repeat-count", {
+        items: [
+          {
+            type: "message",
+            status: "queued",
+            messageID: "queued-repeat-second",
+            content: "Second queued item",
+          },
+        ],
+      })
+      mockActiveThreadId[1]("thread-repeat-count-other")
+      mockActiveThreadId[1]("thread-repeat-count")
+
+      await vi.waitFor(() => {
+        expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
+          agentId: "agent-repeat-count",
+          threadId: "thread-repeat-count",
+          messageID: "queued-repeat-second",
+          status: "completed",
+        })
+      })
+    })
+
     it("drains queued follow-ups independently across agent threads", async () => {
       mockPrompt.mockImplementation(
         () => new Promise((resolve) => setTimeout(() => resolve("response"), 5))
