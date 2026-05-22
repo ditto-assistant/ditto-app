@@ -1,3 +1,5 @@
+import { createSignal, Show } from "solid-js"
+import { StopCircle, Trash2 } from "lucide-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import { cn } from "@/lib/utils"
 import { StatusBadge } from "./StatusBadge"
@@ -6,6 +8,8 @@ interface AgentJobCardProps {
   job: AgentJob
   selected?: boolean
   onClick: () => void
+  onDelete: (jobId: string) => Promise<void>
+  onCancel: (jobId: string) => Promise<void>
 }
 
 function relativeTime(dateStr: string): string {
@@ -26,12 +30,30 @@ function truncatePrompt(prompt: string, max = 120): string {
 }
 
 export function AgentJobCard(props: AgentJobCardProps) {
+  const [acting, setActing] = createSignal(false)
+  const isRunning = () =>
+    props.job.status === "running" || props.job.status === "pending"
+
+  const handleAction = async (
+    e: MouseEvent,
+    action: (id: string) => Promise<void>
+  ) => {
+    e.stopPropagation()
+    if (acting()) return
+    setActing(true)
+    try {
+      await action(props.job.id)
+    } finally {
+      setActing(false)
+    }
+  }
+
   return (
     <button
       type="button"
       onClick={props.onClick}
       class={cn(
-        "w-full rounded-xl border border-border p-4 text-left transition-colors",
+        "group w-full rounded-xl border border-border p-4 text-left transition-colors",
         props.selected
           ? "bg-muted ring-1 ring-primary/50"
           : "bg-card hover:bg-muted/50"
@@ -39,9 +61,31 @@ export function AgentJobCard(props: AgentJobCardProps) {
     >
       <div class="flex items-center justify-between gap-2">
         <StatusBadge status={props.job.status} />
-        <span class="text-[11px] text-muted-foreground">
-          {relativeTime(props.job.createdAt)}
-        </span>
+        <div class="flex items-center gap-1.5">
+          <Show when={isRunning()}>
+            <button
+              type="button"
+              onClick={(e) => handleAction(e, props.onCancel)}
+              disabled={acting()}
+              class="flex h-6 w-6 items-center justify-center rounded-md text-amber-400 opacity-0 transition-all hover:bg-amber-400/15 group-hover:opacity-100"
+              title="Stop"
+            >
+              <StopCircle class="h-3.5 w-3.5" />
+            </button>
+          </Show>
+          <button
+            type="button"
+            onClick={(e) => handleAction(e, props.onDelete)}
+            disabled={acting()}
+            class="flex h-6 w-6 items-center justify-center rounded-md text-red-400 opacity-0 transition-all hover:bg-red-400/15 group-hover:opacity-100"
+            title="Delete"
+          >
+            <Trash2 class="h-3.5 w-3.5" />
+          </button>
+          <span class="text-[11px] text-muted-foreground">
+            {relativeTime(props.job.createdAt)}
+          </span>
+        </div>
       </div>
       <p class="mt-2 text-[13px] leading-snug text-foreground/85">
         {truncatePrompt(props.job.prompt)}

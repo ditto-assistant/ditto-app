@@ -1,7 +1,11 @@
 import { createSignal, For, Show } from "solid-js"
 import { Terminal } from "lucide-solid"
 import type { AgentJob } from "@/api/agentJobs"
-import { useAgentJobDetail, useAgentJobsList } from "@/hooks/useAgentJobs"
+import {
+  useAgentJobActions,
+  useAgentJobDetail,
+  useAgentJobsList,
+} from "@/hooks/useAgentJobs"
 import { AgentJobCard } from "./AgentJobCard"
 import { AgentJobDetail } from "./AgentJobDetail"
 
@@ -9,9 +13,15 @@ export function AgentJobsList() {
   const query = useAgentJobsList()
   const [selectedJobId, setSelectedJobId] = createSignal<string | undefined>()
   const detailQuery = useAgentJobDetail(selectedJobId)
+  const { deleteJob, cancelJob } = useAgentJobActions()
 
   const selectedJob = (): AgentJob | undefined =>
     detailQuery.data as AgentJob | undefined
+
+  const handleDelete = async (jobId: string) => {
+    await deleteJob(jobId)
+    if (selectedJobId() === jobId) setSelectedJobId(undefined)
+  }
 
   return (
     <Show
@@ -20,6 +30,8 @@ export function AgentJobsList() {
         <JobListView
           query={query}
           onSelect={setSelectedJobId}
+          onDelete={handleDelete}
+          onCancel={cancelJob}
           selectedId={selectedJobId()}
         />
       }
@@ -27,6 +39,8 @@ export function AgentJobsList() {
       <AgentJobDetail
         job={selectedJob()!}
         onBack={() => setSelectedJobId(undefined)}
+        onDelete={handleDelete}
+        onCancel={cancelJob}
       />
     </Show>
   )
@@ -35,6 +49,8 @@ export function AgentJobsList() {
 function JobListView(props: {
   query: ReturnType<typeof useAgentJobsList>
   onSelect: (id: string) => void
+  onDelete: (jobId: string) => Promise<void>
+  onCancel: (jobId: string) => Promise<void>
   selectedId?: string
 }) {
   return (
@@ -73,6 +89,8 @@ function JobListView(props: {
             job={job}
             selected={props.selectedId === job.id}
             onClick={() => props.onSelect(job.id)}
+            onDelete={props.onDelete}
+            onCancel={props.onCancel}
           />
         )}
       </For>

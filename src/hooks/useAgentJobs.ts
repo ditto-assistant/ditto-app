@@ -4,7 +4,11 @@ import {
   AgentJobListResponseSchema,
   AgentJobSchema,
   type AgentJobStatus,
+  cancelAgentJob,
+  deleteAgentJob,
 } from "@/api/agentJobs"
+import { useAuth } from "@/hooks/useAuth"
+import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const EMPTY_LIST: AgentJobListResponse = { jobs: [], total: 0 }
@@ -47,4 +51,30 @@ export function useRunningJobCount() {
   const count = createMemo(() => query.data?.total ?? 0)
   const hasAnyJobs = createMemo(() => (query.data?.total ?? 0) > 0)
   return { count, hasAnyJobs, isLoading: () => query.isPending }
+}
+
+function invalidateAgentJobQueries() {
+  queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
+  queryClient.invalidateQueries({ queryKey: ["agent-job"] })
+}
+
+/** Hook providing delete and cancel actions for agent jobs. */
+export function useAgentJobActions() {
+  const { user } = useAuth()
+
+  const doDelete = async (jobId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    await deleteAgentJob(uid, jobId)
+    invalidateAgentJobQueries()
+  }
+
+  const doCancel = async (jobId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    await cancelAgentJob(uid, jobId)
+    invalidateAgentJobQueries()
+  }
+
+  return { deleteJob: doDelete, cancelJob: doCancel }
 }

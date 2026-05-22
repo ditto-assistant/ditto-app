@@ -69,3 +69,25 @@ export async function getAgentJob(
     AgentJobSchema
   )
 }
+
+export async function deleteAgentJob(
+  userId: string,
+  jobId: string
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `/api/v2/users/${userId}/agent/jobs/${jobId}`,
+    z.any(),
+    { method: "DELETE" }
+  )
+}
+
+export async function cancelAgentJob(
+  userId: string,
+  jobId: string
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `/api/v2/users/${userId}/agent/jobs/${jobId}/cancel`,
+    z.object({ status: z.string() }),
+    { method: "POST" }
+  )
+}

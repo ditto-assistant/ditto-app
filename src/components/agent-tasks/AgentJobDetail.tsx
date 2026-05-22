@@ -1,5 +1,13 @@
-import { AlertTriangle, ArrowLeft, Clock, Coins, Cpu } from "lucide-solid"
-import { Show } from "solid-js"
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Clock,
+  Coins,
+  Cpu,
+  StopCircle,
+  Trash2,
+} from "lucide-solid"
+import { createSignal, Show } from "solid-js"
 import type { AgentJob } from "@/api/agentJobs"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
@@ -7,6 +15,8 @@ import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
 interface AgentJobDetailProps {
   job: AgentJob
   onBack: () => void
+  onDelete: (jobId: string) => Promise<void>
+  onCancel: (jobId: string) => Promise<void>
 }
 
 function formatRuntime(seconds: number): string {
@@ -22,6 +32,31 @@ function formatCost(millicents: number): string {
 }
 
 export function AgentJobDetail(props: AgentJobDetailProps) {
+  const [acting, setActing] = createSignal(false)
+  const isRunning = () =>
+    props.job.status === "running" || props.job.status === "pending"
+
+  const handleCancel = async () => {
+    if (acting()) return
+    setActing(true)
+    try {
+      await props.onCancel(props.job.id)
+    } finally {
+      setActing(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    if (acting()) return
+    setActing(true)
+    try {
+      await props.onDelete(props.job.id)
+      props.onBack()
+    } finally {
+      setActing(false)
+    }
+  }
+
   return (
     <div class="flex flex-col gap-4 p-4">
       {/* Header */}
@@ -39,13 +74,42 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             {props.job.model}
           </span>
         </div>
-        <Show when={props.job.runtimeSeconds > 0}>
-          <span class="flex items-center gap-1 text-[11px] text-muted-foreground">
-            <Clock class="h-3 w-3" />
-            {formatRuntime(props.job.runtimeSeconds)}
-          </span>
-        </Show>
+        <div class="flex items-center gap-1.5">
+          <Show when={isRunning()}>
+            <button
+              type="button"
+              onClick={handleCancel}
+              disabled={acting()}
+              class="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 disabled:opacity-50"
+            >
+              <StopCircle class="h-3.5 w-3.5" />
+              Stop
+            </button>
+          </Show>
+          <button
+            type="button"
+            onClick={handleDelete}
+            disabled={acting()}
+            class="flex h-8 items-center gap-1.5 rounded-lg border border-red-400/30 bg-red-400/10 px-2.5 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-400/20 disabled:opacity-50"
+          >
+            <Trash2 class="h-3.5 w-3.5" />
+            Delete
+          </button>
+        </div>
       </div>
+
+      {/* Running indicator */}
+      <Show when={isRunning()}>
+        <div class="flex items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/5 px-4 py-3">
+          <div class="h-2 w-2 animate-pulse rounded-full bg-amber-400" />
+          <span class="text-[13px] text-amber-300/85">Agent is working...</span>
+          <Show when={props.job.runtimeSeconds > 0}>
+            <span class="ml-auto text-[11px] text-muted-foreground">
+              {formatRuntime(props.job.runtimeSeconds)}
+            </span>
+          </Show>
+        </div>
+      </Show>
 
       {/* Prompt */}
       <CollapsibleSection title="Prompt" defaultExpanded>
