@@ -155,8 +155,11 @@ describe("agent chat api", () => {
     expect(event.type).toBe("message")
     expect(event.status).toBe("queued")
     expect(event.clientMessageID).toBe("client-helper-1")
+    expect(event.agentID).toBe("main")
+    expect(event.threadID).toBe("thread-helper")
     expect(history.items).toHaveLength(1)
     expect(history.items[0]?.content).toBe("Queue from composer")
+    expect(history.items[0]?.threadID).toBe("thread-helper")
     vi.unstubAllEnvs()
   })
 
@@ -291,6 +294,8 @@ describe("agent chat api", () => {
       limit: 1,
     })
     expect(claimed.items[0]?.status).toBe("running")
+    expect(claimed.items[0]?.agentID).toBe("duplicate-agent")
+    expect(claimed.items[0]?.threadID).toBe("thread-duplicate")
 
     sendAgentMessage(socket, {
       clientMessageID: "duplicate-sim-1",
