@@ -434,13 +434,17 @@ const simulatorActionResult = (
   if (!resourceType) return decisionPayload
   const requested = permission.payload as Record<string, unknown>
   const resourceID =
-    typeof requested.resourceID === "string" && requested.resourceID
-      ? requested.resourceID
-      : typeof requested.id === "string" && requested.id
-        ? requested.id
-        : typeof requested.agentID === "string" && requested.agentID
-          ? requested.agentID
-          : `sim-${resourceType}-${simulatorSequence + 1}`
+    permission.actionType === "resource.revoke" &&
+    typeof requested.aclID === "string" &&
+    requested.aclID
+      ? requested.aclID
+      : typeof requested.resourceID === "string" && requested.resourceID
+        ? requested.resourceID
+        : typeof requested.id === "string" && requested.id
+          ? requested.id
+          : typeof requested.agentID === "string" && requested.agentID
+            ? requested.agentID
+            : `sim-${resourceType}-${simulatorSequence + 1}`
   return {
     actionType: permission.actionType,
     resourceType,

@@ -515,6 +515,52 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("returns simulator resource revoke results using the access grant id", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "resource-revoke-agent",
+      "thread-resource-revoke",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    requestAgentPermission(socket, {
+      actionType: "resource.revoke",
+      title: "Unlink project",
+      payload: {
+        aclID: "acl-resource-1",
+        resourceID: "project-resource-1",
+        resourceTitle: "Launch Project",
+      },
+    })
+
+    const history = await listAgentChatMessages(
+      "resource-revoke-agent",
+      "thread-resource-revoke"
+    )
+    const permission = history.items.find(
+      (item) => item.actionType === "resource.revoke"
+    )
+    decideAgentPermission(socket, {
+      permissionID: permission?.permissionID ?? "",
+      decision: "approved",
+    })
+
+    const decidedHistory = await listAgentChatMessages(
+      "resource-revoke-agent",
+      "thread-resource-revoke"
+    )
+    const decidedPermission = decidedHistory.items.find(
+      (item) => item.permissionID === permission?.permissionID
+    )
+    expect(decidedPermission?.payload?.resourceType).toBe("resource")
+    expect(decidedPermission?.payload?.resourceID).toBe("acl-resource-1")
+    expect(decidedPermission?.payload?.actionType).toBe("resource.revoke")
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("lists and decides simulator permissions across agent threads", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const mainSocket = connectAgentChat(

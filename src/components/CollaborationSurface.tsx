@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/solid-query"
 import {
   Bot,
   Building2,
@@ -58,6 +59,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
+  collaborationKeys,
   useAgentACL,
   useAgentResources,
   useAgentThreads,
@@ -347,6 +349,7 @@ const agentPermissionPreviewItems = (event: AgentChatEvent) => {
     )
     add("Agent", payload.agentID || payload.agentUUID)
   } else if (event.actionType === "resource.revoke") {
+    add("Resource", payload.resourceTitle || payload.resourceID)
     add("Access", payload.aclID || payload.resourceID)
   }
   return items.slice(0, 3)
@@ -1759,6 +1762,7 @@ function AgentCommandCenter(props: {
   orgs: Org[]
 }) {
   const auth = useAuth()
+  const queryClient = useQueryClient()
   const [socket, setSocket] = createSignal<AgentChatSocket | null>(null)
   const [events, setEvents] = createSignal<AgentChatEvent[]>([])
   const [draft, setDraft] = createSignal("")
@@ -1767,6 +1771,7 @@ function AgentCommandCenter(props: {
   const [autoProcessEnabled, setAutoProcessEnabled] = createSignal(false)
   const [approvalProjectId, setApprovalProjectId] = createSignal("")
   const [approvalOrgId, setApprovalOrgId] = createSignal("")
+  const [approvalResourceAclId, setApprovalResourceAclId] = createSignal("")
   const [lastSocketError, setLastSocketError] = createSignal("")
   const [connectionState, setConnectionState] = createSignal<
     "idle" | "connecting" | "connected" | "error"
@@ -1774,6 +1779,10 @@ function AgentCommandCenter(props: {
   let autoProcessTimer: ReturnType<typeof setInterval> | undefined
 
   const threadId = () => props.agent?.mainThreadID || props.agent?.id || ""
+  const agentResourcesQuery = useAgentResources(() => props.agent?.id ?? null)
+  const linkedResources = createMemo(
+    () => agentResourcesQuery.data?.items ?? []
+  )
   const pendingPermissions = createMemo(() =>
     events().filter(
       (event) =>
@@ -1831,6 +1840,47 @@ function AgentCommandCenter(props: {
   const approvalOrg = createMemo(
     () => props.orgs.find((org) => org.id === approvalOrgId()) ?? props.orgs[0]
   )
+  const approvalResourceAcl = createMemo(
+    () =>
+      linkedResources().find((acl) => acl.id === approvalResourceAclId()) ??
+      linkedResources()[0]
+  )
+
+  const invalidateAfterAgentDecision = async (event: AgentChatEvent) => {
+    const userId = auth.user()?.uid
+    const actionType = agentPreviewValue(event.payload?.actionType)
+    const resourceType = agentPreviewValue(event.payload?.resourceType)
+    const invalidations: Array<Promise<unknown>> = []
+    if (actionType.startsWith("project.") || resourceType === "project") {
+      invalidations.push(
+        queryClient.invalidateQueries({
+          queryKey: collaborationKeys.projects(userId),
+        })
+      )
+    }
+    if (actionType.startsWith("org.") || resourceType === "org") {
+      invalidations.push(
+        queryClient.invalidateQueries({
+          queryKey: collaborationKeys.orgs(userId),
+        })
+      )
+    }
+    if (actionType.startsWith("agent.") || resourceType === "agent") {
+      invalidations.push(
+        queryClient.invalidateQueries({
+          queryKey: collaborationKeys.agents(userId),
+        })
+      )
+    }
+    if (actionType.startsWith("resource.") || resourceType === "resource") {
+      invalidations.push(
+        queryClient.invalidateQueries({
+          queryKey: collaborationKeys.agentResources(props.agent?.id, userId),
+        })
+      )
+    }
+    await Promise.all(invalidations)
+  }
 
   createEffect(() => {
     if (
@@ -1844,6 +1894,15 @@ function AgentCommandCenter(props: {
       !props.orgs.some((org) => org.id === approvalOrgId())
     ) {
       setApprovalOrgId(props.orgs[0].id)
+    }
+    if (
+      linkedResources().length > 0 &&
+      !linkedResources().some((acl) => acl.id === approvalResourceAclId())
+    ) {
+      setApprovalResourceAclId(linkedResources()[0].id)
+    }
+    if (linkedResources().length === 0 && approvalResourceAclId()) {
+      setApprovalResourceAclId("")
     }
   })
 
@@ -1955,7 +2014,8 @@ function AgentCommandCenter(props: {
       | "new-project"
       | "new-agent"
       | "agent"
-      | "resource",
+      | "resource"
+      | "resource-revoke",
     messageID?: string,
     messageContent?: string
   ) => {
@@ -1963,6 +2023,7 @@ function AgentCommandCenter(props: {
     if (!currentSocket) return
     const selectedProject = approvalProject()
     const selectedOrg = approvalOrg()
+    const selectedResourceAcl = approvalResourceAcl()
     if (kind === "new-project") {
       const suffix = Date.now().toString(36)
       requestAgentPermission(currentSocket, {
@@ -2010,6 +2071,25 @@ function AgentCommandCenter(props: {
           resourceID: selectedProject?.id ?? "",
           resourceTitle: selectedProject?.title ?? "",
           role: "runner",
+        },
+      })
+      return
+    }
+    if (kind === "resource-revoke") {
+      const resourceTitle = selectedResourceAcl
+        ? projectLabel(selectedResourceAcl, props.projects)
+        : "a project"
+      requestAgentPermission(currentSocket, {
+        messageID,
+        actionType: "resource.revoke",
+        title: `Unlink ${resourceTitle}`,
+        body: "Main Agent wants to remove its access to this project resource.",
+        payload: {
+          aclID: selectedResourceAcl?.id ?? "",
+          agentID: props.agent?.id ?? "",
+          resourceType: selectedResourceAcl?.resourceType ?? "project",
+          resourceID: selectedResourceAcl?.resourceID ?? "",
+          resourceTitle,
         },
       })
       return
@@ -2095,6 +2175,9 @@ function AgentCommandCenter(props: {
           response
         )
       )
+      if (decision === "approved") {
+        await invalidateAfterAgentDecision(response)
+      }
       toast.success(decision === "approved" ? "Approved" : "Denied")
       setLastSocketError("")
     } catch (error) {
@@ -2306,6 +2389,16 @@ function AgentCommandCenter(props: {
                 Link project
               </Button>
               <Button
+                data-testid="agent-command-resource-revoke"
+                variant="outline"
+                size="sm"
+                onClick={() => askForPermission("resource-revoke")}
+                disabled={!socket() || linkedResources().length === 0}
+              >
+                <Trash2 class="h-4 w-4" />
+                Unlink project
+              </Button>
+              <Button
                 data-testid="agent-command-team-approval"
                 variant="outline"
                 size="sm"
@@ -2359,7 +2452,7 @@ function AgentCommandCenter(props: {
               </Button>
             </div>
 
-            <div class="grid gap-3 rounded-md border border-border bg-muted/20 p-3 md:grid-cols-2">
+            <div class="grid gap-3 rounded-md border border-border bg-muted/20 p-3 md:grid-cols-3">
               <Field label="Approval project">
                 <ChoiceGrid
                   value={approvalProjectId()}
@@ -2380,6 +2473,21 @@ function AgentCommandCenter(props: {
                     label: org.name,
                   }))}
                   onChange={setApprovalOrgId}
+                />
+              </Field>
+              <Field label="Linked project">
+                <ChoiceGrid
+                  value={approvalResourceAclId()}
+                  emptyLabel={
+                    agentResourcesQuery.isLoading
+                      ? "Loading linked projects..."
+                      : "No linked projects"
+                  }
+                  options={linkedResources().map((acl) => ({
+                    value: acl.id,
+                    label: projectLabel(acl, props.projects),
+                  }))}
+                  onChange={setApprovalResourceAclId}
                 />
               </Field>
             </div>
