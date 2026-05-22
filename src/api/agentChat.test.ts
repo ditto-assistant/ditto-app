@@ -965,7 +965,11 @@ describe("agent chat api", () => {
     requestAgentPermission(opsSocket, {
       actionType: "workflow.update",
       title: "Update ops",
-      payload: { resourceID: "org-ops" },
+      requestedAt: "2026-02-21T00:00:00.000Z",
+      payload: {
+        resourceID: "org-ops",
+        expiresAt: "2026-03-21T00:00:00.000Z",
+      },
     })
 
     const pending = await listPendingAgentPermissions()
@@ -975,6 +979,8 @@ describe("agent chat api", () => {
     const opsPermission = pending.items.find(
       (item) => item.agentID === "global-ops"
     )
+    expect(opsPermission?.createdAt).toBe("2026-02-21T00:00:00.000Z")
+    expect(opsPermission?.payload?.expiresAt).toBe("2026-03-21T00:00:00.000Z")
     const decision = await decideAgentPermissionRequest({
       permissionID: opsPermission?.permissionID ?? "",
       decision: "approved",

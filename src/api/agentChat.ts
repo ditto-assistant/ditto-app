@@ -45,6 +45,7 @@ export interface RequestAgentPermissionInput {
   title: string
   body?: string
   payload?: Record<string, unknown>
+  requestedAt?: string
 }
 
 export interface DecideAgentPermissionInput {
@@ -230,6 +231,7 @@ export function requestAgentPermission(
       title: input.title,
       body: input.body,
       payload: input.payload,
+      requestedAt: input.requestedAt,
     })
   )
 }
@@ -580,6 +582,7 @@ function connectSimulatorAgentChat(
         title?: string
         body?: string
         payload?: Record<string, unknown>
+        requestedAt?: string
         decision?: string
       }
       const now = new Date().toISOString()
@@ -632,7 +635,7 @@ function connectSimulatorAgentChat(
           title: event.title,
           body: event.body,
           payload: event.payload,
-          createdAt: now,
+          createdAt: event.requestedAt || now,
         })
         simulatorQueues.set(key, [
           ...(simulatorQueues.get(key) ?? []).map((item) =>
