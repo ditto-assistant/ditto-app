@@ -11,6 +11,8 @@ export const CollaborationAgentSchema = z.object({
   ownerType: z.string().optional().default("user"),
   ownerOrgID: z.string().optional().default(""),
   title: z.string(),
+  description: z.string().optional().default(""),
+  instructions: z.string().optional().default(""),
   metadata: MetadataSchema,
   profilePictureURL: z.string().optional().default(""),
   profilePictureFileURL: z.string().optional().default(""),
@@ -21,6 +23,11 @@ export const CollaborationAgentSchema = z.object({
   profilePictureSource: z.string().optional().default(""),
   profilePictureUpdatedAt: DateStringSchema,
   lifecycleStatus: z.string().optional().default("active"),
+  agentKind: z.string().optional().default("assistant"),
+  canCreateProjects: z.boolean().optional().default(false),
+  canCreateAgents: z.boolean().optional().default(false),
+  canCreateOrgs: z.boolean().optional().default(false),
+  requiresUserApproval: z.boolean().optional().default(true),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
 })
@@ -148,12 +155,26 @@ export type CreateAgentInput = {
   ownerType?: "user" | "org"
   orgID?: string
   title?: string
+  description?: string
+  instructions?: string
+  agentKind?: "assistant" | "orchestrator" | "external" | "system"
+  canCreateProjects?: boolean
+  canCreateAgents?: boolean
+  canCreateOrgs?: boolean
+  requiresUserApproval?: boolean
   metadata?: Record<string, unknown>
 }
 
 export type UpdateAgentInput = {
   agentId: string
   title?: string
+  description?: string
+  instructions?: string
+  agentKind?: "assistant" | "orchestrator" | "external" | "system"
+  canCreateProjects?: boolean
+  canCreateAgents?: boolean
+  canCreateOrgs?: boolean
+  requiresUserApproval?: boolean
   metadata?: Record<string, unknown>
 }
 
@@ -278,6 +299,13 @@ export function createCollaborationAgent(input: CreateAgentInput) {
         ownerType: input.ownerType ?? "user",
         orgID: input.orgID ?? "",
         title: input.title ?? "",
+        description: input.description ?? "",
+        instructions: input.instructions ?? "",
+        agentKind: input.agentKind ?? "assistant",
+        canCreateProjects: input.canCreateProjects ?? false,
+        canCreateAgents: input.canCreateAgents ?? false,
+        canCreateOrgs: input.canCreateOrgs ?? false,
+        requiresUserApproval: input.requiresUserApproval ?? true,
         metadata: input.metadata ?? {},
       },
     }
@@ -287,6 +315,20 @@ export function createCollaborationAgent(input: CreateAgentInput) {
 export function updateCollaborationAgent(input: UpdateAgentInput) {
   const body: Record<string, unknown> = {}
   if (input.title !== undefined) body.title = input.title
+  if (input.description !== undefined) body.description = input.description
+  if (input.instructions !== undefined) body.instructions = input.instructions
+  if (input.agentKind !== undefined) body.agentKind = input.agentKind
+  if (input.canCreateProjects !== undefined) {
+    body.canCreateProjects = input.canCreateProjects
+  }
+  if (input.canCreateAgents !== undefined) {
+    body.canCreateAgents = input.canCreateAgents
+  }
+  if (input.canCreateOrgs !== undefined)
+    body.canCreateOrgs = input.canCreateOrgs
+  if (input.requiresUserApproval !== undefined) {
+    body.requiresUserApproval = input.requiresUserApproval
+  }
   if (input.metadata !== undefined) body.metadata = input.metadata
   return fetchDittoAPIOrThrow(
     () => `/api/v5/agents/${encodeURIComponent(input.agentId)}`,

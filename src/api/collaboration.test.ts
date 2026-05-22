@@ -18,8 +18,15 @@ describe("collaboration schemas", () => {
         ownerType: "org",
         ownerOrgID: "org-1",
         title: "Research Agent",
+        description: "Researches workspace context",
+        instructions: "Ask before changing team resources.",
         metadata: { specialty: "research" },
         lifecycleStatus: "active",
+        agentKind: "orchestrator",
+        canCreateProjects: true,
+        canCreateAgents: false,
+        canCreateOrgs: true,
+        requiresUserApproval: true,
         createdAt: "2026-05-10T12:00:00Z",
         updatedAt: "2026-05-10T12:00:00Z",
       },
@@ -40,6 +47,8 @@ describe("collaboration schemas", () => {
 
     expect(parsed.agent.ownerOrgID).toBe("org-1")
     expect(parsed.agent.profilePictureURL).toBe("")
+    expect(parsed.agent.agentKind).toBe("orchestrator")
+    expect(parsed.agent.canCreateProjects).toBe(true)
     expect(parsed.mainThread.agentID).toBe("agent-1")
   })
 
@@ -111,6 +120,7 @@ describe("collaboration schemas", () => {
 
     expect(orgs.items[0].profilePictureDownloadURL).toBe("")
     expect(agents.nextCursor).toBe("")
+    expect(agents.items[0]?.requiresUserApproval).toBe(true)
     expect(projects.items[0].archivedAt).toBe("")
     expect(acl.items[0].subjectUserID).toBe("")
   })

@@ -1300,8 +1300,17 @@ function AgentsPanel(props: {
 function CreateAgentPanel(props: { orgs: Org[] }) {
   const createAgentMutation = useCreateCollaborationAgent()
   const [title, setTitle] = createSignal("")
+  const [description, setDescription] = createSignal("")
+  const [instructions, setInstructions] = createSignal("")
   const [ownerType, setOwnerType] = createSignal<"user" | "org">("user")
   const [orgId, setOrgId] = createSignal("")
+  const [agentKind, setAgentKind] = createSignal<"assistant" | "orchestrator">(
+    "assistant"
+  )
+  const [canCreateProjects, setCanCreateProjects] = createSignal(false)
+  const [canCreateAgents, setCanCreateAgents] = createSignal(false)
+  const [canCreateOrgs, setCanCreateOrgs] = createSignal(false)
+  const [requiresUserApproval, setRequiresUserApproval] = createSignal(true)
   const canSubmit = createMemo(
     () =>
       title().trim().length > 0 &&
@@ -1314,14 +1323,31 @@ function CreateAgentPanel(props: { orgs: Org[] }) {
       title: title().trim(),
       ownerType: ownerType(),
       orgID: ownerType() === "org" ? orgId() : undefined,
+      description: description().trim(),
+      instructions: instructions().trim(),
+      agentKind: agentKind(),
+      canCreateProjects: canCreateProjects(),
+      canCreateAgents: canCreateAgents(),
+      canCreateOrgs: canCreateOrgs(),
+      requiresUserApproval: requiresUserApproval(),
     })
     setTitle("")
+    setDescription("")
+    setInstructions("")
     setOwnerType("user")
     setOrgId("")
+    setAgentKind("assistant")
+    setCanCreateProjects(false)
+    setCanCreateAgents(false)
+    setCanCreateOrgs(false)
+    setRequiresUserApproval(true)
   }
 
   return (
-    <section class="rounded-md border border-border bg-card p-4 shadow-paper">
+    <section
+      class="rounded-md border border-border bg-card p-4 shadow-paper"
+      data-testid="agent-create-panel"
+    >
       <div class="flex items-center gap-2">
         <Bot class="h-4 w-4 text-primary" />
         <h2 class="text-sm font-semibold text-foreground">New agent</h2>
@@ -1335,31 +1361,82 @@ function CreateAgentPanel(props: { orgs: Org[] }) {
           />
         </Field>
         <Field label="Owner">
-          <select
-            class={selectClass}
+          <SegmentedControl
             value={ownerType()}
-            onChange={(event) =>
-              setOwnerType(event.currentTarget.value as "user" | "org")
-            }
-          >
-            <option value="user">Personal</option>
-            <option value="org">Team</option>
-          </select>
+            options={[
+              { value: "user", label: "Personal" },
+              { value: "org", label: "Team" },
+            ]}
+            onChange={(value) => setOwnerType(value as "user" | "org")}
+          />
         </Field>
         <Show when={ownerType() === "org"}>
           <Field label="Team" class="sm:col-span-2">
-            <select
-              class={selectClass}
+            <ChoiceGrid
               value={orgId()}
-              onChange={(event) => setOrgId(event.currentTarget.value)}
-            >
-              <option value="">Choose team</option>
-              <For each={props.orgs}>
-                {(org) => <option value={org.id}>{org.name}</option>}
-              </For>
-            </select>
+              emptyLabel="No teams yet"
+              options={props.orgs.map((org) => ({
+                value: org.id,
+                label: org.name,
+              }))}
+              onChange={setOrgId}
+            />
           </Field>
         </Show>
+        <Field label="Description" class="sm:col-span-2">
+          <Textarea
+            value={description()}
+            onInput={(event) => setDescription(event.currentTarget.value)}
+            rows={2}
+            placeholder="What this agent owns"
+          />
+        </Field>
+        <Field label="Instructions" class="sm:col-span-2">
+          <Textarea
+            value={instructions()}
+            onInput={(event) => setInstructions(event.currentTarget.value)}
+            rows={3}
+            placeholder="How it should handle shared workspace actions"
+          />
+        </Field>
+      </div>
+      <div class="mt-4 rounded-md border border-border bg-muted/25 p-3">
+        <div class="grid gap-3 md:grid-cols-[12rem_1fr]">
+          <Field label="Mode">
+            <SegmentedControl
+              value={agentKind()}
+              options={[
+                { value: "assistant", label: "Assistant" },
+                { value: "orchestrator", label: "Orchestrator" },
+              ]}
+              onChange={(value) =>
+                setAgentKind(value as "assistant" | "orchestrator")
+              }
+            />
+          </Field>
+          <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <CapabilityToggle
+              label="Projects"
+              checked={canCreateProjects()}
+              onChange={setCanCreateProjects}
+            />
+            <CapabilityToggle
+              label="Agents"
+              checked={canCreateAgents()}
+              onChange={setCanCreateAgents}
+            />
+            <CapabilityToggle
+              label="Teams"
+              checked={canCreateOrgs()}
+              onChange={setCanCreateOrgs}
+            />
+            <CapabilityToggle
+              label="Approval"
+              checked={requiresUserApproval()}
+              onChange={setRequiresUserApproval}
+            />
+          </div>
+        </div>
       </div>
       <div class="mt-3 flex justify-end">
         <Button
@@ -1379,8 +1456,36 @@ function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
   const updateAgentMutation = useUpdateCollaborationAgent()
   const { setActiveThreadId } = useThreads()
   const [title, setTitle] = createSignal(props.agent.title)
+  const [description, setDescription] = createSignal(props.agent.description)
+  const [instructions, setInstructions] = createSignal(props.agent.instructions)
+  const [agentKind, setAgentKind] = createSignal<"assistant" | "orchestrator">(
+    props.agent.agentKind === "orchestrator" ? "orchestrator" : "assistant"
+  )
+  const [canCreateProjects, setCanCreateProjects] = createSignal(
+    props.agent.canCreateProjects
+  )
+  const [canCreateAgents, setCanCreateAgents] = createSignal(
+    props.agent.canCreateAgents
+  )
+  const [canCreateOrgs, setCanCreateOrgs] = createSignal(
+    props.agent.canCreateOrgs
+  )
+  const [requiresUserApproval, setRequiresUserApproval] = createSignal(
+    props.agent.requiresUserApproval
+  )
 
-  createEffect(() => setTitle(props.agent.title))
+  createEffect(() => {
+    setTitle(props.agent.title)
+    setDescription(props.agent.description)
+    setInstructions(props.agent.instructions)
+    setAgentKind(
+      props.agent.agentKind === "orchestrator" ? "orchestrator" : "assistant"
+    )
+    setCanCreateProjects(props.agent.canCreateProjects)
+    setCanCreateAgents(props.agent.canCreateAgents)
+    setCanCreateOrgs(props.agent.canCreateOrgs)
+    setRequiresUserApproval(props.agent.requiresUserApproval)
+  })
 
   const orgName = () =>
     props.orgs.find((org) => org.id === props.agent.ownerOrgID)?.name || "Team"
@@ -1393,7 +1498,10 @@ function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
   }
 
   return (
-    <section class="rounded-md border border-border bg-card p-4 shadow-paper">
+    <section
+      class="rounded-md border border-border bg-card p-4 shadow-paper"
+      data-testid="agent-detail-panel"
+    >
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="flex min-w-0 items-center gap-3">
           <AgentAvatar agent={props.agent} size="lg" />
@@ -1417,30 +1525,85 @@ function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
         </Button>
       </div>
 
-      <div class="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
+      <div class="mt-4 grid gap-3 sm:grid-cols-2">
         <Field label="Name">
           <Input
             value={title()}
             onInput={(event) => setTitle(event.currentTarget.value)}
           />
         </Field>
-        <div class="flex items-end">
-          <Button
-            size="sm"
-            onClick={() =>
-              updateAgentMutation.mutate({
-                agentId: props.agent.id,
-                title: title().trim(),
-              })
+        <Field label="Mode">
+          <SegmentedControl
+            value={agentKind()}
+            options={[
+              { value: "assistant", label: "Assistant" },
+              { value: "orchestrator", label: "Orchestrator" },
+            ]}
+            onChange={(value) =>
+              setAgentKind(value as "assistant" | "orchestrator")
             }
-            disabled={
-              updateAgentMutation.isPending || title().trim().length === 0
-            }
-          >
-            <Save class="h-4 w-4" />
-            Save
-          </Button>
-        </div>
+          />
+        </Field>
+        <Field label="Description" class="sm:col-span-2">
+          <Textarea
+            value={description()}
+            onInput={(event) => setDescription(event.currentTarget.value)}
+            rows={2}
+          />
+        </Field>
+        <Field label="Instructions" class="sm:col-span-2">
+          <Textarea
+            value={instructions()}
+            onInput={(event) => setInstructions(event.currentTarget.value)}
+            rows={3}
+          />
+        </Field>
+      </div>
+      <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <CapabilityToggle
+          label="Projects"
+          checked={canCreateProjects()}
+          onChange={setCanCreateProjects}
+        />
+        <CapabilityToggle
+          label="Agents"
+          checked={canCreateAgents()}
+          onChange={setCanCreateAgents}
+        />
+        <CapabilityToggle
+          label="Teams"
+          checked={canCreateOrgs()}
+          onChange={setCanCreateOrgs}
+        />
+        <CapabilityToggle
+          label="Approval"
+          checked={requiresUserApproval()}
+          onChange={setRequiresUserApproval}
+        />
+      </div>
+      <div class="mt-3 flex justify-end">
+        <Button
+          size="sm"
+          onClick={() =>
+            updateAgentMutation.mutate({
+              agentId: props.agent.id,
+              title: title().trim(),
+              description: description().trim(),
+              instructions: instructions().trim(),
+              agentKind: agentKind(),
+              canCreateProjects: canCreateProjects(),
+              canCreateAgents: canCreateAgents(),
+              canCreateOrgs: canCreateOrgs(),
+              requiresUserApproval: requiresUserApproval(),
+            })
+          }
+          disabled={
+            updateAgentMutation.isPending || title().trim().length === 0
+          }
+        >
+          <Save class="h-4 w-4" />
+          Save
+        </Button>
       </div>
 
       <AgentThreadsPanel agent={props.agent} />
@@ -3017,5 +3180,94 @@ function Field(props: {
       </span>
       {props.children}
     </label>
+  )
+}
+
+function SegmentedControl(props: {
+  value: string
+  options: Array<{ value: string; label: string }>
+  onChange: (value: string) => void
+}) {
+  return (
+    <div class="grid grid-cols-2 gap-1 rounded-md border border-border bg-background p-1">
+      <For each={props.options}>
+        {(option) => (
+          <button
+            type="button"
+            class={cn(
+              "h-8 rounded-sm px-2 text-xs font-medium text-muted-foreground transition-colors",
+              props.value === option.value &&
+                "bg-primary text-primary-foreground shadow-xs"
+            )}
+            onClick={() => props.onChange(option.value)}
+          >
+            {option.label}
+          </button>
+        )}
+      </For>
+    </div>
+  )
+}
+
+function ChoiceGrid(props: {
+  value: string
+  options: Array<{ value: string; label: string }>
+  emptyLabel: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <Show
+      when={props.options.length > 0}
+      fallback={
+        <div class="rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
+          {props.emptyLabel}
+        </div>
+      }
+    >
+      <div class="grid gap-2 sm:grid-cols-2">
+        <For each={props.options}>
+          {(option) => (
+            <button
+              type="button"
+              class={cn(
+                "rounded-md border border-border bg-background px-3 py-2 text-left text-sm font-medium text-foreground transition-colors",
+                props.value === option.value &&
+                  "border-primary bg-primary/10 text-primary"
+              )}
+              onClick={() => props.onChange(option.value)}
+            >
+              {option.label}
+            </button>
+          )}
+        </For>
+      </div>
+    </Show>
+  )
+}
+
+function CapabilityToggle(props: {
+  label: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+}) {
+  return (
+    <button
+      type="button"
+      class={cn(
+        "flex h-10 items-center justify-between rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors",
+        props.checked && "border-primary bg-primary/10 text-primary"
+      )}
+      onClick={() => props.onChange(!props.checked)}
+    >
+      <span>{props.label}</span>
+      <span
+        class={cn(
+          "flex h-5 w-5 items-center justify-center rounded-full border border-border text-transparent",
+          props.checked && "border-primary bg-primary text-primary-foreground"
+        )}
+      >
+        <Check class="h-3 w-3" />
+      </span>
+    </button>
   )
 }

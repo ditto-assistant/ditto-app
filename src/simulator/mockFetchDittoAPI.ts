@@ -65,6 +65,8 @@ type SimulatorCollaborationAgent = {
   ownerType: "user" | "org"
   ownerOrgID: string
   title: string
+  description: string
+  instructions: string
   metadata: Record<string, unknown>
   profilePictureURL: string
   profilePictureFileURL: string
@@ -75,6 +77,11 @@ type SimulatorCollaborationAgent = {
   profilePictureSource: string
   profilePictureUpdatedAt: string
   lifecycleStatus: string
+  agentKind: "assistant" | "orchestrator" | "external" | "system"
+  canCreateProjects: boolean
+  canCreateAgents: boolean
+  canCreateOrgs: boolean
+  requiresUserApproval: boolean
   createdAt: string
   updatedAt: string
 }
@@ -429,6 +436,8 @@ let simulatorCollaborationAgents: SimulatorCollaborationAgent[] = [
     ownerType: "user",
     ownerOrgID: "",
     title: "Main Agent",
+    description: "Coordinates project and team setup.",
+    instructions: "Ask for approval before changing shared workspaces.",
     metadata: { source: "simulator" },
     profilePictureURL: "/icons/round/ditto-avatar-192x192.png",
     profilePictureFileURL: "",
@@ -439,6 +448,11 @@ let simulatorCollaborationAgents: SimulatorCollaborationAgent[] = [
     profilePictureSource: "system",
     profilePictureUpdatedAt: simulatorTimestamp,
     lifecycleStatus: "active",
+    agentKind: "orchestrator",
+    canCreateProjects: true,
+    canCreateAgents: false,
+    canCreateOrgs: true,
+    requiresUserApproval: true,
     createdAt: simulatorTimestamp,
     updatedAt: simulatorTimestamp,
   },
@@ -449,6 +463,8 @@ let simulatorCollaborationAgents: SimulatorCollaborationAgent[] = [
     ownerType: "org",
     ownerOrgID: simulatorOrgID,
     title: "Research Agent",
+    description: "Finds references and prepares summaries for the team.",
+    instructions: "Keep outputs grounded in cited source material.",
     metadata: { source: "simulator" },
     profilePictureURL: "",
     profilePictureFileURL: "",
@@ -459,6 +475,11 @@ let simulatorCollaborationAgents: SimulatorCollaborationAgent[] = [
     profilePictureSource: "",
     profilePictureUpdatedAt: simulatorTimestamp,
     lifecycleStatus: "active",
+    agentKind: "assistant",
+    canCreateProjects: false,
+    canCreateAgents: false,
+    canCreateOrgs: false,
+    requiresUserApproval: true,
     createdAt: simulatorTimestamp,
     updatedAt: simulatorTimestamp,
   },
@@ -2243,6 +2264,13 @@ const handleSimulatorRequest = (
         ownerType?: "user" | "org"
         orgID?: string
         title?: string
+        description?: string
+        instructions?: string
+        agentKind?: "assistant" | "orchestrator" | "external" | "system"
+        canCreateProjects?: boolean
+        canCreateAgents?: boolean
+        canCreateOrgs?: boolean
+        requiresUserApproval?: boolean
         metadata?: Record<string, unknown>
       }
       const agentId = body.id || simulatorId("sim-agent")
@@ -2255,6 +2283,8 @@ const handleSimulatorRequest = (
         ownerType: body.ownerType ?? "user",
         ownerOrgID: body.ownerType === "org" ? (body.orgID ?? "") : "",
         title: body.title || "Untitled agent",
+        description: body.description ?? "",
+        instructions: body.instructions ?? "",
         metadata: body.metadata ?? { source: "simulator" },
         profilePictureURL: "",
         profilePictureFileURL: "",
@@ -2265,6 +2295,11 @@ const handleSimulatorRequest = (
         profilePictureSource: "",
         profilePictureUpdatedAt: "",
         lifecycleStatus: "active",
+        agentKind: body.agentKind ?? "assistant",
+        canCreateProjects: body.canCreateProjects ?? false,
+        canCreateAgents: body.canCreateAgents ?? false,
+        canCreateOrgs: body.canCreateOrgs ?? false,
+        requiresUserApproval: body.requiresUserApproval ?? true,
         createdAt: now,
         updatedAt: now,
       }
@@ -2380,11 +2415,26 @@ const handleSimulatorRequest = (
     if (method === "PATCH") {
       const body = (options.body ?? {}) as {
         title?: string
+        description?: string
+        instructions?: string
+        agentKind?: "assistant" | "orchestrator" | "external" | "system"
+        canCreateProjects?: boolean
+        canCreateAgents?: boolean
+        canCreateOrgs?: boolean
+        requiresUserApproval?: boolean
         metadata?: Record<string, unknown>
       }
       const updated = {
         ...agent,
         title: body.title ?? agent.title,
+        description: body.description ?? agent.description,
+        instructions: body.instructions ?? agent.instructions,
+        agentKind: body.agentKind ?? agent.agentKind,
+        canCreateProjects: body.canCreateProjects ?? agent.canCreateProjects,
+        canCreateAgents: body.canCreateAgents ?? agent.canCreateAgents,
+        canCreateOrgs: body.canCreateOrgs ?? agent.canCreateOrgs,
+        requiresUserApproval:
+          body.requiresUserApproval ?? agent.requiresUserApproval,
         metadata: body.metadata ?? agent.metadata,
         updatedAt: currentSimulatorTimestamp(),
       }
