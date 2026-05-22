@@ -2681,8 +2681,10 @@ function AgentCommandCenter(props: {
     messageContent?: string
   ) => {
     const currentSocket = socket()
-    if (!currentSocket) return
-    const blocker = agentCommandPermissionBlocker(props.agent, kind)
+    const actionAgent = props.agent
+    const actionContext = agentCommandActionContext(actionAgent)
+    if (!currentSocket || !actionAgent || !actionContext) return
+    const blocker = agentCommandPermissionBlocker(actionAgent, kind)
     if (blocker) {
       const message = blocker
       setLastSocketError(message)
@@ -2750,7 +2752,7 @@ function AgentCommandCenter(props: {
         title: `Link ${selectedProject?.title || "a project"}`,
         body: "Main Agent wants runner access so it can use this project as a resource.",
         payload: {
-          agentID: props.agent?.id ?? "",
+          agentID: actionContext.agentId,
           resourceType: "project",
           resourceID: selectedProject?.id ?? "",
           resourceTitle: selectedProject?.title ?? "",
@@ -2770,7 +2772,7 @@ function AgentCommandCenter(props: {
         body: "Main Agent wants to remove its access to this project resource.",
         payload: {
           aclID: selectedResourceAcl?.id ?? "",
-          agentID: props.agent?.id ?? "",
+          agentID: actionContext.agentId,
           resourceType: selectedResourceAcl?.resourceType ?? "project",
           resourceID: selectedResourceAcl?.resourceID ?? "",
           resourceTitle,
@@ -2790,7 +2792,7 @@ function AgentCommandCenter(props: {
         kind === "project"
           ? `Update ${selectedProject?.title || "a project"}`
           : kind === "agent"
-            ? `Update ${props.agent?.title || "an agent"}`
+            ? `Update ${actionAgent.title || "an agent"}`
             : `Update ${selectedOrg?.name || "a team"}`,
       body:
         kind === "project"
@@ -2811,13 +2813,14 @@ function AgentCommandCenter(props: {
               metadata: {
                 ...(selectedProject?.metadata ?? {}),
                 agentRequestedAt: new Date().toISOString(),
-                agentRequestedBy: props.agent?.id ?? "",
+                agentRequestedBy: actionContext.agentId,
+                agentRequestedThread: actionContext.threadId,
               },
             }
           : kind === "agent"
             ? {
                 resourceType: "agent",
-                agentID: props.agent?.id ?? "",
+                agentID: actionContext.agentId,
                 description: "Updated after explicit user approval.",
                 requiresUserApproval: true,
               }
@@ -2831,7 +2834,8 @@ function AgentCommandCenter(props: {
                 metadata: {
                   ...(selectedOrg?.metadata ?? {}),
                   agentRequestedAt: new Date().toISOString(),
-                  agentRequestedBy: props.agent?.id ?? "",
+                  agentRequestedBy: actionContext.agentId,
+                  agentRequestedThread: actionContext.threadId,
                 },
               },
     })
