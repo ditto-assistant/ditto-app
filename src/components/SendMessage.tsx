@@ -433,6 +433,8 @@ export default function SendMessage(props: SendMessageProps) {
   const activeSessionKey = createMemo(() => sessionKey(activeThreadId()))
   const isLocalThreadStreamActive = () =>
     localStreamSessions[activeSessionKey()] === true
+  const isAnyLocalThreadStreamActive = () =>
+    Object.values(localStreamSessions).some(Boolean)
   const setLocalThreadStreamActive = (
     threadId: string | null | undefined,
     active: boolean
@@ -443,6 +445,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     if (isLocalThreadStreamActive()) return true
     if (activeThreadId() !== null) return false
+    if (isAnyLocalThreadStreamActive()) return false
     return isWaitingForResponse()
   }
   const activeQueueKey = createMemo(() => {

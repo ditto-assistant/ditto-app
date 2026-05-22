@@ -2233,6 +2233,54 @@ describe("SendMessage", () => {
       })
       expect(mockEnqueueAgentChatMessage).not.toHaveBeenCalled()
     })
+
+    it("sends normally from the main thread while another thread streams locally", async () => {
+      let resolvePrompt: (() => void) | undefined
+      mockGetStreamStatus.mockImplementation(async () => new Promise(() => {}))
+      mockPrompt.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePrompt = () => resolve("response")
+          })
+      )
+      mockActiveThreadId[1]("thread-two")
+      mockActiveAgentId[1]("agent-two")
+      mockMessage[1]("start background work")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sessionId: "thread-two",
+            agentId: "agent-two",
+          })
+        )
+      })
+
+      mockPrompt.mockClear()
+      mockActiveThreadId[1](null)
+      mockActiveAgentId[1]("main")
+      mockMessage[1]("send from main")
+
+      await vi.waitFor(() => {
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sessionId: null,
+            agentId: "main",
+            input: [{ type: "text", content: "send from main" }],
+          })
+        )
+      })
+      expect(mockEnqueueAgentChatMessage).not.toHaveBeenCalled()
+      resolvePrompt?.()
+    })
   })
 
   // --------------------------------------------------------------------------
