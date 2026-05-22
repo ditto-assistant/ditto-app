@@ -82,6 +82,11 @@ export interface ClaimAgentMessagesInput {
   limit?: number
 }
 
+export interface ListPendingAgentPermissionsInput {
+  agentId?: string
+  threadId?: string
+}
+
 export interface UpdateAgentMessageStatusInput {
   agentId: string
   threadId: string
@@ -181,16 +186,22 @@ export function claimAgentChatMessages(input: ClaimAgentMessagesInput) {
   )
 }
 
-export function listPendingAgentPermissions() {
+export function listPendingAgentPermissions(
+  input: ListPendingAgentPermissionsInput = {}
+) {
   if (import.meta.env.VITE_SIMULATOR) {
     return Promise.resolve(
       AgentChatHistorySchema.parse({
-        items: simulatorPendingPermissions(),
+        items: simulatorPendingPermissions(input),
       })
     )
   }
+  const params = new URLSearchParams()
+  if (input.agentId) params.set("agent_id", input.agentId)
+  if (input.threadId) params.set("thread_id", input.threadId)
+  const query = params.toString()
   return fetchDittoAPIOrThrow(
-    () => "/api/v5/agents/chat/permissions",
+    () => `/api/v5/agents/chat/permissions${query ? `?${query}` : ""}`,
     AgentChatHistorySchema
   )
 }
@@ -552,7 +563,9 @@ const simulatorContextFor = (agentId: string, threadId: string) => {
   })
 }
 
-const simulatorPendingPermissions = () => {
+const simulatorPendingPermissions = (
+  input: ListPendingAgentPermissionsInput = {}
+) => {
   simulatorExpirePendingPermissions()
   return [...simulatorQueues.entries()]
     .flatMap(([key, items]) => {
@@ -569,7 +582,11 @@ const simulatorPendingPermissions = () => {
       )
     })
     .filter(
-      (item) => item.type === "permission_request" && item.status === "pending"
+      (item) =>
+        item.type === "permission_request" &&
+        item.status === "pending" &&
+        (!input.agentId || item.agentID === input.agentId) &&
+        (!input.threadId || item.threadID === input.threadId)
     )
     .sort((left, right) => right.sequence - left.sequence)
 }

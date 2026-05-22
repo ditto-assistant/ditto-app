@@ -2561,7 +2561,10 @@ function AgentCommandCenter(props: {
       )
       .catch(() => setConnectionState("error"))
     void refreshThreadContext(agent)
-    void listPendingAgentPermissions()
+    void listPendingAgentPermissions({
+      agentId: agent.id,
+      threadId: threadId(),
+    })
       .then((history) =>
         setEvents((current) =>
           history.items.reduce(upsertAgentChatEvent, current)

@@ -1726,6 +1726,17 @@ describe("agent chat api", () => {
     const pending = await listPendingAgentPermissions()
     expect(pending.items.map((item) => item.agentID)).toContain("global-main")
     expect(pending.items.map((item) => item.agentID)).toContain("global-ops")
+    const scopedOpsPending = await listPendingAgentPermissions({
+      agentId: "global-ops",
+      threadId: "thread-ops",
+    })
+    expect(scopedOpsPending.items).toHaveLength(1)
+    expect(scopedOpsPending.items[0]?.agentID).toBe("global-ops")
+    const wrongThreadPending = await listPendingAgentPermissions({
+      agentId: "global-ops",
+      threadId: "thread-main",
+    })
+    expect(wrongThreadPending.items).toEqual([])
 
     const opsPermission = pending.items.find(
       (item) => item.agentID === "global-ops"
