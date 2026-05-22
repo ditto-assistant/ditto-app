@@ -16,6 +16,9 @@ describe("agent chat api", () => {
     expect(agentChatWebSocketURL("main agent", "thread/one")).toBe(
       "wss://api.example.test/api/v5/agents/main%20agent/chat/ws?thread_id=thread%2Fone"
     )
+    expect(agentChatWebSocketURL("main", "thread", "token.123")).toBe(
+      "wss://api.example.test/api/v5/agents/main/chat/ws?thread_id=thread&token=token.123"
+    )
   })
 
   it("parses queue and permission events with stable defaults", () => {
@@ -44,7 +47,8 @@ describe("agent chat api", () => {
     const sent: string[] = []
     const socket = {
       send: (value: string) => sent.push(value),
-    } as unknown as WebSocket
+      close: () => undefined,
+    }
 
     sendAgentMessage(socket, {
       clientMessageID: "client-1",

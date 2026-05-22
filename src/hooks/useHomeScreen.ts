@@ -9,7 +9,21 @@ export type MainSurface =
   | "subject"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 
-const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
+const readInitialMainSurface = (): MainSurface => {
+  if (typeof window === "undefined") return "new-chat"
+  const surface = new URL(window.location.href).searchParams.get("surface")
+  return surface === "chat" ||
+    surface === "files" ||
+    surface === "projects" ||
+    surface === "settings" ||
+    surface === "subject"
+    ? surface
+    : "new-chat"
+}
+
+const [mainSurface, setMainSurface] = createSignal<MainSurface>(
+  readInitialMainSurface()
+)
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
 const isHomeVisible = () => mainSurface() === "new-chat"

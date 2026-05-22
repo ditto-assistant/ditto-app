@@ -48,12 +48,42 @@ export interface DecideAgentPermissionInput {
   payload?: Record<string, unknown>
 }
 
-export function agentChatWebSocketURL(agentId: string, threadId: string) {
+export interface AgentChatSocket {
+  send: (value: string) => void
+  close: () => void
+}
+
+export function agentChatWebSocketURL(
+  agentId: string,
+  threadId: string,
+  token?: string
+) {
   const baseURL = new URL(getAPIBaseURL())
   baseURL.protocol = baseURL.protocol === "https:" ? "wss:" : "ws:"
   baseURL.pathname = `/api/v5/agents/${encodeURIComponent(agentId)}/chat/ws`
-  baseURL.search = new URLSearchParams({ thread_id: threadId }).toString()
+  const params = new URLSearchParams({ thread_id: threadId })
+  if (token) params.set("token", token)
+  baseURL.search = params.toString()
   return baseURL.toString()
+}
+
+export function connectAgentChat(
+  agentId: string,
+  threadId: string,
+  token: string,
+  onEvent: (event: AgentChatEvent) => void,
+  onError?: (error: Event) => void
+): AgentChatSocket {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return connectSimulatorAgentChat(agentId, threadId, onEvent)
+  }
+  const socket = new WebSocket(agentChatWebSocketURL(agentId, threadId, token))
+  socket.onmessage = (message) => {
+    const parsed = AgentChatEventSchema.safeParse(JSON.parse(message.data))
+    if (parsed.success) onEvent(parsed.data)
+  }
+  socket.onerror = (error) => onError?.(error)
+  return socket
 }
 
 export function listAgentChatMessages(agentId: string, threadId: string) {
@@ -66,7 +96,7 @@ export function listAgentChatMessages(agentId: string, threadId: string) {
 }
 
 export function sendAgentMessage(
-  socket: WebSocket,
+  socket: AgentChatSocket,
   input: EnqueueAgentMessageInput
 ) {
   socket.send(
@@ -80,7 +110,7 @@ export function sendAgentMessage(
 }
 
 export function requestAgentPermission(
-  socket: WebSocket,
+  socket: AgentChatSocket,
   input: RequestAgentPermissionInput
 ) {
   socket.send(
@@ -96,7 +126,7 @@ export function requestAgentPermission(
 }
 
 export function decideAgentPermission(
-  socket: WebSocket,
+  socket: AgentChatSocket,
   input: DecideAgentPermissionInput
 ) {
   socket.send(
@@ -107,4 +137,87 @@ export function decideAgentPermission(
       payload: input.payload,
     })
   )
+}
+
+const simulatorQueues = new Map<string, AgentChatEvent[]>()
+let simulatorSequence = 0
+
+const simulatorKey = (agentId: string, threadId: string) =>
+  `${agentId}:${threadId}`
+
+function connectSimulatorAgentChat(
+  agentId: string,
+  threadId: string,
+  onEvent: (event: AgentChatEvent) => void
+): AgentChatSocket {
+  const key = simulatorKey(agentId, threadId)
+  if (!simulatorQueues.has(key)) simulatorQueues.set(key, [])
+  let closed = false
+  queueMicrotask(() => {
+    if (!closed) onEvent(AgentChatEventSchema.parse({ type: "ready" }))
+  })
+
+  return {
+    send(value: string) {
+      if (closed) return
+      const event = JSON.parse(value) as {
+        type?: string
+        clientMessageID?: string
+        content?: string
+        metadata?: Record<string, unknown>
+        permissionID?: string
+        actionType?: string
+        title?: string
+        body?: string
+        payload?: Record<string, unknown>
+        decision?: string
+      }
+      const now = new Date().toISOString()
+      if (event.type === "enqueue") {
+        const response = AgentChatEventSchema.parse({
+          type: "message",
+          id: `sim-message-${++simulatorSequence}`,
+          messageID: `sim-message-${simulatorSequence}`,
+          clientMessageID: event.clientMessageID,
+          status: "queued",
+          sequence: simulatorSequence,
+          payload: event.metadata,
+          createdAt: now,
+        })
+        simulatorQueues.get(key)?.push(response)
+        onEvent(response)
+        return
+      }
+      if (event.type === "request_permission") {
+        const response = AgentChatEventSchema.parse({
+          type: "permission_request",
+          id: `sim-permission-${++simulatorSequence}`,
+          permissionID: `sim-permission-${simulatorSequence}`,
+          status: "pending",
+          actionType: event.actionType,
+          title: event.title,
+          body: event.body,
+          payload: event.payload,
+          createdAt: now,
+        })
+        onEvent(response)
+        return
+      }
+      if (event.type === "permission_decision") {
+        onEvent(
+          AgentChatEventSchema.parse({
+            type: "permission_decision",
+            id: event.permissionID,
+            permissionID: event.permissionID,
+            status: event.decision,
+            payload: event.payload,
+            createdAt: now,
+          })
+        )
+      }
+    },
+    close() {
+      closed = true
+    },
+  }
 }

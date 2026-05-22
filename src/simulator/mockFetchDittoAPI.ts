@@ -173,6 +173,22 @@ type SimulatorResourceACL = {
   updatedAt: string
 }
 
+type SimulatorAgentChatEvent = {
+  type: string
+  id: string
+  clientMessageID: string
+  messageID: string
+  permissionID: string
+  status: string
+  sequence: number
+  actionType: string
+  title: string
+  body: string
+  payload: Record<string, unknown>
+  error: string
+  createdAt: string
+}
+
 type SimulatorArtifactShare = {
   artifactId: string
   agentId: string
@@ -561,6 +577,26 @@ let simulatorResourceACLs: SimulatorResourceACL[] = [
     updatedAt: simulatorTimestamp,
   },
 ]
+
+let simulatorAgentChatEvents: Record<string, SimulatorAgentChatEvent[]> = {
+  "main:main": [
+    {
+      type: "message",
+      id: "sim-chat-message-1",
+      clientMessageID: "sim-seed-1",
+      messageID: "sim-chat-message-1",
+      permissionID: "",
+      status: "queued",
+      sequence: 1,
+      actionType: "",
+      title: "",
+      body: "",
+      payload: { source: "simulator", intent: "organize-launch-project" },
+      error: "",
+      createdAt: simulatorTimestamp,
+    },
+  ],
+}
 
 const simulatorCurrentUser: SimulatorFriendUserSummary = {
   uid: SIMULATOR_USER_ID,
@@ -2313,6 +2349,21 @@ const handleSimulatorRequest = (
         ),
         nextCursor: "",
       },
+    }
+  }
+
+  const agentChatMessagesMatch = pathname.match(
+    /^\/api\/v5\/agents\/([^/]+)\/chat\/messages$/
+  )
+  if (agentChatMessagesMatch) {
+    const agentId = decodeURIComponent(agentChatMessagesMatch[1])
+    const threadId =
+      new URLSearchParams(path.split("?")[1] ?? "").get("thread_id") || agentId
+    const key = `${agentId}:${threadId}`
+    return {
+      handled: true,
+      status: 200,
+      body: { items: simulatorAgentChatEvents[key] ?? [] },
     }
   }
 

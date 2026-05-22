@@ -1,6 +1,7 @@
 import {
   Bot,
   Building2,
+  Check,
   CircleDot,
   FolderKanban,
   KeyRound,
@@ -10,12 +11,14 @@ import {
   Plus,
   RefreshCw,
   Save,
+  SendHorizontal,
   Shield,
   Trash2,
   UserCheck,
   UserPlus,
   UserRound,
   Users,
+  X,
 } from "lucide-solid"
 import {
   type Component,
@@ -25,9 +28,18 @@ import {
   For,
   type JSX,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
+import {
+  type AgentChatEvent,
+  type AgentChatSocket,
+  connectAgentChat,
+  decideAgentPermission,
+  requestAgentPermission,
+  sendAgentMessage,
+} from "@/api/agentChat"
 import type {
   CollaborationAgent,
   Org,
@@ -76,6 +88,7 @@ import {
   useSendFriendRequest,
   useUpdateFriendship,
 } from "@/hooks/useFriends"
+import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "@/hooks/useThreads"
 import { requestThreadView } from "@/hooks/useHomeScreen"
 import { cn } from "@/lib/utils"
@@ -92,6 +105,14 @@ const tabs: Array<{
   { id: "people", label: "People", icon: UserRound },
   { id: "teams", label: "Teams", icon: Building2 },
 ]
+
+const readInitialCollaborationTab = (): CollaborationTab => {
+  if (typeof window === "undefined") return "projects"
+  const tab = new URL(window.location.href).searchParams.get("collab_tab")
+  return tabs.some((item) => item.id === tab)
+    ? (tab as CollaborationTab)
+    : "projects"
+}
 
 const projectRoles = ["viewer", "commenter", "editor", "admin", "owner"]
 const agentRoles = ["viewer", "participant", "editor", "admin", "owner"]
@@ -216,7 +237,9 @@ const selectClass =
   "h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-primary/35"
 
 export default function CollaborationSurface() {
-  const [activeTab, setActiveTab] = createSignal<CollaborationTab>("projects")
+  const [activeTab, setActiveTab] = createSignal<CollaborationTab>(
+    readInitialCollaborationTab()
+  )
   const [selectedProjectId, setSelectedProjectId] = createSignal<string | null>(
     null
   )
@@ -1191,6 +1214,11 @@ function AgentsPanel(props: {
         >
           {(agent) => <AgentDetail agent={agent()} orgs={props.orgs} />}
         </Show>
+        <AgentCommandCenter
+          agent={props.selectedAgent}
+          projects={props.projects}
+          orgs={props.orgs}
+        />
       </div>
       <AgentAccessPanel
         agent={props.selectedAgent}
@@ -1447,6 +1475,278 @@ function AgentThreadsPanel(props: { agent: CollaborationAgent }) {
         </div>
       </Show>
     </div>
+  )
+}
+
+function AgentCommandCenter(props: {
+  agent: CollaborationAgent | null
+  projects: Project[]
+  orgs: Org[]
+}) {
+  const auth = useAuth()
+  const [socket, setSocket] = createSignal<AgentChatSocket | null>(null)
+  const [events, setEvents] = createSignal<AgentChatEvent[]>([])
+  const [draft, setDraft] = createSignal("")
+  const [connectionState, setConnectionState] = createSignal<
+    "idle" | "connecting" | "connected" | "error"
+  >("idle")
+
+  const threadId = () => props.agent?.mainThreadID || props.agent?.id || ""
+  const pendingPermissions = createMemo(() =>
+    events().filter(
+      (event) =>
+        event.type === "permission_request" && event.status === "pending"
+    )
+  )
+  const queuedMessages = createMemo(() =>
+    events().filter((event) => event.type === "message")
+  )
+
+  const closeSocket = () => {
+    socket()?.close()
+    setSocket(null)
+  }
+
+  onCleanup(closeSocket)
+
+  createEffect((previousAgentId: string | undefined) => {
+    const agent = props.agent
+    if (!agent) {
+      closeSocket()
+      setEvents([])
+      setConnectionState("idle")
+      return undefined
+    }
+    if (previousAgentId === agent.id) return agent.id
+    closeSocket()
+    setEvents([])
+    setConnectionState("connecting")
+
+    const tokenPromise = import.meta.env.VITE_SIMULATOR
+      ? Promise.resolve("simulator-token")
+      : auth.user()?.getIdToken()
+
+    void tokenPromise
+      ?.then((token) => {
+        const nextSocket = connectAgentChat(
+          agent.id,
+          threadId(),
+          token,
+          (event) => {
+            if (event.type === "ready") {
+              setConnectionState("connected")
+              return
+            }
+            setEvents((current) => [event, ...current])
+          },
+          () => setConnectionState("error")
+        )
+        setSocket(nextSocket)
+      })
+      .catch(() => setConnectionState("error"))
+
+    return agent.id
+  })
+
+  const queueMessage = () => {
+    const currentSocket = socket()
+    const content = draft().trim()
+    if (!currentSocket || !content) return
+    sendAgentMessage(currentSocket, {
+      clientMessageID: `ui-${Date.now()}`,
+      content,
+      metadata: {
+        source: "collaboration-command-center",
+        agentId: props.agent?.id,
+      },
+    })
+    setDraft("")
+  }
+
+  const askForPermission = (kind: "project" | "org") => {
+    const currentSocket = socket()
+    if (!currentSocket) return
+    const firstProject = props.projects[0]
+    const firstOrg = props.orgs[0]
+    requestAgentPermission(currentSocket, {
+      actionType: kind === "project" ? "project.update" : "org.update",
+      title:
+        kind === "project"
+          ? `Update ${firstProject?.title || "a project"}`
+          : `Update ${firstOrg?.name || "a team"}`,
+      body:
+        kind === "project"
+          ? "Main Agent wants to organize project goals and linked resources."
+          : "Main Agent wants to adjust team structure and member access.",
+      payload:
+        kind === "project"
+          ? { resourceType: "project", resourceID: firstProject?.id ?? "" }
+          : { resourceType: "org", resourceID: firstOrg?.id ?? "" },
+    })
+  }
+
+  const decide = (
+    permission: AgentChatEvent,
+    decision: "approved" | "denied"
+  ) => {
+    const currentSocket = socket()
+    if (!currentSocket || !permission.permissionID) return
+    decideAgentPermission(currentSocket, {
+      permissionID: permission.permissionID,
+      decision,
+      payload: { decidedFrom: "collaboration-command-center" },
+    })
+    setEvents((current) =>
+      current.map((event) =>
+        event.permissionID === permission.permissionID
+          ? { ...event, status: decision }
+          : event
+      )
+    )
+  }
+
+  return (
+    <section class="overflow-hidden rounded-md border border-border bg-card shadow-paper">
+      <div class="border-b border-border bg-muted/30 px-4 py-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <Shield class="h-4 w-4 text-primary" />
+              <h2 class="text-sm font-semibold text-foreground">
+                Agent command center
+              </h2>
+            </div>
+            <p class="mt-1 text-xs leading-5 text-muted-foreground">
+              Queue work and approve resource changes without leaving the team
+              workspace.
+            </p>
+          </div>
+          <Badge
+            variant={connectionState() === "connected" ? "default" : "outline"}
+          >
+            {connectionState()}
+          </Badge>
+        </div>
+      </div>
+
+      <Show
+        when={props.agent}
+        fallback={
+          <p class="p-4 text-sm leading-6 text-muted-foreground">
+            Select an agent to queue work and review approvals.
+          </p>
+        }
+      >
+        <div class="grid gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <div class="space-y-3">
+            <Textarea
+              value={draft()}
+              onInput={(event) => setDraft(event.currentTarget.value)}
+              placeholder="Ask the agent to create a project, organize resources, or prep team access..."
+              rows={4}
+            />
+            <div class="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                onClick={queueMessage}
+                disabled={!socket() || draft().trim().length === 0}
+              >
+                <SendHorizontal class="h-4 w-4" />
+                Queue message
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => askForPermission("project")}
+                disabled={!socket() || props.projects.length === 0}
+              >
+                <FolderKanban class="h-4 w-4" />
+                Project approval
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => askForPermission("org")}
+                disabled={!socket() || props.orgs.length === 0}
+              >
+                <Building2 class="h-4 w-4" />
+                Team approval
+              </Button>
+            </div>
+
+            <div class="space-y-2">
+              <For
+                each={queuedMessages()}
+                fallback={
+                  <p class="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
+                    No queued messages yet.
+                  </p>
+                }
+              >
+                {(event) => (
+                  <div class="rounded-md border border-border bg-background p-3">
+                    <div class="flex items-center justify-between gap-3">
+                      <p class="text-sm font-medium text-foreground">
+                        Message {event.sequence || queuedMessages().length}
+                      </p>
+                      <Badge variant="secondary">{event.status}</Badge>
+                    </div>
+                    <p class="mt-1 text-xs text-muted-foreground">
+                      {event.clientMessageID}
+                    </p>
+                  </div>
+                )}
+              </For>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Pending approvals
+              </p>
+              <Badge variant="outline">{pendingPermissions().length}</Badge>
+            </div>
+            <For
+              each={pendingPermissions()}
+              fallback={
+                <p class="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
+                  No agent requests waiting.
+                </p>
+              }
+            >
+              {(permission) => (
+                <div class="rounded-md border border-primary/20 bg-primary/5 p-3">
+                  <p class="text-sm font-semibold text-foreground">
+                    {permission.title}
+                  </p>
+                  <p class="mt-1 text-xs leading-5 text-muted-foreground">
+                    {permission.body || permission.actionType}
+                  </p>
+                  <div class="mt-3 grid grid-cols-2 gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() => decide(permission, "approved")}
+                    >
+                      <Check class="h-4 w-4" />
+                      Approve
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => decide(permission, "denied")}
+                    >
+                      <X class="h-4 w-4" />
+                      Deny
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+    </section>
   )
 }
 
