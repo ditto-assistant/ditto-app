@@ -70,7 +70,7 @@
 }
 
 .widescreen-sidebar-fullscreen {
-  position: absolute;
+  position: absolute !important;
   inset: 0;
   z-index: 5;
   width: 100% !important;

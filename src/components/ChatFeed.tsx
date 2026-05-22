@@ -57,9 +57,11 @@ import {
   messageHeightFreezes,
 } from "@/lib/message-height-preservation"
 import {
-  preserveChatScrollThroughLayoutChange,
+  collapseGestureBuffer,
+  expandGestureBuffer,
   scrollChatFeedToBottom,
 } from "@/lib/chat-scroll"
+import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
@@ -767,10 +769,12 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
+  let collapseCleanup: (() => void) | undefined
+  const prefersReducedMotion = useReducedMotion()
 
   // Gesture buffer: extra space below the feed during streaming so users can
   // scroll the latest exchange above the sticky composer. Collapse after stream
-  // end; preserve reading position when not pinned to bottom.
+  // end; smooth animation when pinned to bottom, instant + anchor preserve when reading history.
   createEffect(
     on(
       () => props.isStreaming,
@@ -782,16 +786,16 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             clearTimeout(collapseTimer)
             collapseTimer = undefined
           }
-          containerRef.style.setProperty(
-            "--gesture-buffer",
-            "clamp(320px, 50vh, 640px)"
-          )
+          collapseCleanup?.()
+          collapseCleanup = undefined
+          expandGestureBuffer(containerRef)
         } else if (wasStreaming) {
           collapseTimer = setTimeout(() => {
             collapseTimer = undefined
             if (!containerRef) return
-            preserveChatScrollThroughLayoutChange(() => {
-              containerRef.style.setProperty("--gesture-buffer", "0px")
+            collapseCleanup?.()
+            collapseCleanup = collapseGestureBuffer(containerRef, {
+              instant: prefersReducedMotion() === true,
             })
           }, 600)
         }
@@ -801,6 +805,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
 
   onCleanup(() => {
     if (collapseTimer) clearTimeout(collapseTimer)
+    collapseCleanup?.()
   })
 
   return (

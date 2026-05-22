@@ -89,14 +89,16 @@ async function setScrollFraction(
   return reading
 }
 
+const { version: APP_VERSION } = await import("../../package.json")
+
 async function prepareSimulatorContext(page: Page) {
-  await page.addInitScript(() => {
+  await page.addInitScript((dismissedVersion: string) => {
     localStorage.setItem(
       "whats-new-dismissed-versions",
-      JSON.stringify(["0.36.0"])
+      JSON.stringify([dismissedVersion])
     )
     localStorage.removeItem("show-whats-new-version")
-  })
+  }, APP_VERSION)
 }
 
 async function dismissBlockingOverlays(page: Page) {
@@ -126,6 +128,14 @@ async function dismissBlockingOverlays(page: Page) {
       await page.keyboard.press("Escape")
     }
     await page.waitForTimeout(250)
+  }
+  const remainingOverlays = await page
+    .locator('[data-slot="dialog-overlay"]')
+    .count()
+  if (remainingOverlays > 0) {
+    throw new Error(
+      `Blocking overlay still present after dismissal attempts (${remainingOverlays} remaining)`
+    )
   }
 }
 

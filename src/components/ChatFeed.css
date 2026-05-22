@@ -113,6 +113,7 @@
   width: min(100%, 68rem);
   margin-inline: auto;
   padding-bottom: var(--gesture-buffer, 0);
+  transition: padding-bottom 0.4s ease-out;
   overflow-anchor: none;
 }
 
@@ -163,6 +164,8 @@
   line-height: 1.25rem;
   cursor: pointer;
   box-shadow: var(--shadow-paper);
+  min-width: 44px;
+  min-height: 44px;
   transition:
     color 160ms ease,
     background-color 160ms ease,

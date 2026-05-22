@@ -276,13 +276,14 @@ async function main() {
   const results: Record<string, unknown> = {}
 
   try {
-    await page.addInitScript(() => {
+    const { version: appVersion } = await import("../../package.json")
+    await page.addInitScript((dismissedVersion: string) => {
       localStorage.setItem(
         "whats-new-dismissed-versions",
-        JSON.stringify(["0.36.0"])
+        JSON.stringify([dismissedVersion])
       )
       localStorage.removeItem("show-whats-new-version")
-    })
+    }, appVersion)
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 })
     await page.waitForFunction(
       () => !!window.__dittoSimulator && !!window.__dittoReadChatScroll,
@@ -314,6 +315,14 @@ async function main() {
         await page.keyboard.press("Escape")
       }
       await page.waitForTimeout(250)
+    }
+    const remainingOverlays = await page
+      .locator('[data-slot="dialog-overlay"]')
+      .count()
+    if (remainingOverlays > 0) {
+      throw new Error(
+        `Blocking overlay still present after dismissal attempts (${remainingOverlays} remaining)`
+      )
     }
     await page.evaluate(() => {
       window.__dittoSimulatorStreamConfig = {
@@ -458,6 +467,9 @@ async function main() {
         'button[aria-label="Load older messages"]'
       )
       if (!button) throw new Error("Load older messages button missing")
+      if (button.disabled) {
+        throw new Error("Load older messages button is disabled")
+      }
       window.__dittoSetChatScrollTop?.(0)
       button.click()
     })

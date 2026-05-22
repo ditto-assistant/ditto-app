@@ -156,7 +156,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     })
   }
 
-  const toggleFullscreen = () => {
+  const toggleFullscreen = (): void => {
     triggerHaptic(HapticPattern.Light)
     withScrollPreservation(() => {
       setRightSidebarFullscreen((isFullscreen) => {
@@ -172,7 +172,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     })
   }
 
-  const closeSidebar = () => {
+  const closeSidebar = (): void => {
     triggerHaptic(HapticPattern.Light)
     track("artifacts", {
       action: "close",
