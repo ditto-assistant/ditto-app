@@ -1332,6 +1332,15 @@ describe("agent chat api", () => {
         error: "resource.grant requires resourceID or projectID",
       },
       {
+        actionType: "resource.grant",
+        payload: {
+          resourceID: "project-1",
+          agentID: "missing-agent",
+          role: "runner",
+        },
+        error: "resource.grant target agent is not manageable",
+      },
+      {
         actionType: "resource.revoke",
         payload: { role: "runner" },
         error: "resource.revoke requires aclID or resourceID",

@@ -1208,6 +1208,22 @@ const simulatorValidateResourceActionPayload = (
   }
 }
 
+const simulatorValidateResourceActionTargets = (
+  actionType: string | undefined,
+  payload: Record<string, unknown> | null | undefined
+) => {
+  if (actionType !== "resource.grant") return
+  const targetAgentID = simulatorFirstStringPayloadValue(payload, "agentID")
+  const targetAgentUUID = simulatorFirstStringPayloadValue(payload, "agentUUID")
+  if (!targetAgentID && !targetAgentUUID) return
+  if (targetAgentID && targetAgentID !== "main") {
+    throw new Error("resource.grant target agent is not manageable")
+  }
+  if (targetAgentUUID && targetAgentUUID !== "main") {
+    throw new Error("resource.grant target agent is not manageable")
+  }
+}
+
 const simulatorValidatePermissionRequest = (
   agentId: string,
   actionType: string | undefined
@@ -1533,6 +1549,10 @@ function connectSimulatorAgentChat(
           )
           simulatorValidatePermissionRequest(agentId, event.actionType)
           simulatorValidateResourceActionPayload(
+            event.actionType,
+            event.payload
+          )
+          simulatorValidateResourceActionTargets(
             event.actionType,
             event.payload
           )
