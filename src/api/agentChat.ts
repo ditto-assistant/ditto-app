@@ -40,12 +40,13 @@ const AgentChatContextJSONSchema = z
   .record(z.string(), z.unknown())
   .optional()
   .nullable()
+const AgentChatLayerPayloadSchema = z.unknown().optional().nullable()
 
 export const AgentChatContextLayerSchema = z.object({
   type: z.string(),
   title: z.string(),
   content: z.string().optional().default(""),
-  payload: AgentChatContextJSONSchema,
+  payload: AgentChatLayerPayloadSchema,
 })
 
 export const AgentChatContextSchema = z.object({

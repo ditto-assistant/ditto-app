@@ -8,6 +8,7 @@ import {
   ProjectListSchema,
 } from "./collaboration"
 import {
+  AgentChatContextSchema,
   type AgentChatEvent,
   AgentChatEventSchema,
   agentChatWebSocketURL,
@@ -62,6 +63,36 @@ describe("agent chat api", () => {
     expect(permission.status).toBe("")
     expect(permission.agentID).toBe("")
     expect(permission.payload?.slug).toBe("launch")
+  })
+
+  it("parses backend context layers with array payloads", () => {
+    const context = AgentChatContextSchema.parse({
+      seedPacket: { clientMessageID: "seed-1" },
+      compactedState: { compactedCount: 1 },
+      contextLayers: [
+        {
+          type: "system",
+          title: "System persona",
+          content: "Main Agent",
+        },
+        {
+          type: "raw_buffer",
+          title: "Recent raw buffer",
+          payload: [
+            {
+              type: "message",
+              messageID: "message-1",
+              status: "queued",
+            },
+          ],
+        },
+      ],
+      rawBuffer: [],
+    })
+
+    expect(context.contextLayers[1]?.payload).toEqual([
+      expect.objectContaining({ messageID: "message-1" }),
+    ])
   })
 
   it("serializes websocket client events", () => {
