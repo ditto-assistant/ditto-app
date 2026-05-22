@@ -1006,6 +1006,16 @@ export const agentQueueApprovalPauseLabel = (
   return `${counts.waiting} ${noun} parked for approval`
 }
 
+export const agentAutoProcessStateLabel = (
+  enabled: boolean,
+  counts: ReturnType<typeof agentQueueStatusCounts>
+) => {
+  if (!enabled) return "manual"
+  if (counts.waiting > 0) return "auto paused"
+  if (counts.queued > 0 || counts.running > 0) return "auto running"
+  return "auto idle"
+}
+
 export const agentThreadContextSummary = (
   context: AgentChatContext | null | undefined
 ) => {
@@ -2758,6 +2768,9 @@ function AgentCommandCenter(props: {
     activeAgentQueueMessages(threadEvents())
   )
   const queueCounts = createMemo(() => agentQueueStatusCounts(threadEvents()))
+  const autoProcessStateLabel = createMemo(() =>
+    agentAutoProcessStateLabel(autoProcessEnabled(), queueCounts())
+  )
   const runningMessages = createMemo(() =>
     queuedMessages().filter((event) => event.status === "running")
   )
@@ -3273,7 +3286,7 @@ function AgentCommandCenter(props: {
               {connectionState()}
             </Badge>
             <Badge variant={autoProcessEnabled() ? "default" : "outline"}>
-              {autoProcessEnabled() ? "auto" : "manual"}
+              {autoProcessStateLabel()}
             </Badge>
           </div>
         </div>
@@ -3700,7 +3713,11 @@ function AgentCommandCenter(props: {
                 disabled={!props.agent}
               >
                 <RefreshCw class="h-4 w-4" />
-                {autoProcessEnabled() ? "Auto on" : "Auto off"}
+                {autoProcessEnabled()
+                  ? queueCounts().waiting > 0
+                    ? "Auto paused"
+                    : "Auto on"
+                  : "Auto off"}
               </Button>
             </div>
 

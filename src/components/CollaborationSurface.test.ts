@@ -12,6 +12,7 @@ import {
   agentApprovalActionsDisabled,
   agentApprovalDecisionLabel,
   agentApprovalTargetSummary,
+  agentAutoProcessStateLabel,
   agentChatEventBelongsToThread,
   agentChoiceGridOptions,
   agentClaimBatchSize,
@@ -1234,6 +1235,32 @@ describe("agentQueueApprovalPauseLabel", () => {
         canceled: 0,
       })
     ).toBe("")
+  })
+})
+
+describe("agentAutoProcessStateLabel", () => {
+  it("distinguishes manual, active, paused, and idle auto runner states", () => {
+    const baseCounts = {
+      queued: 0,
+      running: 0,
+      waiting: 0,
+      completed: 0,
+      failed: 0,
+      canceled: 0,
+    }
+
+    expect(agentAutoProcessStateLabel(false, baseCounts)).toBe("manual")
+    expect(agentAutoProcessStateLabel(true, { ...baseCounts, queued: 2 })).toBe(
+      "auto running"
+    )
+    expect(
+      agentAutoProcessStateLabel(true, {
+        ...baseCounts,
+        queued: 2,
+        waiting: 1,
+      })
+    ).toBe("auto paused")
+    expect(agentAutoProcessStateLabel(true, baseCounts)).toBe("auto idle")
   })
 })
 
