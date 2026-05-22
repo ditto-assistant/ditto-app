@@ -26,6 +26,23 @@ interface ThreadItemProps {
 export const compactQueueBadgeLabel = (total: number) =>
   total > 9 ? "9+" : String(total)
 
+interface ThreadQueueCounts {
+  queued: number
+  running: number
+  waiting: number
+  approvals: number
+  total: number
+}
+
+export const threadQueueBadgeText = (summary: ThreadQueueCounts) => {
+  if (summary.total > 1) return compactQueueBadgeLabel(summary.total)
+  if (summary.waiting > 0) return "waiting"
+  if (summary.approvals > 0) return "approval"
+  if (summary.running > 0) return "running"
+  if (summary.queued > 0) return String(summary.queued)
+  return ""
+}
+
 export function ThreadItem(props: ThreadItemProps) {
   const queueSummary = createMemo(() => {
     const summary = props.queueSummary
@@ -161,13 +178,7 @@ export function ThreadItem(props: ThreadItemProps) {
                 aria-label={queueLabel()}
                 title={queueLabel()}
               >
-                {queueSummary().waiting > 0
-                  ? "waiting"
-                  : queueSummary().approvals > 0
-                    ? "approval"
-                    : queueSummary().running > 0
-                      ? "running"
-                      : queueSummary().queued}
+                {threadQueueBadgeText(queueSummary())}
               </span>
             </Show>
           </div>
