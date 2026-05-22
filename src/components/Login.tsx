@@ -69,6 +69,30 @@ const credentialFromProviderError = (error: FirebaseError, method: string) => {
   }
 }
 
+const isNativeAndroid = () =>
+  Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android"
+
+const ANDROID_CERT_HASH_ERROR_MESSAGE =
+  "Android social sign-in is not configured for this app signing certificate. Add this build's SHA fingerprints to the ai.omniaura.ditto Firebase Android app, download the updated google-services.json, and rebuild."
+
+const ANDROID_CERT_HASH_DEBUG_TEXT =
+  "\nandroidPackage=ai.omniaura.ditto\nfirebaseSetup=Add the APK signing certificate SHA-1 and SHA-256 fingerprints to this Firebase Android app."
+
+const isAndroidCertHashError = (code?: string) =>
+  code === "auth/invalid-cert-hash" && isNativeAndroid()
+
+const getProviderErrorMessage = (
+  code: string | undefined,
+  message: string,
+  fallbackMessage: string
+) =>
+  isAndroidCertHashError(code)
+    ? ANDROID_CERT_HASH_ERROR_MESSAGE
+    : message || fallbackMessage
+
+const getProviderErrorDebugText = (code?: string) =>
+  isAndroidCertHashError(code) ? ANDROID_CERT_HASH_DEBUG_TEXT : ""
+
 type PasswordInputProps = {
   value: string
   onChange: (e: Event & { currentTarget: HTMLInputElement }) => void
@@ -261,9 +285,14 @@ const Login = () => {
 
       return {
         code: error.code,
-        message: error.message || fallbackMessage,
+        message: getProviderErrorMessage(
+          error.code,
+          error.message,
+          fallbackMessage
+        ),
         copyText:
           `provider=${method}\ncode=${error.code}\nmessage=${error.message}` +
+          getProviderErrorDebugText(error.code) +
           customData,
       }
     }
@@ -287,9 +316,10 @@ const Login = () => {
 
       return {
         code,
-        message: error.message || fallbackMessage,
+        message: getProviderErrorMessage(code, error.message, fallbackMessage),
         copyText:
           `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${error.message || fallbackMessage}` +
+          getProviderErrorDebugText(code) +
           (details ? `\ndetails=${details}` : "") +
           nativeResult,
       }
@@ -320,9 +350,10 @@ const Login = () => {
 
       return {
         code,
-        message,
+        message: getProviderErrorMessage(code, message, fallbackMessage),
         copyText:
           `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${message}` +
+          getProviderErrorDebugText(code) +
           (details ? `\ndetails=${details}` : "") +
           nativeResult,
       }
@@ -398,10 +429,27 @@ const Login = () => {
   const handleGoogleSignIn = async () => {
     if (Capacitor.isNativePlatform()) {
       try {
-        const result = await FirebaseAuthentication.signInWithGoogle()
-        const credential = GoogleAuthProvider.credential(
-          result.credential?.idToken
-        )
+        const result = await FirebaseAuthentication.signInWithGoogle({
+          skipNativeAuth: true,
+          useCredentialManager: isNativeAndroid() ? false : undefined,
+        })
+        const idToken = result.credential?.idToken?.trim()
+        const accessToken = result.credential?.accessToken?.trim()
+
+        if (!idToken && !accessToken) {
+          const missingTokenError = new Error(
+            "Google sign-in failed: native result did not include a Google auth token."
+          ) as Error & {
+            details: string
+            nativeResult: unknown
+          }
+          missingTokenError.details =
+            "The native Google flow completed, but the returned credential could not be bridged into the Firebase JS SDK."
+          missingTokenError.nativeResult = result
+          throw missingTokenError
+        }
+
+        const credential = GoogleAuthProvider.credential(idToken, accessToken)
         const { user } = await signInWithCredential(auth, credential)
         await handlePostSocialSignIn(user, "google")
       } catch (error) {

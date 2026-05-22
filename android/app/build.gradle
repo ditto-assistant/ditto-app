@@ -1,14 +1,56 @@
 apply plugin: 'com.android.application'
 
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('keystore.properties')
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+
+def releaseStoreFile = findProperty('DITTO_ANDROID_STORE_FILE') ?:
+    System.getenv('DITTO_ANDROID_STORE_FILE') ?:
+    keystoreProperties['storeFile']
+def releaseStorePassword = findProperty('DITTO_ANDROID_STORE_PASSWORD') ?:
+    System.getenv('DITTO_ANDROID_STORE_PASSWORD') ?:
+    keystoreProperties['storePassword']
+def releaseKeyAlias = findProperty('DITTO_ANDROID_KEY_ALIAS') ?:
+    System.getenv('DITTO_ANDROID_KEY_ALIAS') ?:
+    keystoreProperties['keyAlias']
+def releaseKeyPassword = findProperty('DITTO_ANDROID_KEY_PASSWORD') ?:
+    System.getenv('DITTO_ANDROID_KEY_PASSWORD') ?:
+    keystoreProperties['keyPassword']
+def releaseSigningValues = [
+    releaseStoreFile,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+]
+def hasAnyReleaseSigning = releaseSigningValues.any { it }
+def hasReleaseSigning = releaseSigningValues.every { it }
+if (hasAnyReleaseSigning && !hasReleaseSigning) {
+    throw new GradleException('Configure all Android release signing values: storeFile, storePassword, keyAlias, and keyPassword')
+}
+
 android {
-    namespace = "ai.heyditto.assistant"
+    namespace = "ai.omniaura.ditto"
     compileSdk = rootProject.ext.compileSdkVersion
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile rootProject.file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+
     defaultConfig {
-        applicationId "ai.heyditto.assistant"
+        applicationId "ai.omniaura.ditto"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 3
+        versionName "1.0.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -18,6 +60,9 @@ android {
     }
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
