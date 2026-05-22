@@ -31,14 +31,9 @@ import {
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import {
-  type AgentChatEvent,
-  type AgentChatHistory,
-  type AgentChatQueueSummary,
   type AgentChatQueueSummaryList,
-  claimAgentChatMessages,
   enqueueAgentChatMessage,
   listAgentChatMessages,
-  updateAgentChatMessageStatus,
 } from "@/api/agentChat"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
@@ -291,12 +286,6 @@ export default function SendMessage(props: SendMessageProps) {
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
   const [isQueueingMessage, setIsQueueingMessage] = createSignal(false)
-  const [drainingQueuedFollowups, setDrainingQueuedFollowups] = createStore<
-    Record<string, boolean | undefined>
-  >({})
-  const [autoDrainQueuedCounts, setAutoDrainQueuedCounts] = createStore<
-    Record<string, number | undefined>
-  >({})
   const [queuedFollowupCounts, setQueuedFollowupCounts] = createStore<
     Record<string, number>
   >({})
@@ -460,8 +449,6 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const clearOptimisticQueuedFollowups = (agentId: string, threadId: string) =>
     setQueuedFollowupCounts(`${agentId}:${threadId}`, 0)
-  const queueDrainKey = (agentId: string, threadId: string) =>
-    `${agentId}:${threadId}`
   const invalidateAgentChatQueueState = (agentId: string, threadId: string) => {
     void queryClient.invalidateQueries({
       queryKey: ["agent-chat-messages", agentId, threadId],
@@ -469,32 +456,6 @@ export default function SendMessage(props: SendMessageProps) {
     void queryClient.invalidateQueries({
       queryKey: ["agent-chat-queue-summary"],
     })
-  }
-  const updateAgentChatMessageStatusCache = (
-    agentId: string,
-    threadId: string,
-    messageID: string,
-    status: AgentChatEvent["status"]
-  ) => {
-    if (!messageID) return
-    queryClient.setQueryData<AgentChatHistory>(
-      ["agent-chat-messages", agentId, threadId],
-      (history) => {
-        if (!history) return history
-        return {
-          ...history,
-          items: history.items.map((item) =>
-            item.type === "message" && item.messageID === messageID
-              ? {
-                  ...item,
-                  status,
-                  updatedAt: new Date().toISOString(),
-                }
-              : item
-          ),
-        }
-      }
-    )
   }
   const updateAgentChatQueueSummaryCache = (
     agentId: string,
@@ -546,60 +507,6 @@ export default function SendMessage(props: SendMessageProps) {
         : [...currentItems, next]
       return {
         items: items
-          .filter(
-            (item) =>
-              item.agentID !== agentId ||
-              item.threadID !== threadId ||
-              activeTotal > 0
-          )
-          .sort((left, right) =>
-            right.lastActivityAt.localeCompare(left.lastActivityAt)
-          ),
-      }
-    }
-    queryClient.setQueryData<AgentChatQueueSummaryList>(
-      ["agent-chat-queue-summary"],
-      updateList
-    )
-    queryClient.setQueryData<AgentChatQueueSummaryList>(
-      ["agent-chat-queue-summary", agentId],
-      updateList
-    )
-  }
-  const setAgentChatQueueSummaryCache = (
-    agentId: string,
-    threadId: string,
-    counts: Partial<
-      Pick<
-        AgentChatQueueSummary,
-        | "queuedCount"
-        | "runningCount"
-        | "waitingCount"
-        | "pendingPermissionCount"
-      >
-    >
-  ) => {
-    const updateList = (list: AgentChatQueueSummaryList | undefined) => {
-      const currentItems = list?.items ?? []
-      const existing = currentItems.find(
-        (item) => item.agentID === agentId && item.threadID === threadId
-      )
-      if (!existing) return list
-      const next = {
-        ...existing,
-        ...counts,
-        lastActivityAt: new Date().toISOString(),
-      }
-      const activeTotal =
-        next.queuedCount +
-        next.runningCount +
-        next.waitingCount +
-        next.pendingPermissionCount
-      return {
-        items: currentItems
-          .map((item) =>
-            item.agentID === agentId && item.threadID === threadId ? next : item
-          )
           .filter(
             (item) =>
               item.agentID !== agentId ||
@@ -1134,116 +1041,6 @@ export default function SendMessage(props: SendMessageProps) {
       },
     })
 
-  const drainQueuedFollowups = async (
-    targetAgentId: string,
-    targetThreadId: string
-  ) => {
-    const drainKey = queueDrainKey(targetAgentId, targetThreadId)
-    if (drainingQueuedFollowups[drainKey]) return
-    setDrainingQueuedFollowups(drainKey, true)
-    try {
-      for (;;) {
-        const claimed = await claimAgentChatMessages({
-          agentId: targetAgentId,
-          threadId: targetThreadId,
-          limit: 1,
-        })
-        const next = claimed.items.find(
-          (item) => item.type === "message" && item.status === "running"
-        )
-        if (!next?.messageID || !next.content.trim()) {
-          setAgentChatQueueSummaryCache(targetAgentId, targetThreadId, {
-            queuedCount: 0,
-          })
-          invalidateAgentChatQueueState(targetAgentId, targetThreadId)
-          return
-        }
-        updateAgentChatMessageStatusCache(
-          targetAgentId,
-          targetThreadId,
-          next.messageID,
-          "running"
-        )
-        updateAgentChatQueueSummaryCache(targetAgentId, targetThreadId, {
-          queued: -1,
-          running: 1,
-        })
-        const promptInput: PromptV2Content[] = [
-          { type: "text", content: next.content },
-        ]
-        addOptimisticMessage(promptInput, targetThreadId)
-        setLocalThreadStreamActive(targetThreadId, true)
-        setIsWaitingForResponse(true)
-        try {
-          await runPromptInput(promptInput, targetThreadId, targetAgentId)
-          await updateAgentChatMessageStatus({
-            agentId: targetAgentId,
-            threadId: targetThreadId,
-            messageID: next.messageID,
-            status: "completed",
-          })
-          updateAgentChatMessageStatusCache(
-            targetAgentId,
-            targetThreadId,
-            next.messageID,
-            "completed"
-          )
-          updateAgentChatQueueSummaryCache(targetAgentId, targetThreadId, {
-            running: -1,
-          })
-        } catch (error) {
-          await updateAgentChatMessageStatus({
-            agentId: targetAgentId,
-            threadId: targetThreadId,
-            messageID: next.messageID,
-            status: "failed",
-          })
-          updateAgentChatMessageStatusCache(
-            targetAgentId,
-            targetThreadId,
-            next.messageID,
-            "failed"
-          )
-          updateAgentChatQueueSummaryCache(targetAgentId, targetThreadId, {
-            running: -1,
-          })
-          console.error("Failed to process queued follow-up:", error)
-          toast.error("Failed to process queued follow-up")
-          return
-        } finally {
-          setLocalThreadStreamActive(targetThreadId, false)
-          setIsWaitingForResponse(false)
-          clearOptimisticQueuedFollowups(targetAgentId, targetThreadId)
-          invalidateAgentChatQueueState(targetAgentId, targetThreadId)
-        }
-      }
-    } finally {
-      setAutoDrainQueuedCounts(drainKey, undefined)
-      setDrainingQueuedFollowups(drainKey, undefined)
-    }
-  }
-
-  createEffect(() => {
-    const identity = activeQueueIdentity()
-    const drainKey = queueDrainKey(identity.agentId, identity.threadId)
-    const queuedCount = durableQueuedFollowupCount()
-    if (queuedCount === 0) {
-      setAutoDrainQueuedCounts(drainKey, undefined)
-      return
-    }
-    if (
-      showSalesPitch() ||
-      isCurrentThreadStreaming() ||
-      autoDrainQueuedCounts[drainKey] === queuedCount ||
-      durableRunningFollowupCount() > 0 ||
-      durableWaitingFollowupCount() > 0
-    ) {
-      return
-    }
-    setAutoDrainQueuedCounts(drainKey, queuedCount)
-    void drainQueuedFollowups(identity.agentId, identity.threadId)
-  })
-
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
     if (isCurrentThreadStreaming()) {
@@ -1407,7 +1204,6 @@ export default function SendMessage(props: SendMessageProps) {
       }
       // Invalidate conversation count so frontend stays in sync
       dispatchMemoryUpdated({ action: "created" })
-      await drainQueuedFollowups(targetAgentId, targetThreadId ?? "main")
     } catch (error) {
       if (isPaymentRequiredError(error)) {
         track("payment_required", { context: "send_message" })

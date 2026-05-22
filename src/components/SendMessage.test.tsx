@@ -1231,51 +1231,23 @@ describe("SendMessage", () => {
       expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
     })
 
-    it("claims and sends queued follow-ups after the active prompt completes", async () => {
+    it("leaves queued follow-ups for the server after the active prompt completes", async () => {
       mockMessage[1]("First message")
       mockActiveThreadId[1]("thread-drain")
       mockActiveAgentId[1]("agent-drain")
-      mockClaimAgentChatMessages
-        .mockResolvedValueOnce({
-          items: [
-            {
-              type: "message",
-              status: "running",
-              messageID: "queued-message-1",
-              content: "Queued follow-up",
-            },
-          ],
-        })
-        .mockResolvedValueOnce({ items: [] })
       renderSendMessage()
 
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledTimes(2)
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
       })
 
-      expect(mockPrompt.mock.calls[1]![0]).toEqual(
-        expect.objectContaining({
-          agentId: "agent-drain",
-          sessionId: "thread-drain",
-          input: [{ type: "text", content: "Queued follow-up" }],
-        })
-      )
-      expect(mockClaimAgentChatMessages).toHaveBeenCalledWith({
-        agentId: "agent-drain",
-        threadId: "thread-drain",
-        limit: 1,
-      })
-      expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
-        agentId: "agent-drain",
-        threadId: "thread-drain",
-        messageID: "queued-message-1",
-        status: "completed",
-      })
+      expect(mockClaimAgentChatMessages).not.toHaveBeenCalled()
+      expect(mockUpdateAgentChatMessageStatus).not.toHaveBeenCalled()
     })
 
-    it("auto-drains durable queued follow-ups when an active thread is idle", async () => {
+    it("shows durable queued follow-ups without auto-draining them", async () => {
       mockActiveThreadId[1]("thread-resume")
       mockActiveAgentId[1]("agent-resume")
       mockAgentChatHistoryByKey.set("agent-resume:thread-resume", {
@@ -1288,36 +1260,14 @@ describe("SendMessage", () => {
           },
         ],
       })
-      mockClaimAgentChatMessages
-        .mockResolvedValueOnce({
-          items: [
-            {
-              type: "message",
-              status: "running",
-              messageID: "queued-resume",
-              content: "Resume queued work",
-            },
-          ],
-        })
-        .mockResolvedValueOnce({ items: [] })
 
       renderSendMessage()
 
-      await vi.waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledWith(
-          expect.objectContaining({
-            agentId: "agent-resume",
-            sessionId: "thread-resume",
-            input: [{ type: "text", content: "Resume queued work" }],
-          })
-        )
-      })
-      expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
-        agentId: "agent-resume",
-        threadId: "thread-resume",
-        messageID: "queued-resume",
-        status: "completed",
-      })
+      expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mockClaimAgentChatMessages).not.toHaveBeenCalled()
+      expect(mockUpdateAgentChatMessageStatus).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
     })
 
     it("does not auto-drain durable queued follow-ups while approval is waiting", async () => {
@@ -1348,289 +1298,6 @@ describe("SendMessage", () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
       expect(mockClaimAgentChatMessages).not.toHaveBeenCalled()
       expect(mockPrompt).not.toHaveBeenCalled()
-    })
-
-    it("updates durable queue badges as claimed follow-ups run and complete", async () => {
-      let finishPrompt: (() => void) | undefined
-      mockPrompt.mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            finishPrompt = () => resolve("response")
-          })
-      )
-      mockActiveThreadId[1]("thread-visible-drain")
-      mockActiveAgentId[1]("agent-visible-drain")
-      mockAgentChatHistoryByKey.set(
-        "agent-visible-drain:thread-visible-drain",
-        {
-          items: [
-            {
-              type: "message",
-              status: "queued",
-              messageID: "queued-visible",
-              content: "Visible queued work",
-            },
-          ],
-        }
-      )
-      mockClaimAgentChatMessages.mockResolvedValueOnce({
-        items: [
-          {
-            type: "message",
-            status: "running",
-            messageID: "queued-visible",
-            content: "Visible queued work",
-          },
-        ],
-      })
-
-      renderSendMessage()
-
-      await vi.waitFor(() => {
-        expect(
-          screen.queryByText("1 queued for this agent")
-        ).not.toBeInTheDocument()
-        expect(screen.getByText("1 running for this agent")).toBeInTheDocument()
-      })
-      expect(mockAgentChatQueueSummaryByKey.get("all")?.items).toMatchObject([
-        {
-          agentID: "agent-visible-drain",
-          threadID: "thread-visible-drain",
-          queuedCount: 0,
-          runningCount: 1,
-        },
-      ])
-
-      finishPrompt?.()
-
-      await vi.waitFor(() => {
-        expect(
-          screen.queryByText("1 running for this agent")
-        ).not.toBeInTheDocument()
-      })
-      expect(mockAgentChatQueueSummaryByKey.get("all")?.items).toEqual([])
-    })
-
-    it("clears stale queue summary counts when the agent queue is empty", async () => {
-      mockActiveThreadId[1]("thread-stale-summary")
-      mockActiveAgentId[1]("agent-stale-summary")
-      mockAgentChatHistoryByKey.set(
-        "agent-stale-summary:thread-stale-summary",
-        {
-          items: [
-            {
-              type: "message",
-              status: "queued",
-              messageID: "queued-stale-last",
-              content: "Last queued item",
-            },
-          ],
-        }
-      )
-      mockAgentChatQueueSummaryByKey.set("all", {
-        items: [
-          {
-            agentID: "agent-stale-summary",
-            threadID: "thread-stale-summary",
-            queuedCount: 7,
-            runningCount: 0,
-            waitingCount: 0,
-            pendingPermissionCount: 0,
-            lastActivityAt: "2026-05-22T18:00:00Z",
-          },
-        ],
-      })
-      mockAgentChatQueueSummaryByKey.set("agent:agent-stale-summary", {
-        items: [
-          {
-            agentID: "agent-stale-summary",
-            threadID: "thread-stale-summary",
-            queuedCount: 7,
-            runningCount: 0,
-            waitingCount: 0,
-            pendingPermissionCount: 0,
-            lastActivityAt: "2026-05-22T18:00:00Z",
-          },
-        ],
-      })
-      mockClaimAgentChatMessages
-        .mockResolvedValueOnce({
-          items: [
-            {
-              type: "message",
-              status: "running",
-              messageID: "queued-stale-last",
-              content: "Last queued item",
-            },
-          ],
-        })
-        .mockResolvedValueOnce({ items: [] })
-
-      renderSendMessage()
-
-      await vi.waitFor(() => {
-        expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
-          agentId: "agent-stale-summary",
-          threadId: "thread-stale-summary",
-          messageID: "queued-stale-last",
-          status: "completed",
-        })
-      })
-
-      await vi.waitFor(() => {
-        expect(mockAgentChatQueueSummaryByKey.get("all")?.items).toEqual([])
-        expect(
-          mockAgentChatQueueSummaryByKey.get("agent:agent-stale-summary")?.items
-        ).toEqual([])
-      })
-    })
-
-    it("auto-drains a later queue burst with the same queued count", async () => {
-      mockActiveThreadId[1]("thread-repeat-count")
-      mockActiveAgentId[1]("agent-repeat-count")
-      mockAgentChatHistoryByKey.set("agent-repeat-count:thread-repeat-count", {
-        items: [
-          {
-            type: "message",
-            status: "queued",
-            messageID: "queued-repeat-first",
-            content: "First queued item",
-          },
-        ],
-      })
-      mockClaimAgentChatMessages
-        .mockResolvedValueOnce({
-          items: [
-            {
-              type: "message",
-              status: "running",
-              messageID: "queued-repeat-first",
-              content: "First queued item",
-            },
-          ],
-        })
-        .mockResolvedValueOnce({ items: [] })
-        .mockResolvedValueOnce({
-          items: [
-            {
-              type: "message",
-              status: "running",
-              messageID: "queued-repeat-second",
-              content: "Second queued item",
-            },
-          ],
-        })
-        .mockResolvedValueOnce({ items: [] })
-
-      renderSendMessage()
-
-      await vi.waitFor(() => {
-        expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
-          agentId: "agent-repeat-count",
-          threadId: "thread-repeat-count",
-          messageID: "queued-repeat-first",
-          status: "completed",
-        })
-      })
-
-      mockAgentChatHistoryByKey.set("agent-repeat-count:thread-repeat-count", {
-        items: [
-          {
-            type: "message",
-            status: "queued",
-            messageID: "queued-repeat-second",
-            content: "Second queued item",
-          },
-        ],
-      })
-      mockActiveThreadId[1]("thread-repeat-count-other")
-      mockActiveThreadId[1]("thread-repeat-count")
-
-      await vi.waitFor(() => {
-        expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
-          agentId: "agent-repeat-count",
-          threadId: "thread-repeat-count",
-          messageID: "queued-repeat-second",
-          status: "completed",
-        })
-      })
-    })
-
-    it("drains queued follow-ups independently across agent threads", async () => {
-      mockPrompt.mockImplementation(
-        () => new Promise((resolve) => setTimeout(() => resolve("response"), 5))
-      )
-      mockMessage[1]("First thread message")
-      mockActiveThreadId[1]("thread-one")
-      mockActiveAgentId[1]("agent-one")
-      const claimedAgents = new Set<string>()
-      mockClaimAgentChatMessages.mockImplementation(async (input) => {
-        const agentId = input?.agentId ?? ""
-        if (claimedAgents.has(agentId)) return { items: [] }
-        claimedAgents.add(agentId)
-        if (agentId === "agent-one") {
-          return {
-            items: [
-              {
-                type: "message",
-                status: "running",
-                messageID: "queued-one",
-                content: "Follow-up one",
-              },
-            ],
-          }
-        }
-        if (agentId === "agent-two") {
-          return {
-            items: [
-              {
-                type: "message",
-                status: "running",
-                messageID: "queued-two",
-                content: "Follow-up two",
-              },
-            ],
-          }
-        }
-        return { items: [] }
-      })
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Send message"))
-      mockActiveThreadId[1]("thread-two")
-      mockActiveAgentId[1]("agent-two")
-      mockMessage[1]("Second thread message")
-      fireEvent.click(screen.getByLabelText("Send message"))
-
-      await vi.waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalledWith(
-          expect.objectContaining({
-            agentId: "agent-one",
-            sessionId: "thread-one",
-            input: [{ type: "text", content: "Follow-up one" }],
-          })
-        )
-        expect(mockPrompt).toHaveBeenCalledWith(
-          expect.objectContaining({
-            agentId: "agent-two",
-            sessionId: "thread-two",
-            input: [{ type: "text", content: "Follow-up two" }],
-          })
-        )
-      })
-
-      expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
-        agentId: "agent-one",
-        threadId: "thread-one",
-        messageID: "queued-one",
-        status: "completed",
-      })
-      expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
-        agentId: "agent-two",
-        threadId: "thread-two",
-        messageID: "queued-two",
-        status: "completed",
-      })
     })
 
     it("returns focus to the composer after sending on desktop", async () => {
