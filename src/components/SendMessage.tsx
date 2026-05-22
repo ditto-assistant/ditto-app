@@ -53,12 +53,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Textarea } from "@/components/ui/textarea"
 import {
   Tooltip,
@@ -1814,8 +1808,7 @@ export default function SendMessage(props: SendMessageProps) {
                     data-testid="composer-leading-actions"
                     class="flex min-w-0 flex-1 items-center gap-1.5"
                   >
-                    {/* Dedicated camera button on mobile */}
-                    <Show when={isMobile && hasCamera()}>
+                    <Show when={hasCamera()}>
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button
@@ -1844,69 +1837,60 @@ export default function SendMessage(props: SendMessageProps) {
                       </Tooltip>
                     </Show>
 
-                    {/* Media dropdown menu */}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
                         <Button
                           variant="ghost"
                           size="icon"
-                          disabled={isUploading()}
-                          aria-label="Add media"
+                          onClick={handleGalleryClick}
+                          disabled={!!imageInputDisabledReason()}
+                          aria-label="Attach photo"
                           class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
-                          <Paperclip class="h-5 w-5" />
+                          <Image class="h-5 w-5" />
                         </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start">
-                        {/* Camera stays in dropdown on desktop only */}
-                        <Show when={!isMobile && hasCamera()}>
-                          <DropdownMenuItem
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              if (rejectUnsupportedImageInput()) return
-                              track("media", {
-                                action: "view",
-                                context: "camera",
-                              })
-                              props.onCameraOpen()
-                            }}
-                            disabled={!!imageInputDisabledReason()}
-                            onPointerDown={vibrateLight}
-                            class="h-12"
-                          >
-                            <Camera class="mr-2 h-4 w-4" />
-                            <span>Camera</span>
-                          </DropdownMenuItem>
-                        </Show>
-                        <DropdownMenuItem
-                          onClick={handleGalleryClick}
-                          disabled={!!imageInputDisabledReason()}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <Image class="mr-2 h-4 w-4" />
-                          <span>Photo</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {imageInputDisabledReason() || "Photo"}
+                      </TooltipContent>
+                    </Tooltip>
+
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           onClick={handleDocumentClick}
+                          disabled={isUploading()}
+                          aria-label="Attach document"
+                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
-                          class="h-12"
                         >
-                          <FileText class="mr-2 h-4 w-4" />
-                          <span>Document</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
+                          <FileText class="h-5 w-5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Document</TooltipContent>
+                    </Tooltip>
+
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           onClick={handleAudioClick}
                           disabled={!!audioInputDisabledReason()}
+                          aria-label="Attach audio"
+                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
-                          class="h-12"
                         >
-                          <AudioLines class="mr-2 h-4 w-4" />
-                          <span>Audio</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                          <AudioLines class="h-5 w-5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {audioInputDisabledReason() || "Audio"}
+                      </TooltipContent>
+                    </Tooltip>
 
                     {/* Model switch button */}
                     <div

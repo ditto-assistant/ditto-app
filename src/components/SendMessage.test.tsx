@@ -768,10 +768,11 @@ describe("SendMessage", () => {
       expect(voiceBtn).toBeInTheDocument()
     })
 
-    it("renders the add media button", () => {
+    it("renders direct media attachment buttons", () => {
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
-      expect(mediaBtn).toBeInTheDocument()
+      expect(screen.getByLabelText("Attach photo")).toBeInTheDocument()
+      expect(screen.getByLabelText("Attach document")).toBeInTheDocument()
+      expect(screen.getByLabelText("Attach audio")).toBeInTheDocument()
     })
 
     it("renders the switch model button", () => {
@@ -802,7 +803,13 @@ describe("SendMessage", () => {
         screen.getByLabelText("Open camera")
       )
       expect(leadingActions).toContainElement(
-        screen.getByLabelText("Add media")
+        screen.getByLabelText("Attach photo")
+      )
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Attach document")
+      )
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Attach audio")
       )
       expect(leadingActions).toContainElement(
         screen.getByLabelText("Switch model: Claude Sonnet 4")
@@ -944,30 +951,23 @@ describe("SendMessage", () => {
   // Camera Button Visibility
   // --------------------------------------------------------------------------
   describe("camera button", () => {
-    it("does not show camera option in dropdown when no camera available", () => {
+    it("hides camera action when no camera is available", () => {
       mockCameraHasCamera[1](false)
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
-      fireEvent.click(mediaBtn)
-      expect(screen.queryByText("Camera")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
     })
 
-    it("shows camera option in dropdown when camera is available", () => {
+    it("shows camera action when camera is available", () => {
       mockCameraHasCamera[1](true)
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
-      fireEvent.click(mediaBtn)
-      expect(screen.getByText("Camera")).toBeInTheDocument()
+      expect(screen.getByLabelText("Open camera")).toBeInTheDocument()
     })
 
-    it("calls onCameraOpen and tracks event when camera option is clicked", () => {
+    it("calls onCameraOpen and tracks event when camera action is clicked", () => {
       mockCameraHasCamera[1](true)
       const { onCameraOpen } = renderSendMessage()
 
-      const mediaBtn = screen.getByLabelText("Add media")
-      fireEvent.click(mediaBtn)
-      const cameraItem = screen.getByText("Camera")
-      fireEvent.click(cameraItem)
+      fireEvent.click(screen.getByLabelText("Open camera"))
 
       expect(onCameraOpen).toHaveBeenCalled()
       expect(mockTrack).toHaveBeenCalledWith("media", {
