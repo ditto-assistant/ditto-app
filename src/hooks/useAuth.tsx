@@ -36,7 +36,14 @@ function clearLogoutStorage() {
     if (value !== null) preserved[key] = value
   }
 
-  localStorage.clear()
+  if (typeof localStorage.clear === "function") {
+    localStorage.clear()
+  } else {
+    for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+      const key = localStorage.key(index)
+      if (key) localStorage.removeItem(key)
+    }
+  }
 
   for (const [key, value] of Object.entries(preserved)) {
     localStorage.setItem(key, value)

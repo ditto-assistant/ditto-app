@@ -118,6 +118,7 @@ const mockModalCreateOpenHandler = vi.fn(() => vi.fn())
 const mockIsReadAloudSupported = createSignal(false)
 const mockCurrentPairId = createSignal<string | null>(null)
 const mockActiveThreadId = createSignal<string | null>(null)
+const mockActiveAgentId = createSignal<string | null>("main")
 const mockSetActiveThreadId = vi.fn((id: string | null) =>
   mockActiveThreadId[1](id)
 )
@@ -375,6 +376,7 @@ vi.mock(import("@/types/errors"), async (importOriginal) => {
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
+    activeAgentId: mockActiveAgentId[0],
     activeThreadId: mockActiveThreadId[0],
     setActiveThreadId: mockSetActiveThreadId,
   }),
