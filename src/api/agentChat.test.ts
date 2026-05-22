@@ -1495,6 +1495,13 @@ describe("agent chat api", () => {
       payload: { resourceID: "workflow-expired" },
     })
 
+    const summaries = await listAgentChatQueueSummaries({ agentId: "main" })
+    expect(
+      summaries.items.some(
+        (item) => item.threadID === "thread-expired-permission"
+      )
+    ).toBe(false)
+
     const pending = await listPendingAgentPermissions()
     expect(pending.items.some((item) => item.title === "Update workflow")).toBe(
       false
