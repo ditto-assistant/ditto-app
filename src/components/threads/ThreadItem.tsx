@@ -28,13 +28,30 @@ export function ThreadItem(props: ThreadItemProps) {
     const summary = props.queueSummary
     const queued = summary?.queuedCount ?? 0
     const running = summary?.runningCount ?? 0
-    const waiting =
-      (summary?.waitingCount ?? 0) + (summary?.pendingPermissionCount ?? 0)
-    return { queued, running, waiting, total: queued + running + waiting }
+    const waiting = summary?.waitingCount ?? 0
+    const approvals = summary?.pendingPermissionCount ?? 0
+    return {
+      queued,
+      running,
+      waiting,
+      approvals,
+      total: queued + running + waiting + approvals,
+    }
   })
   const queueLabel = createMemo(() => {
     const summary = queueSummary()
-    if (summary.waiting > 0) return `${summary.waiting} waiting`
+    if (summary.waiting > 0 || summary.approvals > 0) {
+      const parts = []
+      if (summary.waiting > 0) parts.push(`${summary.waiting} paused`)
+      if (summary.approvals > 0) {
+        parts.push(
+          `${summary.approvals} ${
+            summary.approvals === 1 ? "approval" : "approvals"
+          }`
+        )
+      }
+      return parts.join(" / ")
+    }
     if (summary.running > 0 && summary.queued > 0) {
       return `${summary.running} running, ${summary.queued} queued`
     }

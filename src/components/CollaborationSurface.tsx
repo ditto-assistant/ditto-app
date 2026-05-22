@@ -946,10 +946,20 @@ export const agentQueueSummaryActiveTotal = (
 export const agentQueueSummaryLabel = (
   summary: AgentChatQueueSummary | undefined
 ) => {
-  const waiting = agentQueueSummaryWaitingCount(summary)
+  const waiting = summary?.waitingCount ?? 0
+  const approvals = summary?.pendingPermissionCount ?? 0
   const running = summary?.runningCount ?? 0
   const queued = summary?.queuedCount ?? 0
-  if (waiting > 0) return `${waiting} waiting`
+  if (waiting > 0 || approvals > 0) {
+    const parts = []
+    if (waiting > 0) {
+      parts.push(`${waiting} paused`)
+    }
+    if (approvals > 0) {
+      parts.push(`${approvals} ${approvals === 1 ? "approval" : "approvals"}`)
+    }
+    return parts.join(" / ")
+  }
   if (running > 0 && queued > 0) return `${running} running / ${queued} queued`
   if (running > 0) return `${running} running`
   if (queued > 0) return `${queued} queued`

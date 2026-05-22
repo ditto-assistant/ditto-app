@@ -320,7 +320,7 @@ describe("ThreadSidebarContent", () => {
     render(() => <ThreadSidebarContent />)
 
     expect(screen.getByText("waiting")).toBeInTheDocument()
-    expect(screen.getByText("2 waiting")).toBeInTheDocument()
+    expect(screen.getByText("1 paused / 1 approval")).toBeInTheDocument()
   })
 
   it("shows a compact queue badge without expanding text", () => {
@@ -347,7 +347,7 @@ describe("ThreadSidebarContent", () => {
 
     render(() => <ThreadSidebarContent compact={true} persistent={true} />)
 
-    expect(screen.getByLabelText("1 waiting")).toBeInTheDocument()
-    expect(screen.queryByText("1 waiting")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("1 paused")).toBeInTheDocument()
+    expect(screen.queryByText("1 paused")).not.toBeInTheDocument()
   })
 })

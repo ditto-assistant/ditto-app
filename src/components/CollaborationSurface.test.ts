@@ -388,7 +388,7 @@ describe("agent queue summary helpers", () => {
 
     expect(agentQueueSummaryWaitingCount(summary)).toBe(2)
     expect(agentQueueSummaryActiveTotal(summary)).toBe(6)
-    expect(agentQueueSummaryLabel(summary)).toBe("2 waiting")
+    expect(agentQueueSummaryLabel(summary)).toBe("1 paused / 1 approval")
   })
 
   it("labels running and queued work when no approvals are blocking", () => {
