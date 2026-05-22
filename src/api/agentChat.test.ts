@@ -2236,6 +2236,40 @@ describe("agent chat api", () => {
 
     requestAgentPermission(socket, {
       actionType: "resource.grant",
+      title: "Link simulator project to helper",
+      payload: {
+        agentID: agentDecision.payload?.resourceID,
+        resourceType: "project",
+        projectID: projectDecision.payload?.resourceID,
+        role: "runner",
+      },
+    })
+    const helperResourceHistory = await listAgentChatMessages(
+      "main",
+      "thread-resource-state"
+    )
+    const helperResourcePermission = helperResourceHistory.items.find(
+      (item) =>
+        item.actionType === "resource.grant" &&
+        item.permissionID !== resourcePermission?.permissionID
+    )
+    const helperResourceDecision = await decideAgentPermissionRequest({
+      permissionID: helperResourcePermission?.permissionID ?? "",
+      decision: "approved",
+    })
+    const helperResources = await fetchSimulatorDittoAPIOrThrow(
+      () => `/api/v5/agents/${agentDecision.payload?.resourceID}/resources`,
+      ACLListSchema
+    )
+    const helperResourceGrant = helperResources.items.find(
+      (resource) => resource.id === helperResourceDecision.payload?.resourceID
+    )
+    expect(helperResourceGrant?.resourceID).toBe(
+      projectDecision.payload?.resourceID
+    )
+
+    requestAgentPermission(socket, {
+      actionType: "resource.grant",
       title: "Promote simulator project link",
       payload: {
         agentID: "main",
@@ -2252,7 +2286,8 @@ describe("agent chat api", () => {
     const duplicateResourcePermission = duplicateResourceHistory.items.find(
       (item) =>
         item.actionType === "resource.grant" &&
-        item.permissionID !== resourcePermission?.permissionID
+        item.permissionID !== resourcePermission?.permissionID &&
+        item.permissionID !== helperResourcePermission?.permissionID
     )
     const duplicateResourceDecision = await decideAgentPermissionRequest({
       permissionID: duplicateResourcePermission?.permissionID ?? "",

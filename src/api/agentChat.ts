@@ -4,6 +4,7 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   applySimulatorApprovedAgentAction,
   simulatorAgentApprovalCapabilityError,
+  simulatorCanManageAgentTarget,
 } from "@/simulator/mockFetchDittoAPI"
 
 const MetadataSchema = z.record(z.string(), z.unknown()).optional().nullable()
@@ -1216,10 +1217,12 @@ const simulatorValidateResourceActionTargets = (
   const targetAgentID = simulatorFirstStringPayloadValue(payload, "agentID")
   const targetAgentUUID = simulatorFirstStringPayloadValue(payload, "agentUUID")
   if (!targetAgentID && !targetAgentUUID) return
-  if (targetAgentID && targetAgentID !== "main") {
-    throw new Error("resource.grant target agent is not manageable")
-  }
-  if (targetAgentUUID && targetAgentUUID !== "main") {
+  if (
+    !simulatorCanManageAgentTarget({
+      agentID: targetAgentID,
+      agentUUID: targetAgentUUID,
+    })
+  ) {
     throw new Error("resource.grant target agent is not manageable")
   }
 }

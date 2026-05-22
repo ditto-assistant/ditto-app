@@ -989,6 +989,20 @@ export function simulatorAgentApprovalCapabilityError(
   return ""
 }
 
+export function simulatorCanManageAgentTarget(input: {
+  agentID?: string
+  agentUUID?: string
+}) {
+  const agentID = input.agentID?.trim()
+  const agentUUID = input.agentUUID?.trim()
+  if (!agentID && !agentUUID) return true
+  return simulatorCollaborationAgents.some(
+    (agent) =>
+      (agentID ? agent.id === agentID : true) &&
+      (agentUUID ? agent.uuid === agentUUID : true)
+  )
+}
+
 const simulatorCurrentUser: SimulatorFriendUserSummary = {
   uid: SIMULATOR_USER_ID,
   username: "peyton",
