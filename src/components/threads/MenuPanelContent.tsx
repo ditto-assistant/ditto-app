@@ -1,6 +1,5 @@
 import {
   ArrowLeft,
-  Brain,
   Briefcase,
   FolderKanban,
   LucideIcon,
@@ -31,7 +30,6 @@ import {
   requestNewChat,
   requestProjects,
   requestSettings,
-  requestSubjectView,
   returnFromSettings,
   setSettingsSurfaceTab,
   settingsSurfaceTab,
@@ -128,14 +126,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
-  const openSubjects = () => {
-    if (isSurfaceSwitchDisabled("subject")) return
-    track("subjects", { action: "view", entry: "sidebar_nav" })
-    setActiveThreadId(null, { invalidateConversations: false })
-    requestSubjectView({ id: "", name: "" })
-    if (!props.persistent) props.onClose()
-  }
-
   const primaryActions = (): SidebarAction[] => [
     {
       label: "New chat",
@@ -159,14 +149,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       onClick: openProjects,
       selected: mainSurface() === "projects",
       disabled: isSurfaceSwitchDisabled("projects"),
-      disabledReason: streamLockReason,
-    },
-    {
-      label: "Memories",
-      icon: Brain,
-      onClick: openSubjects,
-      selected: mainSurface() === "subject",
-      disabled: isSurfaceSwitchDisabled("subject"),
       disabledReason: streamLockReason,
     },
   ]
