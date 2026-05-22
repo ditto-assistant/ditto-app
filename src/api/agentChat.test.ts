@@ -449,7 +449,16 @@ describe("agent chat api", () => {
     expect(context.seedPacket?.clientMessageID).toBe("context-1")
     expect(context.compactedState?.compactedCount).toBeGreaterThan(0)
     expect(context.compactedState?.summary).toContain("Compacted tasks")
+    expect(context.compactedState?.summary).toContain("workflow.stale denied")
     expect(context.compactedState?.totalCompactedCount).toBeGreaterThan(0)
+    expect(context.compactedState?.compactedPermissionCount).toBe(1)
+    expect(context.compactedState?.compactedPermissions).toEqual([
+      expect.objectContaining({
+        permissionID: stalePermission?.permissionID,
+        actionType: "workflow.stale",
+        status: "denied",
+      }),
+    ])
     expect(context.compactedState?.previous).toBeUndefined()
     expect(context.contextLayers.map((layer) => layer.type)).toEqual([
       "system",

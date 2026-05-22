@@ -624,27 +624,78 @@ const simulatorMaybeCompactThread = (key: string) => {
   const compactUntil = rows.length - SIMULATOR_COMPACTION_RAW_KEEP
   const compactedMessages = rows.slice(0, compactUntil)
   const lastCompacted = compactedMessages[compactedMessages.length - 1]
+  const previousLastCompactedSequence = state.lastCompactedSequence
+  const previousLastCompactedAt = state.lastCompactedAt
+  const lastCompactedSequence = lastCompacted?.sequence ?? 0
+  const messageSequenceByID = new Map(
+    (simulatorQueues.get(key) ?? [])
+      .filter((item) => item.type === "message" && item.messageID)
+      .map((item) => [item.messageID, item.sequence])
+  )
+  const compactedPermissions = (simulatorQueues.get(key) ?? [])
+    .filter((item) =>
+      simulatorPermissionBelongsInCompactedState(
+        item,
+        messageSequenceByID,
+        previousLastCompactedSequence,
+        previousLastCompactedAt,
+        lastCompactedSequence
+      )
+    )
+    .sort((left, right) => {
+      const byCreated = left.createdAt.localeCompare(right.createdAt)
+      return byCreated === 0
+        ? left.permissionID.localeCompare(right.permissionID)
+        : byCreated
+    })
   const previousTotal = simulatorCompactedStateCount(state.compactedState)
   state.compactedState = {
     version: 1,
     summary: simulatorCompactionSummary(
       state.compactedState,
-      compactedMessages
+      compactedMessages,
+      compactedPermissions
     ),
     compactedMessages,
+    compactedPermissions,
     compactedCount: compactedMessages.length,
+    compactedPermissionCount: compactedPermissions.length,
     totalCompactedCount: previousTotal + compactedMessages.length,
     retainedRawCount: rows.length - compactUntil,
-    lastCompactedSequence: lastCompacted?.sequence ?? 0,
+    lastCompactedSequence,
     updatedAt: new Date().toISOString(),
   }
-  state.lastCompactedSequence = lastCompacted?.sequence ?? 0
+  state.lastCompactedSequence = lastCompactedSequence
   state.lastCompactedAt =
     typeof state.compactedState.updatedAt === "string"
       ? state.compactedState.updatedAt
       : new Date().toISOString()
   state.rawBufferCount = rows.length - compactUntil
   state.compactionStatus = "idle"
+}
+
+const simulatorPermissionBelongsInCompactedState = (
+  item: AgentChatEvent,
+  messageSequenceByID: Map<string, number>,
+  previousLastCompactedSequence: number,
+  previousLastCompactedAt: string | undefined,
+  lastCompactedSequence: number
+) => {
+  if (item.type !== "permission_request" || item.status === "pending") {
+    return false
+  }
+  if (item.messageID) {
+    const sequence = messageSequenceByID.get(item.messageID) ?? 0
+    return (
+      sequence > previousLastCompactedSequence &&
+      sequence <= lastCompactedSequence
+    )
+  }
+  if (!previousLastCompactedAt) return true
+  const requestedAt = Date.parse(item.createdAt)
+  const compactedAt = Date.parse(previousLastCompactedAt)
+  if (Number.isNaN(requestedAt) || Number.isNaN(compactedAt)) return true
+  return requestedAt > compactedAt
 }
 
 const simulatorCompactedStateCount = (
@@ -662,7 +713,8 @@ const simulatorCompactedStateCount = (
 
 const simulatorCompactionSummary = (
   compactedState: Record<string, unknown> | undefined,
-  rows: AgentChatEvent[]
+  rows: AgentChatEvent[],
+  permissions: AgentChatEvent[]
 ) => {
   const prior =
     compactedState && typeof compactedState.summary === "string"
@@ -676,10 +728,19 @@ const simulatorCompactionSummary = (
       return `${row.clientMessageID}${content} [${row.status}]`
     })
     .join("; ")
+  const approvals = permissions
+    .map((permission) => {
+      const title = permission.title
+        ? ` ${simulatorCompactSummaryText(permission.title, 80)}`
+        : ""
+      return `${permission.actionType} ${permission.status}${title}`
+    })
+    .join("; ")
   return simulatorCompactSummaryText(
     [
       prior ? `Prior context: ${prior}` : "",
       next ? `Compacted tasks: ${next}` : "",
+      approvals ? `Compacted approvals: ${approvals}` : "",
     ]
       .filter(Boolean)
       .join("\n"),
