@@ -2450,6 +2450,13 @@ function AgentCommandCenter(props: {
     setSocket(null)
   }
 
+  const refreshThreadContext = (agent = props.agent) => {
+    if (!agent) return Promise.resolve()
+    return getAgentChatContext(agent.id, threadId())
+      .then(setThreadContext)
+      .catch(() => undefined)
+  }
+
   onCleanup(() => {
     closeSocket()
     if (autoProcessTimer) clearInterval(autoProcessTimer)
@@ -2480,9 +2487,7 @@ function AgentCommandCenter(props: {
         )
       )
       .catch(() => setConnectionState("error"))
-    void getAgentChatContext(agent.id, threadId())
-      .then(setThreadContext)
-      .catch(() => undefined)
+    void refreshThreadContext(agent)
     void listPendingAgentPermissions()
       .then((history) =>
         setEvents((current) =>
@@ -2519,6 +2524,7 @@ function AgentCommandCenter(props: {
             }
             setLastSocketError("")
             setEvents((current) => upsertAgentChatEvent(current, event))
+            void refreshThreadContext(agent)
           },
           () => setConnectionState("error")
         )
@@ -2549,12 +2555,7 @@ function AgentCommandCenter(props: {
     })
     setDraft("")
     setLastSocketError("")
-    const agent = props.agent
-    if (agent) {
-      void getAgentChatContext(agent.id, threadId())
-        .then(setThreadContext)
-        .catch(() => undefined)
-    }
+    void refreshThreadContext()
   }
 
   const askForPermission = (
@@ -2744,6 +2745,7 @@ function AgentCommandCenter(props: {
         payload: { decidedFrom: "collaboration-command-center" },
       })
       setEvents((current) => upsertAgentChatEvent(current, response))
+      await refreshThreadContext()
       if (decision === "approved") {
         await invalidateAfterAgentDecision(response)
       }
@@ -2791,8 +2793,7 @@ function AgentCommandCenter(props: {
       setEvents((current) =>
         claimed.items.reduce(upsertAgentChatEvent, current)
       )
-      const context = await getAgentChatContext(agent.id, threadId())
-      setThreadContext(context)
+      await refreshThreadContext(agent)
     }, "Failed to claim agent messages")
   }
 
@@ -2808,8 +2809,7 @@ function AgentCommandCenter(props: {
         status: "completed",
       })
       setEvents((current) => upsertAgentChatEvent(current, completed))
-      const context = await getAgentChatContext(agent.id, threadId())
-      setThreadContext(context)
+      await refreshThreadContext(agent)
     }, "Failed to complete agent message")
   }
 
@@ -2824,8 +2824,7 @@ function AgentCommandCenter(props: {
         status: "canceled",
       })
       setEvents((current) => upsertAgentChatEvent(current, canceled))
-      const context = await getAgentChatContext(agent.id, threadId())
-      setThreadContext(context)
+      await refreshThreadContext(agent)
     }, "Failed to cancel agent message")
   }
 
@@ -2842,8 +2841,7 @@ function AgentCommandCenter(props: {
           status: "completed",
         })
         setEvents((current) => upsertAgentChatEvent(current, completed))
-        const context = await getAgentChatContext(agent.id, threadId())
-        setThreadContext(context)
+        await refreshThreadContext(agent)
         return
       }
       const claimed = await claimAgentChatMessages({
@@ -2854,8 +2852,7 @@ function AgentCommandCenter(props: {
       setEvents((current) =>
         claimed.items.reduce(upsertAgentChatEvent, current)
       )
-      const context = await getAgentChatContext(agent.id, threadId())
-      setThreadContext(context)
+      await refreshThreadContext(agent)
     }, "Failed to process queued agent message")
   }
 
