@@ -354,12 +354,21 @@ export const upsertAgentChatEvent = (
       nextEvent.status === "denied" ? "canceled" : "running"
     return events.map((event) =>
       event.permissionID === nextEvent.permissionID
-        ? { ...event, status: nextEvent.status, payload: nextEvent.payload }
+        ? {
+            ...event,
+            status: nextEvent.status,
+            payload: nextEvent.payload,
+            updatedAt: nextEvent.updatedAt || event.updatedAt,
+          }
         : nextEvent.messageID &&
             event.type === "message" &&
             event.messageID === nextEvent.messageID &&
             event.status === "waiting_permission"
-          ? { ...event, status: linkedMessageStatus }
+          ? {
+              ...event,
+              status: linkedMessageStatus,
+              updatedAt: nextEvent.updatedAt || event.updatedAt,
+            }
           : event
     )
   }
@@ -368,7 +377,11 @@ export const upsertAgentChatEvent = (
       event.type === "message" &&
       event.messageID === nextEvent.messageID &&
       ["queued", "running"].includes(event.status)
-        ? { ...event, status: "waiting_permission" }
+        ? {
+            ...event,
+            status: "waiting_permission",
+            updatedAt: nextEvent.updatedAt || event.updatedAt,
+          }
         : event
     )
   }
@@ -381,7 +394,11 @@ export const upsertAgentChatEvent = (
       event.type === "permission_request" &&
       event.messageID === nextEvent.messageID &&
       event.status === "pending"
-        ? { ...event, status: "canceled" }
+        ? {
+            ...event,
+            status: "canceled",
+            updatedAt: nextEvent.updatedAt || event.updatedAt,
+          }
         : event
     )
   }

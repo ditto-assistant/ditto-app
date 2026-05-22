@@ -518,6 +518,7 @@ describe("upsertAgentChatEvent", () => {
         permissionID: "permission-1",
         messageID: "message-1",
         status: "denied",
+        updatedAt: "2026-05-21T13:00:00Z",
       })
     )
 
@@ -527,8 +528,17 @@ describe("upsertAgentChatEvent", () => {
       )?.status
     ).toBe("canceled")
     expect(
+      nextEvents.find(
+        (event) => event.type === "message" && event.messageID === "message-1"
+      )?.updatedAt
+    ).toBe("2026-05-21T13:00:00Z")
+    expect(
       nextEvents.find((event) => event.permissionID === "permission-1")?.status
     ).toBe("denied")
+    expect(
+      nextEvents.find((event) => event.permissionID === "permission-1")
+        ?.updatedAt
+    ).toBe("2026-05-21T13:00:00Z")
   })
 
   it("resumes linked waiting messages when permissions are approved", () => {
@@ -555,6 +565,7 @@ describe("upsertAgentChatEvent", () => {
         permissionID: "permission-2",
         messageID: "message-2",
         status: "approved",
+        updatedAt: "2026-05-21T14:00:00Z",
       })
     )
 
@@ -563,6 +574,11 @@ describe("upsertAgentChatEvent", () => {
         (event) => event.type === "message" && event.messageID === "message-2"
       )?.status
     ).toBe("running")
+    expect(
+      nextEvents.find(
+        (event) => event.type === "message" && event.messageID === "message-2"
+      )?.updatedAt
+    ).toBe("2026-05-21T14:00:00Z")
     expect(
       nextEvents.find((event) => event.permissionID === "permission-2")?.status
     ).toBe("approved")
@@ -592,12 +608,17 @@ describe("upsertAgentChatEvent", () => {
         messageID: "message-3",
         clientMessageID: "client-3",
         status: "canceled",
+        updatedAt: "2026-05-21T15:00:00Z",
       })
     )
 
     expect(
       nextEvents.find((event) => event.permissionID === "permission-3")?.status
     ).toBe("canceled")
+    expect(
+      nextEvents.find((event) => event.permissionID === "permission-3")
+        ?.updatedAt
+    ).toBe("2026-05-21T15:00:00Z")
     expect(
       nextEvents.find(
         (event) => event.type === "message" && event.messageID === "message-3"
