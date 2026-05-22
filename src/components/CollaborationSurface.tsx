@@ -2834,160 +2834,202 @@ function AgentCommandCenter(props: {
                 <p class="min-w-0 leading-5">{commandBlocker()}</p>
               </div>
             </Show>
-            <div class="flex flex-wrap gap-2">
-              <Button
-                data-testid="agent-command-queue"
-                size="sm"
-                onClick={queueMessage}
-                disabled={!socket() || draftQueueItems().length === 0}
-              >
-                <SendHorizontal class="h-4 w-4" />
-                {draftQueueItems().length > 1 ? "Queue all" : "Queue task"}
-              </Button>
-              <Button
-                data-testid="agent-command-create-project"
-                variant="outline"
-                size="sm"
-                onClick={() => askForPermission("new-project")}
-                disabled={
-                  !socket() ||
-                  !canRequestPermission("new-project") ||
-                  pendingNewProjectApproval()
-                }
-              >
-                <Plus class="h-4 w-4" />
-                Create project
-              </Button>
-              <Button
-                data-testid="agent-command-project-approval"
-                variant="outline"
-                size="sm"
-                onClick={() => askForPermission("project")}
-                disabled={
-                  !socket() ||
-                  !canRequestPermission("project") ||
-                  props.projects.length === 0 ||
-                  pendingProjectApproval()
-                }
-              >
-                <FolderKanban class="h-4 w-4" />
-                Project approval
-              </Button>
-              <Button
-                data-testid="agent-command-resource-approval"
-                variant="outline"
-                size="sm"
-                onClick={() => askForPermission("resource")}
-                disabled={
-                  !socket() ||
-                  !canRequestPermission("resource") ||
-                  props.projects.length === 0 ||
-                  !props.agent ||
-                  pendingResourceGrantApproval()
-                }
-              >
-                <Link2 class="h-4 w-4" />
-                Link project
-              </Button>
-              <Button
-                data-testid="agent-command-resource-revoke"
-                variant="outline"
-                size="sm"
-                onClick={() => askForPermission("resource-revoke")}
-                disabled={
-                  !socket() ||
-                  !canRequestPermission("resource-revoke") ||
-                  linkedResources().length === 0 ||
-                  pendingResourceRevokeApproval()
-                }
-              >
-                <Trash2 class="h-4 w-4" />
-                Unlink project
-              </Button>
-              <Button
-                data-testid="agent-command-team-approval"
-                variant="outline"
-                size="sm"
-                onClick={() => askForPermission("org")}
-                disabled={
-                  !socket() ||
-                  !canRequestPermission("org") ||
-                  props.orgs.length === 0 ||
-                  pendingOrgApproval()
-                }
-              >
-                <Building2 class="h-4 w-4" />
-                Team approval
-              </Button>
-              <Button
-                data-testid="agent-command-team-create"
-                variant="outline"
-                size="sm"
-                onClick={() => askForPermission("new-org")}
-                disabled={
-                  !socket() ||
-                  !canRequestPermission("new-org") ||
-                  pendingNewOrgApproval()
-                }
-              >
-                <Building2 class="h-4 w-4" />
-                Create team
-              </Button>
-              <Button
-                data-testid="agent-command-agent-create"
-                variant="outline"
-                size="sm"
-                onClick={() => askForPermission("new-agent")}
-                disabled={
-                  !socket() ||
-                  !canRequestPermission("new-agent") ||
-                  pendingNewAgentApproval()
-                }
-              >
-                <Bot class="h-4 w-4" />
-                Create agent
-              </Button>
-              <Button
-                data-testid="agent-command-agent-approval"
-                variant="outline"
-                size="sm"
-                onClick={() => askForPermission("agent")}
-                disabled={
-                  !socket() ||
-                  !canRequestPermission("agent") ||
-                  !props.agent ||
-                  pendingAgentApproval()
-                }
-              >
-                <Bot class="h-4 w-4" />
-                Agent approval
-              </Button>
-              <Button
-                data-testid="agent-command-claim"
-                variant="outline"
-                size="sm"
-                onClick={claimNextMessages}
-                disabled={
-                  !props.agent ||
-                  !agentHasQueuedMessages(queuedMessages()) ||
-                  queueActionPending()
-                }
-              >
-                <RefreshCw class="h-4 w-4" />
-                Claim next
-              </Button>
-              <Button
-                data-testid="agent-command-complete"
-                variant="outline"
-                size="sm"
-                onClick={completeFirstRunningMessage}
-                disabled={
-                  runningMessages().length === 0 || queueActionPending()
-                }
-              >
-                <Check class="h-4 w-4" />
-                Complete
-              </Button>
+            <div class="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
+              <div class="rounded-md border border-border bg-muted/20 p-2">
+                <p class="px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Queue
+                </p>
+                <div class="grid gap-2">
+                  <Button
+                    data-testid="agent-command-queue"
+                    size="sm"
+                    class="justify-start"
+                    onClick={queueMessage}
+                    disabled={!socket() || draftQueueItems().length === 0}
+                  >
+                    <SendHorizontal class="h-4 w-4" />
+                    {draftQueueItems().length > 1 ? "Queue all" : "Queue task"}
+                  </Button>
+                  <Button
+                    data-testid="agent-command-claim"
+                    variant="outline"
+                    size="sm"
+                    class="justify-start"
+                    onClick={claimNextMessages}
+                    disabled={
+                      !props.agent ||
+                      !agentHasQueuedMessages(queuedMessages()) ||
+                      queueActionPending()
+                    }
+                  >
+                    <RefreshCw class="h-4 w-4" />
+                    Claim next
+                  </Button>
+                  <Button
+                    data-testid="agent-command-complete"
+                    variant="outline"
+                    size="sm"
+                    class="justify-start"
+                    onClick={completeFirstRunningMessage}
+                    disabled={
+                      runningMessages().length === 0 || queueActionPending()
+                    }
+                  >
+                    <Check class="h-4 w-4" />
+                    Complete
+                  </Button>
+                </div>
+              </div>
+
+              <div class="rounded-md border border-border bg-muted/20 p-2">
+                <p class="px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Create
+                </p>
+                <div class="grid gap-2">
+                  <Button
+                    data-testid="agent-command-create-project"
+                    variant="outline"
+                    size="sm"
+                    class="justify-start"
+                    onClick={() => askForPermission("new-project")}
+                    disabled={
+                      !socket() ||
+                      !canRequestPermission("new-project") ||
+                      pendingNewProjectApproval()
+                    }
+                  >
+                    <Plus class="h-4 w-4" />
+                    Project
+                  </Button>
+                  <Button
+                    data-testid="agent-command-team-create"
+                    variant="outline"
+                    size="sm"
+                    class="justify-start"
+                    onClick={() => askForPermission("new-org")}
+                    disabled={
+                      !socket() ||
+                      !canRequestPermission("new-org") ||
+                      pendingNewOrgApproval()
+                    }
+                  >
+                    <Building2 class="h-4 w-4" />
+                    Team
+                  </Button>
+                  <Button
+                    data-testid="agent-command-agent-create"
+                    variant="outline"
+                    size="sm"
+                    class="justify-start"
+                    onClick={() => askForPermission("new-agent")}
+                    disabled={
+                      !socket() ||
+                      !canRequestPermission("new-agent") ||
+                      pendingNewAgentApproval()
+                    }
+                  >
+                    <Bot class="h-4 w-4" />
+                    Agent
+                  </Button>
+                </div>
+              </div>
+
+              <div class="rounded-md border border-border bg-muted/20 p-2">
+                <p class="px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Update
+                </p>
+                <div class="grid gap-2">
+                  <Button
+                    data-testid="agent-command-project-approval"
+                    variant="outline"
+                    size="sm"
+                    class="justify-start"
+                    onClick={() => askForPermission("project")}
+                    disabled={
+                      !socket() ||
+                      !canRequestPermission("project") ||
+                      props.projects.length === 0 ||
+                      pendingProjectApproval()
+                    }
+                  >
+                    <FolderKanban class="h-4 w-4" />
+                    Project
+                  </Button>
+                  <Button
+                    data-testid="agent-command-team-approval"
+                    variant="outline"
+                    size="sm"
+                    class="justify-start"
+                    onClick={() => askForPermission("org")}
+                    disabled={
+                      !socket() ||
+                      !canRequestPermission("org") ||
+                      props.orgs.length === 0 ||
+                      pendingOrgApproval()
+                    }
+                  >
+                    <Building2 class="h-4 w-4" />
+                    Team
+                  </Button>
+                  <Button
+                    data-testid="agent-command-agent-approval"
+                    variant="outline"
+                    size="sm"
+                    class="justify-start"
+                    onClick={() => askForPermission("agent")}
+                    disabled={
+                      !socket() ||
+                      !canRequestPermission("agent") ||
+                      !props.agent ||
+                      pendingAgentApproval()
+                    }
+                  >
+                    <Bot class="h-4 w-4" />
+                    Agent
+                  </Button>
+                </div>
+              </div>
+
+              <div class="rounded-md border border-border bg-muted/20 p-2">
+                <p class="px-1 pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Resources
+                </p>
+                <div class="grid gap-2">
+                  <Button
+                    data-testid="agent-command-resource-approval"
+                    variant="outline"
+                    size="sm"
+                    class="justify-start"
+                    onClick={() => askForPermission("resource")}
+                    disabled={
+                      !socket() ||
+                      !canRequestPermission("resource") ||
+                      props.projects.length === 0 ||
+                      !props.agent ||
+                      pendingResourceGrantApproval()
+                    }
+                  >
+                    <Link2 class="h-4 w-4" />
+                    Link project
+                  </Button>
+                  <Button
+                    data-testid="agent-command-resource-revoke"
+                    variant="outline"
+                    size="sm"
+                    class="justify-start"
+                    onClick={() => askForPermission("resource-revoke")}
+                    disabled={
+                      !socket() ||
+                      !canRequestPermission("resource-revoke") ||
+                      linkedResources().length === 0 ||
+                      pendingResourceRevokeApproval()
+                    }
+                  >
+                    <Trash2 class="h-4 w-4" />
+                    Unlink project
+                  </Button>
+                </div>
+              </div>
             </div>
 
             <div class="grid gap-3 rounded-md border border-border bg-muted/20 p-3 md:grid-cols-3">
