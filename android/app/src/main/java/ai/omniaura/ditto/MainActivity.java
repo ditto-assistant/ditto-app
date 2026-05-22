@@ -1,4 +1,4 @@
-package ai.heyditto.assistant;
+package ai.omniaura.ditto;
 
 import com.getcapacitor.BridgeActivity;
 

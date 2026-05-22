@@ -1,4 +1,4 @@
-package ai.heyditto.assistant;
+package ai.omniaura.ditto;
 
 import static org.junit.Assert.*;
 
