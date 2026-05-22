@@ -162,7 +162,7 @@ export function decideAgentPermissionRequest(
   input: DecideAgentPermissionInput
 ) {
   if (import.meta.env.VITE_SIMULATOR) {
-    return Promise.resolve(simulatorDecidePermission(input))
+    return Promise.resolve().then(() => simulatorDecidePermission(input))
   }
   return fetchDittoAPIOrThrow(
     () =>
@@ -357,6 +357,9 @@ const simulatorActionResult = (
   if (!permission) return decisionPayload
   if (permission.status !== "pending") return decisionPayload
   if (!permission.actionType || !permission.payload) return decisionPayload
+  if (permission.payload.simulateFailure === true) {
+    throw new Error("Simulated agent action failure")
+  }
   const resourceType = permission.actionType.startsWith("org.")
     ? "org"
     : permission.actionType.startsWith("project.")

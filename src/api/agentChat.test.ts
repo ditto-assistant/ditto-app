@@ -254,6 +254,66 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("leaves simulator approvals pending when the agent action fails", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "fail-agent",
+      "thread-fail",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "fail-sim-1",
+      content: "Update the project after approval",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "fail-agent",
+      threadId: "thread-fail",
+      limit: 1,
+    })
+
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "project.update",
+      title: "Update simulator project",
+      payload: { resourceID: "project-fail", simulateFailure: true },
+    })
+
+    const waitingHistory = await listAgentChatMessages(
+      "fail-agent",
+      "thread-fail"
+    )
+    const permission = waitingHistory.items.find(
+      (item) => item.type === "permission_request"
+    )
+    expect(permission?.status).toBe("pending")
+
+    await expect(
+      decideAgentPermissionRequest({
+        permissionID: permission?.permissionID ?? "",
+        decision: "approved",
+      })
+    ).rejects.toThrow("Simulated agent action failure")
+
+    const failedHistory = await listAgentChatMessages(
+      "fail-agent",
+      "thread-fail"
+    )
+    const failedPermission = failedHistory.items.find(
+      (item) => item.permissionID === permission?.permissionID
+    )
+    const waitingMessage = failedHistory.items.find(
+      (item) => item.clientMessageID === "fail-sim-1"
+    )
+    expect(failedPermission?.status).toBe("pending")
+    expect(failedPermission?.payload?.resourceID).toBe("project-fail")
+    expect(waitingMessage?.status).toBe("waiting_permission")
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("returns simulator resource action payloads for approved agent actions", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(
