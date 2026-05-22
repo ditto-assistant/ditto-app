@@ -202,6 +202,50 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("rejects simulator status updates outside the agent thread", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "scoped-agent",
+      "thread-scoped",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "scoped-sim-1",
+      content: "Keep this status scoped",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "scoped-agent",
+      threadId: "thread-scoped",
+      limit: 1,
+    })
+
+    await expect(
+      updateAgentChatMessageStatus({
+        agentId: "other-agent",
+        threadId: "thread-scoped",
+        messageID: claimed.items[0]?.messageID ?? "",
+        status: "completed",
+      })
+    ).rejects.toThrow("message does not belong to this agent thread")
+
+    await expect(
+      updateAgentChatMessageStatus({
+        agentId: "scoped-agent",
+        threadId: "wrong-thread",
+        messageID: claimed.items[0]?.messageID ?? "",
+        status: "completed",
+      })
+    ).rejects.toThrow("message does not belong to this agent thread")
+
+    const history = await listAgentChatMessages("scoped-agent", "thread-scoped")
+    expect(history.items[0]?.status).toBe("running")
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("rejects invalid simulator message status transitions", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(

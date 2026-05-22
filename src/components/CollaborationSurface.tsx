@@ -1796,6 +1796,7 @@ function AgentCommandCenter(props: {
       .map((line) => line.trim())
       .filter(Boolean)
   )
+  const draftQueuePreview = createMemo(() => draftQueueItems().slice(0, 4))
   const queuedMessages = createMemo(() =>
     events().filter((event) => event.type === "message")
   )
@@ -2360,6 +2361,44 @@ function AgentCommandCenter(props: {
               placeholder="Add one task per line..."
               rows={4}
             />
+            <Show when={draftQueueItems().length > 0}>
+              <div
+                data-testid="agent-command-draft-preview"
+                class="rounded-md border border-border bg-muted/20 p-3"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Ready to queue
+                  </p>
+                  <Badge variant="outline">
+                    {draftQueueItems().length}{" "}
+                    {draftQueueItems().length === 1 ? "task" : "tasks"}
+                  </Badge>
+                </div>
+                <ol class="mt-2 space-y-1.5">
+                  <For each={draftQueuePreview()}>
+                    {(item, index) => (
+                      <li class="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-2 text-sm leading-5">
+                        <span class="rounded bg-background text-center text-xs tabular-nums text-muted-foreground">
+                          {index() + 1}
+                        </span>
+                        <span class="min-w-0 truncate text-foreground">
+                          {item}
+                        </span>
+                      </li>
+                    )}
+                  </For>
+                </ol>
+                <Show
+                  when={draftQueueItems().length > draftQueuePreview().length}
+                >
+                  <p class="mt-2 text-xs text-muted-foreground">
+                    +{draftQueueItems().length - draftQueuePreview().length}{" "}
+                    more will be queued in order.
+                  </p>
+                </Show>
+              </div>
+            </Show>
             <Show when={lastSocketError()}>
               <div
                 data-testid="agent-command-error"
@@ -2391,7 +2430,7 @@ function AgentCommandCenter(props: {
                 disabled={!socket() || draftQueueItems().length === 0}
               >
                 <SendHorizontal class="h-4 w-4" />
-                Queue {draftQueueItems().length || 1}
+                {draftQueueItems().length > 1 ? "Queue all" : "Queue task"}
               </Button>
               <Button
                 data-testid="agent-command-create-project"
