@@ -1411,6 +1411,80 @@ describe("SendMessage", () => {
       expect(mockAgentChatQueueSummaryByKey.get("all")?.items).toEqual([])
     })
 
+    it("clears stale queue summary counts when the agent queue is empty", async () => {
+      mockActiveThreadId[1]("thread-stale-summary")
+      mockActiveAgentId[1]("agent-stale-summary")
+      mockAgentChatHistoryByKey.set(
+        "agent-stale-summary:thread-stale-summary",
+        {
+          items: [
+            {
+              type: "message",
+              status: "queued",
+              messageID: "queued-stale-last",
+              content: "Last queued item",
+            },
+          ],
+        }
+      )
+      mockAgentChatQueueSummaryByKey.set("all", {
+        items: [
+          {
+            agentID: "agent-stale-summary",
+            threadID: "thread-stale-summary",
+            queuedCount: 7,
+            runningCount: 0,
+            waitingCount: 0,
+            pendingPermissionCount: 0,
+            lastActivityAt: "2026-05-22T18:00:00Z",
+          },
+        ],
+      })
+      mockAgentChatQueueSummaryByKey.set("agent:agent-stale-summary", {
+        items: [
+          {
+            agentID: "agent-stale-summary",
+            threadID: "thread-stale-summary",
+            queuedCount: 7,
+            runningCount: 0,
+            waitingCount: 0,
+            pendingPermissionCount: 0,
+            lastActivityAt: "2026-05-22T18:00:00Z",
+          },
+        ],
+      })
+      mockClaimAgentChatMessages
+        .mockResolvedValueOnce({
+          items: [
+            {
+              type: "message",
+              status: "running",
+              messageID: "queued-stale-last",
+              content: "Last queued item",
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ items: [] })
+
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
+          agentId: "agent-stale-summary",
+          threadId: "thread-stale-summary",
+          messageID: "queued-stale-last",
+          status: "completed",
+        })
+      })
+
+      await vi.waitFor(() => {
+        expect(mockAgentChatQueueSummaryByKey.get("all")?.items).toEqual([])
+        expect(
+          mockAgentChatQueueSummaryByKey.get("agent:agent-stale-summary")?.items
+        ).toEqual([])
+      })
+    })
+
     it("drains queued follow-ups independently across agent threads", async () => {
       mockPrompt.mockImplementation(
         () => new Promise((resolve) => setTimeout(() => resolve("response"), 5))

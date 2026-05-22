@@ -33,6 +33,7 @@ import { toast } from "sonner-solid"
 import {
   type AgentChatEvent,
   type AgentChatHistory,
+  type AgentChatQueueSummary,
   type AgentChatQueueSummaryList,
   claimAgentChatMessages,
   enqueueAgentChatMessage,
@@ -542,6 +543,60 @@ export default function SendMessage(props: SendMessageProps) {
         : [...currentItems, next]
       return {
         items: items
+          .filter(
+            (item) =>
+              item.agentID !== agentId ||
+              item.threadID !== threadId ||
+              activeTotal > 0
+          )
+          .sort((left, right) =>
+            right.lastActivityAt.localeCompare(left.lastActivityAt)
+          ),
+      }
+    }
+    queryClient.setQueryData<AgentChatQueueSummaryList>(
+      ["agent-chat-queue-summary"],
+      updateList
+    )
+    queryClient.setQueryData<AgentChatQueueSummaryList>(
+      ["agent-chat-queue-summary", agentId],
+      updateList
+    )
+  }
+  const setAgentChatQueueSummaryCache = (
+    agentId: string,
+    threadId: string,
+    counts: Partial<
+      Pick<
+        AgentChatQueueSummary,
+        | "queuedCount"
+        | "runningCount"
+        | "waitingCount"
+        | "pendingPermissionCount"
+      >
+    >
+  ) => {
+    const updateList = (list: AgentChatQueueSummaryList | undefined) => {
+      const currentItems = list?.items ?? []
+      const existing = currentItems.find(
+        (item) => item.agentID === agentId && item.threadID === threadId
+      )
+      if (!existing) return list
+      const next = {
+        ...existing,
+        ...counts,
+        lastActivityAt: new Date().toISOString(),
+      }
+      const activeTotal =
+        next.queuedCount +
+        next.runningCount +
+        next.waitingCount +
+        next.pendingPermissionCount
+      return {
+        items: currentItems
+          .map((item) =>
+            item.agentID === agentId && item.threadID === threadId ? next : item
+          )
           .filter(
             (item) =>
               item.agentID !== agentId ||
@@ -1093,7 +1148,13 @@ export default function SendMessage(props: SendMessageProps) {
         const next = claimed.items.find(
           (item) => item.type === "message" && item.status === "running"
         )
-        if (!next?.messageID || !next.content.trim()) return
+        if (!next?.messageID || !next.content.trim()) {
+          setAgentChatQueueSummaryCache(targetAgentId, targetThreadId, {
+            queuedCount: 0,
+          })
+          invalidateAgentChatQueueState(targetAgentId, targetThreadId)
+          return
+        }
         updateAgentChatMessageStatusCache(
           targetAgentId,
           targetThreadId,
