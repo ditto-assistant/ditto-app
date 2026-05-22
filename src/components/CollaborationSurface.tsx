@@ -340,7 +340,7 @@ const agentPermissionPreviewItems = (event: AgentChatEvent) => {
     add("Instructions", payload.instructions)
     add("Description", payload.description)
   } else if (event.actionType === "resource.grant") {
-    add("Resource", payload.resourceID)
+    add("Resource", payload.resourceTitle || payload.resourceID)
     add(
       "Role",
       roleLabel(agentPreviewValue(payload.role), agentResourceRoleLabels)
@@ -1765,6 +1765,8 @@ function AgentCommandCenter(props: {
   const [mode, setMode] = createSignal<AgentCommandMode>("work")
   const [queueActionPending, setQueueActionPending] = createSignal(false)
   const [autoProcessEnabled, setAutoProcessEnabled] = createSignal(false)
+  const [approvalProjectId, setApprovalProjectId] = createSignal("")
+  const [approvalOrgId, setApprovalOrgId] = createSignal("")
   const [connectionState, setConnectionState] = createSignal<
     "idle" | "connecting" | "connected" | "error"
   >("idle")
@@ -1820,6 +1822,29 @@ function AgentCommandCenter(props: {
     },
     { id: "history", label: "History", count: completedActions().length },
   ])
+  const approvalProject = createMemo(
+    () =>
+      props.projects.find((project) => project.id === approvalProjectId()) ??
+      props.projects[0]
+  )
+  const approvalOrg = createMemo(
+    () => props.orgs.find((org) => org.id === approvalOrgId()) ?? props.orgs[0]
+  )
+
+  createEffect(() => {
+    if (
+      props.projects.length > 0 &&
+      !props.projects.some((project) => project.id === approvalProjectId())
+    ) {
+      setApprovalProjectId(props.projects[0].id)
+    }
+    if (
+      props.orgs.length > 0 &&
+      !props.orgs.some((org) => org.id === approvalOrgId())
+    ) {
+      setApprovalOrgId(props.orgs[0].id)
+    }
+  })
 
   const closeSocket = () => {
     socket()?.close()
@@ -1925,8 +1950,8 @@ function AgentCommandCenter(props: {
   ) => {
     const currentSocket = socket()
     if (!currentSocket) return
-    const firstProject = props.projects[0]
-    const firstOrg = props.orgs[0]
+    const selectedProject = approvalProject()
+    const selectedOrg = approvalOrg()
     if (kind === "new-project") {
       const suffix = Date.now().toString(36)
       requestAgentPermission(currentSocket, {
@@ -1966,12 +1991,13 @@ function AgentCommandCenter(props: {
       requestAgentPermission(currentSocket, {
         messageID,
         actionType: "resource.grant",
-        title: `Link ${firstProject?.title || "a project"}`,
+        title: `Link ${selectedProject?.title || "a project"}`,
         body: "Main Agent wants runner access so it can use this project as a resource.",
         payload: {
           agentID: props.agent?.id ?? "",
           resourceType: "project",
-          resourceID: firstProject?.id ?? "",
+          resourceID: selectedProject?.id ?? "",
+          resourceTitle: selectedProject?.title ?? "",
           role: "runner",
         },
       })
@@ -1987,10 +2013,10 @@ function AgentCommandCenter(props: {
             : "org.update",
       title:
         kind === "project"
-          ? `Update ${firstProject?.title || "a project"}`
+          ? `Update ${selectedProject?.title || "a project"}`
           : kind === "agent"
             ? `Update ${props.agent?.title || "an agent"}`
-            : `Update ${firstOrg?.name || "a team"}`,
+            : `Update ${selectedOrg?.name || "a team"}`,
       body:
         kind === "project"
           ? "Main Agent wants to organize project goals and linked resources."
@@ -2001,13 +2027,14 @@ function AgentCommandCenter(props: {
         kind === "project"
           ? {
               resourceType: "project",
-              resourceID: firstProject?.id ?? "",
+              resourceID: selectedProject?.id ?? "",
+              title: selectedProject?.title ?? "",
               goals: messageContent?.trim()
                 ? `Agent-approved next step: ${messageContent.trim()}`
-                : firstProject?.goals ||
+                : selectedProject?.goals ||
                   "Agent-approved project goals and next steps.",
               metadata: {
-                ...(firstProject?.metadata ?? {}),
+                ...(selectedProject?.metadata ?? {}),
                 agentRequestedAt: new Date().toISOString(),
                 agentRequestedBy: props.agent?.id ?? "",
               },
@@ -2021,12 +2048,13 @@ function AgentCommandCenter(props: {
               }
             : {
                 resourceType: "org",
-                resourceID: firstOrg?.id ?? "",
+                resourceID: selectedOrg?.id ?? "",
+                name: selectedOrg?.name ?? "",
                 description:
-                  firstOrg?.description ||
+                  selectedOrg?.description ||
                   "Updated after explicit agent approval.",
                 metadata: {
-                  ...(firstOrg?.metadata ?? {}),
+                  ...(selectedOrg?.metadata ?? {}),
                   agentRequestedAt: new Date().toISOString(),
                   agentRequestedBy: props.agent?.id ?? "",
                 },
@@ -2306,6 +2334,31 @@ function AgentCommandCenter(props: {
                 <Check class="h-4 w-4" />
                 Complete
               </Button>
+            </div>
+
+            <div class="grid gap-3 rounded-md border border-border bg-muted/20 p-3 md:grid-cols-2">
+              <Field label="Approval project">
+                <ChoiceGrid
+                  value={approvalProjectId()}
+                  emptyLabel="No projects yet"
+                  options={props.projects.map((project) => ({
+                    value: project.id,
+                    label: project.title,
+                  }))}
+                  onChange={setApprovalProjectId}
+                />
+              </Field>
+              <Field label="Approval team">
+                <ChoiceGrid
+                  value={approvalOrgId()}
+                  emptyLabel="No teams yet"
+                  options={props.orgs.map((org) => ({
+                    value: org.id,
+                    label: org.name,
+                  }))}
+                  onChange={setApprovalOrgId}
+                />
+              </Field>
             </div>
 
             <div class="grid gap-2 rounded-md border border-border bg-muted/20 p-3 sm:grid-cols-[1fr_auto] sm:items-center">
@@ -3630,13 +3683,14 @@ function SegmentedControl(props: {
           <button
             type="button"
             class={cn(
-              "h-8 rounded-sm px-2 text-xs font-medium text-muted-foreground transition-colors",
+              "h-8 min-w-0 rounded-sm px-2 text-xs font-medium text-muted-foreground transition-colors",
               props.value === option.value &&
                 "bg-primary text-primary-foreground shadow-xs"
             )}
+            aria-pressed={props.value === option.value}
             onClick={() => props.onChange(option.value)}
           >
-            {option.label}
+            <span class="block truncate">{option.label}</span>
           </button>
         )}
       </For>
@@ -3665,13 +3719,14 @@ function ChoiceGrid(props: {
             <button
               type="button"
               class={cn(
-                "rounded-md border border-border bg-background px-3 py-2 text-left text-sm font-medium text-foreground transition-colors",
+                "min-w-0 rounded-md border border-border bg-background px-3 py-2 text-left text-sm font-medium text-foreground transition-colors",
                 props.value === option.value &&
                   "border-primary bg-primary/10 text-primary"
               )}
+              aria-pressed={props.value === option.value}
               onClick={() => props.onChange(option.value)}
             >
-              {option.label}
+              <span class="block truncate">{option.label}</span>
             </button>
           )}
         </For>
