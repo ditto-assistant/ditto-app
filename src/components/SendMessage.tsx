@@ -30,7 +30,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
-import { enqueueAgentChatMessage } from "@/api/agentChat"
+import { enqueueAgentChatMessage, listAgentChatMessages } from "@/api/agentChat"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   type ArtifactPresentedEventData,
@@ -416,6 +416,7 @@ export default function SendMessage(props: SendMessageProps) {
     beforeSubmit,
     appendToMessage,
   } = useComposeContext()
+  const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const isCurrentThreadStreaming = () =>
     typeof streamingAssistant === "function"
       ? !!streamingAssistant()
@@ -425,13 +426,35 @@ export default function SendMessage(props: SendMessageProps) {
     const agentId = activeAgentId() ?? activeThreadId() ?? "main"
     return `${agentId}:${threadId}`
   })
-  const queuedFollowupCount = () => queuedFollowupCounts[activeQueueKey()] ?? 0
+  const activeQueueIdentity = createMemo(() => {
+    const threadId = activeThreadId() ?? "main"
+    const agentId = activeAgentId() ?? activeThreadId() ?? "main"
+    return { agentId, threadId }
+  })
+  const agentChatMessagesQuery = useQuery(() => {
+    const identity = activeQueueIdentity()
+    return {
+      queryKey: ["agent-chat-messages", identity.agentId, identity.threadId],
+      queryFn: () => listAgentChatMessages(identity.agentId, identity.threadId),
+      enabled: !!authUser()?.uid,
+      staleTime: 5000,
+      refetchInterval: isCurrentThreadStreaming() ? 4000 : false,
+    }
+  })
+  const durableQueuedFollowupCount = () =>
+    agentChatMessagesQuery.data?.items.filter(
+      (item) => item.status === "queued"
+    ).length ?? 0
+  const queuedFollowupCount = () =>
+    Math.max(
+      durableQueuedFollowupCount(),
+      queuedFollowupCounts[activeQueueKey()] ?? 0
+    )
   const modal = useModal()
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
     requestSettings()
   }
-  const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
   const { gate, isSimulator } = useSimulatorGate()
@@ -813,6 +836,9 @@ export default function SendMessage(props: SendMessageProps) {
         `${targetAgentId}:${targetThreadId}`,
         (count = 0) => count + 1
       )
+      queryClient.invalidateQueries({
+        queryKey: ["agent-chat-messages", targetAgentId, targetThreadId],
+      })
       toast.success("Queued for this agent")
     } catch (error) {
       console.error("Failed to queue follow-up message:", error)

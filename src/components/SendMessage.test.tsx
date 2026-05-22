@@ -136,6 +136,21 @@ const mockEnqueueAgentChatMessage = vi.fn(async () => ({
   status: "queued",
   messageID: "queued-message-1",
 }))
+const mockAgentChatHistoryByKey = new Map<
+  string,
+  {
+    items: Array<{
+      type: string
+      status?: string
+      messageID?: string
+      content?: string
+    }>
+  }
+>()
+const mockListAgentChatMessages = vi.fn(
+  async (agentId: string, threadId: string) =>
+    mockAgentChatHistoryByKey.get(`${agentId}:${threadId}`) ?? { items: [] }
+)
 const mockQueryClient = {
   invalidateQueries: vi.fn(),
   setQueryData: vi.fn(),
@@ -328,6 +343,9 @@ vi.mock("@/api/agentChat", () => ({
   enqueueAgentChatMessage: (
     ...args: Parameters<typeof mockEnqueueAgentChatMessage>
   ) => mockEnqueueAgentChatMessage(...args),
+  listAgentChatMessages: (
+    ...args: Parameters<typeof mockListAgentChatMessages>
+  ) => mockListAgentChatMessages(...args),
 }))
 
 vi.mock("@/api/userContent", () => ({
@@ -433,11 +451,30 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
 // Mock @tanstack/solid-query — useQuery is called for stream status polling
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => mockQueryClient,
-  useQuery: () => ({
-    data: { isStreaming: false },
-    isLoading: false,
-    isPlaceholderData: true,
-  }),
+  useQuery: (
+    optionsAccessor: () => {
+      queryKey: unknown[]
+    }
+  ) => {
+    const readOptions = () => optionsAccessor()
+    return {
+      get data() {
+        const queryKey = readOptions().queryKey
+        if (queryKey[0] === "agent-chat-messages") {
+          const agentId = String(queryKey[1] ?? "main")
+          const threadId = String(queryKey[2] ?? "main")
+          return (
+            mockAgentChatHistoryByKey.get(`${agentId}:${threadId}`) ?? {
+              items: [],
+            }
+          )
+        }
+        return { isStreaming: false }
+      },
+      isLoading: false,
+      isPlaceholderData: true,
+    }
+  },
 }))
 
 // Mock UI components to keep renders lightweight
@@ -682,6 +719,7 @@ beforeEach(() => {
     status: "queued",
     messageID: "queued-message-1",
   })
+  mockAgentChatHistoryByKey.clear()
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
     downloadURL: `https://example.com/${file.name}`,
@@ -1555,6 +1593,47 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+      })
+    })
+
+    it("shows durable queued follow-ups from agent chat history", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockActiveThreadId[1]("thread-durable")
+      mockActiveAgentId[1]("agent-durable")
+      mockAgentChatHistoryByKey.set("agent-durable:thread-durable", {
+        items: [
+          {
+            type: "message",
+            status: "queued",
+            messageID: "queued-message-1",
+            content: "already queued",
+          },
+          {
+            type: "message",
+            status: "completed",
+            messageID: "completed-message-1",
+            content: "already done",
+          },
+          {
+            type: "message",
+            status: "queued",
+            messageID: "queued-message-2",
+            content: "also queued",
+          },
+        ],
+      })
+
+      renderSendMessage()
+
+      expect(screen.getByText("2 queued for this agent")).toBeInTheDocument()
+
+      mockActiveThreadId[1]("thread-empty")
+      mockActiveAgentId[1]("agent-durable")
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByText("2 queued for this agent")
+        ).not.toBeInTheDocument()
       })
     })
 
