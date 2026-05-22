@@ -319,6 +319,59 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("denies simulator resource actions over REST and cancels the linked queue message", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+
+    const queued = await enqueueAgentChatMessage("main", "thread-rest-deny", {
+      clientMessageID: "client-rest-deny-1",
+      content: "Create a project only if approved",
+    })
+    const permission = await requestAgentPermissionRequest({
+      agentId: "main",
+      threadId: "thread-rest-deny",
+      messageID: queued.messageID,
+      actionType: "project.create",
+      title: "Create denied simulator project",
+      payload: {
+        title: "Denied REST Simulator Project",
+        slug: "denied-rest-simulator-project",
+      },
+    })
+
+    const decision = await decideAgentPermissionRequest({
+      permissionID: permission.permissionID,
+      agentId: "main",
+      threadId: "thread-rest-deny",
+      decision: "denied",
+      payload: { reason: "not now" },
+    })
+    const history = await listAgentChatMessages("main", "thread-rest-deny")
+    const projects = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/projects",
+      ProjectListSchema
+    )
+    const pending = await listPendingAgentPermissions({
+      agentId: "main",
+      threadId: "thread-rest-deny",
+    })
+
+    expect(decision.status).toBe("denied")
+    expect(decision.message?.messageID).toBe(queued.messageID)
+    expect(decision.message?.status).toBe("canceled")
+    expect(decision.payload?.reason).toBe("not now")
+    expect(decision.payload?.resourceType).toBeUndefined()
+    expect(
+      history.items.find((item) => item.messageID === queued.messageID)?.status
+    ).toBe("canceled")
+    expect(
+      projects.items.some(
+        (project) => project.slug === "denied-rest-simulator-project"
+      )
+    ).toBe(false)
+    expect(pending.items).toHaveLength(0)
+    vi.unstubAllEnvs()
+  })
+
   it("returns simulator thread context with seed, compacted state, and raw buffer", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const agentId = "context-agent"
