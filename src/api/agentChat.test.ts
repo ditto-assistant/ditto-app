@@ -1849,6 +1849,8 @@ describe("agent chat api", () => {
       payload: { resourceID: "org-ops" },
     })
     expect(decision.status).toBe("approved")
+    expect(decision.agentID).toBe("global-ops")
+    expect(decision.threadID).toBe("thread-ops")
     expect(decision.payload?.resourceID).toBe("org-ops")
 
     const afterDecision = await listPendingAgentPermissions()
