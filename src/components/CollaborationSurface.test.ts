@@ -6,6 +6,7 @@ import {
   type AgentConfigurationDraft,
   agentConfigurationDraftFromAgent,
   agentConfigurationHasChanges,
+  agentMessageHasPendingPermission,
   upsertAgentChatEvent,
 } from "./CollaborationSurface"
 
@@ -104,6 +105,34 @@ describe("agent configuration helpers", () => {
         agentKind: "assistant",
       })
     ).toBe(true)
+  })
+})
+
+describe("agentMessageHasPendingPermission", () => {
+  it("only blocks approval actions for pending permissions linked to that message", () => {
+    const events: AgentChatEvent[] = [
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-1",
+        messageID: "message-1",
+        status: "pending",
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-2",
+        messageID: "message-2",
+        status: "approved",
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-3",
+        status: "pending",
+      }),
+    ]
+
+    expect(agentMessageHasPendingPermission(events, "message-1")).toBe(true)
+    expect(agentMessageHasPendingPermission(events, "message-2")).toBe(false)
+    expect(agentMessageHasPendingPermission(events, "message-3")).toBe(false)
   })
 })
 

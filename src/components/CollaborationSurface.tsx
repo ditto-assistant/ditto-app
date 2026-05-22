@@ -389,6 +389,17 @@ export const upsertAgentChatEvent = (
   )
 }
 
+export const agentMessageHasPendingPermission = (
+  events: AgentChatEvent[],
+  messageID: string
+) =>
+  events.some(
+    (event) =>
+      event.type === "permission_request" &&
+      event.messageID === messageID &&
+      event.status === "pending"
+  )
+
 const agentEventPayloadRecord = (event: AgentChatEvent) =>
   event.payload && typeof event.payload === "object"
     ? (event.payload as Record<string, unknown>)
@@ -1972,6 +1983,14 @@ function AgentCommandCenter(props: {
         event.type === "permission_request" && event.status === "pending"
     )
   )
+  const pendingPermissionMessageIDs = createMemo(
+    () =>
+      new Set(
+        pendingPermissions()
+          .map((event) => event.messageID)
+          .filter((messageID): messageID is string => Boolean(messageID))
+      )
+  )
   const draftQueueItems = createMemo(() =>
     draft()
       .split(/\r?\n/)
@@ -2868,6 +2887,9 @@ function AgentCommandCenter(props: {
                               when={
                                 event.messageID &&
                                 event.status === "running" &&
+                                !pendingPermissionMessageIDs().has(
+                                  event.messageID
+                                ) &&
                                 canRequestPermission("project") &&
                                 props.projects.length > 0
                               }
