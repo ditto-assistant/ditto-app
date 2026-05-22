@@ -320,7 +320,9 @@ describe("ThreadSidebarContent", () => {
     render(() => <ThreadSidebarContent />)
 
     expect(screen.getByText("waiting")).toBeInTheDocument()
-    expect(screen.getByText("1 paused / 1 approval")).toBeInTheDocument()
+    expect(
+      screen.getByText("1 paused / 1 approval / 1 running / 3 queued")
+    ).toBeInTheDocument()
   })
 
   it("shows a compact queue badge without expanding text", () => {

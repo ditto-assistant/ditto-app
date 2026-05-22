@@ -50,6 +50,8 @@ export function ThreadItem(props: ThreadItemProps) {
           }`
         )
       }
+      if (summary.running > 0) parts.push(`${summary.running} running`)
+      if (summary.queued > 0) parts.push(`${summary.queued} queued`)
       return parts.join(" / ")
     }
     if (summary.running > 0 && summary.queued > 0) {

@@ -981,6 +981,12 @@ export const agentQueueSummaryLabel = (
     if (approvals > 0) {
       parts.push(`${approvals} ${approvals === 1 ? "approval" : "approvals"}`)
     }
+    if (running > 0) {
+      parts.push(`${running} running`)
+    }
+    if (queued > 0) {
+      parts.push(`${queued} queued`)
+    }
     return parts.join(" / ")
   }
   if (running > 0 && queued > 0) return `${running} running / ${queued} queued`
