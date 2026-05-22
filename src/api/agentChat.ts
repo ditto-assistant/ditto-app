@@ -282,7 +282,56 @@ let simulatorSequence = seededSimulatorEvents.length
 const simulatorKey = (agentId: string, threadId: string) =>
   `${agentId}:${threadId}`
 
+const simulatorPermissionExpired = (permission: AgentChatEvent) =>
+  permission.type === "permission_request" &&
+  permission.status === "pending" &&
+  Boolean(permission.expiresAt) &&
+  Date.parse(permission.expiresAt) <= Date.now()
+
+const simulatorExpirePendingPermissions = () => {
+  const now = new Date().toISOString()
+  for (const [key, items] of simulatorQueues.entries()) {
+    const expiredMessageIDs = new Set(
+      items
+        .filter(simulatorPermissionExpired)
+        .map((item) => item.messageID)
+        .filter(Boolean)
+    )
+    if (
+      expiredMessageIDs.size === 0 &&
+      !items.some(simulatorPermissionExpired)
+    ) {
+      continue
+    }
+    simulatorQueues.set(
+      key,
+      items.map((item) => {
+        if (simulatorPermissionExpired(item)) {
+          return AgentChatEventSchema.parse({
+            ...item,
+            status: "expired",
+            updatedAt: now,
+          })
+        }
+        if (
+          item.type === "message" &&
+          item.status === "waiting_permission" &&
+          expiredMessageIDs.has(item.messageID)
+        ) {
+          return AgentChatEventSchema.parse({
+            ...item,
+            status: "canceled",
+            updatedAt: now,
+          })
+        }
+        return item
+      })
+    )
+  }
+}
+
 const simulatorEventsFor = (agentId: string, threadId: string) => {
+  simulatorExpirePendingPermissions()
   const key = simulatorKey(agentId, threadId)
   if (!simulatorQueues.has(key)) simulatorQueues.set(key, [])
   return [...(simulatorQueues.get(key) ?? [])].sort(
@@ -290,8 +339,9 @@ const simulatorEventsFor = (agentId: string, threadId: string) => {
   )
 }
 
-const simulatorPendingPermissions = () =>
-  [...simulatorQueues.entries()]
+const simulatorPendingPermissions = () => {
+  simulatorExpirePendingPermissions()
+  return [...simulatorQueues.entries()]
     .flatMap(([key, items]) => {
       const [agentId, threadId] = key.split(":")
       return items.map((item) =>
@@ -309,6 +359,7 @@ const simulatorPendingPermissions = () =>
       (item) => item.type === "permission_request" && item.status === "pending"
     )
     .sort((left, right) => right.sequence - left.sequence)
+}
 
 const simulatorClaimMessages = (
   agentId: string,
@@ -637,6 +688,10 @@ function simulatorDecidePermissionResult(input: DecideAgentPermissionInput): {
   }
   if (!matchedPermission || !matchedKey) {
     throw new Error("permission request not found")
+  }
+  if (simulatorPermissionExpired(matchedPermission)) {
+    simulatorExpirePendingPermissions()
+    throw new Error("permission request has expired")
   }
   if (matchedPermission.status !== "pending") {
     throw new Error("permission request is not pending")

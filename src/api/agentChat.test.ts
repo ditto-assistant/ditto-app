@@ -649,6 +649,61 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("expires past-due simulator permissions before listing or deciding", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "main",
+      "thread-expired-permission",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "expired-permission-sim-1",
+      content: "Only continue while approval is still fresh.",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "main",
+      threadId: "thread-expired-permission",
+      limit: 1,
+    })
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "workflow.update",
+      title: "Update workflow",
+      expiresAt: "2026-01-01T00:00:00.000Z",
+      payload: { resourceID: "workflow-expired" },
+    })
+
+    const pending = await listPendingAgentPermissions()
+    expect(pending.items.some((item) => item.title === "Update workflow")).toBe(
+      false
+    )
+
+    const history = await listAgentChatMessages(
+      "main",
+      "thread-expired-permission"
+    )
+    const permission = history.items.find(
+      (item) => item.type === "permission_request"
+    )
+    expect(permission?.status).toBe("expired")
+    expect(
+      history.items.find(
+        (item) => item.clientMessageID === "expired-permission-sim-1"
+      )?.status
+    ).toBe("canceled")
+    await expect(
+      decideAgentPermissionRequest({
+        permissionID: permission?.permissionID ?? "",
+        decision: "approved",
+      })
+    ).rejects.toThrow("permission request is not pending")
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("rejects simulator resource approvals when main lacks project capability", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     await fetchSimulatorDittoAPIOrThrow(
@@ -1512,7 +1567,7 @@ describe("agent chat api", () => {
       actionType: "workflow.update",
       title: "Update ops",
       requestedAt: "2026-02-21T00:00:00.000Z",
-      expiresAt: "2026-03-21T00:00:00.000Z",
+      expiresAt: "2030-03-21T00:00:00.000Z",
       payload: {
         resourceID: "org-ops",
       },
@@ -1526,7 +1581,7 @@ describe("agent chat api", () => {
       (item) => item.agentID === "global-ops"
     )
     expect(opsPermission?.createdAt).toBe("2026-02-21T00:00:00.000Z")
-    expect(opsPermission?.expiresAt).toBe("2026-03-21T00:00:00.000Z")
+    expect(opsPermission?.expiresAt).toBe("2030-03-21T00:00:00.000Z")
     const decision = await decideAgentPermissionRequest({
       permissionID: opsPermission?.permissionID ?? "",
       decision: "approved",
