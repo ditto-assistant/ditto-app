@@ -677,24 +677,17 @@ const simulatorPermissionResourceKey = (
   payload: Record<string, unknown> | null | undefined
 ) => {
   if (!actionType || !payload) return ""
-  const firstStringPayloadValue = (...keys: string[]) => {
-    for (const key of keys) {
-      const value = payload[key]
-      if (typeof value === "string" && value.trim()) return value.trim()
-    }
-    return ""
-  }
   if (actionType === "project.update" || actionType === "resource.grant") {
-    return firstStringPayloadValue("resourceID", "projectID")
+    return simulatorFirstStringPayloadValue(payload, "resourceID", "projectID")
   }
   if (actionType === "org.update") {
-    return firstStringPayloadValue("resourceID", "orgID")
+    return simulatorFirstStringPayloadValue(payload, "resourceID", "orgID")
   }
   if (actionType === "agent.update") {
-    return firstStringPayloadValue("resourceID", "agentID")
+    return simulatorFirstStringPayloadValue(payload, "resourceID", "agentID")
   }
   if (actionType === "resource.revoke") {
-    return firstStringPayloadValue("aclID", "resourceID")
+    return simulatorFirstStringPayloadValue(payload, "aclID", "resourceID")
   }
   return ""
 }
@@ -735,6 +728,78 @@ const SIMULATOR_RESOURCE_ACTION_TYPES = new Set([
   "resource.grant",
   "resource.revoke",
 ])
+
+const simulatorFirstStringPayloadValue = (
+  payload: Record<string, unknown> | null | undefined,
+  ...keys: string[]
+) => {
+  if (!payload) return ""
+  for (const key of keys) {
+    const value = payload[key]
+    if (typeof value === "string" && value.trim()) return value.trim()
+  }
+  return ""
+}
+
+const simulatorValidateResourceActionPayload = (
+  actionType: string | undefined,
+  payload: Record<string, unknown> | null | undefined
+) => {
+  if (!actionType || !SIMULATOR_RESOURCE_ACTION_TYPES.has(actionType)) return
+  if (actionType === "project.create") {
+    if (
+      !simulatorFirstStringPayloadValue(payload, "title") ||
+      !simulatorFirstStringPayloadValue(payload, "slug")
+    ) {
+      throw new Error("project.create requires title and slug")
+    }
+    return
+  }
+  if (actionType === "project.update") {
+    if (!simulatorFirstStringPayloadValue(payload, "resourceID", "projectID")) {
+      throw new Error("project.update requires resourceID or projectID")
+    }
+    return
+  }
+  if (actionType === "org.create") {
+    if (
+      !simulatorFirstStringPayloadValue(payload, "slug") ||
+      !simulatorFirstStringPayloadValue(payload, "name")
+    ) {
+      throw new Error("org.create requires slug and name")
+    }
+    return
+  }
+  if (actionType === "org.update") {
+    if (!simulatorFirstStringPayloadValue(payload, "resourceID", "orgID")) {
+      throw new Error("org.update requires resourceID or orgID")
+    }
+    return
+  }
+  if (actionType === "agent.create") {
+    if (!simulatorFirstStringPayloadValue(payload, "title")) {
+      throw new Error("agent.create requires title")
+    }
+    return
+  }
+  if (actionType === "agent.update") {
+    if (!simulatorFirstStringPayloadValue(payload, "resourceID", "agentID")) {
+      throw new Error("agent.update requires resourceID or agentID")
+    }
+    return
+  }
+  if (actionType === "resource.grant") {
+    if (!simulatorFirstStringPayloadValue(payload, "resourceID", "projectID")) {
+      throw new Error("resource.grant requires resourceID or projectID")
+    }
+    return
+  }
+  if (actionType === "resource.revoke") {
+    if (!simulatorFirstStringPayloadValue(payload, "aclID", "resourceID")) {
+      throw new Error("resource.revoke requires aclID or resourceID")
+    }
+  }
+}
 
 const simulatorValidatePermissionRequest = (
   agentId: string,
@@ -1001,6 +1066,10 @@ function connectSimulatorAgentChat(
             "expiresAt"
           )
           simulatorValidatePermissionRequest(agentId, event.actionType)
+          simulatorValidateResourceActionPayload(
+            event.actionType,
+            event.payload
+          )
           simulatorValidatePendingResourceAction(
             simulatorQueues.get(key) ?? [],
             event.actionType,

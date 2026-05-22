@@ -686,6 +686,87 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("rejects malformed simulator resource approval payloads", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChat(
+      "main",
+      "thread-malformed-resource-approval",
+      "token",
+      (event) => received.push(event)
+    )
+    await Promise.resolve()
+
+    const malformedRequests = [
+      {
+        actionType: "project.create",
+        payload: { title: "Missing slug" },
+        error: "project.create requires title and slug",
+      },
+      {
+        actionType: "project.update",
+        payload: { title: "Missing id" },
+        error: "project.update requires resourceID or projectID",
+      },
+      {
+        actionType: "org.create",
+        payload: { slug: "missing-name" },
+        error: "org.create requires slug and name",
+      },
+      {
+        actionType: "org.update",
+        payload: { name: "Missing id" },
+        error: "org.update requires resourceID or orgID",
+      },
+      {
+        actionType: "agent.create",
+        payload: { slug: "missing-title" },
+        error: "agent.create requires title",
+      },
+      {
+        actionType: "agent.update",
+        payload: { title: "Missing id" },
+        error: "agent.update requires resourceID or agentID",
+      },
+      {
+        actionType: "resource.grant",
+        payload: { role: "runner" },
+        error: "resource.grant requires resourceID or projectID",
+      },
+      {
+        actionType: "resource.revoke",
+        payload: { role: "runner" },
+        error: "resource.revoke requires aclID or resourceID",
+      },
+    ]
+
+    for (const request of malformedRequests) {
+      requestAgentPermission(socket, {
+        actionType: request.actionType,
+        title: `Malformed ${request.actionType}`,
+        payload: request.payload,
+      })
+    }
+
+    const errors = received.filter((event) => event.type === "error")
+    expect(errors.map((event) => event.error)).toEqual(
+      malformedRequests.map((request) => request.error)
+    )
+    expect(received.some((event) => event.type === "permission_request")).toBe(
+      false
+    )
+
+    const history = await listAgentChatMessages(
+      "main",
+      "thread-malformed-resource-approval"
+    )
+    expect(
+      history.items.some((item) => item.type === "permission_request")
+    ).toBe(false)
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("rejects simulator permissions with invalid expiry timestamps", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const received: AgentChatEvent[] = []
