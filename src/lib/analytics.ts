@@ -1,89 +1,73 @@
 /**
- * Analytics utility module for Plausible privacy-first analytics.
- * Automatically injects the Plausible script based on build environment.
+ * Analytics utility module — forwards custom events to Datadog Product
+ * Analytics via the Browser RUM SDK.
  *
- * Domain Configuration:
- * - Production: assistant.heyditto.ai
- * - Staging: staging-assistant.heyditto.ai
- * - Development: Disabled (no tracking)
+ * Environments:
+ * - production: tagged `env: production`
+ * - staging: tagged `env: staging`
+ * - development / test: no-op (SDK is not initialized)
  *
- * Script: script.pageview-props.js — does NOT include scroll-depth extension.
- * Scroll tracking is intentionally excluded.
+ * Configuration: the Datadog Application ID and Client Token are public
+ * (designed to ship in the browser bundle) but injected via Vite env vars so
+ * each deploy environment can point at its own RUM application:
+ *   VITE_DATADOG_APPLICATION_ID
+ *   VITE_DATADOG_CLIENT_TOKEN
+ * If either is missing the SDK stays uninitialized and `track()` becomes a
+ * no-op — handy for branch previews that should not pollute production data.
  */
 
-type PlausibleArgs = [
-  string,
-  { props?: Record<string, string | number | boolean> }?,
-]
+import { datadogRum } from "@datadog/browser-rum"
 
-interface PlausibleFunction {
-  (
-    eventName: string,
-    options?: { props?: Record<string, string | number | boolean> }
-  ): void
-  q?: PlausibleArgs[]
-}
+type TrackProps = Record<string, string | number | boolean>
 
-declare global {
-  interface Window {
-    plausible?: PlausibleFunction
-  }
-}
-
-const getAnalyticsDomain = (): string | null => {
-  const mode = import.meta.env.MODE
-  switch (mode) {
+const getAnalyticsEnv = (): "production" | "staging" | null => {
+  switch (import.meta.env.MODE) {
     case "production":
-      return "assistant.heyditto.ai"
+      return "production"
     case "staging":
-      return "staging-assistant.heyditto.ai"
+      return "staging"
     default:
-      return null // No tracking in development
+      return null
   }
 }
 
-const ANALYTICS_DOMAIN = getAnalyticsDomain()
+let initialized = false
 
-/**
- * Initialize Plausible queue and inject script.
- * Only runs in production/staging environments.
- *
- * The queue pattern ensures events fired before the script loads
- * are captured and processed once Plausible initializes.
- */
-const initPlausible = () => {
-  const domain = getAnalyticsDomain()
-  if (!domain) return // Skip in development
+const initDatadog = () => {
+  if (initialized) return
+  const env = getAnalyticsEnv()
+  if (!env) return
 
-  // Set up queue function - Plausible will process queued events on load
-  window.plausible =
-    window.plausible ||
-    function (...args: PlausibleArgs) {
-      ;(window.plausible!.q = window.plausible!.q || []).push(args)
-    }
+  const applicationId = import.meta.env.VITE_DATADOG_APPLICATION_ID
+  const clientToken = import.meta.env.VITE_DATADOG_CLIENT_TOKEN
+  if (!applicationId || !clientToken) return
 
-  const script = document.createElement("script")
-  script.defer = true
-  script.dataset.domain = domain
-  script.src = "https://plausible.io/js/script.pageview-props.js"
-  document.head.appendChild(script)
+  datadogRum.init({
+    applicationId,
+    clientToken,
+    site: "us5.datadoghq.com",
+    service: "ditto-web",
+    env,
+    sessionSampleRate: 100,
+    sessionReplaySampleRate: 0,
+    trackUserInteractions: true,
+    trackResources: true,
+    trackLongTasks: true,
+    defaultPrivacyLevel: "mask-user-input",
+  })
+
+  initialized = true
 }
 
-// Auto-inject on module load
 if (typeof window !== "undefined") {
-  initPlausible()
+  initDatadog()
 }
 
 /**
  * Track a custom event with optional properties.
- * Events are queued if called before Plausible loads.
- * No-op in development.
+ * No-op when the SDK has not been initialized (dev, test, or missing creds).
  */
-export const track = (
-  eventName: string,
-  props?: Record<string, string | number | boolean>
-) => {
-  if (ANALYTICS_DOMAIN && typeof window !== "undefined" && window.plausible) {
-    window.plausible(eventName, { props })
-  }
+export const track = (eventName: string, props?: TrackProps) => {
+  if (!initialized) return
+  datadogRum.addAction(eventName, props)
 }

@@ -40,7 +40,6 @@ vi.mock("@/lib/brand-icons", () => {
 
 vi.mock("@/lib/analytics", () => ({
   track: mocks.track,
-  ANALYTICS_DOMAIN: "test",
 }))
 
 vi.mock("@/lib/mcpUrls", () => ({

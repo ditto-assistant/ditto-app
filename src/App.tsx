@@ -10,7 +10,7 @@ import { AuthProvider } from "@/hooks/useAuth"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
-import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
+import "@/lib/analytics" // Initialize Datadog RUM / Product Analytics on load
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"

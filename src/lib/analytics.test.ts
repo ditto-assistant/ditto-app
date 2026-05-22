@@ -3,299 +3,172 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 // ============================================================================
 // Tests for analytics.ts
 //
-// Since analytics.ts evaluates getAnalyticsDomain() and initPlausible() at
-// module load time, we must use vi.resetModules() + dynamic import to test
-// different environment modes.
+// The module initializes the Datadog RUM SDK at import time based on
+// import.meta.env.MODE and the VITE_DATADOG_* env vars, so each test resets
+// modules and re-imports under stubbed env values.
 // ============================================================================
 
-/** Extract script elements with data-domain from appendChild spy calls */
-function getInjectedScripts(
-  spy: ReturnType<typeof vi.spyOn>
-): HTMLScriptElement[] {
-  const results: HTMLScriptElement[] = []
-  for (const call of spy.mock.calls) {
-    const el = call[0] as Node
-    if (el instanceof HTMLScriptElement && el.dataset.domain) {
-      results.push(el)
-    }
-  }
-  return results
-}
+const datadogRumMock = vi.hoisted(() => ({
+  init: vi.fn(),
+  addAction: vi.fn(),
+}))
+
+vi.mock("@datadog/browser-rum", () => ({
+  datadogRum: datadogRumMock,
+}))
 
 describe("analytics", () => {
-  let appendChildSpy: ReturnType<typeof vi.spyOn>
-
   beforeEach(() => {
     vi.resetModules()
-    // Clean up any plausible state from previous tests
-    delete window.plausible
-    // Remove any injected script tags from previous tests
-    document.head
-      .querySelectorAll("script[data-domain]")
-      .forEach((el) => el.remove())
-    // Spy on document.head.appendChild to track script injection
-    appendChildSpy = vi.spyOn(document.head, "appendChild")
+    datadogRumMock.init.mockReset()
+    datadogRumMock.addAction.mockReset()
   })
 
   afterEach(() => {
-    vi.restoreAllMocks()
     vi.unstubAllEnvs()
-    delete window.plausible
-    document.head
-      .querySelectorAll("script[data-domain]")
-      .forEach((el) => el.remove())
   })
 
   // --------------------------------------------------------------------------
-  // getAnalyticsDomain (tested via module behavior)
+  // SDK initialization by mode
   // --------------------------------------------------------------------------
 
-  describe("domain resolution via import.meta.env.MODE", () => {
-    it("should inject script with production domain when MODE is production", async () => {
+  describe("Datadog RUM initialization", () => {
+    it("initializes with env=production when MODE is production", async () => {
       vi.stubEnv("MODE", "production")
+      vi.stubEnv("VITE_DATADOG_APPLICATION_ID", "app-123")
+      vi.stubEnv("VITE_DATADOG_CLIENT_TOKEN", "tok-abc")
 
       await import("./analytics")
 
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts).toHaveLength(1)
-      expect(scripts[0]!.dataset.domain).toBe("assistant.heyditto.ai")
+      expect(datadogRumMock.init).toHaveBeenCalledTimes(1)
+      const config = datadogRumMock.init.mock.calls[0]![0]
+      expect(config).toMatchObject({
+        applicationId: "app-123",
+        clientToken: "tok-abc",
+        site: "us5.datadoghq.com",
+        service: "ditto-web",
+        env: "production",
+      })
     })
 
-    it("should inject script with staging domain when MODE is staging", async () => {
+    it("initializes with env=staging when MODE is staging", async () => {
       vi.stubEnv("MODE", "staging")
+      vi.stubEnv("VITE_DATADOG_APPLICATION_ID", "app-456")
+      vi.stubEnv("VITE_DATADOG_CLIENT_TOKEN", "tok-def")
 
       await import("./analytics")
 
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts).toHaveLength(1)
-      expect(scripts[0]!.dataset.domain).toBe("staging-assistant.heyditto.ai")
+      expect(datadogRumMock.init).toHaveBeenCalledTimes(1)
+      expect(datadogRumMock.init.mock.calls[0]![0]).toMatchObject({
+        applicationId: "app-456",
+        clientToken: "tok-def",
+        env: "staging",
+      })
     })
 
-    it("should NOT inject script when MODE is development", async () => {
+    it("does NOT initialize when MODE is development", async () => {
       vi.stubEnv("MODE", "development")
+      vi.stubEnv("VITE_DATADOG_APPLICATION_ID", "app-123")
+      vi.stubEnv("VITE_DATADOG_CLIENT_TOKEN", "tok-abc")
 
       await import("./analytics")
 
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts).toHaveLength(0)
+      expect(datadogRumMock.init).not.toHaveBeenCalled()
     })
 
-    it("should NOT inject script for unknown MODE values", async () => {
+    it("does NOT initialize for unknown MODE values", async () => {
       vi.stubEnv("MODE", "test")
+      vi.stubEnv("VITE_DATADOG_APPLICATION_ID", "app-123")
+      vi.stubEnv("VITE_DATADOG_CLIENT_TOKEN", "tok-abc")
 
       await import("./analytics")
 
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts).toHaveLength(0)
+      expect(datadogRumMock.init).not.toHaveBeenCalled()
     })
-  })
 
-  // --------------------------------------------------------------------------
-  // initPlausible - script injection
-  // --------------------------------------------------------------------------
-
-  describe("initPlausible script injection", () => {
-    it("should inject a script element with defer attribute", async () => {
+    it("does NOT initialize when VITE_DATADOG_APPLICATION_ID is missing", async () => {
       vi.stubEnv("MODE", "production")
+      vi.stubEnv("VITE_DATADOG_APPLICATION_ID", "")
+      vi.stubEnv("VITE_DATADOG_CLIENT_TOKEN", "tok-abc")
 
       await import("./analytics")
 
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts[0]!.defer).toBe(true)
+      expect(datadogRumMock.init).not.toHaveBeenCalled()
     })
 
-    it("should set correct Plausible script src", async () => {
-      vi.stubEnv("MODE", "production")
-
-      await import("./analytics")
-
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts[0]!.src).toBe(
-        "https://plausible.io/js/script.pageview-props.js"
-      )
-    })
-
-    it("should append script to document.head", async () => {
-      vi.stubEnv("MODE", "production")
-
-      await import("./analytics")
-
-      expect(appendChildSpy).toHaveBeenCalled()
-      const scripts = getInjectedScripts(appendChildSpy)
-      expect(scripts.length).toBeGreaterThanOrEqual(1)
-    })
-  })
-
-  // --------------------------------------------------------------------------
-  // initPlausible - queue function setup
-  // --------------------------------------------------------------------------
-
-  describe("initPlausible queue setup", () => {
-    it("should set window.plausible as a function in production", async () => {
-      vi.stubEnv("MODE", "production")
-
-      await import("./analytics")
-
-      expect(typeof window.plausible).toBe("function")
-    })
-
-    it("should set window.plausible as a function in staging", async () => {
+    it("does NOT initialize when VITE_DATADOG_CLIENT_TOKEN is missing", async () => {
       vi.stubEnv("MODE", "staging")
+      vi.stubEnv("VITE_DATADOG_APPLICATION_ID", "app-123")
+      vi.stubEnv("VITE_DATADOG_CLIENT_TOKEN", "")
 
       await import("./analytics")
 
-      expect(typeof window.plausible).toBe("function")
-    })
-
-    it("should NOT set window.plausible in development", async () => {
-      vi.stubEnv("MODE", "development")
-
-      await import("./analytics")
-
-      expect(window.plausible).toBeUndefined()
-    })
-
-    it("should preserve existing window.plausible if already defined", async () => {
-      vi.stubEnv("MODE", "production")
-      const existingFn = vi.fn() as any
-      window.plausible = existingFn
-
-      await import("./analytics")
-
-      expect(window.plausible).toBe(existingFn)
-    })
-
-    it("should queue events via the fallback function", async () => {
-      vi.stubEnv("MODE", "production")
-
-      await import("./analytics")
-
-      // Call the queue function directly
-      window.plausible!("test-event", { props: { key: "value" } })
-
-      expect(window.plausible!.q).toBeDefined()
-      expect(window.plausible!.q).toHaveLength(1)
-      expect(window.plausible!.q![0]).toEqual([
-        "test-event",
-        { props: { key: "value" } },
-      ])
-    })
-
-    it("should accumulate multiple queued events", async () => {
-      vi.stubEnv("MODE", "production")
-
-      await import("./analytics")
-
-      window.plausible!("event1")
-      window.plausible!("event2", { props: { a: 1 } })
-      window.plausible!("event3")
-
-      expect(window.plausible!.q).toHaveLength(3)
+      expect(datadogRumMock.init).not.toHaveBeenCalled()
     })
   })
 
   // --------------------------------------------------------------------------
-  // track() function
+  // track()
   // --------------------------------------------------------------------------
 
   describe("track", () => {
-    it("should call window.plausible with event name and props in production", async () => {
+    it("forwards event name and props to datadogRum.addAction", async () => {
       vi.stubEnv("MODE", "production")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
+      vi.stubEnv("VITE_DATADOG_APPLICATION_ID", "app-123")
+      vi.stubEnv("VITE_DATADOG_CLIENT_TOKEN", "tok-abc")
 
       const { track } = await import("./analytics")
 
       track("button_click", { button: "submit" })
 
-      expect(mockPlausible).toHaveBeenCalledWith("button_click", {
-        props: { button: "submit" },
+      expect(datadogRumMock.addAction).toHaveBeenCalledWith("button_click", {
+        button: "submit",
       })
     })
 
-    it("should call window.plausible with event name only (no props)", async () => {
+    it("forwards event name only (no props)", async () => {
       vi.stubEnv("MODE", "production")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
+      vi.stubEnv("VITE_DATADOG_APPLICATION_ID", "app-123")
+      vi.stubEnv("VITE_DATADOG_CLIENT_TOKEN", "tok-abc")
 
       const { track } = await import("./analytics")
 
       track("page_view")
 
-      expect(mockPlausible).toHaveBeenCalledWith("page_view", {
-        props: undefined,
-      })
+      expect(datadogRumMock.addAction).toHaveBeenCalledWith(
+        "page_view",
+        undefined
+      )
     })
 
-    it("should pass props with string values", async () => {
-      vi.stubEnv("MODE", "production")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
-
-      const { track } = await import("./analytics")
-
-      track("signup", { method: "google", source: "header" })
-
-      expect(mockPlausible).toHaveBeenCalledWith("signup", {
-        props: { method: "google", source: "header" },
-      })
-    })
-
-    it("should pass props with number values", async () => {
-      vi.stubEnv("MODE", "production")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
-
-      const { track } = await import("./analytics")
-
-      track("purchase", { amount: 99, quantity: 3 })
-
-      expect(mockPlausible).toHaveBeenCalledWith("purchase", {
-        props: { amount: 99, quantity: 3 },
-      })
-    })
-
-    it("should pass props with boolean values", async () => {
-      vi.stubEnv("MODE", "production")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
-
-      const { track } = await import("./analytics")
-
-      track("feature_toggle", { enabled: true, premium: false })
-
-      expect(mockPlausible).toHaveBeenCalledWith("feature_toggle", {
-        props: { enabled: true, premium: false },
-      })
-    })
-
-    it("should be a no-op when MODE is development", async () => {
+    it("is a no-op when MODE is development", async () => {
       vi.stubEnv("MODE", "development")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
+      vi.stubEnv("VITE_DATADOG_APPLICATION_ID", "app-123")
+      vi.stubEnv("VITE_DATADOG_CLIENT_TOKEN", "tok-abc")
 
       const { track } = await import("./analytics")
 
       track("should_not_fire")
 
-      expect(mockPlausible).not.toHaveBeenCalled()
+      expect(datadogRumMock.addAction).not.toHaveBeenCalled()
     })
 
-    it("should be a no-op when window.plausible is not defined", async () => {
+    it("is a no-op when credentials are missing", async () => {
       vi.stubEnv("MODE", "production")
-      // Don't set window.plausible - but initPlausible will set it.
-      // We need to delete it after import.
+      vi.stubEnv("VITE_DATADOG_APPLICATION_ID", "")
+      vi.stubEnv("VITE_DATADOG_CLIENT_TOKEN", "")
+
       const { track } = await import("./analytics")
-      delete window.plausible
 
-      // Should not throw
-      expect(() => track("test_event")).not.toThrow()
+      track("should_not_fire")
+
+      expect(datadogRumMock.addAction).not.toHaveBeenCalled()
     })
 
-    it("should call window.plausible exactly once per track call", async () => {
-      vi.stubEnv("MODE", "production")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
+    it("calls addAction exactly once per track call", async () => {
+      vi.stubEnv("MODE", "staging")
+      vi.stubEnv("VITE_DATADOG_APPLICATION_ID", "app-123")
+      vi.stubEnv("VITE_DATADOG_CLIENT_TOKEN", "tok-abc")
 
       const { track } = await import("./analytics")
 
@@ -303,27 +176,7 @@ describe("analytics", () => {
       track("event2")
       track("event3")
 
-      expect(mockPlausible).toHaveBeenCalledTimes(3)
-    })
-  })
-
-  // --------------------------------------------------------------------------
-  // track() with staging mode
-  // --------------------------------------------------------------------------
-
-  describe("track in staging mode", () => {
-    it("should call window.plausible in staging mode", async () => {
-      vi.stubEnv("MODE", "staging")
-      const mockPlausible = vi.fn() as any
-      window.plausible = mockPlausible
-
-      const { track } = await import("./analytics")
-
-      track("staging_event", { env: "staging" })
-
-      expect(mockPlausible).toHaveBeenCalledWith("staging_event", {
-        props: { env: "staging" },
-      })
+      expect(datadogRumMock.addAction).toHaveBeenCalledTimes(3)
     })
   })
 })
