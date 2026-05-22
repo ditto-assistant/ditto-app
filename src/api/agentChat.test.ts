@@ -1670,7 +1670,7 @@ describe("agent chat api", () => {
       payload: {
         agentID: "main",
         resourceType: "project",
-        resourceID: projectDecision.payload?.resourceID,
+        projectID: projectDecision.payload?.resourceID,
         role: "runner",
       },
     })

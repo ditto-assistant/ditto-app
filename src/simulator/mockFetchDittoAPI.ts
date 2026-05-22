@@ -846,7 +846,9 @@ export function applySimulatorApprovedAgentAction(input: {
       (item) => item.id === (targetAgentID || "main")
     )
     const resourceType = stringValue(input.payload.resourceType) || "project"
-    const resourceID = stringValue(input.payload.resourceID)
+    const resourceID =
+      stringValue(input.payload.resourceID) ||
+      stringValue(input.payload.projectID)
     const role = stringValue(input.payload.role) || "runner"
     const metadata =
       input.payload.metadata &&
