@@ -114,8 +114,8 @@ describe("agent chat api", () => {
 
     expect(received).toEqual(["ready", "message", "permission_request"])
     expect(history.items.map((item) => item.type)).toEqual([
-      "permission_request",
       "message",
+      "permission_request",
     ])
 
     const permission = history.items.find(
@@ -241,6 +241,11 @@ describe("agent chat api", () => {
     ])
 
     const history = await listAgentChatMessages("claim-agent", "thread-claim")
+    expect(history.items.map((item) => item.clientMessageID)).toEqual([
+      "claim-sim-1",
+      "claim-sim-2",
+      "claim-sim-3",
+    ])
     const statuses = Object.fromEntries(
       history.items.map((item) => [item.clientMessageID, item.status])
     )
@@ -297,6 +302,12 @@ describe("agent chat api", () => {
     expect(emptyClaim.items).toEqual([])
 
     const history = await listAgentChatMessages("burst-agent", "thread-burst")
+    expect(history.items.map((item) => item.clientMessageID)).toEqual(
+      Array.from(
+        { length: queuedCount },
+        (_, index) => `burst-sim-${index + 1}`
+      )
+    )
     expect(history.items.filter((item) => item.status === "queued")).toEqual([])
     expect(
       history.items.filter((item) => item.status === "running")

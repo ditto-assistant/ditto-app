@@ -281,7 +281,7 @@ const simulatorEventsFor = (agentId: string, threadId: string) => {
   const key = simulatorKey(agentId, threadId)
   if (!simulatorQueues.has(key)) simulatorQueues.set(key, [])
   return [...(simulatorQueues.get(key) ?? [])].sort(
-    (left, right) => right.sequence - left.sequence
+    (left, right) => left.sequence - right.sequence
   )
 }
 
