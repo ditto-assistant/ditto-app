@@ -138,6 +138,17 @@ type AgentPermissionKind =
   | "resource"
   | "resource-revoke"
 
+export type AgentConfigurationDraft = {
+  title: string
+  description: string
+  instructions: string
+  agentKind: "assistant" | "orchestrator"
+  canCreateProjects: boolean
+  canCreateAgents: boolean
+  canCreateOrgs: boolean
+  requiresUserApproval: boolean
+}
+
 const projectRoleLabels: Record<string, string> = {
   viewer: "Can view",
   commenter: "Can comment",
@@ -269,6 +280,46 @@ export const agentCommandPermissionBlocker = (
         ? ""
         : "Main Agent needs agent capability before requesting agent approvals."
   }
+}
+
+export const agentConfigurationDraftFromAgent = (
+  agent: CollaborationAgent
+): AgentConfigurationDraft => ({
+  title: agent.title,
+  description: agent.description,
+  instructions: agent.instructions,
+  agentKind: agent.agentKind === "orchestrator" ? "orchestrator" : "assistant",
+  canCreateProjects: agent.canCreateProjects,
+  canCreateAgents: agent.canCreateAgents,
+  canCreateOrgs: agent.canCreateOrgs,
+  requiresUserApproval: agent.requiresUserApproval,
+})
+
+export const normalizeAgentConfigurationDraft = (
+  draft: AgentConfigurationDraft
+): AgentConfigurationDraft => ({
+  ...draft,
+  title: draft.title.trim(),
+  description: draft.description.trim(),
+  instructions: draft.instructions.trim(),
+})
+
+export const agentConfigurationHasChanges = (
+  initial: AgentConfigurationDraft,
+  draft: AgentConfigurationDraft
+) => {
+  const left = normalizeAgentConfigurationDraft(initial)
+  const right = normalizeAgentConfigurationDraft(draft)
+  return (
+    left.title !== right.title ||
+    left.description !== right.description ||
+    left.instructions !== right.instructions ||
+    left.agentKind !== right.agentKind ||
+    left.canCreateProjects !== right.canCreateProjects ||
+    left.canCreateAgents !== right.canCreateAgents ||
+    left.canCreateOrgs !== right.canCreateOrgs ||
+    left.requiresUserApproval !== right.requiresUserApproval
+  )
 }
 
 const subjectTypeLabel = (type: string) => {
@@ -1559,36 +1610,68 @@ function CreateAgentPanel(props: { orgs: Org[] }) {
 function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
   const updateAgentMutation = useUpdateCollaborationAgent()
   const { setActiveThreadId } = useThreads()
-  const [title, setTitle] = createSignal(props.agent.title)
-  const [description, setDescription] = createSignal(props.agent.description)
-  const [instructions, setInstructions] = createSignal(props.agent.instructions)
+  const initialDraft = agentConfigurationDraftFromAgent(props.agent)
+  const [title, setTitle] = createSignal(initialDraft.title)
+  const [description, setDescription] = createSignal(initialDraft.description)
+  const [instructions, setInstructions] = createSignal(
+    initialDraft.instructions
+  )
   const [agentKind, setAgentKind] = createSignal<"assistant" | "orchestrator">(
-    props.agent.agentKind === "orchestrator" ? "orchestrator" : "assistant"
+    initialDraft.agentKind
   )
   const [canCreateProjects, setCanCreateProjects] = createSignal(
-    props.agent.canCreateProjects
+    initialDraft.canCreateProjects
   )
   const [canCreateAgents, setCanCreateAgents] = createSignal(
-    props.agent.canCreateAgents
+    initialDraft.canCreateAgents
   )
   const [canCreateOrgs, setCanCreateOrgs] = createSignal(
-    props.agent.canCreateOrgs
+    initialDraft.canCreateOrgs
   )
   const [requiresUserApproval, setRequiresUserApproval] = createSignal(
-    props.agent.requiresUserApproval
+    initialDraft.requiresUserApproval
   )
 
+  const currentDraft = createMemo<AgentConfigurationDraft>(() => ({
+    title: title(),
+    description: description(),
+    instructions: instructions(),
+    agentKind: agentKind(),
+    canCreateProjects: canCreateProjects(),
+    canCreateAgents: canCreateAgents(),
+    canCreateOrgs: canCreateOrgs(),
+    requiresUserApproval: requiresUserApproval(),
+  }))
+  const savedDraft = createMemo(() =>
+    agentConfigurationDraftFromAgent(props.agent)
+  )
+  const hasConfigChanges = createMemo(() =>
+    agentConfigurationHasChanges(savedDraft(), currentDraft())
+  )
+  const capabilityCount = createMemo(
+    () =>
+      [
+        canCreateProjects(),
+        canCreateAgents(),
+        canCreateOrgs(),
+        requiresUserApproval(),
+      ].filter(Boolean).length
+  )
+
+  const resetConfigurationDraft = () => {
+    const draft = agentConfigurationDraftFromAgent(props.agent)
+    setTitle(draft.title)
+    setDescription(draft.description)
+    setInstructions(draft.instructions)
+    setAgentKind(draft.agentKind)
+    setCanCreateProjects(draft.canCreateProjects)
+    setCanCreateAgents(draft.canCreateAgents)
+    setCanCreateOrgs(draft.canCreateOrgs)
+    setRequiresUserApproval(draft.requiresUserApproval)
+  }
+
   createEffect(() => {
-    setTitle(props.agent.title)
-    setDescription(props.agent.description)
-    setInstructions(props.agent.instructions)
-    setAgentKind(
-      props.agent.agentKind === "orchestrator" ? "orchestrator" : "assistant"
-    )
-    setCanCreateProjects(props.agent.canCreateProjects)
-    setCanCreateAgents(props.agent.canCreateAgents)
-    setCanCreateOrgs(props.agent.canCreateOrgs)
-    setRequiresUserApproval(props.agent.requiresUserApproval)
+    resetConfigurationDraft()
   })
 
   const orgName = () =>
@@ -1685,6 +1768,34 @@ function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
           onChange={setRequiresUserApproval}
         />
       </div>
+      <div class="mt-3 rounded-md border border-border bg-muted/20 p-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Configuration
+              </p>
+              <Badge variant={hasConfigChanges() ? "secondary" : "outline"}>
+                {hasConfigChanges() ? "Unsaved changes" : "Saved"}
+              </Badge>
+              <Badge variant="outline">{capabilityCount()} active</Badge>
+            </div>
+            <p class="mt-1 text-xs leading-5 text-muted-foreground">
+              Capability changes affect which resource approvals Main Agent can
+              request from the command center.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={resetConfigurationDraft}
+            disabled={!hasConfigChanges() || updateAgentMutation.isPending}
+          >
+            <RefreshCw class="h-4 w-4" />
+            Revert
+          </Button>
+        </div>
+      </div>
       <div class="mt-3 flex justify-end">
         <Button
           size="sm"
@@ -1702,7 +1813,9 @@ function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
             })
           }
           disabled={
-            updateAgentMutation.isPending || title().trim().length === 0
+            updateAgentMutation.isPending ||
+            title().trim().length === 0 ||
+            !hasConfigChanges()
           }
         >
           <Save class="h-4 w-4" />

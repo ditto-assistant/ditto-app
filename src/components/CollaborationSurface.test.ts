@@ -3,6 +3,9 @@ import { type AgentChatEvent, AgentChatEventSchema } from "@/api/agentChat"
 import { CollaborationAgentSchema } from "@/api/collaboration"
 import {
   agentCommandPermissionBlocker,
+  type AgentConfigurationDraft,
+  agentConfigurationDraftFromAgent,
+  agentConfigurationHasChanges,
   upsertAgentChatEvent,
 } from "./CollaborationSurface"
 
@@ -55,6 +58,52 @@ describe("agentCommandPermissionBlocker", () => {
     expect(agentCommandPermissionBlocker(agent({}), "org")).toBe("")
     expect(agentCommandPermissionBlocker(agent({}), "agent")).toBe("")
     expect(agentCommandPermissionBlocker(agent({}), "resource-revoke")).toBe("")
+  })
+})
+
+describe("agent configuration helpers", () => {
+  const savedDraft = (): AgentConfigurationDraft =>
+    agentConfigurationDraftFromAgent(
+      agent({
+        title: "Main Agent",
+        description: "Coordinates workspace setup.",
+        instructions: "Ask before changing resources.",
+        agentKind: "orchestrator",
+        canCreateProjects: true,
+        canCreateAgents: false,
+        canCreateOrgs: true,
+        requiresUserApproval: true,
+      })
+    )
+
+  it("does not mark whitespace-only text edits as configuration changes", () => {
+    const initial = savedDraft()
+
+    expect(
+      agentConfigurationHasChanges(initial, {
+        ...initial,
+        title: "  Main Agent  ",
+        description: "Coordinates workspace setup.  ",
+        instructions: "  Ask before changing resources.",
+      })
+    ).toBe(false)
+  })
+
+  it("marks capability and mode edits as configuration changes", () => {
+    const initial = savedDraft()
+
+    expect(
+      agentConfigurationHasChanges(initial, {
+        ...initial,
+        canCreateAgents: true,
+      })
+    ).toBe(true)
+    expect(
+      agentConfigurationHasChanges(initial, {
+        ...initial,
+        agentKind: "assistant",
+      })
+    ).toBe(true)
   })
 })
 
