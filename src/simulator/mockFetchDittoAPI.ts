@@ -450,7 +450,7 @@ let simulatorCollaborationAgents: SimulatorCollaborationAgent[] = [
     lifecycleStatus: "active",
     agentKind: "orchestrator",
     canCreateProjects: true,
-    canCreateAgents: false,
+    canCreateAgents: true,
     canCreateOrgs: true,
     requiresUserApproval: true,
     createdAt: simulatorTimestamp,
@@ -912,6 +912,40 @@ export function applySimulatorApprovedAgentAction(input: {
   }
 
   return undefined
+}
+
+export function simulatorAgentApprovalCapabilityError(
+  agentId: string,
+  actionType: string | undefined
+) {
+  if (!actionType) return ""
+  if (agentId !== "main") {
+    return "only the main agent can request resource-changing approvals"
+  }
+  const agent = simulatorCollaborationAgents.find((item) => item.id === agentId)
+  if (!agent) return ""
+  if (
+    (actionType === "project.create" ||
+      actionType === "project.update" ||
+      actionType === "resource.grant" ||
+      actionType === "resource.revoke") &&
+    !agent.canCreateProjects
+  ) {
+    return "main agent cannot request project resource approvals"
+  }
+  if (
+    (actionType === "org.create" || actionType === "org.update") &&
+    !agent.canCreateOrgs
+  ) {
+    return "main agent cannot request org approvals"
+  }
+  if (
+    (actionType === "agent.create" || actionType === "agent.update") &&
+    !agent.canCreateAgents
+  ) {
+    return "main agent cannot request agent approvals"
+  }
+  return ""
 }
 
 const simulatorCurrentUser: SimulatorFriendUserSummary = {

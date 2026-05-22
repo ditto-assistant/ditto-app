@@ -3,6 +3,7 @@ import { fetchDittoAPIOrThrow as fetchSimulatorDittoAPIOrThrow } from "@/simulat
 import {
   ACLListSchema,
   CollaborationAgentListSchema,
+  CollaborationAgentSchema,
   OrgListSchema,
   ProjectListSchema,
 } from "./collaboration"
@@ -536,6 +537,67 @@ describe("agent chat api", () => {
     expect(history.items[0]?.status).toBe("running")
     socket.close()
     vi.unstubAllEnvs()
+  })
+
+  it("rejects simulator resource approvals when main lacks project capability", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/agents/main",
+      CollaborationAgentSchema,
+      {
+        method: "PATCH",
+        body: { canCreateProjects: false },
+      }
+    )
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChat(
+      "main",
+      "thread-resource-capability",
+      "token",
+      (event) => received.push(event)
+    )
+    await Promise.resolve()
+
+    try {
+      requestAgentPermission(socket, {
+        actionType: "resource.grant",
+        title: "Link simulator project",
+        payload: {
+          resourceType: "project",
+          resourceID: "44444444-4444-4444-8444-444444444444",
+          role: "runner",
+        },
+      })
+
+      expect(received.some((item) => item.type === "permission_request")).toBe(
+        false
+      )
+      expect(
+        received.some(
+          (item) =>
+            item.type === "error" &&
+            item.error.includes("project resource approvals")
+        )
+      ).toBe(true)
+      const history = await listAgentChatMessages(
+        "main",
+        "thread-resource-capability"
+      )
+      expect(
+        history.items.some((item) => item.type === "permission_request")
+      ).toBe(false)
+    } finally {
+      socket.close()
+      await fetchSimulatorDittoAPIOrThrow(
+        () => "/api/v5/agents/main",
+        CollaborationAgentSchema,
+        {
+          method: "PATCH",
+          body: { canCreateProjects: true },
+        }
+      )
+      vi.unstubAllEnvs()
+    }
   })
 
   it("does not persist simulator permissions when linked messages cannot wait", async () => {

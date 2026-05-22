@@ -1,7 +1,10 @@
 import { z } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
-import { applySimulatorApprovedAgentAction } from "@/simulator/mockFetchDittoAPI"
+import {
+  applySimulatorApprovedAgentAction,
+  simulatorAgentApprovalCapabilityError,
+} from "@/simulator/mockFetchDittoAPI"
 
 const MetadataSchema = z.record(z.string(), z.unknown()).optional().nullable()
 const DateStringSchema = z.string().optional().default("")
@@ -431,11 +434,11 @@ const simulatorValidatePermissionRequest = (
   actionType: string | undefined
 ) => {
   if (!actionType || !SIMULATOR_RESOURCE_ACTION_TYPES.has(actionType)) return
-  if (agentId !== "main") {
-    throw new Error(
-      "only the main agent can request resource-changing approvals"
-    )
-  }
+  const capabilityError = simulatorAgentApprovalCapabilityError(
+    agentId,
+    actionType
+  )
+  if (capabilityError) throw new Error(capabilityError)
 }
 
 const simulatorActionResult = (
