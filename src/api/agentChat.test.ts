@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+  type AgentChatEvent,
   AgentChatEventSchema,
   agentChatWebSocketURL,
   claimAgentChatMessages,
@@ -250,6 +251,55 @@ describe("agent chat api", () => {
       (item) => item.clientMessageID === "wait-sim-1"
     )
     expect(resumedMessage?.status).toBe("running")
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
+  it("does not persist simulator permissions when linked messages cannot wait", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChat(
+      "invalid-wait-agent",
+      "thread-invalid-wait",
+      "token",
+      (event) => received.push(event)
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "invalid-wait-sim-1",
+      content: "Finish this before asking for approval",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "invalid-wait-agent",
+      threadId: "thread-invalid-wait",
+      limit: 1,
+    })
+    await updateAgentChatMessageStatus({
+      agentId: "invalid-wait-agent",
+      threadId: "thread-invalid-wait",
+      messageID: claimed.items[0]?.messageID ?? "",
+      status: "completed",
+    })
+
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "project.update",
+      title: "Update completed simulator work",
+      payload: { resourceID: "project-invalid-wait" },
+    })
+
+    const error = received.find((event) => event.type === "error")
+    expect(error?.error).toContain('message status "completed" is terminal')
+
+    const history = await listAgentChatMessages(
+      "invalid-wait-agent",
+      "thread-invalid-wait"
+    )
+    expect(
+      history.items.some((item) => item.type === "permission_request")
+    ).toBe(false)
+    expect(history.items[0]?.status).toBe("completed")
     socket.close()
     vi.unstubAllEnvs()
   })

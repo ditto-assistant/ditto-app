@@ -350,6 +350,23 @@ const simulatorUpdateMessageStatus = (
   return updated
 }
 
+const simulatorCanWaitForPermission = (status: string) =>
+  status === "queued" || status === "running" || status === "waiting_permission"
+
+const simulatorValidateLinkedMessage = (
+  items: AgentChatEvent[],
+  messageID: string | undefined
+) => {
+  if (!messageID) return
+  const message = items.find((item) => item.messageID === messageID)
+  if (!message) {
+    throw new Error("message does not belong to this agent thread")
+  }
+  if (!simulatorCanWaitForPermission(message.status)) {
+    throw new Error(`message status "${message.status}" is terminal`)
+  }
+}
+
 const simulatorActionResult = (
   permission: AgentChatEvent | undefined,
   decisionPayload: Record<string, unknown> | undefined
@@ -486,6 +503,23 @@ function connectSimulatorAgentChat(
         return
       }
       if (event.type === "request_permission") {
+        try {
+          simulatorValidateLinkedMessage(
+            simulatorQueues.get(key) ?? [],
+            event.messageID
+          )
+        } catch (error) {
+          onEvent(
+            AgentChatEventSchema.parse({
+              type: "error",
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "invalid linked message",
+            })
+          )
+          return
+        }
         const response = AgentChatEventSchema.parse({
           type: "permission_request",
           id: `sim-permission-${++simulatorSequence}`,
