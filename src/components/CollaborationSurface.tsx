@@ -629,6 +629,17 @@ export const agentQueueStatusCounts = (events: AgentChatEvent[]) => ({
   ).length,
 })
 
+export const agentQueueApprovalPauseLabel = (
+  counts: ReturnType<typeof agentQueueStatusCounts>
+) => {
+  if (counts.waiting <= 0) return ""
+  const noun = counts.waiting === 1 ? "task" : "tasks"
+  if (counts.queued === 0 && counts.running === 0) {
+    return `${counts.waiting} ${noun} paused until approval`
+  }
+  return `${counts.waiting} ${noun} parked for approval`
+}
+
 export const agentClaimBatchSize = (queuedCount: number, maxBatchSize = 25) => {
   if (queuedCount <= 0) return 1
   return Math.min(queuedCount, maxBatchSize)
@@ -3193,6 +3204,12 @@ function AgentCommandCenter(props: {
                   Process queued work as a live stream while approvals stay
                   parked until you decide.
                 </p>
+                <Show when={agentQueueApprovalPauseLabel(queueCounts())}>
+                  <div class="mt-2 flex items-start gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-5 text-foreground">
+                    <KeyRound class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                    <span>{agentQueueApprovalPauseLabel(queueCounts())}</span>
+                  </div>
+                </Show>
               </div>
               <Button
                 data-testid="agent-command-auto-process"

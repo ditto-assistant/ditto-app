@@ -25,6 +25,7 @@ import {
   agentMessageHasPendingPermission,
   agentPermissionIndefiniteWaitLabel,
   agentPermissionWaitLabel,
+  agentQueueApprovalPauseLabel,
   agentQueueStatusCounts,
   filterChoiceGridOptions,
   friendshipChoiceGridOptions,
@@ -593,6 +594,41 @@ describe("agentQueueStatusCounts", () => {
       failed: 1,
       canceled: 1,
     })
+  })
+})
+
+describe("agentQueueApprovalPauseLabel", () => {
+  it("explains when queued work is parked behind approvals", () => {
+    expect(
+      agentQueueApprovalPauseLabel({
+        queued: 0,
+        running: 0,
+        waiting: 1,
+        completed: 0,
+        failed: 0,
+        canceled: 0,
+      })
+    ).toBe("1 task paused until approval")
+    expect(
+      agentQueueApprovalPauseLabel({
+        queued: 2,
+        running: 1,
+        waiting: 3,
+        completed: 0,
+        failed: 0,
+        canceled: 0,
+      })
+    ).toBe("3 tasks parked for approval")
+    expect(
+      agentQueueApprovalPauseLabel({
+        queued: 1,
+        running: 0,
+        waiting: 0,
+        completed: 0,
+        failed: 0,
+        canceled: 0,
+      })
+    ).toBe("")
   })
 })
 
