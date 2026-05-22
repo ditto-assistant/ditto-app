@@ -36,6 +36,7 @@ import {
   agentQueueSummaryActiveTotal,
   agentQueueSummaryLabel,
   agentQueueSummaryWaitingCount,
+  agentThreadContextFromSocketEvent,
   agentThreadContextLayerLabel,
   agentThreadContextSummary,
   agentThreadRecentContextLabel,
@@ -1081,6 +1082,49 @@ describe("agentApprovalDecisionLabel", () => {
 })
 
 describe("upsertAgentChatEvent", () => {
+  it("extracts websocket claim context without adding it to event history", () => {
+    const context = agentThreadContextFromSocketEvent(
+      AgentChatEventSchema.parse({
+        type: "context",
+        agentID: "main",
+        threadID: "main",
+        context: {
+          seedPacket: { clientMessageID: "seed-1" },
+          compactedState: null,
+          contextLayers: [
+            { type: "system", title: "System persona" },
+            {
+              type: "seed_packet",
+              title: "Immutable seed packet",
+              payload: { clientMessageID: "seed-1" },
+            },
+            {
+              type: "raw_buffer",
+              title: "Recent raw buffer",
+              payload: { items: [] },
+            },
+          ],
+          rawBuffer: [],
+          rawBufferCount: 0,
+          lastCompactedSequence: 0,
+          compactionStatus: "idle",
+        },
+      })
+    )
+
+    expect(context?.seedPacket?.clientMessageID).toBe("seed-1")
+    expect(context?.contextLayers.map((layer) => layer.type)).toEqual([
+      "system",
+      "seed_packet",
+      "raw_buffer",
+    ])
+    expect(
+      agentThreadContextFromSocketEvent(
+        AgentChatEventSchema.parse({ type: "message", messageID: "message-1" })
+      )
+    ).toBeNull()
+  })
+
   it("cancels linked waiting messages when permissions are denied", () => {
     const events: AgentChatEvent[] = [
       AgentChatEventSchema.parse({

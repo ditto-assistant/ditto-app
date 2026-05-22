@@ -38,6 +38,7 @@ import {
 import {
   type AgentChatContext,
   type AgentChatContextLayer,
+  AgentChatContextSchema,
   type AgentChatEvent,
   AgentChatEventSchema,
   type AgentChatQueueSummary,
@@ -576,6 +577,12 @@ export const upsertAgentChatEvent = (
   return events.map((event, index) =>
     index === existingIndex ? { ...event, ...nextEvent } : event
   )
+}
+
+export const agentThreadContextFromSocketEvent = (event: AgentChatEvent) => {
+  if (event.type !== "context") return null
+  const parsed = AgentChatContextSchema.safeParse(event.context)
+  return parsed.success ? parsed.data : null
 }
 
 export const agentMessageHasPendingPermission = (
@@ -2726,6 +2733,12 @@ function AgentCommandCenter(props: {
               toast.error(message)
               return
             }
+            if (event.type === "context") {
+              const nextContext = agentThreadContextFromSocketEvent(event)
+              if (nextContext) setThreadContext(nextContext)
+              setLastSocketError("")
+              return
+            }
             setLastSocketError("")
             setEvents((current) => upsertAgentChatEvent(current, event))
             if (event.type === "permission_decision") {
@@ -3012,8 +3025,8 @@ function AgentCommandCenter(props: {
     await runQueueAction(async () => {
       sendAgentMessageClaim(currentSocket, {
         limit: claimBatchSize(),
+        includeContext: true,
       })
-      await refreshThreadContext(agent, actionContext.threadId)
     }, "Failed to claim agent messages")
   }
 
@@ -3064,8 +3077,8 @@ function AgentCommandCenter(props: {
       }
       sendAgentMessageClaim(currentSocket, {
         limit: 1,
+        includeContext: true,
       })
-      await refreshThreadContext(agent, actionContext.threadId)
     }, "Failed to process queued agent message")
   }
 
