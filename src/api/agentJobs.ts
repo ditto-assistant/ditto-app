@@ -21,7 +21,10 @@ export const AgentJobSchema = z.object({
   model: z.string(),
   billingMode: z.string(),
   timeoutSeconds: z.number(),
-  tools: z.array(z.string()),
+  tools: z
+    .array(z.string())
+    .nullable()
+    .transform((v) => v ?? []),
   repoUrl: z.string().nullable().optional(),
   output: z.string().nullable().optional(),
   errorMessage: z.string().nullable().optional(),
@@ -40,7 +43,10 @@ export const AgentJobSchema = z.object({
 export type AgentJob = z.infer<typeof AgentJobSchema>
 
 export const AgentJobListResponseSchema = z.object({
-  jobs: z.array(AgentJobSchema),
+  jobs: z
+    .array(AgentJobSchema)
+    .nullable()
+    .transform((v) => v ?? []),
   total: z.number(),
 })
 export type AgentJobListResponse = z.infer<typeof AgentJobListResponseSchema>
