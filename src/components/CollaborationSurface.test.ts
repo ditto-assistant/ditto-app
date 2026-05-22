@@ -12,6 +12,7 @@ import {
   agentApprovalActionsDisabled,
   agentApprovalDecisionLabel,
   agentApprovalTargetSummary,
+  agentAutoProcessShouldRun,
   agentAutoProcessStateLabel,
   agentChatEventBelongsToThread,
   agentChoiceGridOptions,
@@ -1317,6 +1318,36 @@ describe("agentAutoProcessStateLabel", () => {
       })
     ).toBe("auto paused")
     expect(agentAutoProcessStateLabel(true, baseCounts)).toBe("auto idle")
+  })
+
+  it("keeps the auto runner parked while any task waits on approval", () => {
+    const baseCounts = {
+      queued: 0,
+      running: 0,
+      waiting: 0,
+      completed: 0,
+      failed: 0,
+      canceled: 0,
+    }
+
+    expect(agentAutoProcessShouldRun(false, { ...baseCounts, queued: 1 })).toBe(
+      false
+    )
+    expect(agentAutoProcessShouldRun(true, baseCounts)).toBe(false)
+    expect(agentAutoProcessShouldRun(true, { ...baseCounts, queued: 1 })).toBe(
+      true
+    )
+    expect(agentAutoProcessShouldRun(true, { ...baseCounts, running: 1 })).toBe(
+      true
+    )
+    expect(
+      agentAutoProcessShouldRun(true, {
+        ...baseCounts,
+        queued: 3,
+        running: 1,
+        waiting: 1,
+      })
+    ).toBe(false)
   })
 })
 

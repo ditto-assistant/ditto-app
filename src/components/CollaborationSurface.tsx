@@ -1029,6 +1029,12 @@ export const agentAutoProcessStateLabel = (
   return "auto idle"
 }
 
+export const agentAutoProcessShouldRun = (
+  enabled: boolean,
+  counts: ReturnType<typeof agentQueueStatusCounts>
+) =>
+  enabled && counts.waiting === 0 && (counts.queued > 0 || counts.running > 0)
+
 export const agentThreadContextSummary = (
   context: AgentChatContext | null | undefined
 ) => {
@@ -3314,9 +3320,17 @@ function AgentCommandCenter(props: {
       clearInterval(autoProcessTimer)
       autoProcessTimer = undefined
     }
-    if (!autoProcessEnabled() || !props.agent) return
+    if (
+      !props.agent ||
+      !agentAutoProcessShouldRun(autoProcessEnabled(), queueCounts())
+    ) {
+      return
+    }
     autoProcessTimer = setInterval(() => {
-      if (queuedBacklog().length > 0 || runningMessages().length > 0) {
+      if (
+        agentAutoProcessShouldRun(autoProcessEnabled(), queueCounts()) &&
+        (queuedBacklog().length > 0 || runningMessages().length > 0)
+      ) {
         void processNextQueuedMessage()
       }
     }, 1200)
