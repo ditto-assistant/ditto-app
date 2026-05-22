@@ -84,7 +84,20 @@ const CAPABILITY_ORDER = [
  * Hook that fetches loaded model pages and provides pre-processed data with
  * filtering, grouping and other data manipulations.
  */
-export function useAllServices(): AllServicesData {
+export interface UseAllServicesOptions {
+  /**
+   * When true, skip the prompt catalog and surface only OpenRouter models in
+   * `promptModels` / `filteredPromptModels`. Use for surfaces like the
+   * Settings → Models browser where the user wants to see the universe of
+   * available models sorted by release date — not the curated catalog union.
+   *
+   * The OpenRouter response is the source of truth for ordering, so the
+   * newest model is always at the top.
+   */
+  openRouterOnly?: boolean
+}
+
+export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   const [legacyModelsVisible, setLegacyModelsVisible] = createSignal(false)
   const [promptFilters, setPromptFilters] = createSignal<FilterValues>({
     search: "",
@@ -161,14 +174,19 @@ export function useAllServices(): AllServicesData {
 
   // Flatten all families into a flat model list
   const allPromptModels = createMemo(() => {
-    const catalogModels = !modelsQuery.data
-      ? []
-      : modelsQuery.data.pages.flatMap((page) => page.items ?? [])
     const openRouterModels = !openRouterModelsQuery.data
       ? []
       : openRouterModelsQuery.data.pages
           .flatMap((page) => page.models)
           .map(openRouterModelToLLMModel)
+    // OpenRouter-only mode: surface the OpenRouter universe verbatim, in the
+    // order the backend returned it (already sorted by `releaseSort`). The
+    // catalog query still runs in the background — it's used by other
+    // consumers like the quick model picker — but we don't merge it here.
+    if (opts?.openRouterOnly) return openRouterModels
+    const catalogModels = !modelsQuery.data
+      ? []
+      : modelsQuery.data.pages.flatMap((page) => page.items ?? [])
     return mergePromptModels(
       catalogModels,
       openRouterModels,

@@ -33,7 +33,7 @@ export const ModelPreferencesModal: Component = () => {
     setPromptFilters,
     filterOptions,
     releaseWindowMonths,
-  } = useAllServices()
+  } = useAllServices({ openRouterOnly: true })
 
   return (
     <div class="bg-background text-foreground w-full h-full flex flex-col overflow-hidden">
