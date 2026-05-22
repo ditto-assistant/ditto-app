@@ -8,6 +8,7 @@ import {
   agentConfigurationHasChanges,
   agentHasPendingPermissionForAction,
   agentMessageHasPendingPermission,
+  filterChoiceGridOptions,
   upsertAgentChatEvent,
 } from "./CollaborationSurface"
 
@@ -183,6 +184,25 @@ describe("agentHasPendingPermissionForAction", () => {
       agentHasPendingPermissionForAction(events, "project.update", "project-2")
     ).toBe(false)
     expect(agentHasPendingPermissionForAction(events, "org.create")).toBe(false)
+  })
+})
+
+describe("filterChoiceGridOptions", () => {
+  const options = [
+    { value: "project-alpha", label: "Launch Plan" },
+    { value: "org-research", label: "Research Team" },
+    { value: "agent-support", label: "Support Coordinator" },
+  ]
+
+  it("filters choices by label or stable value without mutating empty queries", () => {
+    expect(filterChoiceGridOptions(options, "")).toBe(options)
+    expect(filterChoiceGridOptions(options, "research")).toEqual([
+      { value: "org-research", label: "Research Team" },
+    ])
+    expect(filterChoiceGridOptions(options, "support")).toEqual([
+      { value: "agent-support", label: "Support Coordinator" },
+    ])
+    expect(filterChoiceGridOptions(options, "missing")).toEqual([])
   })
 })
 

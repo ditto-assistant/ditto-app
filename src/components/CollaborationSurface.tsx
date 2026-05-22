@@ -12,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
   SendHorizontal,
   Shield,
   Trash2,
@@ -421,6 +422,19 @@ export const agentHasPendingPermissionForAction = (
       payload.aclID === resourceID
     )
   })
+
+export const filterChoiceGridOptions = (
+  options: Array<{ value: string; label: string }>,
+  query: string
+) => {
+  const normalizedQuery = query.trim().toLowerCase()
+  if (!normalizedQuery) return options
+  return options.filter(
+    (option) =>
+      option.label.toLowerCase().includes(normalizedQuery) ||
+      option.value.toLowerCase().includes(normalizedQuery)
+  )
+}
 
 const agentEventPayloadRecord = (event: AgentChatEvent) =>
   event.payload && typeof event.payload === "object"
@@ -4258,6 +4272,12 @@ function ChoiceGrid(props: {
   emptyLabel: string
   onChange: (value: string) => void
 }) {
+  const [query, setQuery] = createSignal("")
+  const filteredOptions = createMemo(() =>
+    filterChoiceGridOptions(props.options, query())
+  )
+  const shouldSearch = createMemo(() => props.options.length > 6)
+
   return (
     <Show
       when={props.options.length > 0}
@@ -4267,23 +4287,46 @@ function ChoiceGrid(props: {
         </div>
       }
     >
-      <div class="grid gap-2 sm:grid-cols-2">
-        <For each={props.options}>
-          {(option) => (
-            <button
-              type="button"
-              class={cn(
-                "min-w-0 rounded-md border border-border bg-background px-3 py-2 text-left text-sm font-medium text-foreground transition-colors",
-                props.value === option.value &&
-                  "border-primary bg-primary/10 text-primary"
+      <div class="space-y-2">
+        <Show when={shouldSearch()}>
+          <div class="relative">
+            <Search class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query()}
+              onInput={(event) => setQuery(event.currentTarget.value)}
+              placeholder="Filter choices"
+              aria-label="Filter choices"
+              class="h-8 pl-8 text-sm"
+            />
+          </div>
+        </Show>
+        <Show
+          when={filteredOptions().length > 0}
+          fallback={
+            <div class="rounded-md border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
+              No matching choices
+            </div>
+          }
+        >
+          <div class="grid max-h-56 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+            <For each={filteredOptions()}>
+              {(option) => (
+                <button
+                  type="button"
+                  class={cn(
+                    "min-h-10 min-w-0 rounded-md border border-border bg-background px-3 py-2 text-left text-sm font-medium text-foreground transition-colors",
+                    props.value === option.value &&
+                      "border-primary bg-primary/10 text-primary"
+                  )}
+                  aria-pressed={props.value === option.value}
+                  onClick={() => props.onChange(option.value)}
+                >
+                  <span class="block truncate">{option.label}</span>
+                </button>
               )}
-              aria-pressed={props.value === option.value}
-              onClick={() => props.onChange(option.value)}
-            >
-              <span class="block truncate">{option.label}</span>
-            </button>
-          )}
-        </For>
+            </For>
+          </div>
+        </Show>
       </div>
     </Show>
   )
