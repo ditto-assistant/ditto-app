@@ -1707,9 +1707,11 @@ function AgentCommandCenter(props: {
   const [draft, setDraft] = createSignal("")
   const [mode, setMode] = createSignal<AgentCommandMode>("work")
   const [queueActionPending, setQueueActionPending] = createSignal(false)
+  const [autoProcessEnabled, setAutoProcessEnabled] = createSignal(false)
   const [connectionState, setConnectionState] = createSignal<
     "idle" | "connecting" | "connected" | "error"
   >("idle")
+  let autoProcessTimer: ReturnType<typeof setInterval> | undefined
 
   const threadId = () => props.agent?.mainThreadID || props.agent?.id || ""
   const pendingPermissions = createMemo(() =>
@@ -1723,6 +1725,15 @@ function AgentCommandCenter(props: {
   )
   const runningMessages = createMemo(() =>
     queuedMessages().filter((event) => event.status === "running")
+  )
+  const waitingMessages = createMemo(() =>
+    queuedMessages().filter((event) => event.status === "waiting_permission")
+  )
+  const completedMessages = createMemo(() =>
+    queuedMessages().filter((event) => event.status === "completed")
+  )
+  const queuedBacklog = createMemo(() =>
+    queuedMessages().filter((event) => event.status === "queued")
   )
   const completedActions = createMemo(() =>
     events().filter(
@@ -1751,13 +1762,17 @@ function AgentCommandCenter(props: {
     setSocket(null)
   }
 
-  onCleanup(closeSocket)
+  onCleanup(() => {
+    closeSocket()
+    if (autoProcessTimer) clearInterval(autoProcessTimer)
+  })
 
   createEffect((previousAgentId: string | undefined) => {
     const agent = props.agent
     if (!agent) {
       closeSocket()
       setEvents([])
+      setAutoProcessEnabled(false)
       setConnectionState("idle")
       return undefined
     }
@@ -1958,6 +1973,48 @@ function AgentCommandCenter(props: {
     }
   }
 
+  const processNextQueuedMessage = async () => {
+    const agent = props.agent
+    if (!agent || queueActionPending()) return
+    const running = runningMessages()[0]
+    setQueueActionPending(true)
+    try {
+      if (running?.messageID) {
+        const completed = await updateAgentChatMessageStatus({
+          agentId: agent.id,
+          threadId: threadId(),
+          messageID: running.messageID,
+          status: "completed",
+        })
+        setEvents((current) => upsertAgentChatEvent(current, completed))
+        return
+      }
+      const claimed = await claimAgentChatMessages({
+        agentId: agent.id,
+        threadId: threadId(),
+        limit: 1,
+      })
+      setEvents((current) =>
+        claimed.items.reduce(upsertAgentChatEvent, current)
+      )
+    } finally {
+      setQueueActionPending(false)
+    }
+  }
+
+  createEffect(() => {
+    if (autoProcessTimer) {
+      clearInterval(autoProcessTimer)
+      autoProcessTimer = undefined
+    }
+    if (!autoProcessEnabled() || !props.agent) return
+    autoProcessTimer = setInterval(() => {
+      if (queuedBacklog().length > 0 || runningMessages().length > 0) {
+        void processNextQueuedMessage()
+      }
+    }, 1200)
+  })
+
   return (
     <section class="overflow-hidden rounded-md border border-border bg-card shadow-paper">
       <div class="border-b border-border bg-muted/30 px-4 py-3">
@@ -1974,11 +2031,18 @@ function AgentCommandCenter(props: {
               workspace.
             </p>
           </div>
-          <Badge
-            variant={connectionState() === "connected" ? "default" : "outline"}
-          >
-            {connectionState()}
-          </Badge>
+          <div class="flex flex-wrap items-center gap-2">
+            <Badge
+              variant={
+                connectionState() === "connected" ? "default" : "outline"
+              }
+            >
+              {connectionState()}
+            </Badge>
+            <Badge variant={autoProcessEnabled() ? "default" : "outline"}>
+              {autoProcessEnabled() ? "auto" : "manual"}
+            </Badge>
+          </div>
         </div>
       </div>
 
@@ -2080,6 +2144,44 @@ function AgentCommandCenter(props: {
               >
                 <Check class="h-4 w-4" />
                 Complete
+              </Button>
+            </div>
+
+            <div class="grid gap-2 rounded-md border border-border bg-muted/20 p-3 sm:grid-cols-[1fr_auto] sm:items-center">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="text-sm font-semibold text-foreground">
+                    Queue runner
+                  </p>
+                  <Badge variant="outline">
+                    {queuedBacklog().length} queued
+                  </Badge>
+                  <Badge variant="outline">
+                    {runningMessages().length} running
+                  </Badge>
+                  <Badge variant="outline">
+                    {completedMessages().length} done
+                  </Badge>
+                  <Show when={waitingMessages().length > 0}>
+                    <Badge variant="secondary">
+                      {waitingMessages().length} waiting
+                    </Badge>
+                  </Show>
+                </div>
+                <p class="mt-1 text-xs leading-5 text-muted-foreground">
+                  Process queued work as a live stream while approvals stay
+                  parked until you decide.
+                </p>
+              </div>
+              <Button
+                data-testid="agent-command-auto-process"
+                variant={autoProcessEnabled() ? "default" : "outline"}
+                size="sm"
+                onClick={() => setAutoProcessEnabled((current) => !current)}
+                disabled={!props.agent}
+              >
+                <RefreshCw class="h-4 w-4" />
+                {autoProcessEnabled() ? "Auto on" : "Auto off"}
               </Button>
             </div>
 
