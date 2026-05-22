@@ -279,10 +279,11 @@ const agentActionResourceLabel = (event: AgentChatEvent) => {
     if (typeof record.title === "string" && record.title) return record.title
     if (typeof record.name === "string" && record.name) return record.name
   }
+  if (event.title) return event.title
   if (typeof payload.resourceID === "string" && payload.resourceID) {
     return payload.resourceID
   }
-  return event.title || event.actionType
+  return event.actionType
 }
 
 const agentActionTypeLabel = (value: string) => {
@@ -292,6 +293,8 @@ const agentActionTypeLabel = (value: string) => {
   if (value === "org.update") return "Update team"
   if (value === "agent.create") return "Create agent"
   if (value === "agent.update") return "Update agent"
+  if (value === "resource.grant") return "Link resource"
+  if (value === "resource.revoke") return "Unlink resource"
   return value || "Action"
 }
 
@@ -1748,7 +1751,8 @@ function AgentCommandCenter(props: {
         event.status !== "pending" &&
         (event.actionType.startsWith("project.") ||
           event.actionType.startsWith("org.") ||
-          event.actionType.startsWith("agent."))
+          event.actionType.startsWith("agent.") ||
+          event.actionType.startsWith("resource."))
     )
   )
   const commandModes = createMemo<
