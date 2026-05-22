@@ -704,15 +704,17 @@ describe("agent chat api", () => {
       permissionID: resourcePermission?.permissionID ?? "",
       decision: "approved",
     })
+    expect(resourceDecision.payload?.resourceID).not.toBe(
+      projectDecision.payload?.resourceID
+    )
     const resources = await fetchSimulatorDittoAPIOrThrow(
       () => "/api/v5/agents/main/resources",
       ACLListSchema
     )
-    expect(
-      resources.items.some(
-        (resource) => resource.id === resourceDecision.payload?.resourceID
-      )
-    ).toBe(true)
+    const resourceGrant = resources.items.find(
+      (resource) => resource.id === resourceDecision.payload?.resourceID
+    )
+    expect(resourceGrant?.resourceID).toBe(projectDecision.payload?.resourceID)
     socket.close()
     vi.unstubAllEnvs()
   })

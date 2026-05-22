@@ -439,13 +439,15 @@ const simulatorActionResult = (
     typeof requested.aclID === "string" &&
     requested.aclID
       ? requested.aclID
-      : typeof requested.resourceID === "string" && requested.resourceID
-        ? requested.resourceID
-        : typeof requested.id === "string" && requested.id
-          ? requested.id
-          : typeof requested.agentID === "string" && requested.agentID
-            ? requested.agentID
-            : `sim-${resourceType}-${simulatorSequence + 1}`
+      : permission.actionType === "resource.grant"
+        ? `sim-resource-${simulatorSequence + 1}`
+        : typeof requested.resourceID === "string" && requested.resourceID
+          ? requested.resourceID
+          : typeof requested.id === "string" && requested.id
+            ? requested.id
+            : typeof requested.agentID === "string" && requested.agentID
+              ? requested.agentID
+              : `sim-${resourceType}-${simulatorSequence + 1}`
   const resource = import.meta.env.VITE_SIMULATOR
     ? applySimulatorApprovedAgentAction({
         actionType: permission.actionType,
