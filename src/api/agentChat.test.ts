@@ -753,6 +753,71 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("resumes approved linked approvals in simulator queue summaries", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "summary-approve-agent",
+      "summary-approve-thread",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "summary-approve-sim-1",
+      content: "Continue after approval.",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "summary-approve-agent",
+      threadId: "summary-approve-thread",
+      limit: 1,
+    })
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "workflow.review",
+      title: "Review before continuing",
+    })
+
+    const waitingSummaries = await listAgentChatQueueSummaries({
+      agentId: "summary-approve-agent",
+    })
+    expect(waitingSummaries.items[0]).toMatchObject({
+      queuedCount: 0,
+      runningCount: 0,
+      waitingCount: 1,
+      pendingPermissionCount: 1,
+    })
+
+    const waitingHistory = await listAgentChatMessages(
+      "summary-approve-agent",
+      "summary-approve-thread"
+    )
+    const permission = waitingHistory.items.find(
+      (item) => item.type === "permission_request"
+    )
+    await decideAgentPermissionRequest({
+      permissionID: permission?.permissionID ?? "",
+      decision: "approved",
+      agentId: "summary-approve-agent",
+      threadId: "summary-approve-thread",
+    })
+
+    const approvedSummaries = await listAgentChatQueueSummaries({
+      agentId: "summary-approve-agent",
+    })
+    expect(approvedSummaries.items[0]).toMatchObject({
+      agentID: "summary-approve-agent",
+      threadID: "summary-approve-thread",
+      queuedCount: 0,
+      runningCount: 1,
+      waitingCount: 0,
+      pendingPermissionCount: 0,
+    })
+
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("updates simulator queue messages over the websocket", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const events: AgentChatEvent[] = []
