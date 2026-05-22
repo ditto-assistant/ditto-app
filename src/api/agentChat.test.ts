@@ -1843,10 +1843,22 @@ describe("agent chat api", () => {
       opsPermission?.permissionID
     )
 
+    await expect(
+      decideAgentPermissionRequest({
+        permissionID: opsPermission?.permissionID ?? "",
+        decision: "approved",
+        payload: { resourceID: "org-ops" },
+        agentId: "global-main",
+        threadId: "thread-main",
+      })
+    ).rejects.toThrow("permission request does not belong")
+
     const decision = await decideAgentPermissionRequest({
       permissionID: opsPermission?.permissionID ?? "",
       decision: "approved",
       payload: { resourceID: "org-ops" },
+      agentId: "global-ops",
+      threadId: "thread-ops",
     })
     expect(decision.status).toBe("approved")
     expect(decision.agentID).toBe("global-ops")

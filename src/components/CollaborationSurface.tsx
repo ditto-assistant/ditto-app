@@ -2864,6 +2864,8 @@ function AgentCommandCenter(props: {
         permissionID: permission.permissionID,
         decision,
         payload: { decidedFrom: "collaboration-command-center" },
+        agentId: actionContext?.agentId,
+        threadId: actionContext?.threadId,
       })
       setEvents((current) => upsertAgentChatEvent(current, response))
       if (actionAgent && actionContext) {

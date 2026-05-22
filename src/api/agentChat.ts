@@ -74,6 +74,8 @@ export interface DecideAgentPermissionInput {
   permissionID: string
   decision: "approved" | "denied"
   payload?: Record<string, unknown>
+  agentId?: string
+  threadId?: string
 }
 
 export interface ClaimAgentMessagesInput {
@@ -212,9 +214,13 @@ export function decideAgentPermissionRequest(
   if (import.meta.env.VITE_SIMULATOR) {
     return Promise.resolve().then(() => simulatorDecidePermission(input))
   }
+  const params = new URLSearchParams()
+  if (input.agentId) params.set("agent_id", input.agentId)
+  if (input.threadId) params.set("thread_id", input.threadId)
+  const query = params.toString()
   return fetchDittoAPIOrThrow(
     () =>
-      `/api/v5/agents/chat/permissions/${encodeURIComponent(input.permissionID)}`,
+      `/api/v5/agents/chat/permissions/${encodeURIComponent(input.permissionID)}${query ? `?${query}` : ""}`,
     AgentChatEventSchema,
     {
       method: "PATCH",
@@ -988,7 +994,12 @@ const simulatorActionResult = (
 }
 
 function simulatorDecidePermission(input: DecideAgentPermissionInput) {
-  return simulatorDecidePermissionResult(input).permission
+  return simulatorDecidePermissionResult(
+    input,
+    input.agentId && input.threadId
+      ? simulatorKey(input.agentId, input.threadId)
+      : undefined
+  ).permission
 }
 
 const simulatorOptionalRFC3339Pattern =
