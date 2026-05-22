@@ -2667,16 +2667,7 @@ function AgentCommandCenter(props: {
         decision,
         payload: { decidedFrom: "collaboration-command-center" },
       })
-      setEvents((current) =>
-        upsertAgentChatEvent(
-          current.map((event) =>
-            event.permissionID === permission.permissionID
-              ? { ...event, status: decision, payload: response.payload }
-              : event
-          ),
-          response
-        )
-      )
+      setEvents((current) => upsertAgentChatEvent(current, response))
       if (decision === "approved") {
         await invalidateAfterAgentDecision(response)
       }
