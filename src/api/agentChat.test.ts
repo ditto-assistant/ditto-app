@@ -626,6 +626,71 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("removes denied linked approvals from simulator queue summaries", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "summary-deny-agent",
+      "summary-deny-thread",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "summary-deny-sim-1",
+      content: "Wait for approval before continuing.",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "summary-deny-agent",
+      threadId: "summary-deny-thread",
+      limit: 1,
+    })
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "workflow.review",
+      title: "Review before continuing",
+    })
+
+    const waitingSummaries = await listAgentChatQueueSummaries({
+      agentId: "summary-deny-agent",
+    })
+    expect(waitingSummaries.items[0]).toMatchObject({
+      agentID: "summary-deny-agent",
+      threadID: "summary-deny-thread",
+      queuedCount: 0,
+      runningCount: 0,
+      waitingCount: 1,
+      pendingPermissionCount: 1,
+    })
+
+    const waitingHistory = await listAgentChatMessages(
+      "summary-deny-agent",
+      "summary-deny-thread"
+    )
+    const permission = waitingHistory.items.find(
+      (item) => item.type === "permission_request"
+    )
+    await decideAgentPermissionRequest({
+      permissionID: permission?.permissionID ?? "",
+      decision: "denied",
+      payload: { reason: "not now" },
+      agentId: "summary-deny-agent",
+      threadId: "summary-deny-thread",
+    })
+
+    const deniedSummaries = await listAgentChatQueueSummaries({
+      agentId: "summary-deny-agent",
+    })
+    expect(
+      deniedSummaries.items.some(
+        (item) => item.threadID === "summary-deny-thread"
+      )
+    ).toBe(false)
+
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("updates simulator queue messages over the websocket", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const events: AgentChatEvent[] = []
