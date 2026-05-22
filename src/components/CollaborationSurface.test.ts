@@ -47,6 +47,7 @@ import {
   projectChoiceGridOptions,
   showCompactAgentHistory,
   upsertAgentChatEvent,
+  upsertAgentPermissionRequestResponse,
 } from "./CollaborationSurface"
 
 const agent = (overrides: Record<string, unknown>) =>
@@ -1082,6 +1083,49 @@ describe("agentApprovalDecisionLabel", () => {
 })
 
 describe("upsertAgentChatEvent", () => {
+  it("applies REST permission request responses with linked waiting messages", () => {
+    const events: AgentChatEvent[] = [
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "message-rest-permission",
+        clientMessageID: "client-rest-permission",
+        status: "queued",
+        content: "Pause this after REST approval request.",
+      }),
+    ]
+
+    const nextEvents = upsertAgentPermissionRequestResponse(
+      events,
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-rest-create",
+        messageID: "message-rest-permission",
+        status: "pending",
+        actionType: "project.create",
+        title: "Create project",
+        message: {
+          type: "message",
+          messageID: "message-rest-permission",
+          clientMessageID: "client-rest-permission",
+          status: "waiting_permission",
+        },
+      })
+    )
+
+    expect(
+      nextEvents.find(
+        (event) =>
+          event.type === "message" &&
+          event.messageID === "message-rest-permission"
+      )?.status
+    ).toBe("waiting_permission")
+    expect(
+      nextEvents.find(
+        (event) => event.permissionID === "permission-rest-create"
+      )?.status
+    ).toBe("pending")
+  })
+
   it("extracts websocket claim context without adding it to event history", () => {
     const context = agentThreadContextFromSocketEvent(
       AgentChatEventSchema.parse({

@@ -49,7 +49,8 @@ import {
   listAgentChatMessages,
   listAgentChatQueueSummaries,
   listPendingAgentPermissions,
-  requestAgentPermission,
+  type RequestAgentPermissionInput,
+  requestAgentPermissionRequest,
   sendAgentMessage,
   sendAgentMessageClaim,
   sendAgentMessageStatusUpdate,
@@ -577,6 +578,18 @@ export const upsertAgentChatEvent = (
   return events.map((event, index) =>
     index === existingIndex ? { ...event, ...nextEvent } : event
   )
+}
+
+export const upsertAgentPermissionRequestResponse = (
+  events: AgentChatEvent[],
+  response: AgentChatEvent
+) => {
+  let nextEvents = upsertAgentChatEvent(events, response)
+  const linkedMessage = AgentChatEventSchema.safeParse(response.message)
+  if (linkedMessage.success) {
+    nextEvents = upsertAgentChatEvent(nextEvents, linkedMessage.data)
+  }
+  return nextEvents
 }
 
 export const agentThreadContextFromSocketEvent = (event: AgentChatEvent) => {
@@ -2806,10 +2819,9 @@ function AgentCommandCenter(props: {
     messageID?: string,
     messageContent?: string
   ) => {
-    const currentSocket = socket()
     const actionAgent = props.agent
     const actionContext = agentCommandActionContext(actionAgent)
-    if (!currentSocket || !actionAgent || !actionContext) return
+    if (!actionAgent || !actionContext) return
     const blocker = agentCommandPermissionBlocker(actionAgent, kind)
     if (blocker) {
       const message = blocker
@@ -2820,9 +2832,22 @@ function AgentCommandCenter(props: {
     const selectedProject = approvalProject()
     const selectedOrg = approvalOrg()
     const selectedResourceAcl = approvalResourceAcl()
+    const submitPermissionRequest = (
+      input: Omit<RequestAgentPermissionInput, "agentId" | "threadId">
+    ) =>
+      runQueueAction(async () => {
+        const response = await requestAgentPermissionRequest({
+          ...input,
+          agentId: actionContext.agentId,
+          threadId: actionContext.threadId,
+        })
+        setEvents((current) =>
+          upsertAgentPermissionRequestResponse(current, response)
+        )
+      }, "Failed to request agent approval")
     if (kind === "new-project") {
       const suffix = Date.now().toString(36)
-      requestAgentPermission(currentSocket, {
+      void submitPermissionRequest({
         messageID,
         actionType: "project.create",
         title: "Create agent project",
@@ -2839,7 +2864,7 @@ function AgentCommandCenter(props: {
     }
     if (kind === "new-agent") {
       const suffix = Date.now().toString(36)
-      requestAgentPermission(currentSocket, {
+      void submitPermissionRequest({
         messageID,
         actionType: "agent.create",
         title: "Create helper agent",
@@ -2858,7 +2883,7 @@ function AgentCommandCenter(props: {
     if (kind === "new-org") {
       const suffix = Date.now().toString(36)
       const baseName = draft().trim() || "Agent workspace"
-      requestAgentPermission(currentSocket, {
+      void submitPermissionRequest({
         messageID,
         actionType: "org.create",
         title: "Create agent team",
@@ -2872,7 +2897,7 @@ function AgentCommandCenter(props: {
       return
     }
     if (kind === "resource") {
-      requestAgentPermission(currentSocket, {
+      void submitPermissionRequest({
         messageID,
         actionType: "resource.grant",
         title: `Link ${selectedProject?.title || "a project"}`,
@@ -2891,7 +2916,7 @@ function AgentCommandCenter(props: {
       const resourceTitle = selectedResourceAcl
         ? projectLabel(selectedResourceAcl, props.projects)
         : "a project"
-      requestAgentPermission(currentSocket, {
+      void submitPermissionRequest({
         messageID,
         actionType: "resource.revoke",
         title: `Unlink ${resourceTitle}`,
@@ -2906,7 +2931,7 @@ function AgentCommandCenter(props: {
       })
       return
     }
-    requestAgentPermission(currentSocket, {
+    void submitPermissionRequest({
       messageID,
       actionType:
         kind === "project"
