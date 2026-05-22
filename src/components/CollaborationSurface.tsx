@@ -1590,6 +1590,7 @@ export default function CollaborationSurface() {
                 <AgentsPanel
                   selectedAgent={selectedAgent()}
                   selectedAgentId={selectedAgentId}
+                  agents={agents()}
                   orgs={orgs()}
                   projects={projects()}
                   friends={friends()}
@@ -2255,6 +2256,7 @@ function ProjectAccessPanel(props: {
 function AgentsPanel(props: {
   selectedAgent: CollaborationAgent | null
   selectedAgentId: () => string | null
+  agents: CollaborationAgent[]
   orgs: Org[]
   projects: Project[]
   friends: Friendship[]
@@ -2277,6 +2279,7 @@ function AgentsPanel(props: {
         </Show>
         <AgentCommandCenter
           agent={props.selectedAgent}
+          agents={props.agents}
           projects={props.projects}
           orgs={props.orgs}
         />
@@ -2786,6 +2789,7 @@ function AgentThreadsPanel(props: { agent: CollaborationAgent }) {
 
 function AgentCommandCenter(props: {
   agent: CollaborationAgent | null
+  agents: CollaborationAgent[]
   projects: Project[]
   orgs: Org[]
 }) {
@@ -2809,9 +2813,10 @@ function AgentCommandCenter(props: {
     "idle" | "connecting" | "connected" | "error"
   >("idle")
   let autoProcessTimer: ReturnType<typeof setInterval> | undefined
-  let subscribedThread:
-    | { agentId: string; threadId: string; key: string }
-    | undefined
+  const subscribedThreads = new Map<
+    string,
+    { agentId: string; threadId: string; key: string }
+  >()
 
   const threadId = () => agentCommandThreadID(props.agent)
   const canRequestPermission = (kind: AgentPermissionKind) =>
@@ -3023,14 +3028,19 @@ function AgentCommandCenter(props: {
     }
   })
 
-  const unsubscribeActiveThread = () => {
+  const unsubscribeAllThreads = () => {
     const currentSocket = socket()
-    if (!currentSocket || !subscribedThread) return
-    unsubscribeAgentChatThread(currentSocket, subscribedThread)
-    subscribedThread = undefined
+    if (!currentSocket) {
+      subscribedThreads.clear()
+      return
+    }
+    for (const thread of subscribedThreads.values()) {
+      unsubscribeAgentChatThread(currentSocket, thread)
+    }
+    subscribedThreads.clear()
   }
   const closeSocket = () => {
-    unsubscribeActiveThread()
+    unsubscribeAllThreads()
     socket()?.close()
     setSocket(null)
   }
@@ -3124,10 +3134,37 @@ function AgentCommandCenter(props: {
       .catch(() => setConnectionState("error"))
   })
 
+  createEffect(() => {
+    const currentSocket = socket()
+    if (!currentSocket) return
+    const desiredThreads = new Map<
+      string,
+      { agentId: string; threadId: string; key: string }
+    >()
+    for (const agent of [...props.agents, props.agent].filter(
+      (item): item is CollaborationAgent => Boolean(item)
+    )) {
+      const threadId = agentCommandThreadID(agent)
+      if (!threadId) continue
+      const key = agentCommandThreadKey(agent)
+      desiredThreads.set(key, { agentId: agent.id, threadId, key })
+    }
+
+    for (const thread of desiredThreads.values()) {
+      if (subscribedThreads.has(thread.key)) continue
+      subscribeAgentChatThread(currentSocket, thread)
+      subscribedThreads.set(thread.key, thread)
+    }
+    for (const [key, thread] of subscribedThreads) {
+      if (desiredThreads.has(key)) continue
+      unsubscribeAgentChatThread(currentSocket, thread)
+      subscribedThreads.delete(key)
+    }
+  })
+
   createEffect((previousThreadKey: string | undefined) => {
     const agent = props.agent
     if (!agent) {
-      unsubscribeActiveThread()
       setThreadContext(null)
       setLastSocketError("")
       setAutoProcessEnabled(false)
@@ -3136,27 +3173,11 @@ function AgentCommandCenter(props: {
     }
     const currentThreadId = agentCommandThreadID(agent)
     const currentThreadKey = agentCommandThreadKey(agent)
-    if (
-      previousThreadKey === currentThreadKey &&
-      subscribedThread?.key === currentThreadKey
-    ) {
+    if (previousThreadKey === currentThreadKey) {
       return currentThreadKey
     }
-    unsubscribeActiveThread()
     setThreadContext(null)
     setLastSocketError("")
-    const currentSocket = socket()
-    if (currentSocket) {
-      subscribeAgentChatThread(currentSocket, {
-        agentId: agent.id,
-        threadId: currentThreadId,
-      })
-      subscribedThread = {
-        agentId: agent.id,
-        threadId: currentThreadId,
-        key: currentThreadKey,
-      }
-    }
 
     void listAgentChatMessages(agent.id, currentThreadId)
       .then((history) =>
