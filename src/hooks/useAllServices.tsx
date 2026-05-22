@@ -5,6 +5,14 @@ import { openRouterModelToLLMModel } from "@/lib/openrouter-models"
 import { useOpenRouterModelsInfinite } from "./useOpenRouterModels"
 import { usePromptModelsInfinite } from "./useModelsV4"
 
+// Always include legacy/older models in the paginated stream. The previous
+// "Show older models" toggle gated the bottom of the list and got in the way
+// of autoscroll — once the user reaches the end of "recent" models the
+// stream would stop, hide the spinner, and force a click to keep going.
+// Pagination is already lazy, so surfacing the full catalog up front costs
+// nothing.
+const INCLUDE_LEGACY = (): boolean => true
+
 /**
  * Interface for filter values
  */
@@ -61,9 +69,6 @@ interface AllServicesData {
   hasNextPromptModels: Accessor<boolean>
   isFetchingNextPromptModels: Accessor<boolean>
   fetchNextPromptModels: () => void
-  legacyModelsVisible: Accessor<boolean>
-  showLegacyModels: () => void
-  releaseWindowMonths: Accessor<number>
 
   // Filter handling (Signal accessors and setters)
   promptFilters: Accessor<FilterValues>
@@ -98,7 +103,6 @@ export interface UseAllServicesOptions {
 }
 
 export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
-  const [legacyModelsVisible, setLegacyModelsVisible] = createSignal(false)
   const [promptFilters, setPromptFilters] = createSignal<FilterValues>({
     search: "",
     speed: null,
@@ -113,16 +117,17 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     modelFamily: null,
     capability: null,
   })
-  const modelsQuery = usePromptModelsInfinite(
-    50,
-    legacyModelsVisible,
-    promptFilters
-  )
+  const modelsQuery = usePromptModelsInfinite(50, INCLUDE_LEGACY, promptFilters)
   const openRouterModelsQuery = useOpenRouterModelsInfinite(
     50,
-    legacyModelsVisible,
+    INCLUDE_LEGACY,
     promptFilters
   )
+  // In openRouterOnly mode the catalog query is still fetched (other surfaces
+  // read it) but its data is invisible here. Without scoping the autoscroll
+  // triggers to the visible query, the scroll handler would keep firing
+  // invisible catalog fetches and the loader would never settle.
+  const onlyOpenRouter = opts?.openRouterOnly === true
   // Only true while genuinely fetching — `!data` would stay true after a
   // failed fetch and trap the UI in a perpetual spinner.
   const isLoadingPromptModels = createMemo(
@@ -142,35 +147,30 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     openRouterModelsQuery.refetch()
   }
 
-  const hasNextPromptModels = createMemo(
-    () => !!modelsQuery.hasNextPage || !!openRouterModelsQuery.hasNextPage
-  )
+  const hasNextPromptModels = createMemo(() => {
+    if (onlyOpenRouter) return !!openRouterModelsQuery.hasNextPage
+    return !!modelsQuery.hasNextPage || !!openRouterModelsQuery.hasNextPage
+  })
 
-  const isFetchingNextPromptModels = createMemo(
-    () =>
+  const isFetchingNextPromptModels = createMemo(() => {
+    if (onlyOpenRouter) return openRouterModelsQuery.isFetchingNextPage
+    return (
       modelsQuery.isFetchingNextPage || openRouterModelsQuery.isFetchingNextPage
-  )
+    )
+  })
 
   const fetchNextPromptModels = () => {
+    if (onlyOpenRouter) {
+      if (openRouterModelsQuery.hasNextPage) {
+        void openRouterModelsQuery.fetchNextPage()
+      }
+      return
+    }
     if (modelsQuery.hasNextPage) void modelsQuery.fetchNextPage()
     if (openRouterModelsQuery.hasNextPage) {
       void openRouterModelsQuery.fetchNextPage()
     }
   }
-
-  const showLegacyModels = () => {
-    setLegacyModelsVisible(true)
-  }
-
-  const releaseWindowMonths = createMemo(() => {
-    const catalogWindow = modelsQuery.data?.pages.find(
-      (page) => page.releaseWindowMonths
-    )?.releaseWindowMonths
-    const openRouterWindow = openRouterModelsQuery.data?.pages.find(
-      (page) => page.releaseWindowMonths
-    )?.releaseWindowMonths
-    return catalogWindow ?? openRouterWindow ?? 12
-  })
 
   // Flatten all families into a flat model list
   const allPromptModels = createMemo(() => {
@@ -253,9 +253,6 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     hasNextPromptModels,
     isFetchingNextPromptModels,
     fetchNextPromptModels,
-    legacyModelsVisible,
-    showLegacyModels,
-    releaseWindowMonths,
     promptFilters,
     setPromptFilters,
   }
