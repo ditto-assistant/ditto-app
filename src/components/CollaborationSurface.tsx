@@ -1779,6 +1779,7 @@ function AgentCommandCenter(props: {
   let autoProcessTimer: ReturnType<typeof setInterval> | undefined
 
   const threadId = () => props.agent?.mainThreadID || props.agent?.id || ""
+  const mainAgentCanManageResources = () => props.agent?.id === "main"
   const agentResourcesQuery = useAgentResources(() => props.agent?.id ?? null)
   const linkedResources = createMemo(
     () => agentResourcesQuery.data?.items ?? []
@@ -2022,6 +2023,12 @@ function AgentCommandCenter(props: {
   ) => {
     const currentSocket = socket()
     if (!currentSocket) return
+    if (!mainAgentCanManageResources()) {
+      const message = "Select Main Agent to request resource approvals."
+      setLastSocketError(message)
+      toast.error(message)
+      return
+    }
     const selectedProject = approvalProject()
     const selectedOrg = approvalOrg()
     const selectedResourceAcl = approvalResourceAcl()
@@ -2363,6 +2370,19 @@ function AgentCommandCenter(props: {
                 <p class="min-w-0 leading-5">{lastSocketError()}</p>
               </div>
             </Show>
+            <Show when={props.agent && !mainAgentCanManageResources()}>
+              <div
+                data-testid="agent-command-main-agent-notice"
+                class="flex items-start gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
+                role="status"
+              >
+                <Shield class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <p class="min-w-0 leading-5">
+                  Resource approvals run through Main Agent. This agent can
+                  still queue and process work.
+                </p>
+              </div>
+            </Show>
             <div class="flex flex-wrap gap-2">
               <Button
                 data-testid="agent-command-queue"
@@ -2378,7 +2398,7 @@ function AgentCommandCenter(props: {
                 variant="outline"
                 size="sm"
                 onClick={() => askForPermission("new-project")}
-                disabled={!socket()}
+                disabled={!socket() || !mainAgentCanManageResources()}
               >
                 <Plus class="h-4 w-4" />
                 Create project
@@ -2388,7 +2408,11 @@ function AgentCommandCenter(props: {
                 variant="outline"
                 size="sm"
                 onClick={() => askForPermission("project")}
-                disabled={!socket() || props.projects.length === 0}
+                disabled={
+                  !socket() ||
+                  !mainAgentCanManageResources() ||
+                  props.projects.length === 0
+                }
               >
                 <FolderKanban class="h-4 w-4" />
                 Project approval
@@ -2399,7 +2423,10 @@ function AgentCommandCenter(props: {
                 size="sm"
                 onClick={() => askForPermission("resource")}
                 disabled={
-                  !socket() || props.projects.length === 0 || !props.agent
+                  !socket() ||
+                  !mainAgentCanManageResources() ||
+                  props.projects.length === 0 ||
+                  !props.agent
                 }
               >
                 <Link2 class="h-4 w-4" />
@@ -2410,7 +2437,11 @@ function AgentCommandCenter(props: {
                 variant="outline"
                 size="sm"
                 onClick={() => askForPermission("resource-revoke")}
-                disabled={!socket() || linkedResources().length === 0}
+                disabled={
+                  !socket() ||
+                  !mainAgentCanManageResources() ||
+                  linkedResources().length === 0
+                }
               >
                 <Trash2 class="h-4 w-4" />
                 Unlink project
@@ -2420,7 +2451,11 @@ function AgentCommandCenter(props: {
                 variant="outline"
                 size="sm"
                 onClick={() => askForPermission("org")}
-                disabled={!socket() || props.orgs.length === 0}
+                disabled={
+                  !socket() ||
+                  !mainAgentCanManageResources() ||
+                  props.orgs.length === 0
+                }
               >
                 <Building2 class="h-4 w-4" />
                 Team approval
@@ -2430,7 +2465,7 @@ function AgentCommandCenter(props: {
                 variant="outline"
                 size="sm"
                 onClick={() => askForPermission("new-org")}
-                disabled={!socket()}
+                disabled={!socket() || !mainAgentCanManageResources()}
               >
                 <Building2 class="h-4 w-4" />
                 Create team
@@ -2440,7 +2475,7 @@ function AgentCommandCenter(props: {
                 variant="outline"
                 size="sm"
                 onClick={() => askForPermission("new-agent")}
-                disabled={!socket()}
+                disabled={!socket() || !mainAgentCanManageResources()}
               >
                 <Bot class="h-4 w-4" />
                 Create agent
@@ -2450,7 +2485,9 @@ function AgentCommandCenter(props: {
                 variant="outline"
                 size="sm"
                 onClick={() => askForPermission("agent")}
-                disabled={!socket() || !props.agent}
+                disabled={
+                  !socket() || !mainAgentCanManageResources() || !props.agent
+                }
               >
                 <Bot class="h-4 w-4" />
                 Agent approval
@@ -2612,6 +2649,7 @@ function AgentCommandCenter(props: {
                               when={
                                 event.messageID &&
                                 event.status === "running" &&
+                                mainAgentCanManageResources() &&
                                 props.projects.length > 0
                               }
                             >
