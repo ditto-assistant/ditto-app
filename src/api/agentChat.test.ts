@@ -1,4 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
+import { fetchDittoAPIOrThrow as fetchSimulatorDittoAPIOrThrow } from "@/simulator/mockFetchDittoAPI"
+import {
+  ACLListSchema,
+  OrgListSchema,
+  ProjectListSchema,
+} from "./collaboration"
 import {
   type AgentChatEvent,
   AgentChatEventSchema,
@@ -606,6 +612,107 @@ describe("agent chat api", () => {
       name: "Research Team",
       slug: "research-team",
     })
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
+  it("applies approved simulator agent actions to collaboration resources", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "main",
+      "thread-resource-state",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    requestAgentPermission(socket, {
+      actionType: "project.create",
+      title: "Create simulator project",
+      payload: {
+        title: "Agent State Project",
+        slug: "agent-state-project",
+        goals: "Persist through simulator approval",
+      },
+    })
+    const projectHistory = await listAgentChatMessages(
+      "main",
+      "thread-resource-state"
+    )
+    const projectPermission = projectHistory.items.find(
+      (item) => item.actionType === "project.create"
+    )
+    const projectDecision = await decideAgentPermissionRequest({
+      permissionID: projectPermission?.permissionID ?? "",
+      decision: "approved",
+    })
+    const projects = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/projects",
+      ProjectListSchema
+    )
+    expect(
+      projects.items.some(
+        (project) => project.id === projectDecision.payload?.resourceID
+      )
+    ).toBe(true)
+
+    requestAgentPermission(socket, {
+      actionType: "org.create",
+      title: "Create simulator team",
+      payload: {
+        name: "Agent State Team",
+        slug: "agent-state-team",
+      },
+    })
+    const orgHistory = await listAgentChatMessages(
+      "main",
+      "thread-resource-state"
+    )
+    const orgPermission = orgHistory.items.find(
+      (item) => item.actionType === "org.create"
+    )
+    const orgDecision = await decideAgentPermissionRequest({
+      permissionID: orgPermission?.permissionID ?? "",
+      decision: "approved",
+    })
+    const orgs = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/orgs",
+      OrgListSchema
+    )
+    expect(
+      orgs.items.some((org) => org.id === orgDecision.payload?.resourceID)
+    ).toBe(true)
+
+    requestAgentPermission(socket, {
+      actionType: "resource.grant",
+      title: "Link simulator project",
+      payload: {
+        agentID: "main",
+        resourceType: "project",
+        resourceID: projectDecision.payload?.resourceID,
+        role: "runner",
+      },
+    })
+    const resourceHistory = await listAgentChatMessages(
+      "main",
+      "thread-resource-state"
+    )
+    const resourcePermission = resourceHistory.items.find(
+      (item) => item.actionType === "resource.grant"
+    )
+    const resourceDecision = await decideAgentPermissionRequest({
+      permissionID: resourcePermission?.permissionID ?? "",
+      decision: "approved",
+    })
+    const resources = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/agents/main/resources",
+      ACLListSchema
+    )
+    expect(
+      resources.items.some(
+        (resource) => resource.id === resourceDecision.payload?.resourceID
+      )
+    ).toBe(true)
     socket.close()
     vi.unstubAllEnvs()
   })

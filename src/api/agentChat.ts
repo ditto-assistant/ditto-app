@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { applySimulatorApprovedAgentAction } from "@/simulator/mockFetchDittoAPI"
 
 const MetadataSchema = z.record(z.string(), z.unknown()).optional().nullable()
 const DateStringSchema = z.string().optional().default("")
@@ -445,12 +446,20 @@ const simulatorActionResult = (
           : typeof requested.agentID === "string" && requested.agentID
             ? requested.agentID
             : `sim-${resourceType}-${simulatorSequence + 1}`
+  const resource = import.meta.env.VITE_SIMULATOR
+    ? applySimulatorApprovedAgentAction({
+        actionType: permission.actionType,
+        resourceID,
+        payload: requested,
+      })
+    : undefined
   return {
     actionType: permission.actionType,
     resourceType,
     resourceID,
     resource: {
       ...requested,
+      ...(resource && typeof resource === "object" ? resource : {}),
       id: resourceID,
       createdBy: "simulator-main-agent",
     },

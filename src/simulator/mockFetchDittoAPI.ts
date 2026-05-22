@@ -619,6 +619,277 @@ let simulatorAgentChatEvents: Record<string, SimulatorAgentChatEvent[]> = {
   ],
 }
 
+export function applySimulatorApprovedAgentAction(input: {
+  actionType: string
+  resourceID: string
+  payload: Record<string, unknown>
+}) {
+  const now = currentSimulatorTimestamp()
+  const stringValue = (value: unknown) =>
+    typeof value === "string" ? value : ""
+  const boolValue = (value: unknown, fallback: boolean) =>
+    typeof value === "boolean" ? value : fallback
+
+  if (input.actionType === "project.create") {
+    const project: SimulatorProject = {
+      id: input.resourceID,
+      ownerType:
+        stringValue(input.payload.ownerType) === "org" ? "org" : "user",
+      userID:
+        stringValue(input.payload.ownerType) === "org" ? "" : SIMULATOR_USER_ID,
+      orgID:
+        stringValue(input.payload.ownerType) === "org"
+          ? stringValue(input.payload.orgID)
+          : "",
+      title: stringValue(input.payload.title) || "Agent project",
+      slug: stringValue(input.payload.slug) || input.resourceID,
+      description: stringValue(input.payload.description),
+      goals: stringValue(input.payload.goals),
+      status: "active",
+      visibility: stringValue(input.payload.visibility) || "private",
+      defaultAgentUUID: simulatorAgentUUID,
+      metadata:
+        input.payload.metadata &&
+        typeof input.payload.metadata === "object" &&
+        !Array.isArray(input.payload.metadata)
+          ? (input.payload.metadata as Record<string, unknown>)
+          : { source: "simulator-agent-approval" },
+      createdByUserID: SIMULATOR_USER_ID,
+      createdAt: now,
+      updatedAt: now,
+      archivedAt: "",
+    }
+    simulatorProjects = [project, ...simulatorProjects]
+    return project
+  }
+
+  if (input.actionType === "project.update") {
+    let updatedProject: SimulatorProject | undefined
+    simulatorProjects = simulatorProjects.map((project) => {
+      if (project.id !== input.resourceID) return project
+      updatedProject = {
+        ...project,
+        title: stringValue(input.payload.title) || project.title,
+        slug: stringValue(input.payload.slug) || project.slug,
+        description:
+          stringValue(input.payload.description) || project.description,
+        goals: stringValue(input.payload.goals) || project.goals,
+        visibility: stringValue(input.payload.visibility) || project.visibility,
+        metadata:
+          input.payload.metadata &&
+          typeof input.payload.metadata === "object" &&
+          !Array.isArray(input.payload.metadata)
+            ? (input.payload.metadata as Record<string, unknown>)
+            : project.metadata,
+        updatedAt: now,
+      }
+      return updatedProject
+    })
+    return updatedProject
+  }
+
+  if (input.actionType === "org.create") {
+    const org: SimulatorOrg = {
+      id: input.resourceID,
+      slug: stringValue(input.payload.slug) || input.resourceID,
+      name: stringValue(input.payload.name) || "Agent team",
+      description: stringValue(input.payload.description),
+      profilePictureDownloadURL: "",
+      profilePictureFileID: "",
+      profilePictureContentType: "",
+      metadata:
+        input.payload.metadata &&
+        typeof input.payload.metadata === "object" &&
+        !Array.isArray(input.payload.metadata)
+          ? (input.payload.metadata as Record<string, unknown>)
+          : { source: "simulator-agent-approval" },
+      createdByUserID: SIMULATOR_USER_ID,
+      createdAt: now,
+      updatedAt: now,
+    }
+    simulatorOrgs = [org, ...simulatorOrgs]
+    simulatorOrgMemberships = [
+      {
+        id: simulatorId("sim-membership"),
+        orgID: org.id,
+        userID: SIMULATOR_USER_ID,
+        role: "owner",
+        status: "active",
+        invitedByUserID: SIMULATOR_USER_ID,
+        createdAt: now,
+        updatedAt: now,
+      },
+      ...simulatorOrgMemberships,
+    ]
+    return org
+  }
+
+  if (input.actionType === "org.update") {
+    let updatedOrg: SimulatorOrg | undefined
+    simulatorOrgs = simulatorOrgs.map((org) => {
+      if (org.id !== input.resourceID) return org
+      updatedOrg = {
+        ...org,
+        slug: stringValue(input.payload.slug) || org.slug,
+        name: stringValue(input.payload.name) || org.name,
+        description: stringValue(input.payload.description) || org.description,
+        metadata:
+          input.payload.metadata &&
+          typeof input.payload.metadata === "object" &&
+          !Array.isArray(input.payload.metadata)
+            ? (input.payload.metadata as Record<string, unknown>)
+            : org.metadata,
+        updatedAt: now,
+      }
+      return updatedOrg
+    })
+    return updatedOrg
+  }
+
+  if (input.actionType === "agent.create") {
+    const agent: SimulatorCollaborationAgent = {
+      id: input.resourceID,
+      uuid: stringValue(input.payload.uuid) || simulatorId("sim-agent-uuid"),
+      mainThreadID: input.resourceID,
+      ownerType:
+        stringValue(input.payload.ownerType) === "org" ? "org" : "user",
+      ownerOrgID:
+        stringValue(input.payload.ownerType) === "org"
+          ? stringValue(input.payload.orgID)
+          : "",
+      title: stringValue(input.payload.title) || "Helper agent",
+      description: stringValue(input.payload.description),
+      instructions: stringValue(input.payload.instructions),
+      metadata:
+        input.payload.metadata &&
+        typeof input.payload.metadata === "object" &&
+        !Array.isArray(input.payload.metadata)
+          ? (input.payload.metadata as Record<string, unknown>)
+          : { source: "simulator-agent-approval" },
+      profilePictureURL: "",
+      profilePictureFileURL: "",
+      profilePictureFileID: "",
+      profilePictureContentType: "",
+      profilePictureOriginalFilename: "",
+      profilePicturePrompt: "",
+      profilePictureSource: "",
+      profilePictureUpdatedAt: "",
+      lifecycleStatus: "active",
+      agentKind:
+        stringValue(input.payload.agentKind) === "orchestrator"
+          ? "orchestrator"
+          : "assistant",
+      canCreateProjects: boolValue(input.payload.canCreateProjects, false),
+      canCreateAgents: boolValue(input.payload.canCreateAgents, false),
+      canCreateOrgs: boolValue(input.payload.canCreateOrgs, false),
+      requiresUserApproval: boolValue(input.payload.requiresUserApproval, true),
+      createdAt: now,
+      updatedAt: now,
+    }
+    simulatorCollaborationAgents = [agent, ...simulatorCollaborationAgents]
+    simulatorAgentThreads = [
+      {
+        id: agent.mainThreadID,
+        agentID: agent.id,
+        ownerType: agent.ownerType,
+        ownerOrgID: agent.ownerOrgID,
+        type: "chat",
+        schemaVersion: "v5",
+        title: agent.title,
+        status: "active",
+        metadata: { source: "simulator-agent-approval" },
+        createdAt: now,
+        updatedAt: now,
+      },
+      ...simulatorAgentThreads,
+    ]
+    return agent
+  }
+
+  if (input.actionType === "agent.update") {
+    let updatedAgent: SimulatorCollaborationAgent | undefined
+    simulatorCollaborationAgents = simulatorCollaborationAgents.map((agent) => {
+      if (agent.id !== input.resourceID) return agent
+      updatedAgent = {
+        ...agent,
+        title: stringValue(input.payload.title) || agent.title,
+        description:
+          stringValue(input.payload.description) || agent.description,
+        instructions:
+          stringValue(input.payload.instructions) || agent.instructions,
+        canCreateProjects: boolValue(
+          input.payload.canCreateProjects,
+          agent.canCreateProjects
+        ),
+        canCreateAgents: boolValue(
+          input.payload.canCreateAgents,
+          agent.canCreateAgents
+        ),
+        canCreateOrgs: boolValue(
+          input.payload.canCreateOrgs,
+          agent.canCreateOrgs
+        ),
+        requiresUserApproval: boolValue(
+          input.payload.requiresUserApproval,
+          agent.requiresUserApproval
+        ),
+        updatedAt: now,
+      }
+      return updatedAgent
+    })
+    return updatedAgent
+  }
+
+  if (input.actionType === "resource.grant") {
+    const agent = simulatorCollaborationAgents.find(
+      (item) =>
+        item.id === stringValue(input.payload.agentID) || item.id === "main"
+    )
+    const grant: SimulatorResourceACL = {
+      id: input.resourceID,
+      resourceType: stringValue(input.payload.resourceType) || "project",
+      resourceID: stringValue(input.payload.resourceID),
+      subjectType: "agent",
+      subjectUserID: "",
+      subjectOrgID: "",
+      subjectAgentUUID: agent?.uuid ?? simulatorAgentUUID,
+      role: stringValue(input.payload.role) || "runner",
+      status: "active",
+      grantedByUserID: SIMULATOR_USER_ID,
+      expiresAt: "",
+      metadata:
+        input.payload.metadata &&
+        typeof input.payload.metadata === "object" &&
+        !Array.isArray(input.payload.metadata)
+          ? (input.payload.metadata as Record<string, unknown>)
+          : { source: "simulator-agent-approval" },
+      createdAt: now,
+      updatedAt: now,
+    }
+    simulatorResourceACLs = [grant, ...simulatorResourceACLs]
+    return grant
+  }
+
+  if (input.actionType === "resource.revoke") {
+    let revokedGrant: SimulatorResourceACL | undefined
+    simulatorResourceACLs = simulatorResourceACLs.map((acl) => {
+      if (acl.id !== input.resourceID) return acl
+      revokedGrant = {
+        ...acl,
+        status: "revoked",
+        updatedAt: now,
+      }
+      return revokedGrant
+    })
+    simulatorResourceACLs = simulatorResourceACLs.filter(
+      (acl) => acl.id !== input.resourceID
+    )
+    return revokedGrant
+  }
+
+  return undefined
+}
+
 const simulatorCurrentUser: SimulatorFriendUserSummary = {
   uid: SIMULATOR_USER_ID,
   username: "peyton",
