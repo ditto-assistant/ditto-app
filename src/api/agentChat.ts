@@ -467,6 +467,12 @@ function simulatorDecidePermission(input: DecideAgentPermissionInput) {
       break
     }
   }
+  if (!matchedPermission || !matchedKey) {
+    throw new Error("permission request not found")
+  }
+  if (matchedPermission.status !== "pending") {
+    throw new Error("permission request is not pending")
+  }
   const payload =
     input.decision === "approved"
       ? simulatorActionResult(matchedPermission, input.payload)
@@ -598,12 +604,24 @@ function connectSimulatorAgentChat(
         return
       }
       if (event.type === "permission_decision") {
-        const response = simulatorDecidePermission({
-          permissionID: event.permissionID ?? "",
-          decision: event.decision === "denied" ? "denied" : "approved",
-          payload: event.payload,
-        })
-        onEvent(response)
+        try {
+          const response = simulatorDecidePermission({
+            permissionID: event.permissionID ?? "",
+            decision: event.decision === "denied" ? "denied" : "approved",
+            payload: event.payload,
+          })
+          onEvent(response)
+        } catch (error) {
+          onEvent(
+            AgentChatEventSchema.parse({
+              type: "error",
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "permission decision failed",
+            })
+          )
+        }
       }
     },
     close() {

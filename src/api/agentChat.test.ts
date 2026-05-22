@@ -418,6 +418,61 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("rejects simulator decisions for missing or already decided permissions", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChat(
+      "decision-agent",
+      "thread-decision",
+      "token",
+      (event) => received.push(event)
+    )
+    await Promise.resolve()
+
+    await expect(
+      decideAgentPermissionRequest({
+        permissionID: "sim-missing-permission",
+        decision: "approved",
+      })
+    ).rejects.toThrow("permission request not found")
+
+    requestAgentPermission(socket, {
+      actionType: "project.create",
+      title: "Create simulator project",
+      payload: { title: "Decision Project" },
+    })
+    const history = await listAgentChatMessages(
+      "decision-agent",
+      "thread-decision"
+    )
+    const permission = history.items.find(
+      (item) => item.type === "permission_request"
+    )
+    await decideAgentPermissionRequest({
+      permissionID: permission?.permissionID ?? "",
+      decision: "denied",
+    })
+    await expect(
+      decideAgentPermissionRequest({
+        permissionID: permission?.permissionID ?? "",
+        decision: "approved",
+      })
+    ).rejects.toThrow("permission request is not pending")
+
+    decideAgentPermission(socket, {
+      permissionID: permission?.permissionID ?? "",
+      decision: "approved",
+    })
+    const error = received.find(
+      (event) =>
+        event.type === "error" &&
+        event.error === "permission request is not pending"
+    )
+    expect(error).toBeTruthy()
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("returns simulator resource action payloads for approved agent actions", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(
