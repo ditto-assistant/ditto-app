@@ -832,6 +832,56 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("rejects duplicate simulator resource approvals for the same pending action", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChat(
+      "main",
+      "thread-duplicate-resource-permission",
+      "token",
+      (event) => received.push(event)
+    )
+    await Promise.resolve()
+
+    requestAgentPermission(socket, {
+      actionType: "project.update",
+      title: "Update simulator project",
+      payload: {
+        resourceID: "project-sim-duplicate",
+        goals: "Draft the launch plan",
+      },
+    })
+    requestAgentPermission(socket, {
+      actionType: "project.update",
+      title: "Update simulator project again",
+      payload: {
+        resourceID: "project-sim-duplicate",
+        goals: "Draft the launch plan again",
+      },
+    })
+
+    expect(
+      received.filter((item) => item.type === "permission_request")
+    ).toHaveLength(1)
+    expect(
+      received.some(
+        (item) =>
+          item.type === "error" &&
+          item.error.includes("pending project.update approval")
+      )
+    ).toBe(true)
+
+    const history = await listAgentChatMessages(
+      "main",
+      "thread-duplicate-resource-permission"
+    )
+    expect(
+      history.items.filter((item) => item.type === "permission_request")
+    ).toHaveLength(1)
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("does not apply simulator approvals after linked messages are canceled", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(

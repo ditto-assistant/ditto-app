@@ -442,6 +442,59 @@ const simulatorValidateLinkedMessage = (
   }
 }
 
+const simulatorPermissionResourceKey = (
+  actionType: string | undefined,
+  payload: Record<string, unknown> | null | undefined
+) => {
+  if (!actionType || !payload) return ""
+  const firstStringPayloadValue = (...keys: string[]) => {
+    for (const key of keys) {
+      const value = payload[key]
+      if (typeof value === "string" && value.trim()) return value.trim()
+    }
+    return ""
+  }
+  if (actionType === "project.update" || actionType === "resource.grant") {
+    return firstStringPayloadValue("resourceID", "projectID")
+  }
+  if (actionType === "org.update") {
+    return firstStringPayloadValue("resourceID", "orgID")
+  }
+  if (actionType === "agent.update") {
+    return firstStringPayloadValue("resourceID", "agentID")
+  }
+  if (actionType === "resource.revoke") {
+    return firstStringPayloadValue("aclID", "resourceID")
+  }
+  return ""
+}
+
+const simulatorValidatePendingResourceAction = (
+  items: AgentChatEvent[],
+  actionType: string | undefined,
+  payload: Record<string, unknown> | null | undefined
+) => {
+  if (!actionType || !SIMULATOR_RESOURCE_ACTION_TYPES.has(actionType)) return
+  const resourceKey = simulatorPermissionResourceKey(actionType, payload)
+  const hasPendingAction = items.some((item) => {
+    if (
+      item.type !== "permission_request" ||
+      item.status !== "pending" ||
+      item.actionType !== actionType
+    ) {
+      return false
+    }
+    if (!resourceKey) return true
+    return (
+      simulatorPermissionResourceKey(item.actionType, item.payload) ===
+      resourceKey
+    )
+  })
+  if (hasPendingAction) {
+    throw new Error(`agent already has a pending ${actionType} approval`)
+  }
+}
+
 const SIMULATOR_RESOURCE_ACTION_TYPES = new Set([
   "project.create",
   "project.update",
@@ -669,6 +722,11 @@ function connectSimulatorAgentChat(
       if (event.type === "request_permission") {
         try {
           simulatorValidatePermissionRequest(agentId, event.actionType)
+          simulatorValidatePendingResourceAction(
+            simulatorQueues.get(key) ?? [],
+            event.actionType,
+            event.payload
+          )
           simulatorValidateLinkedMessage(
             simulatorQueues.get(key) ?? [],
             event.messageID
