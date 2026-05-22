@@ -1809,6 +1809,35 @@ describe("agent chat api", () => {
     )
     expect(opsPermission?.createdAt).toBe("2026-02-21T00:00:00.000Z")
     expect(opsPermission?.expiresAt).toBe("2030-03-21T00:00:00.000Z")
+
+    const mainEvents: AgentChatEvent[] = []
+    const scopedMainSocket = connectAgentChat(
+      "global-main",
+      "thread-main",
+      "token",
+      (event) => mainEvents.push(event)
+    )
+    await Promise.resolve()
+    decideAgentPermission(scopedMainSocket, {
+      permissionID: opsPermission?.permissionID ?? "",
+      decision: "approved",
+    })
+    await Promise.resolve()
+    expect(
+      mainEvents.some(
+        (event) =>
+          event.type === "error" &&
+          event.error.includes("permission request does not belong")
+      )
+    ).toBe(true)
+    const stillPending = await listPendingAgentPermissions({
+      agentId: "global-ops",
+      threadId: "thread-ops",
+    })
+    expect(stillPending.items.map((item) => item.permissionID)).toContain(
+      opsPermission?.permissionID
+    )
+
     const decision = await decideAgentPermissionRequest({
       permissionID: opsPermission?.permissionID ?? "",
       decision: "approved",
@@ -1824,6 +1853,7 @@ describe("agent chat api", () => {
       )
     ).toBe(false)
     mainSocket.close()
+    scopedMainSocket.close()
     opsSocket.close()
     vi.unstubAllEnvs()
   })

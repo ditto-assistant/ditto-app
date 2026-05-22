@@ -1009,7 +1009,10 @@ function simulatorValidateOptionalRFC3339(
   return trimmed
 }
 
-function simulatorDecidePermissionResult(input: DecideAgentPermissionInput): {
+function simulatorDecidePermissionResult(
+  input: DecideAgentPermissionInput,
+  expectedKey?: string
+): {
   permission: AgentChatEvent
   message?: AgentChatEvent
 } {
@@ -1028,6 +1031,9 @@ function simulatorDecidePermissionResult(input: DecideAgentPermissionInput): {
   }
   if (!matchedPermission || !matchedKey) {
     throw new Error("permission request not found")
+  }
+  if (expectedKey && matchedKey !== expectedKey) {
+    throw new Error("permission request does not belong to this agent thread")
   }
   if (simulatorPermissionExpired(matchedPermission)) {
     simulatorExpirePendingPermissions()
@@ -1245,11 +1251,14 @@ function connectSimulatorAgentChat(
       }
       if (event.type === "permission_decision") {
         try {
-          const response = simulatorDecidePermissionResult({
-            permissionID: event.permissionID ?? "",
-            decision: event.decision === "denied" ? "denied" : "approved",
-            payload: event.payload,
-          })
+          const response = simulatorDecidePermissionResult(
+            {
+              permissionID: event.permissionID ?? "",
+              decision: event.decision === "denied" ? "denied" : "approved",
+              payload: event.payload,
+            },
+            key
+          )
           onEvent(response.permission)
           if (response.message) onEvent(response.message)
         } catch (error) {
