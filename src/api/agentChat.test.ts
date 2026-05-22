@@ -5,7 +5,9 @@ import {
   claimAgentChatMessages,
   connectAgentChat,
   decideAgentPermission,
+  decideAgentPermissionRequest,
   listAgentChatMessages,
+  listPendingAgentPermissions,
   requestAgentPermission,
   sendAgentMessage,
   updateAgentChatMessageStatus,
@@ -46,6 +48,7 @@ describe("agent chat api", () => {
       payload: { slug: "launch" },
     })
     expect(permission.status).toBe("")
+    expect(permission.agentID).toBe("")
     expect(permission.payload?.slug).toBe("launch")
   })
 
@@ -233,6 +236,58 @@ describe("agent chat api", () => {
     expect(decidedPermission?.payload?.resourceID).toBe("helper-agent")
     expect(decidedPermission?.payload?.actionType).toBe("agent.create")
     socket.close()
+    vi.unstubAllEnvs()
+  })
+
+  it("lists and decides simulator permissions across agent threads", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const mainSocket = connectAgentChat(
+      "global-main",
+      "thread-main",
+      "token",
+      () => undefined
+    )
+    const opsSocket = connectAgentChat(
+      "global-ops",
+      "thread-ops",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    requestAgentPermission(mainSocket, {
+      actionType: "project.create",
+      title: "Create roadmap",
+      payload: { title: "Roadmap" },
+    })
+    requestAgentPermission(opsSocket, {
+      actionType: "org.update",
+      title: "Update ops",
+      payload: { resourceID: "org-ops" },
+    })
+
+    const pending = await listPendingAgentPermissions()
+    expect(pending.items.map((item) => item.agentID)).toContain("global-main")
+    expect(pending.items.map((item) => item.agentID)).toContain("global-ops")
+
+    const opsPermission = pending.items.find(
+      (item) => item.agentID === "global-ops"
+    )
+    const decision = await decideAgentPermissionRequest({
+      permissionID: opsPermission?.permissionID ?? "",
+      decision: "approved",
+    })
+    expect(decision.status).toBe("approved")
+    expect(decision.payload?.resourceID).toBe("org-ops")
+
+    const afterDecision = await listPendingAgentPermissions()
+    expect(
+      afterDecision.items.some(
+        (item) => item.permissionID === opsPermission?.permissionID
+      )
+    ).toBe(false)
+    mainSocket.close()
+    opsSocket.close()
     vi.unstubAllEnvs()
   })
 })

@@ -37,8 +37,9 @@ import {
   type AgentChatSocket,
   claimAgentChatMessages,
   connectAgentChat,
-  decideAgentPermission,
+  decideAgentPermissionRequest,
   listAgentChatMessages,
+  listPendingAgentPermissions,
   requestAgentPermission,
   sendAgentMessage,
   updateAgentChatMessageStatus,
@@ -1772,6 +1773,13 @@ function AgentCommandCenter(props: {
         )
       )
       .catch(() => setConnectionState("error"))
+    void listPendingAgentPermissions()
+      .then((history) =>
+        setEvents((current) =>
+          history.items.reduce(upsertAgentChatEvent, current)
+        )
+      )
+      .catch(() => undefined)
 
     const tokenPromise = import.meta.env.VITE_SIMULATOR
       ? Promise.resolve("simulator-token")
@@ -1892,22 +1900,24 @@ function AgentCommandCenter(props: {
     })
   }
 
-  const decide = (
+  const decide = async (
     permission: AgentChatEvent,
     decision: "approved" | "denied"
   ) => {
-    const currentSocket = socket()
-    if (!currentSocket || !permission.permissionID) return
-    decideAgentPermission(currentSocket, {
+    if (!permission.permissionID) return
+    const response = await decideAgentPermissionRequest({
       permissionID: permission.permissionID,
       decision,
       payload: { decidedFrom: "collaboration-command-center" },
     })
     setEvents((current) =>
-      current.map((event) =>
-        event.permissionID === permission.permissionID
-          ? { ...event, status: decision }
-          : event
+      upsertAgentChatEvent(
+        current.map((event) =>
+          event.permissionID === permission.permissionID
+            ? { ...event, status: decision, payload: response.payload }
+            : event
+        ),
+        response
       )
     )
   }
@@ -2226,6 +2236,14 @@ function AgentApprovalCard(props: {
           <p class="text-sm font-semibold text-foreground">
             {props.permission.title}
           </p>
+          <Show when={props.permission.agentTitle || props.permission.agentID}>
+            <p class="mt-0.5 text-xs text-muted-foreground">
+              {props.permission.agentTitle || props.permission.agentID}
+              <Show when={props.permission.threadID}>
+                <span> / {props.permission.threadID}</span>
+              </Show>
+            </p>
+          </Show>
           <p class="mt-1 text-xs leading-5 text-muted-foreground">
             {props.permission.body || props.permission.actionType}
           </p>

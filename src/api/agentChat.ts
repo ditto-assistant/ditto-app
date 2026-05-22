@@ -13,6 +13,9 @@ export const AgentChatEventSchema = z.object({
   permissionID: z.string().optional().default(""),
   status: z.string().optional().default(""),
   sequence: z.number().optional().default(0),
+  agentID: z.string().optional().default(""),
+  agentTitle: z.string().optional().default(""),
+  threadID: z.string().optional().default(""),
   content: z.string().optional().default(""),
   actionType: z.string().optional().default(""),
   title: z.string().optional().default(""),
@@ -141,6 +144,40 @@ export function claimAgentChatMessages(input: ClaimAgentMessagesInput) {
   )
 }
 
+export function listPendingAgentPermissions() {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return Promise.resolve(
+      AgentChatHistorySchema.parse({
+        items: simulatorPendingPermissions(),
+      })
+    )
+  }
+  return fetchDittoAPIOrThrow(
+    () => "/api/v5/agents/chat/permissions",
+    AgentChatHistorySchema
+  )
+}
+
+export function decideAgentPermissionRequest(
+  input: DecideAgentPermissionInput
+) {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return Promise.resolve(simulatorDecidePermission(input))
+  }
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/agents/chat/permissions/${encodeURIComponent(input.permissionID)}`,
+    AgentChatEventSchema,
+    {
+      method: "PATCH",
+      body: {
+        decision: input.decision,
+        payload: input.payload,
+      },
+    }
+  )
+}
+
 export function updateAgentChatMessageStatus(
   input: UpdateAgentMessageStatusInput
 ) {
@@ -242,6 +279,26 @@ const simulatorEventsFor = (agentId: string, threadId: string) => {
   )
 }
 
+const simulatorPendingPermissions = () =>
+  [...simulatorQueues.entries()]
+    .flatMap(([key, items]) => {
+      const [agentId, threadId] = key.split(":")
+      return items.map((item) =>
+        item.type === "permission_request"
+          ? AgentChatEventSchema.parse({
+              ...item,
+              agentID: item.agentID || agentId,
+              agentTitle: item.agentTitle || agentId,
+              threadID: item.threadID || threadId,
+            })
+          : item
+      )
+    })
+    .filter(
+      (item) => item.type === "permission_request" && item.status === "pending"
+    )
+    .sort((left, right) => right.sequence - left.sequence)
+
 const simulatorClaimMessages = (
   agentId: string,
   threadId: string,
@@ -329,6 +386,46 @@ const simulatorActionResult = (
   }
 }
 
+function simulatorDecidePermission(input: DecideAgentPermissionInput) {
+  const now = new Date().toISOString()
+  let matchedPermission: AgentChatEvent | undefined
+  let matchedKey = ""
+  for (const [key, items] of simulatorQueues.entries()) {
+    const permission = items.find(
+      (item) => item.permissionID === input.permissionID
+    )
+    if (permission) {
+      matchedPermission = permission
+      matchedKey = key
+      break
+    }
+  }
+  const payload =
+    input.decision === "approved"
+      ? simulatorActionResult(matchedPermission, input.payload)
+      : input.payload
+  const response = AgentChatEventSchema.parse({
+    type: "permission_decision",
+    id: input.permissionID,
+    permissionID: input.permissionID,
+    status: input.decision,
+    sequence: ++simulatorSequence,
+    payload,
+    createdAt: now,
+  })
+  if (matchedKey) {
+    simulatorQueues.set(
+      matchedKey,
+      (simulatorQueues.get(matchedKey) ?? []).map((item) =>
+        item.permissionID === input.permissionID
+          ? { ...item, status: input.decision, payload }
+          : item
+      )
+    )
+  }
+  return response
+}
+
 function connectSimulatorAgentChat(
   agentId: string,
   threadId: string,
@@ -380,6 +477,9 @@ function connectSimulatorAgentChat(
           permissionID: `sim-permission-${simulatorSequence}`,
           status: "pending",
           sequence: simulatorSequence,
+          agentID: agentId,
+          agentTitle: agentId,
+          threadID: threadId,
           actionType: event.actionType,
           title: event.title,
           body: event.body,
@@ -391,30 +491,11 @@ function connectSimulatorAgentChat(
         return
       }
       if (event.type === "permission_decision") {
-        const permission = (simulatorQueues.get(key) ?? []).find(
-          (item) => item.permissionID === event.permissionID
-        )
-        const payload =
-          event.decision === "approved"
-            ? simulatorActionResult(permission, event.payload)
-            : event.payload
-        const response = AgentChatEventSchema.parse({
-          type: "permission_decision",
-          id: event.permissionID,
-          permissionID: event.permissionID,
-          status: event.decision,
-          sequence: ++simulatorSequence,
-          payload,
-          createdAt: now,
+        const response = simulatorDecidePermission({
+          permissionID: event.permissionID ?? "",
+          decision: event.decision === "denied" ? "denied" : "approved",
+          payload: event.payload,
         })
-        simulatorQueues.set(
-          key,
-          (simulatorQueues.get(key) ?? []).map((item) =>
-            item.permissionID === event.permissionID
-              ? { ...item, status: event.decision ?? item.status, payload }
-              : item
-          )
-        )
         onEvent(response)
       }
     },
