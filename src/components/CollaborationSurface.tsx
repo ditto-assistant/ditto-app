@@ -1720,6 +1720,12 @@ function AgentCommandCenter(props: {
         event.type === "permission_request" && event.status === "pending"
     )
   )
+  const draftQueueItems = createMemo(() =>
+    draft()
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+  )
   const queuedMessages = createMemo(() =>
     events().filter((event) => event.type === "message")
   )
@@ -1829,15 +1835,21 @@ function AgentCommandCenter(props: {
 
   const queueMessage = () => {
     const currentSocket = socket()
-    const content = draft().trim()
-    if (!currentSocket || !content) return
-    sendAgentMessage(currentSocket, {
-      clientMessageID: `ui-${Date.now()}`,
-      content,
-      metadata: {
-        source: "collaboration-command-center",
-        agentId: props.agent?.id,
-      },
+    const items = draftQueueItems()
+    if (!currentSocket || items.length === 0) return
+    const batchID = Date.now()
+    items.forEach((content, index) => {
+      sendAgentMessage(currentSocket, {
+        clientMessageID: `ui-${batchID}-${index + 1}`,
+        content,
+        metadata: {
+          source: "collaboration-command-center",
+          agentId: props.agent?.id,
+          batchID,
+          batchIndex: index + 1,
+          batchSize: items.length,
+        },
+      })
     })
     setDraft("")
   }
@@ -2074,7 +2086,7 @@ function AgentCommandCenter(props: {
               data-testid="agent-command-input"
               value={draft()}
               onInput={(event) => setDraft(event.currentTarget.value)}
-              placeholder="Ask the agent to create a project, organize resources, or prep team access..."
+              placeholder="Add one task per line..."
               rows={4}
             />
             <div class="flex flex-wrap gap-2">
@@ -2082,10 +2094,10 @@ function AgentCommandCenter(props: {
                 data-testid="agent-command-queue"
                 size="sm"
                 onClick={queueMessage}
-                disabled={!socket() || draft().trim().length === 0}
+                disabled={!socket() || draftQueueItems().length === 0}
               >
                 <SendHorizontal class="h-4 w-4" />
-                Queue message
+                Queue {draftQueueItems().length || 1}
               </Button>
               <Button
                 data-testid="agent-command-create-project"
