@@ -1,6 +1,62 @@
 import { describe, expect, it } from "vitest"
 import { type AgentChatEvent, AgentChatEventSchema } from "@/api/agentChat"
-import { upsertAgentChatEvent } from "./CollaborationSurface"
+import { CollaborationAgentSchema } from "@/api/collaboration"
+import {
+  agentCommandPermissionBlocker,
+  upsertAgentChatEvent,
+} from "./CollaborationSurface"
+
+const agent = (overrides: Record<string, unknown>) =>
+  CollaborationAgentSchema.parse({
+    id: "main",
+    title: "Main Agent",
+    canCreateProjects: true,
+    canCreateAgents: true,
+    canCreateOrgs: true,
+    ...overrides,
+  })
+
+describe("agentCommandPermissionBlocker", () => {
+  it("requires main agent for resource-changing approvals", () => {
+    expect(
+      agentCommandPermissionBlocker(agent({ id: "research" }), "project")
+    ).toBe("Select Main Agent to request resource approvals.")
+  })
+
+  it("blocks project approvals when main lacks project capability", () => {
+    expect(
+      agentCommandPermissionBlocker(
+        agent({ canCreateProjects: false }),
+        "resource"
+      )
+    ).toContain("project capability")
+    expect(
+      agentCommandPermissionBlocker(
+        agent({ canCreateProjects: false }),
+        "new-project"
+      )
+    ).toContain("project capability")
+  })
+
+  it("blocks team and agent approvals by their own capabilities", () => {
+    expect(
+      agentCommandPermissionBlocker(agent({ canCreateOrgs: false }), "new-org")
+    ).toContain("team capability")
+    expect(
+      agentCommandPermissionBlocker(
+        agent({ canCreateAgents: false }),
+        "new-agent"
+      )
+    ).toContain("agent capability")
+  })
+
+  it("allows each approval kind when main has the matching capability", () => {
+    expect(agentCommandPermissionBlocker(agent({}), "project")).toBe("")
+    expect(agentCommandPermissionBlocker(agent({}), "org")).toBe("")
+    expect(agentCommandPermissionBlocker(agent({}), "agent")).toBe("")
+    expect(agentCommandPermissionBlocker(agent({}), "resource-revoke")).toBe("")
+  })
+})
 
 describe("upsertAgentChatEvent", () => {
   it("cancels linked waiting messages when permissions are denied", () => {
