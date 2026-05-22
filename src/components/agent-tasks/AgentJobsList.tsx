@@ -67,7 +67,7 @@ function JobListView(props: {
       </Show>
 
       {/* Job cards */}
-      <For each={props.query.data?.jobs ?? []}>
+      <For each={props.query.data?.jobs}>
         {(job) => (
           <AgentJobCard
             job={job}

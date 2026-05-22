@@ -1,12 +1,13 @@
 import { createMemo } from "solid-js"
 import {
+  type AgentJobListResponse,
   AgentJobListResponseSchema,
   AgentJobSchema,
   type AgentJobStatus,
 } from "@/api/agentJobs"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-const EMPTY_LIST = { jobs: [], total: 0 }
+const EMPTY_LIST: AgentJobListResponse = { jobs: [], total: 0 }
 
 /** List agent jobs for the authenticated user, with optional status filter. */
 export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
