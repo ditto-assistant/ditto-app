@@ -648,15 +648,41 @@ export const agentThreadContextSummary = (
   if (!context) return "Context loading"
   if (context.compactionStatus === "running") return "Compacting context"
   if (context.compactionStatus === "pending") return "Context ready to compact"
+  const recentTasks = context.rawBuffer.filter(
+    (event) => event.type === "message"
+  ).length
+  const recentApprovals = context.rawBuffer.filter((event) =>
+    event.type.startsWith("permission")
+  ).length
+  const recentLabel = agentThreadRecentContextLabel(
+    recentTasks,
+    recentApprovals
+  )
   const compactedCount =
     typeof context.compactedState?.compactedCount === "number"
       ? context.compactedState.compactedCount
       : 0
   if (compactedCount > 0) {
-    return `${compactedCount} compacted / ${context.rawBuffer.length} recent`
+    return `${compactedCount} compacted / ${recentLabel}`
   }
-  if (context.seedPacket) return `${context.rawBuffer.length} recent`
+  if (context.seedPacket || context.rawBuffer.length > 0) return recentLabel
   return "No queued context yet"
+}
+
+export const agentThreadRecentContextLabel = (
+  taskCount: number,
+  approvalCount: number
+) => {
+  const parts: string[] = []
+  if (taskCount > 0) {
+    parts.push(`${taskCount} ${taskCount === 1 ? "task" : "tasks"}`)
+  }
+  if (approvalCount > 0) {
+    parts.push(
+      `${approvalCount} ${approvalCount === 1 ? "approval" : "approvals"}`
+    )
+  }
+  return parts.length > 0 ? parts.join(" / ") : "0 recent"
 }
 
 export const agentClaimBatchSize = (queuedCount: number, maxBatchSize = 25) => {

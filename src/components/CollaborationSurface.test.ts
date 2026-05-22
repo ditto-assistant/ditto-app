@@ -28,6 +28,7 @@ import {
   agentQueueApprovalPauseLabel,
   agentQueueStatusCounts,
   agentThreadContextSummary,
+  agentThreadRecentContextLabel,
   filterChoiceGridOptions,
   friendshipChoiceGridOptions,
   orgChoiceGridOptions,
@@ -144,6 +145,13 @@ describe("agentClaimBatchSize", () => {
 })
 
 describe("agentThreadContextSummary", () => {
+  it("labels mixed raw context as tasks and approvals", () => {
+    expect(agentThreadRecentContextLabel(0, 0)).toBe("0 recent")
+    expect(agentThreadRecentContextLabel(1, 0)).toBe("1 task")
+    expect(agentThreadRecentContextLabel(2, 1)).toBe("2 tasks / 1 approval")
+    expect(agentThreadRecentContextLabel(0, 2)).toBe("2 approvals")
+  })
+
   it("summarizes loading, empty, raw, and compacted context states", () => {
     expect(agentThreadContextSummary(null)).toBe("Context loading")
     expect(
@@ -176,7 +184,7 @@ describe("agentThreadContextSummary", () => {
         lastCompactedSequence: 0,
         compactionStatus: "idle",
       })
-    ).toBe("2 recent")
+    ).toBe("2 tasks")
     expect(
       agentThreadContextSummary({
         seedPacket: { content: "First task" },
@@ -187,12 +195,33 @@ describe("agentThreadContextSummary", () => {
             messageID: "message-9",
             status: "completed",
           }),
+          AgentChatEventSchema.parse({
+            type: "permission_request",
+            permissionID: "permission-1",
+            status: "approved",
+          }),
         ],
         rawBufferCount: 1,
         lastCompactedSequence: 8,
         compactionStatus: "idle",
       })
-    ).toBe("8 compacted / 1 recent")
+    ).toBe("8 compacted / 1 task / 1 approval")
+    expect(
+      agentThreadContextSummary({
+        seedPacket: null,
+        compactedState: null,
+        rawBuffer: [
+          AgentChatEventSchema.parse({
+            type: "permission_decision",
+            permissionID: "permission-2",
+            status: "approved",
+          }),
+        ],
+        rawBufferCount: 0,
+        lastCompactedSequence: 0,
+        compactionStatus: "idle",
+      })
+    ).toBe("1 approval")
     expect(
       agentThreadContextSummary({
         seedPacket: { content: "First task" },
