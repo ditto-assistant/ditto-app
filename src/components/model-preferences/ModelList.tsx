@@ -1,4 +1,4 @@
-import { ChevronDown, Loader2, SearchX } from "lucide-solid"
+import { Loader2, SearchX } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
@@ -28,8 +28,6 @@ interface ModelListProps {
   hasMore?: boolean
   isFetchingMore?: boolean
   onLoadMore?: () => void
-  legacyModelsVisible?: boolean
-  onShowLegacyModels?: () => void
   onResetFilters?: () => void
 }
 
@@ -114,12 +112,23 @@ export const ModelList = (props: ModelListProps) => {
   const viewMode = () => props.viewMode ?? "grid"
 
   let scrollRef: HTMLDivElement | undefined
+  // Track the scrollHeight at which we last asked for another page. The
+  // handler only re-fires once content has actually grown — without this
+  // guard, sitting at the bottom while a page streams in keeps tripping the
+  // distance-from-bottom check (especially while the invisible catalog
+  // query is paging in the background) and the list races through all
+  // remaining pages.
+  let lastTriggeredHeight = 0
   const handleScroll = () => {
     const el = scrollRef
     if (!el) return
     if (!props.hasMore || props.isFetchingMore) return
+    if (el.scrollHeight <= lastTriggeredHeight) return
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-    if (distanceFromBottom < 240) props.onLoadMore?.()
+    if (distanceFromBottom < 240) {
+      lastTriggeredHeight = el.scrollHeight
+      props.onLoadMore?.()
+    }
   }
 
   return (
@@ -192,12 +201,7 @@ export const ModelList = (props: ModelListProps) => {
                       />
                     )}
                   </For>
-                  <ModelListFooter
-                    legacyModelsVisible={props.legacyModelsVisible}
-                    onShowLegacyModels={props.onShowLegacyModels}
-                    hasMore={props.hasMore}
-                    isFetchingMore={props.isFetchingMore}
-                  />
+                  <ModelListFooter isFetchingMore={props.isFetchingMore} />
                 </div>
               }
             >
@@ -259,12 +263,7 @@ export const ModelList = (props: ModelListProps) => {
                     )}
                   </For>
                 </div>
-                <ModelListFooter
-                  legacyModelsVisible={props.legacyModelsVisible}
-                  onShowLegacyModels={props.onShowLegacyModels}
-                  hasMore={props.hasMore}
-                  isFetchingMore={props.isFetchingMore}
-                />
+                <ModelListFooter isFetchingMore={props.isFetchingMore} />
               </div>
             </Show>
           </div>
@@ -280,12 +279,7 @@ export const ModelList = (props: ModelListProps) => {
   )
 }
 
-function ModelListFooter(props: {
-  hasMore?: boolean
-  isFetchingMore?: boolean
-  legacyModelsVisible?: boolean
-  onShowLegacyModels?: () => void
-}) {
+function ModelListFooter(props: { isFetchingMore?: boolean }) {
   return (
     <div class="flex justify-center items-center pt-6 min-h-12">
       <Show when={props.isFetchingMore}>
@@ -297,22 +291,6 @@ function ModelListFooter(props: {
           <Loader2 class="h-4 w-4 animate-spin" />
           <span>Loading more models</span>
         </div>
-      </Show>
-      <Show
-        when={
-          !props.isFetchingMore && !props.hasMore && !props.legacyModelsVisible
-        }
-      >
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => props.onShowLegacyModels?.()}
-          class="text-muted-foreground hover:text-foreground"
-        >
-          <ChevronDown class="h-4 w-4" />
-          Show older models
-        </Button>
       </Show>
     </div>
   )
