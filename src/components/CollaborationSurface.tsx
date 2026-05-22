@@ -121,6 +121,7 @@ const orgRoles = ["viewer", "member", "admin", "owner"]
 const agentResourceRoles = ["runner", "viewer", "editor", "admin", "owner"]
 type ProjectShareTarget = "friend" | "team" | "agent"
 type AgentShareTarget = "friend" | "team"
+type AgentCommandMode = "work" | "approvals" | "history"
 
 const projectRoleLabels: Record<string, string> = {
   viewer: "Can view",
@@ -283,6 +284,23 @@ const agentActionResourceLabel = (event: AgentChatEvent) => {
   }
   return event.title || event.actionType
 }
+
+const agentActionTypeLabel = (value: string) => {
+  if (value === "project.create") return "Create project"
+  if (value === "project.update") return "Update project"
+  if (value === "org.create") return "Create team"
+  if (value === "org.update") return "Update team"
+  return value || "Action"
+}
+
+const agentEventStatusVariant = (status: string) => {
+  if (status === "approved" || status === "completed") return "default"
+  if (status === "pending" || status === "queued") return "secondary"
+  return "outline"
+}
+
+const agentEventTimeLabel = (event: AgentChatEvent) =>
+  event.createdAt ? formatTimestamp(event.createdAt) : ""
 
 export default function CollaborationSurface() {
   const [activeTab, setActiveTab] = createSignal<CollaborationTab>(
@@ -1535,6 +1553,7 @@ function AgentCommandCenter(props: {
   const [socket, setSocket] = createSignal<AgentChatSocket | null>(null)
   const [events, setEvents] = createSignal<AgentChatEvent[]>([])
   const [draft, setDraft] = createSignal("")
+  const [mode, setMode] = createSignal<AgentCommandMode>("work")
   const [connectionState, setConnectionState] = createSignal<
     "idle" | "connecting" | "connected" | "error"
   >("idle")
@@ -1558,6 +1577,17 @@ function AgentCommandCenter(props: {
           event.actionType.startsWith("org."))
     )
   )
+  const commandModes = createMemo<
+    Array<{ id: AgentCommandMode; label: string; count: number }>
+  >(() => [
+    { id: "work", label: "Work", count: queuedMessages().length },
+    {
+      id: "approvals",
+      label: "Approvals",
+      count: pendingPermissions().length,
+    },
+    { id: "history", label: "History", count: completedActions().length },
+  ])
 
   const closeSocket = () => {
     socket()?.close()
@@ -1774,30 +1804,81 @@ function AgentCommandCenter(props: {
               </Button>
             </div>
 
-            <div class="space-y-2">
-              <For
-                each={queuedMessages()}
-                fallback={
-                  <p class="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
-                    No queued messages yet.
-                  </p>
-                }
-              >
-                {(event) => (
-                  <div class="rounded-md border border-border bg-background p-3">
-                    <div class="flex items-center justify-between gap-3">
-                      <p class="text-sm font-medium text-foreground">
-                        Message {event.sequence || queuedMessages().length}
-                      </p>
-                      <Badge variant="secondary">{event.status}</Badge>
-                    </div>
-                    <p class="mt-1 text-xs text-muted-foreground">
-                      {event.clientMessageID}
-                    </p>
-                  </div>
+            <div
+              class="grid grid-cols-3 overflow-hidden rounded-md border border-border bg-muted/20 p-1"
+              role="tablist"
+              aria-label="Agent command views"
+            >
+              <For each={commandModes()}>
+                {(item) => (
+                  <button
+                    type="button"
+                    data-testid={`agent-command-mode-${item.id}`}
+                    class={cn(
+                      "flex min-h-10 min-w-0 items-center justify-center gap-2 rounded px-2 text-sm font-medium transition-colors",
+                      mode() === item.id
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                    aria-selected={mode() === item.id}
+                    onClick={() => setMode(item.id)}
+                  >
+                    <span class="min-w-0 truncate">{item.label}</span>
+                    <span class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
+                      {item.count}
+                    </span>
+                  </button>
                 )}
               </For>
             </div>
+
+            <Switch>
+              <Match when={mode() === "work"}>
+                <div class="space-y-2">
+                  <For
+                    each={queuedMessages()}
+                    fallback={
+                      <p class="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
+                        No queued messages yet.
+                      </p>
+                    }
+                  >
+                    {(event) => (
+                      <div class="rounded-md border border-border bg-background p-3">
+                        <div class="flex items-center justify-between gap-3">
+                          <p class="text-sm font-medium text-foreground">
+                            Message {event.sequence || queuedMessages().length}
+                          </p>
+                          <Badge
+                            variant={agentEventStatusVariant(event.status)}
+                          >
+                            {event.status}
+                          </Badge>
+                        </div>
+                        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                          <span>{event.clientMessageID}</span>
+                          <Show when={agentEventTimeLabel(event)}>
+                            <span>{agentEventTimeLabel(event)}</span>
+                          </Show>
+                        </div>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Match>
+              <Match when={mode() === "approvals"}>
+                <div class="space-y-2 lg:hidden">
+                  <AgentPendingApprovals
+                    permissions={pendingPermissions()}
+                    onApprove={(permission) => decide(permission, "approved")}
+                    onDeny={(permission) => decide(permission, "denied")}
+                  />
+                </div>
+              </Match>
+              <Match when={mode() === "history"}>
+                <AgentActionHistory events={completedActions()} />
+              </Match>
+            </Switch>
           </div>
 
           <div class="space-y-2">
@@ -1816,61 +1897,129 @@ function AgentCommandCenter(props: {
               }
             >
               {(permission) => (
-                <div class="rounded-md border border-primary/20 bg-primary/5 p-3">
-                  <p class="text-sm font-semibold text-foreground">
-                    {permission.title}
-                  </p>
-                  <p class="mt-1 text-xs leading-5 text-muted-foreground">
-                    {permission.body || permission.actionType}
-                  </p>
-                  <div class="mt-3 grid grid-cols-2 gap-2">
-                    <Button
-                      data-testid="agent-permission-approve"
-                      size="sm"
-                      onClick={() => decide(permission, "approved")}
-                    >
-                      <Check class="h-4 w-4" />
-                      Approve
-                    </Button>
-                    <Button
-                      data-testid="agent-permission-deny"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => decide(permission, "denied")}
-                    >
-                      <X class="h-4 w-4" />
-                      Deny
-                    </Button>
-                  </div>
-                </div>
+                <AgentApprovalCard
+                  permission={permission}
+                  onApprove={() => decide(permission, "approved")}
+                  onDeny={() => decide(permission, "denied")}
+                />
               )}
             </For>
-            <Show when={completedActions().length > 0}>
-              <div class="space-y-2 pt-3">
-                <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  Completed actions
-                </p>
-                <For each={completedActions().slice(0, 4)}>
-                  {(event) => (
-                    <div class="rounded-md border border-border bg-background p-3">
-                      <div class="flex items-center justify-between gap-2">
-                        <p class="min-w-0 truncate text-sm font-medium text-foreground">
-                          {agentActionResourceLabel(event)}
-                        </p>
-                        <Badge variant="secondary">{event.status}</Badge>
-                      </div>
-                      <p class="mt-1 text-xs text-muted-foreground">
-                        {event.actionType}
-                      </p>
-                    </div>
-                  )}
-                </For>
-              </div>
-            </Show>
+            <AgentActionHistory
+              events={completedActions().slice(0, 4)}
+              compact
+            />
           </div>
         </div>
       </Show>
     </section>
+  )
+}
+
+function AgentPendingApprovals(props: {
+  permissions: AgentChatEvent[]
+  onApprove: (permission: AgentChatEvent) => void
+  onDeny: (permission: AgentChatEvent) => void
+}) {
+  return (
+    <For
+      each={props.permissions}
+      fallback={
+        <p class="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
+          No agent requests waiting.
+        </p>
+      }
+    >
+      {(permission) => (
+        <AgentApprovalCard
+          permission={permission}
+          onApprove={() => props.onApprove(permission)}
+          onDeny={() => props.onDeny(permission)}
+        />
+      )}
+    </For>
+  )
+}
+
+function AgentApprovalCard(props: {
+  permission: AgentChatEvent
+  onApprove: () => void
+  onDeny: () => void
+}) {
+  return (
+    <div class="rounded-md border border-primary/25 bg-primary/5 p-3">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-sm font-semibold text-foreground">
+            {props.permission.title}
+          </p>
+          <p class="mt-1 text-xs leading-5 text-muted-foreground">
+            {props.permission.body || props.permission.actionType}
+          </p>
+        </div>
+        <Badge variant="secondary">
+          {agentActionTypeLabel(props.permission.actionType)}
+        </Badge>
+      </div>
+      <Show when={agentEventTimeLabel(props.permission)}>
+        <p class="mt-2 text-xs text-muted-foreground">
+          Requested {agentEventTimeLabel(props.permission)}
+        </p>
+      </Show>
+      <div class="mt-3 grid grid-cols-2 gap-2">
+        <Button
+          data-testid="agent-permission-approve"
+          size="sm"
+          onClick={props.onApprove}
+        >
+          <Check class="h-4 w-4" />
+          Approve
+        </Button>
+        <Button
+          data-testid="agent-permission-deny"
+          variant="outline"
+          size="sm"
+          onClick={props.onDeny}
+        >
+          <X class="h-4 w-4" />
+          Deny
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function AgentActionHistory(props: {
+  events: AgentChatEvent[]
+  compact?: boolean
+}) {
+  return (
+    <Show when={props.events.length > 0}>
+      <div class={cn("space-y-2", props.compact && "pt-3")}>
+        <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Decision history
+        </p>
+        <For each={props.events}>
+          {(event) => (
+            <div class="rounded-md border border-border bg-background p-3">
+              <div class="flex items-center justify-between gap-2">
+                <p class="min-w-0 truncate text-sm font-medium text-foreground">
+                  {agentActionResourceLabel(event)}
+                </p>
+                <Badge variant={agentEventStatusVariant(event.status)}>
+                  {event.status}
+                </Badge>
+              </div>
+              <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                <span>{agentActionTypeLabel(event.actionType)}</span>
+                <Show when={agentEventTimeLabel(event)}>
+                  <span>{agentEventTimeLabel(event)}</span>
+                </Show>
+              </div>
+            </div>
+          )}
+        </For>
+      </div>
+    </Show>
   )
 }
 
