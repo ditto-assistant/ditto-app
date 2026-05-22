@@ -1,7 +1,6 @@
-import { useQuery } from "@tanstack/solid-query"
 import { Bot, Pencil, Plug2, Trash2 } from "lucide-solid"
 import { createMemo, Show } from "solid-js"
-import { listAgentChatMessages } from "@/api/agentChat"
+import type { AgentChatQueueSummary } from "@/api/agentChat"
 import { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
 import {
@@ -18,26 +17,19 @@ interface ThreadItemProps {
   variant?: "chat" | "external"
   compact?: boolean
   disabled?: boolean
+  queueSummary?: AgentChatQueueSummary
   onSwitch: () => void
   onEdit: () => void
   onDelete: () => void
 }
 
 export function ThreadItem(props: ThreadItemProps) {
-  const chatQueueQuery = useQuery(() => ({
-    queryKey: ["agent-chat-messages", props.session.id, props.session.id],
-    queryFn: () => listAgentChatMessages(props.session.id, props.session.id),
-    enabled: props.variant !== "external",
-    staleTime: 5000,
-    refetchInterval: 5000,
-  }))
   const queueSummary = createMemo(() => {
-    const items = chatQueueQuery.data?.items ?? []
-    const queued = items.filter((item) => item.status === "queued").length
-    const running = items.filter((item) => item.status === "running").length
-    const waiting = items.filter(
-      (item) => item.status === "waiting_permission"
-    ).length
+    const summary = props.queueSummary
+    const queued = summary?.queuedCount ?? 0
+    const running = summary?.runningCount ?? 0
+    const waiting =
+      (summary?.waitingCount ?? 0) + (summary?.pendingPermissionCount ?? 0)
     return { queued, running, waiting, total: queued + running + waiting }
   })
   const queueLabel = createMemo(() => {

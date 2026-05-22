@@ -11,6 +11,7 @@ import {
   AgentChatContextSchema,
   type AgentChatEvent,
   AgentChatEventSchema,
+  AgentChatQueueSummaryListSchema,
   agentChatWebSocketURL,
   claimAgentChatMessages,
   connectAgentChat,
@@ -19,6 +20,7 @@ import {
   enqueueAgentChatMessage,
   getAgentChatContext,
   listAgentChatMessages,
+  listAgentChatQueueSummaries,
   listPendingAgentPermissions,
   requestAgentPermission,
   sendAgentMessage,
@@ -113,6 +115,23 @@ describe("agent chat api", () => {
 
     expect(decision.message?.status).toBe("running")
     expect(decision.message?.clientMessageID).toBe("client-1")
+  })
+
+  it("parses queue summaries with count defaults", () => {
+    const summary = AgentChatQueueSummaryListSchema.parse({
+      items: [
+        {
+          agentID: "ops-agent",
+          threadID: "ops-agent",
+          runningCount: 1,
+        },
+      ],
+    })
+
+    expect(summary.items[0]?.agentTitle).toBe("")
+    expect(summary.items[0]?.queuedCount).toBe(0)
+    expect(summary.items[0]?.runningCount).toBe(1)
+    expect(summary.items[0]?.lastActivityAt).toBe("")
   })
 
   it("serializes websocket client events", () => {
@@ -450,6 +469,68 @@ describe("agent chat api", () => {
     )
     expect(completedHistoryItem?.updatedAt).toBe(completed.updatedAt)
     socket.close()
+    vi.unstubAllEnvs()
+  })
+
+  it("summarizes active simulator queue work across threads", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "summary-agent",
+      "summary-agent",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "summary-sim-1",
+      content: "Running simulator task",
+    })
+    sendAgentMessage(socket, {
+      clientMessageID: "summary-sim-2",
+      content: "Queued simulator task",
+    })
+
+    await claimAgentChatMessages({
+      agentId: "summary-agent",
+      threadId: "summary-agent",
+      limit: 1,
+    })
+
+    const approvalSocket = connectAgentChat(
+      "summary-agent",
+      "approval-thread",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+    requestAgentPermission(approvalSocket, {
+      actionType: "approval.review",
+      title: "Review simulator work",
+    })
+
+    const summaries = await listAgentChatQueueSummaries({
+      agentId: "summary-agent",
+    })
+    const byThread = Object.fromEntries(
+      summaries.items.map((item) => [item.threadID, item])
+    )
+
+    expect(byThread["summary-agent"]).toMatchObject({
+      queuedCount: 1,
+      runningCount: 1,
+      waitingCount: 0,
+      pendingPermissionCount: 0,
+    })
+    expect(byThread["approval-thread"]).toMatchObject({
+      queuedCount: 0,
+      runningCount: 0,
+      waitingCount: 0,
+      pendingPermissionCount: 1,
+    })
+
+    socket.close()
+    approvalSocket.close()
     vi.unstubAllEnvs()
   })
 

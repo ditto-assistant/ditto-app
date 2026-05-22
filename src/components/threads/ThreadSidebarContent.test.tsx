@@ -9,13 +9,6 @@ const mockSetEditingSession = vi.fn()
 const mockSetActiveThreadId = vi.fn()
 const mockDeleteThread = vi.fn()
 const mockTrack = vi.fn()
-const mockAgentChatMessages = vi.fn<
-  (
-    _agentId: string,
-    _threadId: string
-  ) => { items: Array<{ type: string; status: string }> } | undefined
->(() => undefined)
-
 const threadState = {
   activeThreadId: null as string | null,
   sessions: [] as Array<{
@@ -29,6 +22,16 @@ const threadState = {
   isFetching: false,
   streamingAssistant: false,
   mainSurface: "chat" as "chat" | "settings" | "new-chat" | "files",
+  queueSummaries: [] as Array<{
+    agentID: string
+    agentTitle?: string
+    threadID: string
+    queuedCount: number
+    runningCount: number
+    waitingCount: number
+    pendingPermissionCount: number
+    lastActivityAt: string
+  }>,
 }
 
 vi.mock("lucide-solid", () => {
@@ -58,18 +61,17 @@ vi.mock("@tanstack/solid-query", () => ({
     const query = factory()
     return {
       get data() {
-        const result = mockAgentChatMessages(
-          String(query.queryKey[1] ?? ""),
-          String(query.queryKey[2] ?? "")
-        )
-        return result
+        if (query.queryKey[0] === "agent-chat-queue-summary") {
+          return { items: threadState.queueSummaries }
+        }
+        return undefined
       },
     }
   },
 }))
 
 vi.mock("@/api/agentChat", () => ({
-  listAgentChatMessages: vi.fn(),
+  listAgentChatQueueSummaries: vi.fn(),
 }))
 
 vi.mock("@/components/ui/tooltip", () => ({
@@ -157,13 +159,13 @@ describe("ThreadSidebarContent", () => {
     threadState.isFetching = false
     threadState.streamingAssistant = false
     threadState.mainSurface = "chat"
+    threadState.queueSummaries = []
     mockCreateOpenHandler.mockClear()
     mockOpenNewThread.mockClear()
     mockSetEditingSession.mockClear()
     mockSetActiveThreadId.mockClear()
     mockDeleteThread.mockClear()
     mockTrack.mockClear()
-    mockAgentChatMessages.mockReset()
   })
 
   it("keeps the full empty-state guidance in expanded mode", () => {
@@ -224,17 +226,18 @@ describe("ThreadSidebarContent", () => {
         updatedAt: "2026-05-12T12:00:00.000Z",
       },
     ]
-    mockAgentChatMessages.mockImplementation((agentId: string) =>
-      agentId === "agent-queue"
-        ? {
-            items: [
-              { type: "message", status: "running" },
-              { type: "message", status: "queued" },
-              { type: "message", status: "queued" },
-            ],
-          }
-        : undefined
-    )
+    threadState.queueSummaries = [
+      {
+        agentID: "agent-queue",
+        agentTitle: "Ops Agent",
+        threadID: "agent-queue",
+        queuedCount: 2,
+        runningCount: 1,
+        waitingCount: 0,
+        pendingPermissionCount: 0,
+        lastActivityAt: "2026-05-12T12:04:00.000Z",
+      },
+    ]
 
     render(() => <ThreadSidebarContent />)
 
@@ -251,13 +254,18 @@ describe("ThreadSidebarContent", () => {
         updatedAt: "2026-05-12T12:00:00.000Z",
       },
     ]
-    mockAgentChatMessages.mockImplementation((agentId: string) =>
-      agentId === "agent-wait"
-        ? {
-            items: [{ type: "message", status: "waiting_permission" }],
-          }
-        : undefined
-    )
+    threadState.queueSummaries = [
+      {
+        agentID: "agent-wait",
+        agentTitle: "Approvals",
+        threadID: "agent-wait",
+        queuedCount: 0,
+        runningCount: 0,
+        waitingCount: 1,
+        pendingPermissionCount: 0,
+        lastActivityAt: "2026-05-12T12:04:00.000Z",
+      },
+    ]
 
     render(() => <ThreadSidebarContent compact={true} persistent={true} />)
 

@@ -1,6 +1,11 @@
+import { useQuery } from "@tanstack/solid-query"
 import { Bot, Home, LoaderCircle, Plus } from "lucide-solid"
 import { createMemo, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import {
+  AgentChatQueueSummary,
+  listAgentChatQueueSummaries,
+} from "@/api/agentChat"
 import { Session } from "@/api/sessions"
 import { ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
@@ -46,6 +51,12 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const navigationLocked = () => false
   const newAgentTitle = () => "New agent"
   const isSwitchDisabled = (_sessionId: string | null) => false
+  const agentQueueSummariesQuery = useQuery(() => ({
+    queryKey: ["agent-chat-queue-summary"],
+    queryFn: () => listAgentChatQueueSummaries(),
+    staleTime: 5000,
+    refetchInterval: 5000,
+  }))
 
   const filteredSessions = createMemo(() => {
     const filter = props.searchFilter?.toLowerCase().trim()
@@ -61,6 +72,15 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const externalSessions = createMemo(() =>
     filteredSessions().filter((s) => s.type === "external")
   )
+  const agentQueueSummariesByThread = createMemo(() => {
+    const byThread = new Map<string, AgentChatQueueSummary>()
+    for (const item of agentQueueSummariesQuery.data?.items ?? []) {
+      byThread.set(`${item.agentID}:${item.threadID}`, item)
+    }
+    return byThread
+  })
+  const agentQueueSummaryForSession = (session: Session) =>
+    agentQueueSummariesByThread().get(`${session.id}:${session.id}`)
 
   const focusMenuTrigger = () => {
     document
@@ -233,6 +253,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                 }
                 compact={props.compact}
                 disabled={isSwitchDisabled(session.id)}
+                queueSummary={agentQueueSummaryForSession(session)}
                 onSwitch={() => handleSwitch(session.id)}
                 onEdit={() => handleEdit(session)}
                 onDelete={() => handleDelete(session)}

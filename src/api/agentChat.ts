@@ -37,6 +37,21 @@ export const AgentChatHistorySchema = z.object({
   items: z.array(AgentChatEventSchema),
 })
 
+export const AgentChatQueueSummarySchema = z.object({
+  agentID: z.string(),
+  agentTitle: z.string().optional().default(""),
+  threadID: z.string(),
+  queuedCount: z.number().optional().default(0),
+  runningCount: z.number().optional().default(0),
+  waitingCount: z.number().optional().default(0),
+  pendingPermissionCount: z.number().optional().default(0),
+  lastActivityAt: DateStringSchema,
+})
+
+export const AgentChatQueueSummaryListSchema = z.object({
+  items: z.array(AgentChatQueueSummarySchema),
+})
+
 const AgentChatContextJSONSchema = z
   .record(z.string(), z.unknown())
   .optional()
@@ -62,6 +77,7 @@ export const AgentChatContextSchema = z.object({
 
 export type AgentChatEvent = z.infer<typeof AgentChatEventSchema>
 export type AgentChatHistory = z.infer<typeof AgentChatHistorySchema>
+export type AgentChatQueueSummary = z.infer<typeof AgentChatQueueSummarySchema>
 export type AgentChatContextLayer = z.infer<typeof AgentChatContextLayerSchema>
 export type AgentChatContext = z.infer<typeof AgentChatContextSchema>
 
@@ -98,6 +114,10 @@ export interface ClaimAgentMessagesInput {
 export interface ListPendingAgentPermissionsInput {
   agentId?: string
   threadId?: string
+}
+
+export interface ListAgentChatQueueSummariesInput {
+  agentId?: string
 }
 
 export interface UpdateAgentMessageStatusInput {
@@ -159,6 +179,25 @@ export function listAgentChatMessages(agentId: string, threadId: string) {
     () =>
       `/api/v5/agents/${encodeURIComponent(agentId)}/chat/messages?${params}`,
     AgentChatHistorySchema
+  )
+}
+
+export function listAgentChatQueueSummaries(
+  input: ListAgentChatQueueSummariesInput = {}
+) {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return Promise.resolve(
+      AgentChatQueueSummaryListSchema.parse({
+        items: simulatorQueueSummaries(input),
+      })
+    )
+  }
+  const params = new URLSearchParams()
+  if (input.agentId) params.set("agent_id", input.agentId)
+  const query = params.toString()
+  return fetchDittoAPIOrThrow(
+    () => `/api/v5/agents/chat/queue-summary${query ? `?${query}` : ""}`,
+    AgentChatQueueSummaryListSchema
   )
 }
 
@@ -708,6 +747,58 @@ const simulatorPendingPermissions = (
         (!input.threadId || item.threadID === input.threadId)
     )
     .sort((left, right) => right.sequence - left.sequence)
+}
+
+const simulatorQueueSummaries = (
+  input: ListAgentChatQueueSummariesInput = {}
+) => {
+  simulatorExpirePendingPermissions()
+  return [...simulatorQueues.entries()]
+    .map(([key, items]) => {
+      const [agentId, threadId] = key.split(":")
+      const activeMessages = items.filter(
+        (item) =>
+          item.type === "message" &&
+          (item.status === "queued" ||
+            item.status === "running" ||
+            item.status === "waiting_permission")
+      )
+      const pendingPermissions = items.filter(
+        (item) =>
+          item.type === "permission_request" && item.status === "pending"
+      )
+      if (activeMessages.length === 0 && pendingPermissions.length === 0) {
+        return null
+      }
+      const lastActivityAt =
+        [...activeMessages, ...pendingPermissions]
+          .map((item) => item.updatedAt || item.createdAt)
+          .filter(Boolean)
+          .sort()
+          .at(-1) ?? ""
+      return AgentChatQueueSummarySchema.parse({
+        agentID: agentId,
+        agentTitle:
+          activeMessages[0]?.agentTitle ||
+          pendingPermissions[0]?.agentTitle ||
+          agentId,
+        threadID: threadId,
+        queuedCount: activeMessages.filter((item) => item.status === "queued")
+          .length,
+        runningCount: activeMessages.filter((item) => item.status === "running")
+          .length,
+        waitingCount: activeMessages.filter(
+          (item) => item.status === "waiting_permission"
+        ).length,
+        pendingPermissionCount: pendingPermissions.length,
+        lastActivityAt,
+      })
+    })
+    .filter((item): item is AgentChatQueueSummary => Boolean(item))
+    .filter((item) => !input.agentId || item.agentID === input.agentId)
+    .sort((left, right) =>
+      right.lastActivityAt.localeCompare(left.lastActivityAt)
+    )
 }
 
 const simulatorClaimMessages = (
