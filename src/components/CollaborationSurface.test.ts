@@ -6,6 +6,7 @@ import {
   agentApprovalActionsDisabled,
   agentApprovalDecisionLabel,
   agentChatEventBelongsToThread,
+  agentClaimBatchSize,
   agentCommandHistoryEvents,
   agentCommandPermissionBlocker,
   type AgentConfigurationDraft,
@@ -114,6 +115,15 @@ describe("agent configuration helpers", () => {
         agentKind: "assistant",
       })
     ).toBe(true)
+  })
+})
+
+describe("agentClaimBatchSize", () => {
+  it("claims the full visible backlog up to the backend batch cap", () => {
+    expect(agentClaimBatchSize(0)).toBe(1)
+    expect(agentClaimBatchSize(1)).toBe(1)
+    expect(agentClaimBatchSize(7)).toBe(7)
+    expect(agentClaimBatchSize(60)).toBe(25)
   })
 })
 

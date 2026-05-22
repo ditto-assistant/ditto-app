@@ -563,6 +563,11 @@ export const agentQueueStatusCounts = (events: AgentChatEvent[]) => ({
   ).length,
 })
 
+export const agentClaimBatchSize = (queuedCount: number, maxBatchSize = 25) => {
+  if (queuedCount <= 0) return 1
+  return Math.min(queuedCount, maxBatchSize)
+}
+
 export const agentApprovalActionsDisabled = (
   permission: AgentChatEvent,
   queueActionPending: boolean
@@ -2201,6 +2206,9 @@ function AgentCommandCenter(props: {
   const queuedBacklog = createMemo(() =>
     queuedMessages().filter((event) => event.status === "queued")
   )
+  const claimBatchSize = createMemo(() =>
+    agentClaimBatchSize(queuedBacklog().length)
+  )
   const commandHistory = createMemo(() => agentCommandHistoryEvents(events()))
   const commandModes = createMemo<
     Array<{ id: AgentCommandMode; label: string; count: number }>
@@ -2670,7 +2678,7 @@ function AgentCommandCenter(props: {
       const claimed = await claimAgentChatMessages({
         agentId: agent.id,
         threadId: threadId(),
-        limit: 2,
+        limit: claimBatchSize(),
       })
       setEvents((current) =>
         claimed.items.reduce(upsertAgentChatEvent, current)
@@ -2881,7 +2889,9 @@ function AgentCommandCenter(props: {
                     }
                   >
                     <RefreshCw class="h-4 w-4" />
-                    Claim next
+                    {claimBatchSize() > 1
+                      ? `Claim ${claimBatchSize()}`
+                      : "Claim next"}
                   </Button>
                   <Button
                     data-testid="agent-command-complete"
