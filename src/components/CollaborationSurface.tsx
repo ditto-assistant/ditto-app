@@ -462,12 +462,36 @@ const ACTIVE_AGENT_MESSAGE_STATUSES = new Set([
   "waiting_permission",
 ])
 
+const TERMINAL_AGENT_MESSAGE_STATUSES = new Set([
+  "completed",
+  "failed",
+  "canceled",
+])
+
 export const activeAgentQueueMessages = (events: AgentChatEvent[]) =>
   events.filter(
     (event) =>
       event.type === "message" &&
       ACTIVE_AGENT_MESSAGE_STATUSES.has(event.status)
   )
+
+export const agentCommandHistoryEvents = (events: AgentChatEvent[]) =>
+  events.filter((event) => {
+    if (
+      event.type === "message" &&
+      TERMINAL_AGENT_MESSAGE_STATUSES.has(event.status)
+    ) {
+      return true
+    }
+    return (
+      event.type === "permission_request" &&
+      event.status !== "pending" &&
+      (event.actionType.startsWith("project.") ||
+        event.actionType.startsWith("org.") ||
+        event.actionType.startsWith("agent.") ||
+        event.actionType.startsWith("resource."))
+    )
+  })
 
 export const agentQueueStatusCounts = (events: AgentChatEvent[]) => ({
   queued: events.filter(
@@ -517,7 +541,10 @@ const agentEventPayloadRecord = (event: AgentChatEvent) =>
     ? (event.payload as Record<string, unknown>)
     : {}
 
-const agentActionResourceLabel = (event: AgentChatEvent) => {
+const agentHistoryResourceLabel = (event: AgentChatEvent) => {
+  if (event.type === "message") {
+    return event.content || event.clientMessageID || "Agent task"
+  }
   const payload = agentEventPayloadRecord(event)
   const resource = payload.resource
   if (resource && typeof resource === "object") {
@@ -543,6 +570,11 @@ const agentActionTypeLabel = (value: string) => {
   if (value === "resource.revoke") return "Unlink resource"
   return value || "Action"
 }
+
+const agentHistoryTypeLabel = (event: AgentChatEvent) =>
+  event.type === "message"
+    ? "Queued task"
+    : agentActionTypeLabel(event.actionType)
 
 const agentPreviewValue = (value: unknown) =>
   typeof value === "string" ? value.trim() : ""
@@ -2132,17 +2164,7 @@ function AgentCommandCenter(props: {
   const queuedBacklog = createMemo(() =>
     queuedMessages().filter((event) => event.status === "queued")
   )
-  const completedActions = createMemo(() =>
-    events().filter(
-      (event) =>
-        event.type === "permission_request" &&
-        event.status !== "pending" &&
-        (event.actionType.startsWith("project.") ||
-          event.actionType.startsWith("org.") ||
-          event.actionType.startsWith("agent.") ||
-          event.actionType.startsWith("resource."))
-    )
-  )
+  const commandHistory = createMemo(() => agentCommandHistoryEvents(events()))
   const commandModes = createMemo<
     Array<{ id: AgentCommandMode; label: string; count: number }>
   >(() => [
@@ -2152,7 +2174,7 @@ function AgentCommandCenter(props: {
       label: "Approvals",
       count: pendingPermissions().length,
     },
-    { id: "history", label: "History", count: completedActions().length },
+    { id: "history", label: "History", count: commandHistory().length },
   ])
   const approvalProject = createMemo(
     () =>
@@ -3169,7 +3191,7 @@ function AgentCommandCenter(props: {
                 </div>
               </Match>
               <Match when={mode() === "history"}>
-                <AgentActionHistory events={completedActions()} />
+                <AgentActionHistory events={commandHistory()} />
               </Match>
             </Switch>
           </div>
@@ -3202,10 +3224,7 @@ function AgentCommandCenter(props: {
                 />
               )}
             </For>
-            <AgentActionHistory
-              events={completedActions().slice(0, 4)}
-              compact
-            />
+            <AgentActionHistory events={commandHistory().slice(0, 4)} compact />
           </div>
         </div>
       </Show>
@@ -3396,14 +3415,14 @@ function AgentActionHistory(props: {
             <div class="rounded-md border border-border bg-background p-3">
               <div class="flex items-center justify-between gap-2">
                 <p class="min-w-0 truncate text-sm font-medium text-foreground">
-                  {agentActionResourceLabel(event)}
+                  {agentHistoryResourceLabel(event)}
                 </p>
                 <Badge variant={agentEventStatusVariant(event.status)}>
                   {event.status}
                 </Badge>
               </div>
               <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <span>{agentActionTypeLabel(event.actionType)}</span>
+                <span>{agentHistoryTypeLabel(event)}</span>
                 <Show when={agentEventTimeLabel(event)}>
                   <span>{agentEventTimeLabel(event)}</span>
                 </Show>

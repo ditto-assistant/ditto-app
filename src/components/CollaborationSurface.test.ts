@@ -6,6 +6,7 @@ import {
   agentApprovalActionsDisabled,
   agentApprovalDecisionLabel,
   agentChatEventBelongsToThread,
+  agentCommandHistoryEvents,
   agentCommandPermissionBlocker,
   type AgentConfigurationDraft,
   agentConfigurationDraftFromAgent,
@@ -321,6 +322,57 @@ describe("activeAgentQueueMessages", () => {
     expect(
       activeAgentQueueMessages(events).map((event) => event.messageID)
     ).toEqual(["queued", "running", "waiting"])
+  })
+})
+
+describe("agentCommandHistoryEvents", () => {
+  it("keeps terminal queue messages and decided resource approvals in history", () => {
+    const events: AgentChatEvent[] = [
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "queued",
+        status: "queued",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "completed",
+        status: "completed",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "failed",
+        status: "failed",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "canceled",
+        status: "canceled",
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "pending-project",
+        actionType: "project.update",
+        status: "pending",
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "approved-project",
+        actionType: "project.update",
+        status: "approved",
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "approved-untracked-action",
+        actionType: "conversation.rename",
+        status: "approved",
+      }),
+    ]
+
+    expect(
+      agentCommandHistoryEvents(events).map(
+        (event) => event.messageID || event.permissionID
+      )
+    ).toEqual(["completed", "failed", "canceled", "approved-project"])
   })
 })
 
