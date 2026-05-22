@@ -1843,7 +1843,7 @@ function AgentCommandCenter(props: {
   }
 
   const askForPermission = (
-    kind: "project" | "org" | "new-project" | "new-agent" | "agent"
+    kind: "project" | "org" | "new-project" | "new-agent" | "agent" | "resource"
   ) => {
     const currentSocket = socket()
     if (!currentSocket) return
@@ -1878,6 +1878,20 @@ function AgentCommandCenter(props: {
           instructions: draft().trim() || "Coordinate follow-up tasks.",
           agentKind: "assistant",
           requiresUserApproval: true,
+        },
+      })
+      return
+    }
+    if (kind === "resource") {
+      requestAgentPermission(currentSocket, {
+        actionType: "resource.grant",
+        title: `Link ${firstProject?.title || "a project"}`,
+        body: "Main Agent wants runner access so it can use this project as a resource.",
+        payload: {
+          agentID: props.agent?.id ?? "",
+          resourceType: "project",
+          resourceID: firstProject?.id ?? "",
+          role: "runner",
         },
       })
       return
@@ -2092,6 +2106,18 @@ function AgentCommandCenter(props: {
               >
                 <FolderKanban class="h-4 w-4" />
                 Project approval
+              </Button>
+              <Button
+                data-testid="agent-command-resource-approval"
+                variant="outline"
+                size="sm"
+                onClick={() => askForPermission("resource")}
+                disabled={
+                  !socket() || props.projects.length === 0 || !props.agent
+                }
+              >
+                <Link2 class="h-4 w-4" />
+                Link project
               </Button>
               <Button
                 data-testid="agent-command-team-approval"
