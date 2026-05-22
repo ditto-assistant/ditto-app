@@ -561,6 +561,55 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("returns simulator org create payloads for approved agent actions", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "org-action-agent",
+      "thread-org-action",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    requestAgentPermission(socket, {
+      actionType: "org.create",
+      title: "Create team",
+      payload: {
+        name: "Research Team",
+        slug: "research-team",
+        description: "Created after approval",
+      },
+    })
+
+    const history = await listAgentChatMessages(
+      "org-action-agent",
+      "thread-org-action"
+    )
+    const permission = history.items.find(
+      (item) => item.actionType === "org.create"
+    )
+    decideAgentPermission(socket, {
+      permissionID: permission?.permissionID ?? "",
+      decision: "approved",
+    })
+
+    const decidedHistory = await listAgentChatMessages(
+      "org-action-agent",
+      "thread-org-action"
+    )
+    const decidedPermission = decidedHistory.items.find(
+      (item) => item.permissionID === permission?.permissionID
+    )
+    expect(decidedPermission?.payload?.resourceType).toBe("org")
+    expect(decidedPermission?.payload?.actionType).toBe("org.create")
+    expect(decidedPermission?.payload?.resource).toMatchObject({
+      name: "Research Team",
+      slug: "research-team",
+    })
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("lists and decides simulator permissions across agent threads", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const mainSocket = connectAgentChat(

@@ -2012,6 +2012,7 @@ function AgentCommandCenter(props: {
       | "project"
       | "org"
       | "new-project"
+      | "new-org"
       | "new-agent"
       | "agent"
       | "resource"
@@ -2055,6 +2056,22 @@ function AgentCommandCenter(props: {
           instructions: draft().trim() || "Coordinate follow-up tasks.",
           agentKind: "assistant",
           requiresUserApproval: true,
+        },
+      })
+      return
+    }
+    if (kind === "new-org") {
+      const suffix = Date.now().toString(36)
+      const baseName = draft().trim() || "Agent workspace"
+      requestAgentPermission(currentSocket, {
+        messageID,
+        actionType: "org.create",
+        title: "Create agent team",
+        body: "Main Agent wants to create a team workspace for shared projects and agents.",
+        payload: {
+          name: baseName,
+          slug: slugify(baseName) || `agent-team-${suffix}`,
+          description: "Created after explicit user approval.",
         },
       })
       return
@@ -2407,6 +2424,16 @@ function AgentCommandCenter(props: {
               >
                 <Building2 class="h-4 w-4" />
                 Team approval
+              </Button>
+              <Button
+                data-testid="agent-command-team-create"
+                variant="outline"
+                size="sm"
+                onClick={() => askForPermission("new-org")}
+                disabled={!socket()}
+              >
+                <Building2 class="h-4 w-4" />
+                Create team
               </Button>
               <Button
                 data-testid="agent-command-agent-create"
