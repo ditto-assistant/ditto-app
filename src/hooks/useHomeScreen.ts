@@ -51,6 +51,7 @@ export type SettingsSurfaceTab =
   | "personality"
   | "mcp"
   | "dev"
+  | "about"
   | "danger"
 
 const readSettingsTab = (): SettingsSurfaceTab => {
@@ -69,6 +70,7 @@ const readSettingsTab = (): SettingsSurfaceTab => {
       stored === "personality" ||
       stored === "mcp" ||
       stored === "dev" ||
+      stored === "about" ||
       stored === "danger"
     ) {
       return stored

@@ -1,0 +1,147 @@
+import { BookOpen, ExternalLink, Sparkles } from "lucide-solid"
+import { Component, createSignal, For, Show, Suspense } from "solid-js"
+import {
+  ALL_VERSIONS_NEWEST_FIRST,
+  type VersionEntry,
+} from "@/components/WhatsNew/versionsList"
+import "@/components/WhatsNew/WhatsNew.css"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
+import Spinner from "@/components/ui/Spinner"
+import useWhatsNew from "@/hooks/useWhatsNew"
+import { track } from "@/lib/analytics"
+import { version as appVersion } from "../../../../package.json"
+
+const DOCS_URL = "https://heyditto.ai/docs"
+
+const VersionRow: Component<{
+  entry: VersionEntry
+  defaultOpen: boolean
+}> = (props) => {
+  const [open, setOpen] = createSignal(props.defaultOpen)
+  const isCurrent = () => props.entry.version === appVersion
+  const LazyComp = props.entry.Component
+
+  return (
+    <Collapsible
+      open={open()}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) {
+          track("whats_new", {
+            action: "view",
+            context: props.entry.version,
+            entry: "settings",
+          })
+        }
+      }}
+    >
+      <CollapsibleTrigger
+        class="flex w-full items-center justify-between gap-3 rounded-md border border-border bg-background/60 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-muted/50 data-[expanded]:rounded-b-none data-[expanded]:border-b-0"
+        aria-label={`Release notes for v${props.entry.version}`}
+      >
+        <span class="flex items-center gap-2">
+          <span class="font-semibold">v{props.entry.version}</span>
+          <Show when={isCurrent()}>
+            <span class="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+              Current
+            </span>
+          </Show>
+        </span>
+        <span
+          aria-hidden="true"
+          class="text-base leading-none text-muted-foreground"
+        >
+          {open() ? "−" : "+"}
+        </span>
+      </CollapsibleTrigger>
+      <CollapsibleContent class="rounded-b-md border border-border bg-background/40 px-4 pb-4 pt-1">
+        <Suspense
+          fallback={
+            <div class="flex items-center justify-center py-6">
+              <Spinner size="sm" />
+            </div>
+          }
+        >
+          <LazyComp />
+        </Suspense>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+const AboutTabContent: Component = () => {
+  const { openWhatsNew } = useWhatsNew()
+
+  const handleDocsClick = () => {
+    track("settings", { action: "navigate", context: "about_docs" })
+  }
+
+  const handleWhatsNewClick = () => {
+    openWhatsNew(appVersion, true)
+  }
+
+  return (
+    <div class="space-y-6 px-5 py-5">
+      <Card>
+        <CardContent class="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              App version
+            </p>
+            <p class="mt-1 text-lg font-semibold">v{appVersion}</p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleWhatsNewClick}
+            class="sm:self-center"
+          >
+            <Sparkles class="mr-2 size-4" />
+            What's new in this version
+          </Button>
+        </CardContent>
+      </Card>
+
+      <a
+        href={DOCS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={handleDocsClick}
+        class="flex items-center justify-between gap-3 rounded-md border border-border bg-background/60 px-4 py-3 text-sm transition-colors hover:bg-muted/50"
+      >
+        <span class="flex items-center gap-3">
+          <span class="flex size-8 items-center justify-center rounded-md bg-muted text-muted-foreground">
+            <BookOpen class="size-4" />
+          </span>
+          <span class="flex flex-col">
+            <span class="font-medium text-foreground">Documentation</span>
+            <span class="text-xs text-muted-foreground">heyditto.ai/docs</span>
+          </span>
+        </span>
+        <ExternalLink class="size-4 text-muted-foreground" />
+      </a>
+
+      <section>
+        <div class="mb-3 flex items-baseline justify-between">
+          <h3 class="text-sm font-semibold text-foreground">Release notes</h3>
+          <span class="text-xs text-muted-foreground">
+            {ALL_VERSIONS_NEWEST_FIRST.length} versions
+          </span>
+        </div>
+        <div class="space-y-2">
+          <For each={ALL_VERSIONS_NEWEST_FIRST}>
+            {(entry, i) => <VersionRow entry={entry} defaultOpen={i() === 0} />}
+          </For>
+        </div>
+      </section>
+    </div>
+  )
+}
+
+export default AboutTabContent

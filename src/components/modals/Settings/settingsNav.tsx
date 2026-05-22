@@ -1,6 +1,7 @@
 import {
   Bot,
   FlaskConical,
+  Info,
   KeyRound,
   LayoutGrid,
   MemoryStick,
@@ -84,6 +85,12 @@ export const settingsNavItems = (): SettingsNavItem[] => [
         },
       ]
     : []),
+  {
+    id: "about",
+    label: "About",
+    pageTitle: "About Ditto",
+    icon: <Info size={16} />,
+  },
   {
     id: "danger",
     label: "Danger Zone",
