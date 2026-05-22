@@ -411,10 +411,25 @@ export default function SendMessage(props: SendMessageProps) {
     appendToMessage,
   } = useComposeContext()
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
-  const isCurrentThreadStreaming = () =>
-    typeof streamingAssistant === "function"
-      ? !!streamingAssistant()
-      : isWaitingForResponse()
+  const [localStreamSessions, setLocalStreamSessions] = createStore<
+    Record<string, boolean | undefined>
+  >({})
+  const sessionKey = (threadId?: string | null) => threadId ?? "main"
+  const activeSessionKey = createMemo(() => sessionKey(activeThreadId()))
+  const isLocalThreadStreamActive = () =>
+    localStreamSessions[activeSessionKey()] === true
+  const setLocalThreadStreamActive = (
+    threadId: string | null | undefined,
+    active: boolean
+  ) => setLocalStreamSessions(sessionKey(threadId), active ? true : undefined)
+  const isCurrentThreadStreaming = () => {
+    if (typeof streamingAssistant === "function" && streamingAssistant()) {
+      return true
+    }
+    if (isLocalThreadStreamActive()) return true
+    if (activeThreadId() !== null) return false
+    return isWaitingForResponse()
+  }
   const activeQueueKey = createMemo(() => {
     const threadId = activeThreadId() ?? "main"
     const agentId = activeAgentId() ?? activeThreadId() ?? "main"
@@ -573,17 +588,15 @@ export default function SendMessage(props: SendMessageProps) {
     viewArtifact(artifactId)
   }
 
-  // Track if THIS device has an active SSE stream
-  // Different from isWaitingForResponse which is UI state (loading indicator)
-  // Query polling should continue when !isLocalStreamActive (other device may be streaming)
-  const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
+  // Track local SSE streams by thread so one active response does not lock the
+  // composer or polling state for every other agent thread.
   // Check stream status using query with placeholder data (non-blocking)
   // Only disabled when THIS device is streaming (has SSE connection)
   // Other devices need to keep polling to detect stream completion
   const streamStatusQuery = useQuery(() => ({
     queryKey: ["stream-status", authUser()?.uid, activeThreadId() ?? "main"],
     queryFn: () => getStreamStatus(authUser()!.uid, activeThreadId()),
-    enabled: !!authUser()?.uid && !isLocalStreamActive(),
+    enabled: !!authUser()?.uid && !isLocalThreadStreamActive(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
     refetchInterval: 4000, // Poll for cross-device stream detection
     refetchIntervalInBackground: false, // Don't poll when tab is hidden
@@ -610,7 +623,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (
           !status.isStreaming &&
           isCurrentThreadStreaming() &&
-          !isLocalStreamActive()
+          !isLocalThreadStreamActive()
         ) {
           setIsWaitingForResponse(false)
           // No invalidateQueries here — the message is already in cache via
@@ -626,8 +639,10 @@ export default function SendMessage(props: SendMessageProps) {
   const handleStopGeneration = () => {
     if (isArtifactAssistantStreamActive()) return
     if (isCurrentThreadStreaming()) {
-      cancelPrompt(activeThreadId())
-      const restoredData = rollbackOptimisticMessage(activeThreadId())
+      const threadId = activeThreadId()
+      cancelPrompt(threadId)
+      setLocalThreadStreamActive(threadId, false)
+      const restoredData = rollbackOptimisticMessage(threadId)
       if (restoredData) {
         setMessage(restoredData.messageText)
         setImages(restoredData.images)
@@ -637,7 +652,6 @@ export default function SendMessage(props: SendMessageProps) {
       } else {
         toast.info("Response generation stopped")
       }
-      setIsLocalStreamActive(false)
       setIsWaitingForResponse(false)
       if (!user.isLoading) {
         user.refetch()
@@ -884,13 +898,13 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     setIsWaitingForResponse(true)
-    setIsLocalStreamActive(true)
     blurTextareaOnMobile()
     const messageText = message()
     const pendingThreadId = beforeSubmit()
     const targetThreadId =
       pendingThreadId === undefined ? activeThreadId() : pendingThreadId
     const shouldActivateTargetThread = targetThreadId !== activeThreadId()
+    setLocalThreadStreamActive(targetThreadId, true)
 
     const restoreInputAfterError = (): "full" | "text" | "none" => {
       const restoredData = rollbackOptimisticMessage(targetThreadId)
@@ -1070,7 +1084,7 @@ export default function SendMessage(props: SendMessageProps) {
       })
 
       // Immediately reset waiting state when prompt completes
-      setIsLocalStreamActive(false)
+      setLocalThreadStreamActive(targetThreadId, false)
       setIsWaitingForResponse(false)
       scheduleTextareaFocus()
       if (targetThreadId === null) setRollbackData(null)
@@ -1094,7 +1108,7 @@ export default function SendMessage(props: SendMessageProps) {
         })
         setPaymentError(true)
         restoreInputAfterError()
-        setIsLocalStreamActive(false)
+        setLocalThreadStreamActive(targetThreadId, false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
           user.refetch()
@@ -1149,7 +1163,7 @@ export default function SendMessage(props: SendMessageProps) {
 
         // Rollback optimistic message and restore the user's input
         restoreInputAfterError()
-        setIsLocalStreamActive(false)
+        setLocalThreadStreamActive(targetThreadId, false)
         setIsWaitingForResponse(false)
         if (!user.isLoading) {
           user.refetch()

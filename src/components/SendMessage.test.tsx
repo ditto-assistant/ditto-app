@@ -65,6 +65,14 @@ const mockAddToolResult = vi.fn()
 const mockAddReasoningContent = vi.fn()
 const mockSetReasoningComplete = vi.fn()
 const mockAddSeedMemories = vi.fn()
+const mockStreamingAssistantState = {
+  pendingMessageId: "streaming-message",
+  output: [],
+  streamingArgs: () => new Map(),
+}
+let mockStreamingAssistant:
+  | (() => typeof mockStreamingAssistantState | null)
+  | undefined
 
 const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
@@ -229,6 +237,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     addReasoningContent: mockAddReasoningContent,
     setReasoningComplete: mockSetReasoningComplete,
     addSeedMemories: mockAddSeedMemories,
+    streamingAssistant: mockStreamingAssistant,
   }),
 }))
 
@@ -679,6 +688,7 @@ beforeEach(() => {
   // Reset signals to defaults
   mockMessage[1]("")
   mockIsWaitingForResponse[1](false)
+  mockStreamingAssistant = undefined
   mockIsOpen[1](false)
   mockAuthUser[1]({ uid: "test-user-123" })
   mockIsAuthLoading[1](false)
@@ -1523,6 +1533,7 @@ describe("SendMessage", () => {
 
     it("queues a follow-up message while the current thread is streaming", async () => {
       mockIsWaitingForResponse[1](true)
+      mockStreamingAssistant = () => mockStreamingAssistantState
       mockMessage[1]("queue this next")
       mockActiveThreadId[1]("thread-1")
       mockActiveAgentId[1]("agent-1")
@@ -1554,6 +1565,7 @@ describe("SendMessage", () => {
 
     it("scopes queued follow-up counts to the active agent thread", async () => {
       mockIsWaitingForResponse[1](true)
+      mockStreamingAssistant = () => mockStreamingAssistantState
       mockMessage[1]("queue this in thread one")
       mockActiveThreadId[1]("thread-1")
       mockActiveAgentId[1]("agent-1")
@@ -1685,6 +1697,31 @@ describe("SendMessage", () => {
         expect(mockEnqueueAgentChatMessage).toHaveBeenCalled()
       })
       expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("sends normally from another agent thread while a different thread is waiting", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockActiveThreadId[1]("thread-two")
+      mockMessage[1]("send from another thread")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sessionId: "thread-two",
+            input: [
+              {
+                type: "text",
+                content: "send from another thread",
+              },
+            ],
+          })
+        )
+      })
+      expect(mockEnqueueAgentChatMessage).not.toHaveBeenCalled()
     })
   })
 
