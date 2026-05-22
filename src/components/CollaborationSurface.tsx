@@ -2946,6 +2946,16 @@ function AgentCommandCenter(props: {
     }
     await Promise.all(invalidations)
   }
+  const invalidateAgentQueueSummaries = async (agentId: string) => {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: ["agent-chat-queue-summary"],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["agent-chat-queue-summary", agentId],
+      }),
+    ])
+  }
 
   createEffect(() => {
     if (
@@ -3066,6 +3076,13 @@ function AgentCommandCenter(props: {
             }
             setLastSocketError("")
             setEvents((current) => upsertAgentChatEvent(current, event))
+            if (
+              event.type === "message" ||
+              event.type === "permission_request" ||
+              event.type === "permission_decision"
+            ) {
+              void invalidateAgentQueueSummaries(agent.id)
+            }
             if (event.type === "permission_decision") {
               setPendingApprovalDecision(null)
               setQueueActionPending(false)
@@ -3117,6 +3134,7 @@ function AgentCommandCenter(props: {
       )
       setEvents((current) => queued.reduce(upsertAgentChatEvent, current))
       setDraft("")
+      await invalidateAgentQueueSummaries(actionContext.agentId)
       await refreshThreadContext(actionAgent, actionContext.threadId)
     }, "Failed to queue agent messages")
   }
@@ -3170,6 +3188,7 @@ function AgentCommandCenter(props: {
       setEvents((current) =>
         upsertAgentPermissionRequestResponse(current, response)
       )
+      await invalidateAgentQueueSummaries(actionContext.agentId)
     }, "Failed to request agent approval")
   }
 
@@ -3200,6 +3219,7 @@ function AgentCommandCenter(props: {
       if (response.status === "approved") {
         await invalidateAfterAgentDecision(response)
       }
+      await invalidateAgentQueueSummaries(actionContext.agentId)
       await refreshThreadContext(actionAgent, actionContext.threadId)
       setLastSocketError("")
       toast.success(response.status === "approved" ? "Approved" : "Denied")
@@ -3249,6 +3269,7 @@ function AgentCommandCenter(props: {
         claimed.items.reduce(upsertAgentChatEvent, current)
       )
       if (claimed.context) setThreadContext(claimed.context)
+      await invalidateAgentQueueSummaries(actionContext.agentId)
     }, "Failed to claim agent messages")
   }
 
@@ -3265,6 +3286,7 @@ function AgentCommandCenter(props: {
         status: "completed",
       })
       setEvents((current) => upsertAgentChatEvent(current, completed))
+      await invalidateAgentQueueSummaries(actionContext.agentId)
       await refreshThreadContext(agent, actionContext.threadId)
     }, "Failed to complete agent message")
   }
@@ -3281,6 +3303,7 @@ function AgentCommandCenter(props: {
         status: "canceled",
       })
       setEvents((current) => upsertAgentChatEvent(current, canceled))
+      await invalidateAgentQueueSummaries(actionContext.agentId)
       await refreshThreadContext(agent, actionContext.threadId)
     }, "Failed to cancel agent message")
   }
@@ -3299,6 +3322,7 @@ function AgentCommandCenter(props: {
           status: "completed",
         })
         setEvents((current) => upsertAgentChatEvent(current, completed))
+        await invalidateAgentQueueSummaries(actionContext.agentId)
         await refreshThreadContext(agent, actionContext.threadId)
         return
       }
@@ -3312,6 +3336,7 @@ function AgentCommandCenter(props: {
         claimed.items.reduce(upsertAgentChatEvent, current)
       )
       if (claimed.context) setThreadContext(claimed.context)
+      await invalidateAgentQueueSummaries(actionContext.agentId)
     }, "Failed to process queued agent message")
   }
 
