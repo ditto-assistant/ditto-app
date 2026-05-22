@@ -39,6 +39,7 @@ import {
   type AgentChatContext,
   type AgentChatContextLayer,
   type AgentChatEvent,
+  AgentChatEventSchema,
   type AgentChatSocket,
   claimAgentChatMessages,
   connectAgentChat,
@@ -509,6 +510,10 @@ export const upsertAgentChatEvent = (
 ) => {
   const key = agentChatEventKey(nextEvent)
   if (nextEvent.type === "permission_decision" && nextEvent.permissionID) {
+    const explicitMessage = AgentChatEventSchema.safeParse(nextEvent.message)
+    if (explicitMessage.success) {
+      events = upsertAgentChatEvent(events, explicitMessage.data)
+    }
     const linkedMessageStatus =
       nextEvent.status === "denied" ? "canceled" : "running"
     return events.map((event) =>
@@ -519,7 +524,8 @@ export const upsertAgentChatEvent = (
             payload: nextEvent.payload,
             updatedAt: nextEvent.updatedAt || event.updatedAt,
           }
-        : nextEvent.messageID &&
+        : !explicitMessage.success &&
+            nextEvent.messageID &&
             event.type === "message" &&
             event.messageID === nextEvent.messageID &&
             event.status === "waiting_permission"

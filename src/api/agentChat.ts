@@ -26,6 +26,7 @@ export const AgentChatEventSchema = z.object({
   title: z.string().optional().default(""),
   body: z.string().optional().default(""),
   payload: MetadataSchema,
+  message: z.any().optional(),
   error: z.string().optional().default(""),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
@@ -1072,12 +1073,18 @@ const simulatorActionResult = (
 }
 
 function simulatorDecidePermission(input: DecideAgentPermissionInput) {
-  return simulatorDecidePermissionResult(
+  const result = simulatorDecidePermissionResult(
     input,
     input.agentId && input.threadId
       ? simulatorKey(input.agentId, input.threadId)
       : undefined
-  ).permission
+  )
+  return result.message
+    ? AgentChatEventSchema.parse({
+        ...result.permission,
+        message: result.message,
+      })
+    : result.permission
 }
 
 const simulatorOptionalRFC3339Pattern =

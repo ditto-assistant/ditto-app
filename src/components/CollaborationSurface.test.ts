@@ -1109,6 +1109,53 @@ describe("upsertAgentChatEvent", () => {
     ).toBe("approved")
   })
 
+  it("uses explicit linked message transitions from REST permission decisions", () => {
+    const events: AgentChatEvent[] = [
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-rest",
+        messageID: "message-rest",
+        status: "pending",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "message-rest",
+        clientMessageID: "client-rest",
+        status: "waiting_permission",
+        content: "Use explicit REST response state.",
+      }),
+    ]
+
+    const nextEvents = upsertAgentChatEvent(
+      events,
+      AgentChatEventSchema.parse({
+        type: "permission_decision",
+        permissionID: "permission-rest",
+        messageID: "message-rest",
+        status: "approved",
+        updatedAt: "2026-05-22T14:00:00Z",
+        message: {
+          type: "message",
+          messageID: "message-rest",
+          clientMessageID: "client-rest",
+          status: "completed",
+          updatedAt: "2026-05-22T14:00:00Z",
+        },
+      })
+    )
+
+    expect(
+      nextEvents.find(
+        (event) =>
+          event.type === "message" && event.messageID === "message-rest"
+      )?.status
+    ).toBe("completed")
+    expect(
+      nextEvents.find((event) => event.permissionID === "permission-rest")
+        ?.status
+    ).toBe("approved")
+  })
+
   it("cancels pending linked permissions when messages become terminal", () => {
     const events: AgentChatEvent[] = [
       AgentChatEventSchema.parse({

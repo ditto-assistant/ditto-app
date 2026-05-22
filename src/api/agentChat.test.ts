@@ -95,6 +95,24 @@ describe("agent chat api", () => {
     ])
   })
 
+  it("parses permission decisions with linked message transitions", () => {
+    const decision = AgentChatEventSchema.parse({
+      type: "permission_decision",
+      permissionID: "permission-1",
+      messageID: "message-1",
+      status: "approved",
+      message: {
+        type: "message",
+        messageID: "message-1",
+        clientMessageID: "client-1",
+        status: "running",
+      },
+    })
+
+    expect(decision.message?.status).toBe("running")
+    expect(decision.message?.clientMessageID).toBe("client-1")
+  })
+
   it("serializes websocket client events", () => {
     const sent: string[] = []
     const socket = {
