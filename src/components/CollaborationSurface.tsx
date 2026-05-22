@@ -20,6 +20,7 @@ import {
   Users,
   X,
 } from "lucide-solid"
+import { toast } from "sonner-solid"
 import {
   type Component,
   createEffect,
@@ -314,6 +315,11 @@ const agentActionTypeLabel = (value: string) => {
 
 const agentPreviewValue = (value: unknown) =>
   typeof value === "string" ? value.trim() : ""
+
+const agentCommandErrorMessage = (error: unknown) =>
+  error instanceof Error && error.message
+    ? error.message
+    : "Agent command failed"
 
 const agentPermissionPreviewItems = (event: AgentChatEvent) => {
   const payload = agentEventPayloadRecord(event)
@@ -2032,29 +2038,53 @@ function AgentCommandCenter(props: {
     permission: AgentChatEvent,
     decision: "approved" | "denied"
   ) => {
-    if (!permission.permissionID) return
-    const response = await decideAgentPermissionRequest({
-      permissionID: permission.permissionID,
-      decision,
-      payload: { decidedFrom: "collaboration-command-center" },
-    })
-    setEvents((current) =>
-      upsertAgentChatEvent(
-        current.map((event) =>
-          event.permissionID === permission.permissionID
-            ? { ...event, status: decision, payload: response.payload }
-            : event
-        ),
-        response
+    if (!permission.permissionID || queueActionPending()) return
+    setQueueActionPending(true)
+    try {
+      const response = await decideAgentPermissionRequest({
+        permissionID: permission.permissionID,
+        decision,
+        payload: { decidedFrom: "collaboration-command-center" },
+      })
+      setEvents((current) =>
+        upsertAgentChatEvent(
+          current.map((event) =>
+            event.permissionID === permission.permissionID
+              ? { ...event, status: decision, payload: response.payload }
+              : event
+          ),
+          response
+        )
       )
-    )
+      toast.success(decision === "approved" ? "Approved" : "Denied")
+    } catch (error) {
+      console.error("Failed to decide agent permission:", error)
+      toast.error(agentCommandErrorMessage(error))
+    } finally {
+      setQueueActionPending(false)
+    }
+  }
+
+  const runQueueAction = async (
+    action: () => Promise<void>,
+    failureMessage: string
+  ) => {
+    if (queueActionPending()) return
+    setQueueActionPending(true)
+    try {
+      await action()
+    } catch (error) {
+      console.error(failureMessage, error)
+      toast.error(agentCommandErrorMessage(error))
+    } finally {
+      setQueueActionPending(false)
+    }
   }
 
   const claimNextMessages = async () => {
     const agent = props.agent
-    if (!agent || queueActionPending()) return
-    setQueueActionPending(true)
-    try {
+    if (!agent) return
+    await runQueueAction(async () => {
       const claimed = await claimAgentChatMessages({
         agentId: agent.id,
         threadId: threadId(),
@@ -2063,17 +2093,14 @@ function AgentCommandCenter(props: {
       setEvents((current) =>
         claimed.items.reduce(upsertAgentChatEvent, current)
       )
-    } finally {
-      setQueueActionPending(false)
-    }
+    }, "Failed to claim agent messages")
   }
 
   const completeFirstRunningMessage = async () => {
     const agent = props.agent
     const running = runningMessages()[0]
-    if (!agent || !running?.messageID || queueActionPending()) return
-    setQueueActionPending(true)
-    try {
+    if (!agent || !running?.messageID) return
+    await runQueueAction(async () => {
       const completed = await updateAgentChatMessageStatus({
         agentId: agent.id,
         threadId: threadId(),
@@ -2081,16 +2108,13 @@ function AgentCommandCenter(props: {
         status: "completed",
       })
       setEvents((current) => upsertAgentChatEvent(current, completed))
-    } finally {
-      setQueueActionPending(false)
-    }
+    }, "Failed to complete agent message")
   }
 
   const cancelMessage = async (message: AgentChatEvent) => {
     const agent = props.agent
-    if (!agent || !message.messageID || queueActionPending()) return
-    setQueueActionPending(true)
-    try {
+    if (!agent || !message.messageID) return
+    await runQueueAction(async () => {
       const canceled = await updateAgentChatMessageStatus({
         agentId: agent.id,
         threadId: threadId(),
@@ -2098,17 +2122,14 @@ function AgentCommandCenter(props: {
         status: "canceled",
       })
       setEvents((current) => upsertAgentChatEvent(current, canceled))
-    } finally {
-      setQueueActionPending(false)
-    }
+    }, "Failed to cancel agent message")
   }
 
   const processNextQueuedMessage = async () => {
     const agent = props.agent
-    if (!agent || queueActionPending()) return
+    if (!agent) return
     const running = runningMessages()[0]
-    setQueueActionPending(true)
-    try {
+    await runQueueAction(async () => {
       if (running?.messageID) {
         const completed = await updateAgentChatMessageStatus({
           agentId: agent.id,
@@ -2127,9 +2148,7 @@ function AgentCommandCenter(props: {
       setEvents((current) =>
         claimed.items.reduce(upsertAgentChatEvent, current)
       )
-    } finally {
-      setQueueActionPending(false)
-    }
+    }, "Failed to process queued agent message")
   }
 
   createEffect(() => {
