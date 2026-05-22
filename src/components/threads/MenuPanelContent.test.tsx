@@ -31,6 +31,7 @@ vi.mock("lucide-solid", () => {
     Search: Icon,
     Settings: Icon,
     SquarePen: Icon,
+    Terminal: Icon,
     X: Icon,
   }
 })
@@ -78,6 +79,14 @@ vi.mock("@/components/threads/ThreadSidebarContent", () => ({
   ThreadSidebarContent: () => <div>Threads</div>,
 }))
 
+vi.mock("@/hooks/useAgentJobs", () => ({
+  useRunningJobCount: () => ({
+    count: () => 0,
+    hasAnyJobs: () => false,
+    isLoading: () => false,
+  }),
+}))
+
 vi.mock("@/hooks/useArtifactViewer", () => ({
   setRightSidebarOpen: mocks.setRightSidebarOpen,
 }))
@@ -90,6 +99,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.mainSurface,
+  requestAgentTasks: vi.fn(),
   requestFiles: mocks.requestFiles,
   requestNewChat: mocks.requestNewChat,
   requestSettings: mocks.requestSettings,
