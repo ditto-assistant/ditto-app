@@ -4,12 +4,14 @@ import {
   CollaborationAgentSchema,
   OrgSchema,
   ProjectSchema,
+  ResourceACLSchema,
 } from "@/api/collaboration"
 import { FriendshipSchema } from "@/api/friends"
 import {
   activeAgentQueueMessages,
   agentApprovalActionsDisabled,
   agentApprovalDecisionLabel,
+  agentApprovalTargetSummary,
   agentChatEventBelongsToThread,
   agentChoiceGridOptions,
   agentClaimBatchSize,
@@ -308,6 +310,55 @@ describe("collaboration choice grid options", () => {
     expect(projectChoiceGridOptions([project], [org])[0]?.description).toBe(
       "Ops Team / org"
     )
+  })
+})
+
+describe("agentApprovalTargetSummary", () => {
+  it("names the exact project, team, and linked resource selected for approvals", () => {
+    const org = OrgSchema.parse({
+      id: "org-1",
+      slug: "ops",
+      name: "Ops Team",
+      description: "Launch operations",
+    })
+    const project = ProjectSchema.parse({
+      id: "project-1",
+      ownerType: "org",
+      orgID: "org-1",
+      title: "Roadmap",
+      slug: "roadmap",
+      visibility: "org",
+    })
+    const acl = ResourceACLSchema.parse({
+      id: "acl-1",
+      resourceType: "project",
+      resourceID: "project-1",
+      subjectType: "agent",
+      role: "runner",
+      status: "active",
+    })
+
+    expect(agentApprovalTargetSummary(project, org, acl, [project])).toEqual({
+      project: { title: "Roadmap", detail: "roadmap / org" },
+      org: { title: "Ops Team", detail: "Launch operations" },
+      resource: { title: "Roadmap", detail: "Can use project" },
+    })
+  })
+
+  it("uses explicit empty-state labels when an approval target is unavailable", () => {
+    expect(
+      agentApprovalTargetSummary(undefined, undefined, undefined, [])
+    ).toEqual({
+      project: {
+        title: "No project selected",
+        detail: "Create a project first",
+      },
+      org: { title: "No team selected", detail: "Create a team first" },
+      resource: {
+        title: "No linked project",
+        detail: "Grant access first",
+      },
+    })
   })
 })
 

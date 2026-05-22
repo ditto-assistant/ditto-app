@@ -352,6 +352,32 @@ export const projectChoiceGridOptions = (projects: Project[], orgs: Org[]) =>
       .join(" / "),
   }))
 
+export const agentApprovalTargetSummary = (
+  project: Project | undefined,
+  org: Org | undefined,
+  resourceAcl: ResourceACL | undefined,
+  projects: Project[]
+) => ({
+  project: project
+    ? {
+        title: project.title,
+        detail: [project.slug, project.visibility].filter(Boolean).join(" / "),
+      }
+    : { title: "No project selected", detail: "Create a project first" },
+  org: org
+    ? {
+        title: org.name,
+        detail: org.description || org.slug,
+      }
+    : { title: "No team selected", detail: "Create a team first" },
+  resource: resourceAcl
+    ? {
+        title: projectLabel(resourceAcl, projects),
+        detail: roleLabel(resourceAcl.role, agentResourceRoleLabels),
+      }
+    : { title: "No linked project", detail: "Grant access first" },
+})
+
 export const agentCommandPermissionBlocker = (
   agent: CollaborationAgent | null,
   kind: AgentPermissionKind
@@ -2368,6 +2394,14 @@ function AgentCommandCenter(props: {
       linkedResources().find((acl) => acl.id === approvalResourceAclId()) ??
       linkedResources()[0]
   )
+  const approvalTargets = createMemo(() =>
+    agentApprovalTargetSummary(
+      approvalProject(),
+      approvalOrg(),
+      approvalResourceAcl(),
+      props.projects
+    )
+  )
   const pendingNewProjectApproval = createMemo(() =>
     agentHasPendingPermissionForAction(threadEvents(), "project.create")
   )
@@ -3237,6 +3271,29 @@ function AgentCommandCenter(props: {
                 />
               </Field>
             </div>
+            <div
+              data-testid="agent-approval-target-summary"
+              class="grid gap-2 rounded-md border border-border bg-background p-2 sm:grid-cols-3"
+            >
+              <ApprovalTargetTile
+                icon={FolderKanban}
+                label="Project target"
+                title={approvalTargets().project.title}
+                detail={approvalTargets().project.detail}
+              />
+              <ApprovalTargetTile
+                icon={Building2}
+                label="Team target"
+                title={approvalTargets().org.title}
+                detail={approvalTargets().org.detail}
+              />
+              <ApprovalTargetTile
+                icon={Link2}
+                label="Resource access"
+                title={approvalTargets().resource.title}
+                detail={approvalTargets().resource.detail}
+              />
+            </div>
 
             <div class="grid gap-2 rounded-md border border-border bg-muted/20 p-3 sm:grid-cols-[1fr_auto] sm:items-center">
               <div class="min-w-0">
@@ -3511,6 +3568,33 @@ function AgentPendingApprovals(props: {
         />
       )}
     </For>
+  )
+}
+
+function ApprovalTargetTile(props: {
+  icon: Component<{ class?: string }>
+  label: string
+  title: string
+  detail: string
+}) {
+  const Icon = props.icon
+  return (
+    <div class="flex min-w-0 items-start gap-2 rounded border border-border bg-muted/20 px-2.5 py-2">
+      <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded border border-border bg-background text-primary">
+        <Icon class="h-3.5 w-3.5" />
+      </span>
+      <span class="min-w-0">
+        <span class="block text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          {props.label}
+        </span>
+        <span class="mt-0.5 block truncate text-sm font-medium text-foreground">
+          {props.title}
+        </span>
+        <span class="mt-0.5 block truncate text-xs text-muted-foreground">
+          {props.detail}
+        </span>
+      </span>
+    </div>
   )
 }
 
