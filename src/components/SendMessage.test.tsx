@@ -1575,6 +1575,12 @@ describe("SendMessage", () => {
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockSetMessage).toHaveBeenCalledWith("")
       expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["agent-chat-messages", "agent-1", "thread-1"],
+      })
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["agent-chat-queue-summary"],
+      })
     })
 
     it("scopes queued follow-up counts to the active agent thread", async () => {
@@ -1697,6 +1703,29 @@ describe("SendMessage", () => {
           "1 queued · 1 running · 1 waiting for approval for this agent"
         )
       ).toBeInTheDocument()
+    })
+
+    it("clears optimistic queued follow-up counts when generation stops", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockStreamingAssistant = () => mockStreamingAssistantState
+      mockMessage[1]("queue while active")
+      mockActiveThreadId[1]("thread-drain")
+      mockActiveAgentId[1]("agent-drain")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await vi.waitFor(() => {
+        expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+      })
+
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByText("1 queued for this agent")
+        ).not.toBeInTheDocument()
+      })
     })
 
     it("queues on Enter while streaming instead of starting another SSE prompt", async () => {

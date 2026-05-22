@@ -440,6 +440,16 @@ export default function SendMessage(props: SendMessageProps) {
     const agentId = activeAgentId() ?? activeThreadId() ?? "main"
     return { agentId, threadId }
   })
+  const clearOptimisticQueuedFollowups = (agentId: string, threadId: string) =>
+    setQueuedFollowupCounts(`${agentId}:${threadId}`, 0)
+  const invalidateAgentChatQueueState = (agentId: string, threadId: string) => {
+    void queryClient.invalidateQueries({
+      queryKey: ["agent-chat-messages", agentId, threadId],
+    })
+    void queryClient.invalidateQueries({
+      queryKey: ["agent-chat-queue-summary"],
+    })
+  }
   const agentChatMessagesQuery = useQuery(() => {
     const identity = activeQueueIdentity()
     return {
@@ -478,6 +488,13 @@ export default function SendMessage(props: SendMessageProps) {
     if (parts.length === 0) return ""
     return `${parts.join(" · ")} for this agent`
   }
+
+  createEffect(() => {
+    const identity = activeQueueIdentity()
+    if (isCurrentThreadStreaming()) return
+    clearOptimisticQueuedFollowups(identity.agentId, identity.threadId)
+  })
+
   const modal = useModal()
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
@@ -625,11 +642,12 @@ export default function SendMessage(props: SendMessageProps) {
           isCurrentThreadStreaming() &&
           !isLocalThreadStreamActive()
         ) {
+          const identity = activeQueueIdentity()
           setIsWaitingForResponse(false)
-          // No invalidateQueries here — the message is already in cache via
-          // finalizeOptimisticMessage. A full refetch replaces all Memory
-          // object references, causing SolidJS For to recreate the entire
-          // DOM list and reset scrollTop to 0.
+          clearOptimisticQueuedFollowups(identity.agentId, identity.threadId)
+          invalidateAgentChatQueueState(identity.agentId, identity.threadId)
+          // Keep the durable queue badges live without refetching the
+          // conversation message list, which would reset scrollTop.
         }
       },
       { defer: true } // Don't run on initial mount before query fetches
@@ -642,6 +660,10 @@ export default function SendMessage(props: SendMessageProps) {
       const threadId = activeThreadId()
       cancelPrompt(threadId)
       setLocalThreadStreamActive(threadId, false)
+      const targetAgentId = activeAgentId() ?? threadId ?? "main"
+      const targetThreadId = threadId ?? "main"
+      clearOptimisticQueuedFollowups(targetAgentId, targetThreadId)
+      invalidateAgentChatQueueState(targetAgentId, targetThreadId)
       const restoredData = rollbackOptimisticMessage(threadId)
       if (restoredData) {
         setMessage(restoredData.messageText)
@@ -863,9 +885,7 @@ export default function SendMessage(props: SendMessageProps) {
         `${targetAgentId}:${targetThreadId}`,
         (count = 0) => count + 1
       )
-      queryClient.invalidateQueries({
-        queryKey: ["agent-chat-messages", targetAgentId, targetThreadId],
-      })
+      invalidateAgentChatQueueState(targetAgentId, targetThreadId)
       toast.success("Queued for this agent")
     } catch (error) {
       console.error("Failed to queue follow-up message:", error)
@@ -1086,6 +1106,14 @@ export default function SendMessage(props: SendMessageProps) {
       // Immediately reset waiting state when prompt completes
       setLocalThreadStreamActive(targetThreadId, false)
       setIsWaitingForResponse(false)
+      clearOptimisticQueuedFollowups(
+        activeAgentId() ?? targetThreadId ?? "main",
+        targetThreadId ?? "main"
+      )
+      invalidateAgentChatQueueState(
+        activeAgentId() ?? targetThreadId ?? "main",
+        targetThreadId ?? "main"
+      )
       scheduleTextareaFocus()
       if (targetThreadId === null) setRollbackData(null)
       else setRollbackData(null, targetThreadId)
@@ -1110,6 +1138,14 @@ export default function SendMessage(props: SendMessageProps) {
         restoreInputAfterError()
         setLocalThreadStreamActive(targetThreadId, false)
         setIsWaitingForResponse(false)
+        clearOptimisticQueuedFollowups(
+          activeAgentId() ?? targetThreadId ?? "main",
+          targetThreadId ?? "main"
+        )
+        invalidateAgentChatQueueState(
+          activeAgentId() ?? targetThreadId ?? "main",
+          targetThreadId ?? "main"
+        )
         if (!user.isLoading) {
           user.refetch()
         }
@@ -1165,6 +1201,14 @@ export default function SendMessage(props: SendMessageProps) {
         restoreInputAfterError()
         setLocalThreadStreamActive(targetThreadId, false)
         setIsWaitingForResponse(false)
+        clearOptimisticQueuedFollowups(
+          activeAgentId() ?? targetThreadId ?? "main",
+          targetThreadId ?? "main"
+        )
+        invalidateAgentChatQueueState(
+          activeAgentId() ?? targetThreadId ?? "main",
+          targetThreadId ?? "main"
+        )
         if (!user.isLoading) {
           user.refetch()
         }
