@@ -395,6 +395,7 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    streamingAssistant,
   } = useConversationHistory()
   const { activeAgentId, activeThreadId, setActiveThreadId } = useThreads()
   const { viewArtifact } = useArtifactViewer()
@@ -409,6 +410,10 @@ export default function SendMessage(props: SendMessageProps) {
     beforeSubmit,
     appendToMessage,
   } = useComposeContext()
+  const isCurrentThreadStreaming = () =>
+    typeof streamingAssistant === "function"
+      ? !!streamingAssistant()
+      : isWaitingForResponse()
   const modal = useModal()
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
@@ -528,8 +533,8 @@ export default function SendMessage(props: SendMessageProps) {
   // Only disabled when THIS device is streaming (has SSE connection)
   // Other devices need to keep polling to detect stream completion
   const streamStatusQuery = useQuery(() => ({
-    queryKey: ["stream-status", authUser()?.uid],
-    queryFn: () => getStreamStatus(authUser()!.uid),
+    queryKey: ["stream-status", authUser()?.uid, activeThreadId() ?? "main"],
+    queryFn: () => getStreamStatus(authUser()!.uid, activeThreadId()),
     enabled: !!authUser()?.uid && !isLocalStreamActive(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
     refetchInterval: 4000, // Poll for cross-device stream detection
@@ -548,7 +553,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (streamStatusQuery.isPlaceholderData) return
         if (isArtifactAssistantStreamActive()) return
         // Detect active stream (started on this or another device)
-        if (status.isStreaming && !isWaitingForResponse()) {
+        if (status.isStreaming && !isCurrentThreadStreaming()) {
           setIsWaitingForResponse(true)
         }
         // Reset state when stream completes (for streams detected via polling)
@@ -556,7 +561,7 @@ export default function SendMessage(props: SendMessageProps) {
         // which is fine - idempotent state reset
         if (
           !status.isStreaming &&
-          isWaitingForResponse() &&
+          isCurrentThreadStreaming() &&
           !isLocalStreamActive()
         ) {
           setIsWaitingForResponse(false)
@@ -572,9 +577,9 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleStopGeneration = () => {
     if (isArtifactAssistantStreamActive()) return
-    if (isWaitingForResponse()) {
-      cancelPrompt()
-      const restoredData = rollbackOptimisticMessage()
+    if (isCurrentThreadStreaming()) {
+      cancelPrompt(activeThreadId())
+      const restoredData = rollbackOptimisticMessage(activeThreadId())
       if (restoredData) {
         setMessage(restoredData.messageText)
         setImages(restoredData.images)
@@ -764,7 +769,6 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
-    if (isWaitingForResponse()) return
     if (
       message() === "" &&
       images().length === 0 &&
@@ -791,7 +795,7 @@ export default function SendMessage(props: SendMessageProps) {
     const shouldActivateTargetThread = targetThreadId !== activeThreadId()
 
     const restoreInputAfterError = (): "full" | "text" | "none" => {
-      const restoredData = rollbackOptimisticMessage()
+      const restoredData = rollbackOptimisticMessage(targetThreadId)
       if (restoredData) {
         setMessage(restoredData.messageText)
         setImages(restoredData.images)
@@ -810,12 +814,14 @@ export default function SendMessage(props: SendMessageProps) {
 
     // Store rollback data IMMEDIATELY (before any async ops like upload)
     // This enables rollback even if user stops during upload phase
-    setRollbackData({
+    const rollbackData = {
       messageText,
       images: [...images()],
       documents: [...documents()],
       audios: [...audios()],
-    })
+    }
+    if (targetThreadId === null) setRollbackData(rollbackData)
+    else setRollbackData(rollbackData, targetThreadId)
 
     try {
       const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
@@ -906,15 +912,26 @@ export default function SendMessage(props: SendMessageProps) {
         input,
         sessionId: targetThreadId,
         agentId: activeAgentId(),
-        textCallback: updateOptimisticResponse,
+        textCallback:
+          targetThreadId === null
+            ? updateOptimisticResponse
+            : (chunk) => updateOptimisticResponse(chunk, targetThreadId),
         onPairID: (id) => {
-          finalizeOptimisticMessage(id)
+          if (targetThreadId === null) finalizeOptimisticMessage(id)
+          else finalizeOptimisticMessage(id, targetThreadId)
         },
-        onImagePartial: setImagePartial,
+        onImagePartial: (toolCallId, index, b64) => {
+          if (targetThreadId === null) setImagePartial(toolCallId, index, b64)
+          else setImagePartial(toolCallId, index, b64, targetThreadId)
+        },
         onImageCompleted: (toolCallId, url, title) => {
-          setImageCompleted(toolCallId, url, title)
+          if (targetThreadId === null) setImageCompleted(toolCallId, url, title)
+          else setImageCompleted(toolCallId, url, title, {}, targetThreadId)
         },
-        onToolCalls: addToolCalls,
+        onToolCalls:
+          targetThreadId === null
+            ? addToolCalls
+            : (toolCalls) => addToolCalls(toolCalls, targetThreadId),
         onToolCallProgress: (toolCallData) => {
           // Handle image previews from tool call progress
           if (toolCallData.type === "image_preview") {
@@ -922,28 +939,35 @@ export default function SendMessage(props: SendMessageProps) {
             const index = Number(toolCallData.index ?? 0)
             const b64 = String(toolCallData.b64 || "")
             if (!Number.isNaN(index) && b64) {
-              setImagePartial(tcId, index, b64)
+              if (targetThreadId === null) setImagePartial(tcId, index, b64)
+              else setImagePartial(tcId, index, b64, targetThreadId)
             }
           } else {
             // Handle regular tool call argument streaming
-            addToolCallProgress(toolCallData)
+            if (targetThreadId === null) addToolCallProgress(toolCallData)
+            else addToolCallProgress(toolCallData, targetThreadId)
           }
         },
         onToolCallCompleted: (id, name) => {
-          addToolCallCompleted(id, name)
+          if (targetThreadId === null) addToolCallCompleted(id, name)
+          else addToolCallCompleted(id, name, targetThreadId)
         },
         onToolResult: (toolResult) => {
-          addToolResult(toolResult)
+          if (targetThreadId === null) addToolResult(toolResult)
+          else addToolResult(toolResult, targetThreadId)
         },
         onArtifactPresented: handleArtifactPresented,
         onReasoningContent: (content) => {
-          addReasoningContent(content)
+          if (targetThreadId === null) addReasoningContent(content)
+          else addReasoningContent(content, targetThreadId)
         },
         onReasoningComplete: () => {
-          setReasoningComplete()
+          if (targetThreadId === null) setReasoningComplete()
+          else setReasoningComplete(targetThreadId)
         },
         onSeedMemories: (seedMemories) => {
-          addSeedMemories(seedMemories)
+          if (targetThreadId === null) addSeedMemories(seedMemories)
+          else addSeedMemories(seedMemories, targetThreadId)
         },
       })
 
@@ -951,7 +975,8 @@ export default function SendMessage(props: SendMessageProps) {
       setIsLocalStreamActive(false)
       setIsWaitingForResponse(false)
       scheduleTextareaFocus()
-      setRollbackData(null)
+      if (targetThreadId === null) setRollbackData(null)
+      else setRollbackData(null, targetThreadId)
 
       // Refetch user to update balance display after token spend
       if (!user.isLoading) {
@@ -1251,7 +1276,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
-    if (isUploading() || isWaitingForResponse()) return
+    if (isUploading() || isCurrentThreadStreaming()) return
     const pastedText = event.clipboardData?.getData("text/plain") ?? ""
     if (!pastedText.trim()) return
     const nextLength = nextTextareaValueLength(
@@ -1285,7 +1310,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
-    if (!isUploading() && !isWaitingForResponse()) {
+    if (!isUploading() && !isCurrentThreadStreaming()) {
       setIsDragOver(true)
     }
   }
@@ -1298,7 +1323,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
-    if (!isUploading() && !isWaitingForResponse()) {
+    if (!isUploading() && !isCurrentThreadStreaming()) {
       setIsDragOver(true)
     }
   }
@@ -1320,7 +1345,7 @@ export default function SendMessage(props: SendMessageProps) {
     event.stopPropagation()
     setIsDragOver(false)
 
-    if (isUploading() || isWaitingForResponse()) {
+    if (isUploading() || isCurrentThreadStreaming()) {
       toast.error("Please wait for the current operation to complete")
       return
     }
@@ -1656,7 +1681,7 @@ export default function SendMessage(props: SendMessageProps) {
                   value={message()}
                   onInput={handleTextareaChange}
                   placeholder={
-                    isWaitingForResponse()
+                    isCurrentThreadStreaming()
                       ? "Ditto is typing..."
                       : "Message Ditto"
                   }
@@ -1667,7 +1692,7 @@ export default function SendMessage(props: SendMessageProps) {
                       effectiveTheme() === "light" ? "var(--card)" : undefined,
                     opacity: isUploading()
                       ? 0.6
-                      : isWaitingForResponse()
+                      : isCurrentThreadStreaming()
                         ? 0.85
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
@@ -1890,7 +1915,7 @@ export default function SendMessage(props: SendMessageProps) {
                             if (isSimulator) return gate()
                             liveMode.startLiveMode()
                           }}
-                          disabled={isUploading() || isWaitingForResponse()}
+                          disabled={isUploading() || isCurrentThreadStreaming()}
                           aria-label="Live mode"
                           class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
@@ -1901,7 +1926,7 @@ export default function SendMessage(props: SendMessageProps) {
                       <TooltipContent>
                         {isUploading()
                           ? "Uploading files..."
-                          : isWaitingForResponse()
+                          : isCurrentThreadStreaming()
                             ? "Waiting for response..."
                             : "Live mode"}
                       </TooltipContent>
@@ -1938,7 +1963,7 @@ export default function SendMessage(props: SendMessageProps) {
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Show
-                          when={isWaitingForResponse()}
+                          when={isCurrentThreadStreaming()}
                           fallback={
                             <Button
                               variant="ghost"
@@ -1982,7 +2007,7 @@ export default function SendMessage(props: SendMessageProps) {
                           </Match>
                           <Match when={isAuthLoading()}>Signing in...</Match>
                           <Match when={isUploading()}>Uploading files...</Match>
-                          <Match when={isWaitingForResponse()}>
+                          <Match when={isCurrentThreadStreaming()}>
                             Stop generation
                           </Match>
                         </Switch>
