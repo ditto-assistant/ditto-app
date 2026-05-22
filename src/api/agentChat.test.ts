@@ -164,8 +164,33 @@ describe("agent chat api", () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const agentId = "context-agent"
     const threadId = "thread-context"
-    const socket = connectAgentChat(agentId, threadId, "token", () => undefined)
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChat(agentId, threadId, "token", (event) =>
+      received.push(event)
+    )
     await Promise.resolve()
+
+    requestAgentPermission(socket, {
+      actionType: "workflow.stale",
+      title: "Old decided approval",
+      payload: { scope: "stale" },
+    })
+    requestAgentPermission(socket, {
+      actionType: "workflow.pending",
+      title: "Old pending approval",
+      payload: { scope: "pending" },
+    })
+    const stalePermission = received.find(
+      (event) => event.title === "Old decided approval"
+    )
+    const pendingPermission = received.find(
+      (event) => event.title === "Old pending approval"
+    )
+    await decideAgentPermissionRequest({
+      permissionID: stalePermission?.permissionID ?? "",
+      decision: "denied",
+      payload: { reason: "stale" },
+    })
 
     for (let index = 1; index <= 13; index++) {
       sendAgentMessage(socket, {
@@ -186,6 +211,20 @@ describe("agent chat api", () => {
         status: "completed",
       })
     }
+    requestAgentPermission(socket, {
+      actionType: "workflow.recent",
+      title: "Recent decided approval",
+      requestedAt: "2999-01-01T00:00:00.000Z",
+      payload: { scope: "recent" },
+    })
+    const recentPermission = received.find(
+      (event) => event.title === "Recent decided approval"
+    )
+    await decideAgentPermissionRequest({
+      permissionID: recentPermission?.permissionID ?? "",
+      decision: "approved",
+      payload: { result: "ok" },
+    })
 
     const context = await getAgentChatContext(agentId, threadId)
 
@@ -195,10 +234,37 @@ describe("agent chat api", () => {
     expect(context.compactedState?.totalCompactedCount).toBeGreaterThan(0)
     expect(context.compactedState?.previous).toBeUndefined()
     expect(context.lastCompactedSequence).toBeGreaterThan(0)
-    expect(context.rawBuffer.length).toBeLessThanOrEqual(6)
-    expect(context.rawBuffer[0]?.sequence).toBeGreaterThan(
-      context.lastCompactedSequence
-    )
+    expect(context.rawBuffer.length).toBeLessThanOrEqual(8)
+    expect(
+      context.rawBuffer
+        .filter((event) => event.type === "message")
+        .every((event) => event.sequence > context.lastCompactedSequence)
+    ).toBe(true)
+    expect(
+      context.rawBuffer.some(
+        (event) => event.permissionID === stalePermission?.permissionID
+      )
+    ).toBe(false)
+    expect(
+      context.rawBuffer.some(
+        (event) => event.permissionID === pendingPermission?.permissionID
+      )
+    ).toBe(true)
+    expect(
+      context.rawBuffer.some(
+        (event) => event.permissionID === recentPermission?.permissionID
+      )
+    ).toBe(true)
+    expect(
+      context.rawBuffer.find(
+        (event) => event.permissionID === pendingPermission?.permissionID
+      )?.status
+    ).toBe("pending")
+    expect(
+      context.rawBuffer.find(
+        (event) => event.permissionID === recentPermission?.permissionID
+      )?.status
+    ).toBe("approved")
     socket.close()
     vi.unstubAllEnvs()
   })

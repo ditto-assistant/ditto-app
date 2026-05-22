@@ -380,6 +380,7 @@ interface SimulatorThreadState {
   compactedState?: Record<string, unknown>
   rawBufferCount: number
   lastCompactedSequence: number
+  lastCompactedAt?: string
   compactionStatus: string
 }
 
@@ -495,6 +496,10 @@ const simulatorMaybeCompactThread = (key: string) => {
     updatedAt: new Date().toISOString(),
   }
   state.lastCompactedSequence = lastCompacted?.sequence ?? 0
+  state.lastCompactedAt =
+    typeof state.compactedState.updatedAt === "string"
+      ? state.compactedState.updatedAt
+      : new Date().toISOString()
   state.rawBufferCount = rows.length - compactUntil
   state.compactionStatus = "idle"
 }
@@ -551,16 +556,53 @@ const simulatorContextFor = (agentId: string, threadId: string) => {
   const key = simulatorKey(agentId, threadId)
   if (!simulatorQueues.has(key)) simulatorQueues.set(key, [])
   const state = simulatorEnsureThreadState(key)
+  const items = simulatorQueues.get(key) ?? []
+  const messageSequenceByID = new Map(
+    items
+      .filter((item) => item.type === "message" && item.messageID)
+      .map((item) => [item.messageID, item.sequence])
+  )
   return AgentChatContextSchema.parse({
     seedPacket: state.seedPacket,
     compactedState: state.compactedState,
-    rawBuffer: (simulatorQueues.get(key) ?? [])
-      .filter((item) => item.sequence > state.lastCompactedSequence)
+    rawBuffer: items
+      .filter((item) =>
+        simulatorEventBelongsInContextRawBuffer(
+          item,
+          state,
+          messageSequenceByID
+        )
+      )
       .sort((left, right) => left.sequence - right.sequence),
     rawBufferCount: state.rawBufferCount,
     lastCompactedSequence: state.lastCompactedSequence,
     compactionStatus: state.compactionStatus,
   })
+}
+
+const simulatorEventBelongsInContextRawBuffer = (
+  item: AgentChatEvent,
+  state: SimulatorThreadState,
+  messageSequenceByID: Map<string, number>
+) => {
+  if (item.type === "message") {
+    return item.sequence > state.lastCompactedSequence
+  }
+  if (item.type !== "permission_request") {
+    return item.sequence > state.lastCompactedSequence
+  }
+  if (item.status === "pending") return true
+  if (item.messageID) {
+    return (
+      (messageSequenceByID.get(item.messageID) ?? 0) >
+      state.lastCompactedSequence
+    )
+  }
+  if (!state.lastCompactedAt) return true
+  const requestedAt = Date.parse(item.createdAt)
+  const compactedAt = Date.parse(state.lastCompactedAt)
+  if (Number.isNaN(requestedAt) || Number.isNaN(compactedAt)) return true
+  return requestedAt > compactedAt
 }
 
 const simulatorPendingPermissions = (
