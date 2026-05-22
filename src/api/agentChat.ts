@@ -410,6 +410,7 @@ function simulatorDecidePermission(input: DecideAgentPermissionInput) {
     type: "permission_decision",
     id: input.permissionID,
     permissionID: input.permissionID,
+    messageID: matchedPermission?.messageID,
     status: input.decision,
     sequence: ++simulatorSequence,
     payload,
@@ -418,11 +419,19 @@ function simulatorDecidePermission(input: DecideAgentPermissionInput) {
   if (matchedKey) {
     simulatorQueues.set(
       matchedKey,
-      (simulatorQueues.get(matchedKey) ?? []).map((item) =>
-        item.permissionID === input.permissionID
-          ? { ...item, status: input.decision, payload }
-          : item
-      )
+      (simulatorQueues.get(matchedKey) ?? []).map((item) => {
+        if (item.permissionID === input.permissionID) {
+          return { ...item, status: input.decision, payload }
+        }
+        if (
+          matchedPermission?.messageID &&
+          item.messageID === matchedPermission.messageID &&
+          item.status === "waiting_permission"
+        ) {
+          return { ...item, status: "running" }
+        }
+        return item
+      })
     )
   }
   return response
@@ -448,6 +457,7 @@ function connectSimulatorAgentChat(
         clientMessageID?: string
         content?: string
         metadata?: Record<string, unknown>
+        messageID?: string
         permissionID?: string
         actionType?: string
         title?: string
@@ -477,6 +487,7 @@ function connectSimulatorAgentChat(
           type: "permission_request",
           id: `sim-permission-${++simulatorSequence}`,
           permissionID: `sim-permission-${simulatorSequence}`,
+          messageID: event.messageID,
           status: "pending",
           sequence: simulatorSequence,
           agentID: agentId,
@@ -488,7 +499,19 @@ function connectSimulatorAgentChat(
           payload: event.payload,
           createdAt: now,
         })
-        simulatorQueues.get(key)?.push(response)
+        simulatorQueues.set(key, [
+          ...(simulatorQueues.get(key) ?? []).map((item) =>
+            event.messageID &&
+            item.messageID === event.messageID &&
+            ["queued", "running"].includes(item.status)
+              ? AgentChatEventSchema.parse({
+                  ...item,
+                  status: "waiting_permission",
+                })
+              : item
+          ),
+          response,
+        ])
         onEvent(response)
         return
       }

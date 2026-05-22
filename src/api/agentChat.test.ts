@@ -197,6 +197,63 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("parks linked simulator messages while permission is pending", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "wait-agent",
+      "thread-wait",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "wait-sim-1",
+      content: "Create the project after approval",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "wait-agent",
+      threadId: "thread-wait",
+      limit: 1,
+    })
+    expect(claimed.items[0]?.status).toBe("running")
+
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "project.create",
+      title: "Create simulator project",
+      payload: { title: "Simulator Project" },
+    })
+
+    const waitingHistory = await listAgentChatMessages(
+      "wait-agent",
+      "thread-wait"
+    )
+    const waitingMessage = waitingHistory.items.find(
+      (item) => item.clientMessageID === "wait-sim-1"
+    )
+    const permission = waitingHistory.items.find(
+      (item) => item.type === "permission_request"
+    )
+    expect(waitingMessage?.status).toBe("waiting_permission")
+    expect(permission?.messageID).toBe(claimed.items[0]?.messageID)
+
+    await decideAgentPermissionRequest({
+      permissionID: permission?.permissionID ?? "",
+      decision: "approved",
+    })
+    const resumedHistory = await listAgentChatMessages(
+      "wait-agent",
+      "thread-wait"
+    )
+    const resumedMessage = resumedHistory.items.find(
+      (item) => item.clientMessageID === "wait-sim-1"
+    )
+    expect(resumedMessage?.status).toBe("running")
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("returns simulator resource action payloads for approved agent actions", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(

@@ -254,6 +254,20 @@ const upsertAgentChatEvent = (
     return events.map((event) =>
       event.permissionID === nextEvent.permissionID
         ? { ...event, status: nextEvent.status, payload: nextEvent.payload }
+        : nextEvent.messageID &&
+            event.type === "message" &&
+            event.messageID === nextEvent.messageID &&
+            event.status === "waiting_permission"
+          ? { ...event, status: "running" }
+          : event
+    )
+  }
+  if (nextEvent.type === "permission_request" && nextEvent.messageID) {
+    events = events.map((event) =>
+      event.type === "message" &&
+      event.messageID === nextEvent.messageID &&
+      ["queued", "running"].includes(event.status)
+        ? { ...event, status: "waiting_permission" }
         : event
     )
   }
@@ -1859,7 +1873,14 @@ function AgentCommandCenter(props: {
   }
 
   const askForPermission = (
-    kind: "project" | "org" | "new-project" | "new-agent" | "agent" | "resource"
+    kind:
+      | "project"
+      | "org"
+      | "new-project"
+      | "new-agent"
+      | "agent"
+      | "resource",
+    messageID?: string
   ) => {
     const currentSocket = socket()
     if (!currentSocket) return
@@ -1868,6 +1889,7 @@ function AgentCommandCenter(props: {
     if (kind === "new-project") {
       const suffix = Date.now().toString(36)
       requestAgentPermission(currentSocket, {
+        messageID,
         actionType: "project.create",
         title: "Create agent project",
         body: "Main Agent wants to create a new project and become its default agent.",
@@ -1884,6 +1906,7 @@ function AgentCommandCenter(props: {
     if (kind === "new-agent") {
       const suffix = Date.now().toString(36)
       requestAgentPermission(currentSocket, {
+        messageID,
         actionType: "agent.create",
         title: "Create helper agent",
         body: "Main Agent wants to create a focused helper agent for this workspace.",
@@ -1900,6 +1923,7 @@ function AgentCommandCenter(props: {
     }
     if (kind === "resource") {
       requestAgentPermission(currentSocket, {
+        messageID,
         actionType: "resource.grant",
         title: `Link ${firstProject?.title || "a project"}`,
         body: "Main Agent wants runner access so it can use this project as a resource.",
@@ -1913,6 +1937,7 @@ function AgentCommandCenter(props: {
       return
     }
     requestAgentPermission(currentSocket, {
+      messageID,
       actionType:
         kind === "project"
           ? "project.update"
@@ -2295,6 +2320,27 @@ function AgentCommandCenter(props: {
                             >
                               {event.status}
                             </Badge>
+                            <Show
+                              when={
+                                event.messageID &&
+                                event.status === "running" &&
+                                props.projects.length > 0
+                              }
+                            >
+                              <Button
+                                data-testid="agent-command-message-approval"
+                                variant="outline"
+                                size="sm"
+                                class="relative z-10 h-7 bg-background px-2 text-xs"
+                                onClick={() =>
+                                  askForPermission("project", event.messageID)
+                                }
+                                disabled={queueActionPending()}
+                              >
+                                <KeyRound class="h-3.5 w-3.5" />
+                                Approval
+                              </Button>
+                            </Show>
                             <Show
                               when={
                                 event.messageID &&
