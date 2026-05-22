@@ -1483,9 +1483,9 @@ describe("agent chat api", () => {
       actionType: "workflow.update",
       title: "Update ops",
       requestedAt: "2026-02-21T00:00:00.000Z",
+      expiresAt: "2026-03-21T00:00:00.000Z",
       payload: {
         resourceID: "org-ops",
-        expiresAt: "2026-03-21T00:00:00.000Z",
       },
     })
 
@@ -1497,8 +1497,7 @@ describe("agent chat api", () => {
       (item) => item.agentID === "global-ops"
     )
     expect(opsPermission?.createdAt).toBe("2026-02-21T00:00:00.000Z")
-    expect(opsPermission?.expiresAt).toBe("")
-    expect(opsPermission?.payload?.expiresAt).toBe("2026-03-21T00:00:00.000Z")
+    expect(opsPermission?.expiresAt).toBe("2026-03-21T00:00:00.000Z")
     const decision = await decideAgentPermissionRequest({
       permissionID: opsPermission?.permissionID ?? "",
       decision: "approved",
