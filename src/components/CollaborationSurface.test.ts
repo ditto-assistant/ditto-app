@@ -3,6 +3,7 @@ import { type AgentChatEvent, AgentChatEventSchema } from "@/api/agentChat"
 import { CollaborationAgentSchema } from "@/api/collaboration"
 import {
   agentApprovalActionsDisabled,
+  agentApprovalDecisionLabel,
   agentCommandPermissionBlocker,
   type AgentConfigurationDraft,
   agentConfigurationDraftFromAgent,
@@ -265,6 +266,41 @@ describe("agentApprovalActionsDisabled", () => {
         false
       )
     ).toBe(true)
+  })
+})
+
+describe("agentApprovalDecisionLabel", () => {
+  it("names only the approval action currently being submitted", () => {
+    const permission = AgentChatEventSchema.parse({
+      type: "permission_request",
+      permissionID: "permission-1",
+      status: "pending",
+    })
+
+    expect(agentApprovalDecisionLabel(null, permission, "approved")).toBe(
+      "Approve"
+    )
+    expect(
+      agentApprovalDecisionLabel(
+        { permissionID: "permission-1", decision: "approved" },
+        permission,
+        "approved"
+      )
+    ).toBe("Approving")
+    expect(
+      agentApprovalDecisionLabel(
+        { permissionID: "permission-1", decision: "approved" },
+        permission,
+        "denied"
+      )
+    ).toBe("Deny")
+    expect(
+      agentApprovalDecisionLabel(
+        { permissionID: "permission-2", decision: "denied" },
+        permission,
+        "denied"
+      )
+    ).toBe("Deny")
   })
 })
 

@@ -138,6 +138,10 @@ type AgentPermissionKind =
   | "agent"
   | "resource"
   | "resource-revoke"
+type AgentApprovalDecisionPending = {
+  permissionID: string
+  decision: "approved" | "denied"
+} | null
 
 export type AgentConfigurationDraft = {
   title: string
@@ -446,6 +450,20 @@ export const agentApprovalActionsDisabled = (
   queueActionPending ||
   !permission.permissionID ||
   permission.status !== "pending"
+
+export const agentApprovalDecisionLabel = (
+  pendingDecision: AgentApprovalDecisionPending,
+  permission: AgentChatEvent,
+  decision: "approved" | "denied"
+) => {
+  if (
+    pendingDecision?.permissionID !== permission.permissionID ||
+    pendingDecision.decision !== decision
+  ) {
+    return decision === "approved" ? "Approve" : "Deny"
+  }
+  return decision === "approved" ? "Approving" : "Denying"
+}
 
 const agentEventPayloadRecord = (event: AgentChatEvent) =>
   event.payload && typeof event.payload === "object"
@@ -1994,6 +2012,8 @@ function AgentCommandCenter(props: {
   const [draft, setDraft] = createSignal("")
   const [mode, setMode] = createSignal<AgentCommandMode>("work")
   const [queueActionPending, setQueueActionPending] = createSignal(false)
+  const [pendingApprovalDecision, setPendingApprovalDecision] =
+    createSignal<AgentApprovalDecisionPending>(null)
   const [autoProcessEnabled, setAutoProcessEnabled] = createSignal(false)
   const [approvalProjectId, setApprovalProjectId] = createSignal("")
   const [approvalOrgId, setApprovalOrgId] = createSignal("")
@@ -2477,6 +2497,10 @@ function AgentCommandCenter(props: {
   ) => {
     if (!permission.permissionID || queueActionPending()) return
     setQueueActionPending(true)
+    setPendingApprovalDecision({
+      permissionID: permission.permissionID,
+      decision,
+    })
     try {
       const response = await decideAgentPermissionRequest({
         permissionID: permission.permissionID,
@@ -2500,8 +2524,11 @@ function AgentCommandCenter(props: {
       setLastSocketError("")
     } catch (error) {
       console.error("Failed to decide agent permission:", error)
-      toast.error(agentCommandErrorMessage(error))
+      const message = agentCommandErrorMessage(error)
+      setLastSocketError(message)
+      toast.error(message)
     } finally {
+      setPendingApprovalDecision(null)
       setQueueActionPending(false)
     }
   }
@@ -2517,7 +2544,9 @@ function AgentCommandCenter(props: {
       setLastSocketError("")
     } catch (error) {
       console.error(failureMessage, error)
-      toast.error(agentCommandErrorMessage(error))
+      const message = agentCommandErrorMessage(error)
+      setLastSocketError(message)
+      toast.error(message)
     } finally {
       setQueueActionPending(false)
     }
@@ -3072,6 +3101,7 @@ function AgentCommandCenter(props: {
                     permissions={pendingPermissions()}
                     messages={queuedMessages()}
                     actionPending={queueActionPending()}
+                    pendingDecision={pendingApprovalDecision()}
                     onApprove={(permission) => decide(permission, "approved")}
                     onDeny={(permission) => decide(permission, "denied")}
                   />
@@ -3105,6 +3135,7 @@ function AgentCommandCenter(props: {
                     (message) => message.messageID === permission.messageID
                   )}
                   actionPending={queueActionPending()}
+                  pendingDecision={pendingApprovalDecision()}
                   onApprove={() => decide(permission, "approved")}
                   onDeny={() => decide(permission, "denied")}
                 />
@@ -3125,6 +3156,7 @@ function AgentPendingApprovals(props: {
   permissions: AgentChatEvent[]
   messages: AgentChatEvent[]
   actionPending: boolean
+  pendingDecision: AgentApprovalDecisionPending
   onApprove: (permission: AgentChatEvent) => void
   onDeny: (permission: AgentChatEvent) => void
 }) {
@@ -3144,6 +3176,7 @@ function AgentPendingApprovals(props: {
             (message) => message.messageID === permission.messageID
           )}
           actionPending={props.actionPending}
+          pendingDecision={props.pendingDecision}
           onApprove={() => props.onApprove(permission)}
           onDeny={() => props.onDeny(permission)}
         />
@@ -3156,6 +3189,7 @@ function AgentApprovalCard(props: {
   permission: AgentChatEvent
   linkedMessage?: AgentChatEvent
   actionPending: boolean
+  pendingDecision: AgentApprovalDecisionPending
   onApprove: () => void
   onDeny: () => void
 }) {
@@ -3242,8 +3276,21 @@ function AgentApprovalCard(props: {
           onClick={props.onApprove}
           disabled={actionsDisabled()}
         >
-          <Check class="h-4 w-4" />
-          Approve
+          <Show
+            when={
+              props.pendingDecision?.permissionID ===
+                props.permission.permissionID &&
+              props.pendingDecision.decision === "approved"
+            }
+            fallback={<Check class="h-4 w-4" />}
+          >
+            <Loader2 class="h-4 w-4 animate-spin" />
+          </Show>
+          {agentApprovalDecisionLabel(
+            props.pendingDecision,
+            props.permission,
+            "approved"
+          )}
         </Button>
         <Button
           data-testid="agent-permission-deny"
@@ -3252,8 +3299,21 @@ function AgentApprovalCard(props: {
           onClick={props.onDeny}
           disabled={actionsDisabled()}
         >
-          <X class="h-4 w-4" />
-          Deny
+          <Show
+            when={
+              props.pendingDecision?.permissionID ===
+                props.permission.permissionID &&
+              props.pendingDecision.decision === "denied"
+            }
+            fallback={<X class="h-4 w-4" />}
+          >
+            <Loader2 class="h-4 w-4 animate-spin" />
+          </Show>
+          {agentApprovalDecisionLabel(
+            props.pendingDecision,
+            props.permission,
+            "denied"
+          )}
         </Button>
       </div>
     </div>
