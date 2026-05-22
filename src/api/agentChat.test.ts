@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { fetchDittoAPIOrThrow as fetchSimulatorDittoAPIOrThrow } from "@/simulator/mockFetchDittoAPI"
 import {
   ACLListSchema,
+  CollaborationAgentListSchema,
   OrgListSchema,
   ProjectListSchema,
 } from "./collaboration"
@@ -657,6 +658,36 @@ describe("agent chat api", () => {
     ).toBe(true)
 
     requestAgentPermission(socket, {
+      actionType: "project.update",
+      title: "Update simulator project",
+      payload: {
+        resourceID: projectDecision.payload?.resourceID,
+        title: "Agent State Project Updated",
+        goals: "Updated through simulator approval",
+      },
+    })
+    const projectUpdateHistory = await listAgentChatMessages(
+      "main",
+      "thread-resource-state"
+    )
+    const projectUpdatePermission = projectUpdateHistory.items.find(
+      (item) => item.actionType === "project.update"
+    )
+    const projectUpdateDecision = await decideAgentPermissionRequest({
+      permissionID: projectUpdatePermission?.permissionID ?? "",
+      decision: "approved",
+    })
+    const updatedProjects = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/projects",
+      ProjectListSchema
+    )
+    const updatedProject = updatedProjects.items.find(
+      (project) => project.id === projectUpdateDecision.payload?.resourceID
+    )
+    expect(updatedProject?.title).toBe("Agent State Project Updated")
+    expect(updatedProject?.goals).toBe("Updated through simulator approval")
+
+    requestAgentPermission(socket, {
       actionType: "org.create",
       title: "Create simulator team",
       payload: {
@@ -682,6 +713,96 @@ describe("agent chat api", () => {
     expect(
       orgs.items.some((org) => org.id === orgDecision.payload?.resourceID)
     ).toBe(true)
+
+    requestAgentPermission(socket, {
+      actionType: "org.update",
+      title: "Update simulator team",
+      payload: {
+        resourceID: orgDecision.payload?.resourceID,
+        name: "Agent State Team Updated",
+        description: "Updated after approval",
+      },
+    })
+    const orgUpdateHistory = await listAgentChatMessages(
+      "main",
+      "thread-resource-state"
+    )
+    const orgUpdatePermission = orgUpdateHistory.items.find(
+      (item) => item.actionType === "org.update"
+    )
+    const orgUpdateDecision = await decideAgentPermissionRequest({
+      permissionID: orgUpdatePermission?.permissionID ?? "",
+      decision: "approved",
+    })
+    const updatedOrgs = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/orgs",
+      OrgListSchema
+    )
+    const updatedOrg = updatedOrgs.items.find(
+      (org) => org.id === orgUpdateDecision.payload?.resourceID
+    )
+    expect(updatedOrg?.name).toBe("Agent State Team Updated")
+    expect(updatedOrg?.description).toBe("Updated after approval")
+
+    requestAgentPermission(socket, {
+      actionType: "agent.create",
+      title: "Create simulator agent",
+      payload: {
+        id: "agent-state-helper",
+        title: "Agent State Helper",
+        instructions: "Help with simulator state checks",
+      },
+    })
+    const agentHistory = await listAgentChatMessages(
+      "main",
+      "thread-resource-state"
+    )
+    const agentPermission = agentHistory.items.find(
+      (item) => item.actionType === "agent.create"
+    )
+    const agentDecision = await decideAgentPermissionRequest({
+      permissionID: agentPermission?.permissionID ?? "",
+      decision: "approved",
+    })
+    const agents = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/agents",
+      CollaborationAgentListSchema
+    )
+    expect(
+      agents.items.some(
+        (agent) => agent.id === agentDecision.payload?.resourceID
+      )
+    ).toBe(true)
+
+    requestAgentPermission(socket, {
+      actionType: "agent.update",
+      title: "Update simulator agent",
+      payload: {
+        resourceID: agentDecision.payload?.resourceID,
+        title: "Agent State Helper Updated",
+        canCreateProjects: true,
+      },
+    })
+    const agentUpdateHistory = await listAgentChatMessages(
+      "main",
+      "thread-resource-state"
+    )
+    const agentUpdatePermission = agentUpdateHistory.items.find(
+      (item) => item.actionType === "agent.update"
+    )
+    const agentUpdateDecision = await decideAgentPermissionRequest({
+      permissionID: agentUpdatePermission?.permissionID ?? "",
+      decision: "approved",
+    })
+    const updatedAgents = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/agents",
+      CollaborationAgentListSchema
+    )
+    const updatedAgent = updatedAgents.items.find(
+      (agent) => agent.id === agentUpdateDecision.payload?.resourceID
+    )
+    expect(updatedAgent?.title).toBe("Agent State Helper Updated")
+    expect(updatedAgent?.canCreateProjects).toBe(true)
 
     requestAgentPermission(socket, {
       actionType: "resource.grant",
@@ -715,6 +836,38 @@ describe("agent chat api", () => {
       (resource) => resource.id === resourceDecision.payload?.resourceID
     )
     expect(resourceGrant?.resourceID).toBe(projectDecision.payload?.resourceID)
+
+    requestAgentPermission(socket, {
+      actionType: "resource.revoke",
+      title: "Unlink simulator project",
+      payload: {
+        aclID: resourceDecision.payload?.resourceID,
+        resourceID: projectDecision.payload?.resourceID,
+      },
+    })
+    const revokeHistory = await listAgentChatMessages(
+      "main",
+      "thread-resource-state"
+    )
+    const revokePermission = revokeHistory.items.find(
+      (item) => item.actionType === "resource.revoke"
+    )
+    const revokeDecision = await decideAgentPermissionRequest({
+      permissionID: revokePermission?.permissionID ?? "",
+      decision: "approved",
+    })
+    expect(revokeDecision.payload?.resourceID).toBe(
+      resourceDecision.payload?.resourceID
+    )
+    const resourcesAfterRevoke = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/agents/main/resources",
+      ACLListSchema
+    )
+    expect(
+      resourcesAfterRevoke.items.some(
+        (resource) => resource.id === resourceDecision.payload?.resourceID
+      )
+    ).toBe(false)
     socket.close()
     vi.unstubAllEnvs()
   })
