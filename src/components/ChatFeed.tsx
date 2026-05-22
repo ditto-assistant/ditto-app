@@ -37,6 +37,7 @@ import {
   setFilesSurfaceWorkspaceId,
 } from "@/hooks/useFilesSurfaceSelection"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import SubjectSurface from "@/components/SubjectSurface"
 import { LazyShow } from "@/lib/LazyShow"
 import {
@@ -244,6 +245,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showSubject = createMemo(() => mainSurface() === "subject")
+  const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
 
   // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
@@ -359,6 +361,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
         <Match when={showSubject()}>
           <SubjectSurface />
+        </Match>
+
+        <Match when={showAgentTasks()}>
+          <AgentTasksSurface />
         </Match>
 
         <Match when={true}>

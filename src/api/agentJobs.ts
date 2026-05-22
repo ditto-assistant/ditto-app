@@ -1,0 +1,71 @@
+import { z } from "zod"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+
+// --- Schemas ---
+
+export const AgentJobStatusSchema = z.enum([
+  "pending",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+])
+export type AgentJobStatus = z.infer<typeof AgentJobStatusSchema>
+
+export const AgentJobSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  workspaceId: z.string(),
+  status: AgentJobStatusSchema,
+  prompt: z.string(),
+  model: z.string(),
+  billingMode: z.string(),
+  timeoutSeconds: z.number(),
+  tools: z.array(z.string()),
+  repoUrl: z.string().nullable().optional(),
+  output: z.string().nullable().optional(),
+  errorMessage: z.string().nullable().optional(),
+  errorCode: z.string().nullable().optional(),
+  modelCalls: z.number(),
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  totalTokens: z.number(),
+  estimatedCostMillicents: z.number(),
+  runtimeSeconds: z.number(),
+  createdAt: z.string(),
+  startedAt: z.string().nullable().optional(),
+  completedAt: z.string().nullable().optional(),
+  updatedAt: z.string(),
+})
+export type AgentJob = z.infer<typeof AgentJobSchema>
+
+export const AgentJobListResponseSchema = z.object({
+  jobs: z.array(AgentJobSchema),
+  total: z.number(),
+})
+export type AgentJobListResponse = z.infer<typeof AgentJobListResponseSchema>
+
+// --- API Functions ---
+
+export async function listAgentJobs(
+  userId: string,
+  options?: { status?: string; limit?: number; offset?: number }
+): Promise<AgentJobListResponse> {
+  const params = new URLSearchParams()
+  if (options?.status) params.set("status", options.status)
+  if (options?.limit) params.set("limit", String(options.limit))
+  if (options?.offset) params.set("offset", String(options.offset))
+  const qs = params.toString()
+  const url = `/api/v2/users/${userId}/agent/jobs${qs ? `?${qs}` : ""}`
+  return fetchDittoAPIOrThrow(url, AgentJobListResponseSchema)
+}
+
+export async function getAgentJob(
+  userId: string,
+  jobId: string
+): Promise<AgentJob> {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${userId}/agent/jobs/${jobId}`,
+    AgentJobSchema
+  )
+}

@@ -1,6 +1,12 @@
 import { createSignal } from "solid-js"
 
-export type MainSurface = "new-chat" | "chat" | "files" | "settings" | "subject"
+export type MainSurface =
+  | "new-chat"
+  | "chat"
+  | "files"
+  | "settings"
+  | "subject"
+  | "agent-tasks"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
@@ -19,6 +25,7 @@ const requestSettings = () => {
   setMainSurface("settings")
 }
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
+const requestAgentTasks = () => setMainSurface("agent-tasks")
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
@@ -98,6 +105,7 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
 export {
   isHomeVisible,
   mainSurface,
+  requestAgentTasks,
   requestFiles,
   requestHome,
   requestMainAgent,

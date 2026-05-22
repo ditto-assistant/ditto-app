@@ -7,6 +7,7 @@ import {
   Search,
   Settings,
   SquarePen,
+  Terminal,
   X,
 } from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
@@ -25,6 +26,7 @@ import {
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
+  requestAgentTasks,
   requestFiles,
   requestNewChat,
   requestSettings,
@@ -32,6 +34,7 @@ import {
   setSettingsSurfaceTab,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { getPlatformInfo } from "@/lib/platform"
@@ -53,6 +56,7 @@ interface SidebarAction {
   selected?: boolean
   disabled?: boolean
   disabledReason?: string
+  badge?: number
 }
 
 const { modKey } = getPlatformInfo()
@@ -64,6 +68,7 @@ const { modKey } = getPlatformInfo()
 export function MenuPanelContent(props: MenuPanelContentProps) {
   const { streamingAssistant } = useConversationHistory()
   const { setActiveThreadId } = useThreads()
+  const { count: runningJobCount } = useRunningJobCount()
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchAnchorRef, setQuickSearchAnchorRef] = createSignal<
     HTMLElement | undefined
@@ -115,6 +120,14 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
+  const openAgentTasks = () => {
+    if (isSurfaceSwitchDisabled("agent-tasks")) return
+    track("agent_tasks", { action: "view", entry: "sidebar_nav" })
+    setActiveThreadId(null, { invalidateConversations: false })
+    requestAgentTasks()
+    if (!props.persistent) props.onClose()
+  }
+
   const primaryActions = (): SidebarAction[] => [
     {
       label: "New chat",
@@ -131,6 +144,15 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       selected: mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
       disabledReason: streamLockReason,
+    },
+    {
+      label: "Agent Tasks",
+      icon: Terminal,
+      onClick: openAgentTasks,
+      selected: mainSurface() === "agent-tasks",
+      disabled: isSurfaceSwitchDisabled("agent-tasks"),
+      disabledReason: streamLockReason,
+      badge: runningJobCount(),
     },
   ]
 
@@ -297,6 +319,7 @@ interface SidebarIconButtonProps {
   selected?: boolean
   disabled?: boolean
   disabledReason?: string
+  badge?: number
 }
 
 function SettingsSidebarNav(props: {
@@ -473,7 +496,12 @@ function DefaultSidebarNav(props: {
                       action.selected && "text-primary"
                     )}
                   />
-                  <span class="truncate">{action.label}</span>
+                  <span class="flex-1 truncate">{action.label}</span>
+                  <Show when={action.badge && action.badge > 0}>
+                    <span class="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/80 px-1 text-[10px] font-bold text-white">
+                      {action.badge}
+                    </span>
+                  </Show>
                 </button>
               }
             >
@@ -484,6 +512,7 @@ function DefaultSidebarNav(props: {
                 selected={action.selected}
                 disabled={action.disabled}
                 disabledReason={action.disabledReason}
+                badge={action.badge}
               />
             </Show>
           )}
@@ -513,7 +542,7 @@ function SidebarIconButton(props: SidebarIconButtonProps) {
           onClick={props.onClick}
           disabled={props.disabled}
           class={cn(
-            "mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+            "relative mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
             props.selected && "bg-muted text-foreground ring-1 ring-primary/50",
             props.disabled
               ? "cursor-not-allowed opacity-45 grayscale"
@@ -528,6 +557,11 @@ function SidebarIconButton(props: SidebarIconButtonProps) {
               props.selected && "text-primary"
             )}
           />
+          <Show when={props.badge && props.badge > 0}>
+            <span class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/80 px-0.5 text-[9px] font-bold text-white">
+              {props.badge}
+            </span>
+          </Show>
         </button>
       </TooltipTrigger>
       <TooltipContent side="right" gapSize={8}>
