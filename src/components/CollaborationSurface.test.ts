@@ -33,6 +33,7 @@ import {
   agentPermissionWaitLabel,
   agentQueueApprovalPauseLabel,
   agentQueueStatusCounts,
+  agentThreadContextLayerLabel,
   agentThreadContextSummary,
   agentThreadRecentContextLabel,
   filterChoiceGridOptions,
@@ -251,6 +252,7 @@ describe("agentThreadContextSummary", () => {
       agentThreadContextSummary({
         seedPacket: null,
         compactedState: null,
+        contextLayers: [],
         rawBuffer: [],
         rawBufferCount: 0,
         lastCompactedSequence: 0,
@@ -261,6 +263,7 @@ describe("agentThreadContextSummary", () => {
       agentThreadContextSummary({
         seedPacket: { content: "First task" },
         compactedState: null,
+        contextLayers: [],
         rawBuffer: [
           AgentChatEventSchema.parse({
             type: "message",
@@ -282,6 +285,7 @@ describe("agentThreadContextSummary", () => {
       agentThreadContextSummary({
         seedPacket: { content: "First task" },
         compactedState: { compactedCount: 4, totalCompactedCount: 8 },
+        contextLayers: [],
         rawBuffer: [
           AgentChatEventSchema.parse({
             type: "message",
@@ -303,6 +307,7 @@ describe("agentThreadContextSummary", () => {
       agentThreadContextSummary({
         seedPacket: null,
         compactedState: null,
+        contextLayers: [],
         rawBuffer: [
           AgentChatEventSchema.parse({
             type: "permission_decision",
@@ -319,6 +324,7 @@ describe("agentThreadContextSummary", () => {
       agentThreadContextSummary({
         seedPacket: { content: "First task" },
         compactedState: null,
+        contextLayers: [],
         rawBuffer: [],
         rawBufferCount: 12,
         lastCompactedSequence: 0,
@@ -828,6 +834,35 @@ describe("showCompactAgentHistory", () => {
     expect(showCompactAgentHistory("approvals", 1)).toBe(true)
     expect(showCompactAgentHistory("history", 2)).toBe(false)
     expect(showCompactAgentHistory("work", 0)).toBe(false)
+  })
+})
+
+describe("agentThreadContextLayerLabel", () => {
+  it("uses compact labels for the websocket context layers", () => {
+    expect(
+      agentThreadContextLayerLabel({
+        type: "system",
+        title: "System persona",
+        content: "",
+        payload: null,
+      })
+    ).toBe("System")
+    expect(
+      agentThreadContextLayerLabel({
+        type: "compacted_state",
+        title: "Overwritten compacted state",
+        content: "",
+        payload: { compactedCount: 12 },
+      })
+    ).toBe("Compacted")
+    expect(
+      agentThreadContextLayerLabel({
+        type: "custom",
+        title: "Custom layer",
+        content: "",
+        payload: null,
+      })
+    ).toBe("Custom layer")
   })
 })
 

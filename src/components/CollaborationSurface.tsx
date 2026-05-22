@@ -37,6 +37,7 @@ import {
 } from "solid-js"
 import {
   type AgentChatContext,
+  type AgentChatContextLayer,
   type AgentChatEvent,
   type AgentChatSocket,
   claimAgentChatMessages,
@@ -768,6 +769,14 @@ export const agentThreadRecentContextLabel = (
     )
   }
   return parts.length > 0 ? parts.join(" / ") : "0 recent"
+}
+
+export const agentThreadContextLayerLabel = (layer: AgentChatContextLayer) => {
+  if (layer.type === "system") return "System"
+  if (layer.type === "seed_packet") return "Seed"
+  if (layer.type === "compacted_state") return "Compacted"
+  if (layer.type === "raw_buffer") return "Raw"
+  return layer.title || layer.type || "Context"
 }
 
 export const agentClaimBatchSize = (queuedCount: number, maxBatchSize = 25) => {
@@ -3428,6 +3437,21 @@ function AgentCommandCenter(props: {
                   <div class="mt-2 flex items-start gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs leading-5 text-foreground">
                     <KeyRound class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
                     <span>{agentQueueApprovalPauseLabel(queueCounts())}</span>
+                  </div>
+                </Show>
+                <Show when={(threadContext()?.contextLayers.length ?? 0) > 0}>
+                  <div
+                    data-testid="agent-context-layers"
+                    class="mt-2 flex flex-wrap gap-1.5"
+                    aria-label="Agent context layers"
+                  >
+                    <For each={threadContext()?.contextLayers ?? []}>
+                      {(layer) => (
+                        <span class="rounded border border-border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                          {agentThreadContextLayerLabel(layer)}
+                        </span>
+                      )}
+                    </For>
                   </div>
                 </Show>
               </div>

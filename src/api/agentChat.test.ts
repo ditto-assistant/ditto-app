@@ -236,6 +236,12 @@ describe("agent chat api", () => {
     expect(context.compactedState?.summary).toContain("Compacted tasks")
     expect(context.compactedState?.totalCompactedCount).toBeGreaterThan(0)
     expect(context.compactedState?.previous).toBeUndefined()
+    expect(context.contextLayers.map((layer) => layer.type)).toEqual([
+      "system",
+      "seed_packet",
+      "compacted_state",
+      "raw_buffer",
+    ])
     expect(context.lastCompactedSequence).toBeGreaterThan(0)
     expect(context.rawBuffer.length).toBeLessThanOrEqual(8)
     expect(

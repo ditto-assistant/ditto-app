@@ -41,9 +41,17 @@ const AgentChatContextJSONSchema = z
   .optional()
   .nullable()
 
+export const AgentChatContextLayerSchema = z.object({
+  type: z.string(),
+  title: z.string(),
+  content: z.string().optional().default(""),
+  payload: AgentChatContextJSONSchema,
+})
+
 export const AgentChatContextSchema = z.object({
   seedPacket: AgentChatContextJSONSchema,
   compactedState: AgentChatContextJSONSchema,
+  contextLayers: z.array(AgentChatContextLayerSchema).optional().default([]),
   rawBuffer: z.array(AgentChatEventSchema),
   rawBufferCount: z.number().optional().default(0),
   lastCompactedSequence: z.number().optional().default(0),
@@ -52,6 +60,7 @@ export const AgentChatContextSchema = z.object({
 
 export type AgentChatEvent = z.infer<typeof AgentChatEventSchema>
 export type AgentChatHistory = z.infer<typeof AgentChatHistorySchema>
+export type AgentChatContextLayer = z.infer<typeof AgentChatContextLayerSchema>
 export type AgentChatContext = z.infer<typeof AgentChatContextSchema>
 
 export interface EnqueueAgentMessageInput {
@@ -575,18 +584,46 @@ const simulatorContextFor = (agentId: string, threadId: string) => {
       .filter((item) => item.type === "message" && item.messageID)
       .map((item) => [item.messageID, item.sequence])
   )
+  const rawBuffer = items
+    .filter((item) =>
+      simulatorEventBelongsInContextRawBuffer(item, state, messageSequenceByID)
+    )
+    .sort((left, right) => left.sequence - right.sequence)
+  const contextLayers = [
+    {
+      type: "system",
+      title: "System persona",
+      content: `Agent "${agentId}" processes queued work for thread "${threadId}".`,
+    },
+    ...(state.seedPacket
+      ? [
+          {
+            type: "seed_packet",
+            title: "Immutable seed packet",
+            payload: state.seedPacket,
+          },
+        ]
+      : []),
+    ...(state.compactedState
+      ? [
+          {
+            type: "compacted_state",
+            title: "Overwritten compacted state",
+            payload: state.compactedState,
+          },
+        ]
+      : []),
+    {
+      type: "raw_buffer",
+      title: "Recent raw buffer",
+      payload: { items: rawBuffer },
+    },
+  ]
   return AgentChatContextSchema.parse({
     seedPacket: state.seedPacket,
     compactedState: state.compactedState,
-    rawBuffer: items
-      .filter((item) =>
-        simulatorEventBelongsInContextRawBuffer(
-          item,
-          state,
-          messageSequenceByID
-        )
-      )
-      .sort((left, right) => left.sequence - right.sequence),
+    contextLayers,
+    rawBuffer,
     rawBufferCount: state.rawBufferCount,
     lastCompactedSequence: state.lastCompactedSequence,
     compactionStatus: state.compactionStatus,
