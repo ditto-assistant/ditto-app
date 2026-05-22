@@ -587,6 +587,7 @@ const seededSimulatorEvents = AgentChatEventSchema.array().parse([
     messageID: "sim-seed-1",
     status: "queued",
     sequence: 1,
+    role: "user",
     content: "Prepare a launch checklist for the active project.",
     payload: {
       source: "simulator",
@@ -1692,6 +1693,7 @@ function connectSimulatorAgentChatSession(
           agentID: agentId,
           agentTitle: agentId,
           threadID: threadId,
+          role: "user",
           content: event.content,
           payload: event.metadata,
           createdAt: now,

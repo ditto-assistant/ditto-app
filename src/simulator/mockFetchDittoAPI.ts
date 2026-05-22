@@ -188,6 +188,8 @@ type SimulatorAgentChatEvent = {
   permissionID: string
   status: string
   sequence: number
+  role?: string
+  content?: string
   actionType: string
   title: string
   body: string
@@ -627,6 +629,8 @@ let simulatorAgentChatEvents: Record<string, SimulatorAgentChatEvent[]> = {
       permissionID: "",
       status: "queued",
       sequence: 1,
+      role: "user",
+      content: "Prepare a launch checklist for the active project.",
       actionType: "",
       title: "",
       body: "",
