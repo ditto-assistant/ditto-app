@@ -692,20 +692,26 @@ function connectSimulatorAgentChat(
           payload: event.payload,
           createdAt: event.requestedAt || now,
         })
+        let waitingMessage: AgentChatEvent | undefined
         simulatorQueues.set(key, [
-          ...(simulatorQueues.get(key) ?? []).map((item) =>
-            event.messageID &&
-            item.messageID === event.messageID &&
-            ["queued", "running"].includes(item.status)
-              ? AgentChatEventSchema.parse({
-                  ...item,
-                  status: "waiting_permission",
-                })
-              : item
-          ),
+          ...(simulatorQueues.get(key) ?? []).map((item) => {
+            if (
+              event.messageID &&
+              item.messageID === event.messageID &&
+              ["queued", "running"].includes(item.status)
+            ) {
+              waitingMessage = AgentChatEventSchema.parse({
+                ...item,
+                status: "waiting_permission",
+              })
+              return waitingMessage
+            }
+            return item
+          }),
           response,
         ])
         onEvent(response)
+        if (waitingMessage) onEvent(waitingMessage)
         return
       }
       if (event.type === "permission_decision") {

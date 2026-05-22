@@ -444,6 +444,14 @@ describe("agent chat api", () => {
     )
     expect(waitingMessage?.status).toBe("waiting_permission")
     expect(permission?.messageID).toBe(claimed.items[0]?.messageID)
+    expect(
+      received.some(
+        (item) =>
+          item.type === "message" &&
+          item.messageID === claimed.items[0]?.messageID &&
+          item.status === "waiting_permission"
+      )
+    ).toBe(true)
 
     decideAgentPermission(socket, {
       permissionID: permission?.permissionID ?? "",
@@ -512,6 +520,14 @@ describe("agent chat api", () => {
       waitingHistory.items.find((item) => item.clientMessageID === "deny-sim-1")
         ?.status
     ).toBe("waiting_permission")
+    expect(
+      received.some(
+        (item) =>
+          item.type === "message" &&
+          item.messageID === claimed.items[0]?.messageID &&
+          item.status === "waiting_permission"
+      )
+    ).toBe(true)
 
     decideAgentPermission(socket, {
       permissionID: permission?.permissionID ?? "",
