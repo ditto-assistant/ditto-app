@@ -42,7 +42,7 @@ import {
   AgentChatEventSchema,
   type AgentChatSocket,
   connectAgentChat,
-  decideAgentPermissionRequest,
+  decideAgentPermission,
   getAgentChatContext,
   listAgentChatMessages,
   listPendingAgentPermissions,
@@ -2662,11 +2662,21 @@ function AgentCommandCenter(props: {
             if (event.type === "error") {
               const message = event.error || "Agent command failed"
               setLastSocketError(message)
+              setPendingApprovalDecision(null)
+              setQueueActionPending(false)
               toast.error(message)
               return
             }
             setLastSocketError("")
             setEvents((current) => upsertAgentChatEvent(current, event))
+            if (event.type === "permission_decision") {
+              setPendingApprovalDecision(null)
+              setQueueActionPending(false)
+              if (event.status === "approved") {
+                void invalidateAfterAgentDecision(event)
+              }
+              toast.success(event.status === "approved" ? "Approved" : "Denied")
+            }
             void refreshThreadContext(agent, currentThreadId)
           },
           () => setConnectionState("error")
@@ -2892,34 +2902,25 @@ function AgentCommandCenter(props: {
     if (!permission.permissionID || queueActionPending()) return
     const actionAgent = props.agent
     const actionContext = agentCommandActionContext(actionAgent)
+    const currentSocket = socket()
+    if (!actionContext || !currentSocket) return
     setQueueActionPending(true)
     setPendingApprovalDecision({
       permissionID: permission.permissionID,
       decision,
     })
     try {
-      const response = await decideAgentPermissionRequest({
+      decideAgentPermission(currentSocket, {
         permissionID: permission.permissionID,
         decision,
         payload: { decidedFrom: "collaboration-command-center" },
-        agentId: actionContext?.agentId,
-        threadId: actionContext?.threadId,
       })
-      setEvents((current) => upsertAgentChatEvent(current, response))
-      if (actionAgent && actionContext) {
-        await refreshThreadContext(actionAgent, actionContext.threadId)
-      }
-      if (decision === "approved") {
-        await invalidateAfterAgentDecision(response)
-      }
-      toast.success(decision === "approved" ? "Approved" : "Denied")
       setLastSocketError("")
     } catch (error) {
       console.error("Failed to decide agent permission:", error)
       const message = agentCommandErrorMessage(error)
       setLastSocketError(message)
       toast.error(message)
-    } finally {
       setPendingApprovalDecision(null)
       setQueueActionPending(false)
     }
