@@ -304,13 +304,19 @@ const simulatorActionResult = (
     ? "org"
     : permission.actionType.startsWith("project.")
       ? "project"
-      : ""
+      : permission.actionType.startsWith("agent.")
+        ? "agent"
+        : ""
   if (!resourceType) return decisionPayload
   const requested = permission.payload as Record<string, unknown>
   const resourceID =
     typeof requested.resourceID === "string" && requested.resourceID
       ? requested.resourceID
-      : `sim-${resourceType}-${simulatorSequence + 1}`
+      : typeof requested.id === "string" && requested.id
+        ? requested.id
+        : typeof requested.agentID === "string" && requested.agentID
+          ? requested.agentID
+          : `sim-${resourceType}-${simulatorSequence + 1}`
   return {
     actionType: permission.actionType,
     resourceType,

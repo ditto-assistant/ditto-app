@@ -292,6 +292,8 @@ const agentActionTypeLabel = (value: string) => {
   if (value === "project.update") return "Update project"
   if (value === "org.create") return "Create team"
   if (value === "org.update") return "Update team"
+  if (value === "agent.create") return "Create agent"
+  if (value === "agent.update") return "Update agent"
   return value || "Action"
 }
 
@@ -1743,7 +1745,8 @@ function AgentCommandCenter(props: {
         event.type === "permission_request" &&
         event.status !== "pending" &&
         (event.actionType.startsWith("project.") ||
-          event.actionType.startsWith("org."))
+          event.actionType.startsWith("org.") ||
+          event.actionType.startsWith("agent."))
     )
   )
   const commandModes = createMemo<
@@ -1832,7 +1835,9 @@ function AgentCommandCenter(props: {
     setDraft("")
   }
 
-  const askForPermission = (kind: "project" | "org" | "new-project") => {
+  const askForPermission = (
+    kind: "project" | "org" | "new-project" | "new-agent" | "agent"
+  ) => {
     const currentSocket = socket()
     if (!currentSocket) return
     const firstProject = props.projects[0]
@@ -1853,20 +1858,53 @@ function AgentCommandCenter(props: {
       })
       return
     }
+    if (kind === "new-agent") {
+      const suffix = Date.now().toString(36)
+      requestAgentPermission(currentSocket, {
+        actionType: "agent.create",
+        title: "Create helper agent",
+        body: "Main Agent wants to create a focused helper agent for this workspace.",
+        payload: {
+          id: `helper-agent-${suffix}`,
+          title: "Helper agent",
+          description: "Created after explicit user approval.",
+          instructions: draft().trim() || "Coordinate follow-up tasks.",
+          agentKind: "assistant",
+          requiresUserApproval: true,
+        },
+      })
+      return
+    }
     requestAgentPermission(currentSocket, {
-      actionType: kind === "project" ? "project.update" : "org.update",
+      actionType:
+        kind === "project"
+          ? "project.update"
+          : kind === "agent"
+            ? "agent.update"
+            : "org.update",
       title:
         kind === "project"
           ? `Update ${firstProject?.title || "a project"}`
-          : `Update ${firstOrg?.name || "a team"}`,
+          : kind === "agent"
+            ? `Update ${props.agent?.title || "an agent"}`
+            : `Update ${firstOrg?.name || "a team"}`,
       body:
         kind === "project"
           ? "Main Agent wants to organize project goals and linked resources."
-          : "Main Agent wants to adjust team structure and member access.",
+          : kind === "agent"
+            ? "Main Agent wants to adjust agent instructions and capabilities."
+            : "Main Agent wants to adjust team structure and member access.",
       payload:
         kind === "project"
           ? { resourceType: "project", resourceID: firstProject?.id ?? "" }
-          : { resourceType: "org", resourceID: firstOrg?.id ?? "" },
+          : kind === "agent"
+            ? {
+                resourceType: "agent",
+                agentID: props.agent?.id ?? "",
+                description: "Updated after explicit user approval.",
+                requiresUserApproval: true,
+              }
+            : { resourceType: "org", resourceID: firstOrg?.id ?? "" },
     })
   }
 
@@ -2006,6 +2044,26 @@ function AgentCommandCenter(props: {
               >
                 <Building2 class="h-4 w-4" />
                 Team approval
+              </Button>
+              <Button
+                data-testid="agent-command-agent-create"
+                variant="outline"
+                size="sm"
+                onClick={() => askForPermission("new-agent")}
+                disabled={!socket()}
+              >
+                <Bot class="h-4 w-4" />
+                Create agent
+              </Button>
+              <Button
+                data-testid="agent-command-agent-approval"
+                variant="outline"
+                size="sm"
+                onClick={() => askForPermission("agent")}
+                disabled={!socket() || !props.agent}
+              >
+                <Bot class="h-4 w-4" />
+                Agent approval
               </Button>
               <Button
                 data-testid="agent-command-claim"

@@ -193,4 +193,46 @@ describe("agent chat api", () => {
     socket.close()
     vi.unstubAllEnvs()
   })
+
+  it("returns simulator resource action payloads for approved agent actions", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "agent-action",
+      "thread-action",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    requestAgentPermission(socket, {
+      actionType: "agent.create",
+      title: "Create helper agent",
+      payload: {
+        id: "helper-agent",
+        title: "Helper agent",
+      },
+    })
+
+    const history = await listAgentChatMessages("agent-action", "thread-action")
+    const permission = history.items.find(
+      (item) => item.actionType === "agent.create"
+    )
+    decideAgentPermission(socket, {
+      permissionID: permission?.permissionID ?? "",
+      decision: "approved",
+    })
+
+    const decidedHistory = await listAgentChatMessages(
+      "agent-action",
+      "thread-action"
+    )
+    const decidedPermission = decidedHistory.items.find(
+      (item) => item.permissionID === permission?.permissionID
+    )
+    expect(decidedPermission?.payload?.resourceType).toBe("agent")
+    expect(decidedPermission?.payload?.resourceID).toBe("helper-agent")
+    expect(decidedPermission?.payload?.actionType).toBe("agent.create")
+    socket.close()
+    vi.unstubAllEnvs()
+  })
 })
