@@ -649,6 +649,7 @@ beforeEach(() => {
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
+  mockActiveAgentId[1]("main")
   mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
   mockModelPreferencesIsLoading = false
   mockModelPreferencesIsError = false
@@ -1511,6 +1512,50 @@ describe("SendMessage", () => {
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockSetMessage).toHaveBeenCalledWith("")
       expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+    })
+
+    it("scopes queued follow-up counts to the active agent thread", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockMessage[1]("queue this in thread one")
+      mockActiveThreadId[1]("thread-1")
+      mockActiveAgentId[1]("agent-1")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await vi.waitFor(() => {
+        expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+      })
+
+      mockActiveThreadId[1]("thread-2")
+      mockActiveAgentId[1]("agent-2")
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByText("1 queued for this agent")
+        ).not.toBeInTheDocument()
+      })
+
+      mockMessage[1]("queue this in thread two")
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await vi.waitFor(() => {
+        expect(mockEnqueueAgentChatMessage).toHaveBeenLastCalledWith(
+          "agent-2",
+          "thread-2",
+          expect.objectContaining({
+            content: "queue this in thread two",
+          })
+        )
+      })
+      expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+
+      mockActiveThreadId[1]("thread-1")
+      mockActiveAgentId[1]("agent-1")
+
+      await vi.waitFor(() => {
+        expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+      })
     })
 
     it("queues on Enter while streaming instead of starting another SSE prompt", async () => {

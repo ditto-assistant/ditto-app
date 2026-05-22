@@ -288,7 +288,9 @@ export default function SendMessage(props: SendMessageProps) {
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
   const [isQueueingMessage, setIsQueueingMessage] = createSignal(false)
-  const [queuedFollowupCount, setQueuedFollowupCount] = createSignal(0)
+  const [queuedFollowupCounts, setQueuedFollowupCounts] = createStore<
+    Record<string, number>
+  >({})
   // Store for upload progress - wrapped in { value: T | null } since stores can't be null at top level
   const [uploadProgressStore, setUploadProgressStore] = createStore<{
     value: UploadProgressState | null
@@ -418,6 +420,12 @@ export default function SendMessage(props: SendMessageProps) {
     typeof streamingAssistant === "function"
       ? !!streamingAssistant()
       : isWaitingForResponse()
+  const activeQueueKey = createMemo(() => {
+    const threadId = activeThreadId() ?? "main"
+    const agentId = activeAgentId() ?? activeThreadId() ?? "main"
+    return `${agentId}:${threadId}`
+  })
+  const queuedFollowupCount = () => queuedFollowupCounts[activeQueueKey()] ?? 0
   const modal = useModal()
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
@@ -801,7 +809,10 @@ export default function SendMessage(props: SendMessageProps) {
         },
       })
       setMessage("")
-      setQueuedFollowupCount((count) => count + 1)
+      setQueuedFollowupCounts(
+        `${targetAgentId}:${targetThreadId}`,
+        (count = 0) => count + 1
+      )
       toast.success("Queued for this agent")
     } catch (error) {
       console.error("Failed to queue follow-up message:", error)
