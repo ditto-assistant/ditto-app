@@ -2636,8 +2636,17 @@ function AgentCommandCenter(props: {
 
   const queueMessage = () => {
     const currentSocket = socket()
+    const actionAgent = props.agent
+    const actionContext = agentCommandActionContext(actionAgent)
     const items = draftQueueItems()
-    if (!currentSocket || items.length === 0) return
+    if (
+      !currentSocket ||
+      !actionAgent ||
+      !actionContext ||
+      items.length === 0
+    ) {
+      return
+    }
     const batchID = Date.now()
     items.forEach((content, index) => {
       sendAgentMessage(currentSocket, {
@@ -2645,7 +2654,8 @@ function AgentCommandCenter(props: {
         content,
         metadata: {
           source: "collaboration-command-center",
-          agentId: props.agent?.id,
+          agentId: actionContext.agentId,
+          threadId: actionContext.threadId,
           batchID,
           batchIndex: index + 1,
           batchSize: items.length,
@@ -2654,7 +2664,7 @@ function AgentCommandCenter(props: {
     })
     setDraft("")
     setLastSocketError("")
-    void refreshThreadContext()
+    void refreshThreadContext(actionAgent, actionContext.threadId)
   }
 
   const askForPermission = (
