@@ -635,6 +635,8 @@ export const agentHasPendingPermissionForAction = (
     const payload = agentEventPayloadRecord(event)
     return (
       payload.resourceID === resourceID ||
+      payload.projectID === resourceID ||
+      payload.orgID === resourceID ||
       payload.agentID === resourceID ||
       payload.aclID === resourceID
     )

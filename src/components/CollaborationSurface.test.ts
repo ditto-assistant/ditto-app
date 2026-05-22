@@ -618,6 +618,20 @@ describe("agentHasPendingPermissionForAction", () => {
       }),
       AgentChatEventSchema.parse({
         type: "permission_request",
+        permissionID: "permission-project-alias",
+        actionType: "project.update",
+        status: "pending",
+        payload: { projectID: "project-alias" },
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-org-alias",
+        actionType: "org.update",
+        status: "pending",
+        payload: { orgID: "org-alias" },
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
         permissionID: "permission-revoke",
         actionType: "resource.revoke",
         status: "pending",
@@ -637,6 +651,16 @@ describe("agentHasPendingPermissionForAction", () => {
     ).toBe(true)
     expect(
       agentHasPendingPermissionForAction(events, "agent.update", "main")
+    ).toBe(true)
+    expect(
+      agentHasPendingPermissionForAction(
+        events,
+        "project.update",
+        "project-alias"
+      )
+    ).toBe(true)
+    expect(
+      agentHasPendingPermissionForAction(events, "org.update", "org-alias")
     ).toBe(true)
     expect(
       agentHasPendingPermissionForAction(events, "resource.revoke", "acl-1")
