@@ -276,6 +276,12 @@ describe("agent chat api", () => {
       threadId,
       limit: 25,
     })
+    expect(claimed.context?.contextLayers.map((layer) => layer.type)).toEqual([
+      "system",
+      "seed_packet",
+      "raw_buffer",
+    ])
+    expect(claimed.context?.rawBuffer.length).toBeGreaterThanOrEqual(13)
     for (const item of claimed.items) {
       await updateAgentChatMessageStatus({
         agentId,
@@ -549,8 +555,10 @@ describe("agent chat api", () => {
       clientMessageID: "ws-status-sim-1",
       content: "Complete from the simulator websocket",
     })
-    sendAgentMessageClaim(socket, { limit: 1 })
+    sendAgentMessageClaim(socket, { limit: 1, includeContext: true })
     await Promise.resolve()
+    const contextEvent = events.find((event) => event.type === "context")
+    expect(contextEvent?.context?.contextLayers[1]?.type).toBe("seed_packet")
     const claimed = events.find(
       (event) =>
         event.type === "message" &&

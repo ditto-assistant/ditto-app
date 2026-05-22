@@ -27,14 +27,11 @@ export const AgentChatEventSchema = z.object({
   body: z.string().optional().default(""),
   payload: MetadataSchema,
   message: z.any().optional(),
+  context: z.any().optional(),
   error: z.string().optional().default(""),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
   expiresAt: DateStringSchema,
-})
-
-export const AgentChatHistorySchema = z.object({
-  items: z.array(AgentChatEventSchema),
 })
 
 export const AgentChatQueueSummarySchema = z.object({
@@ -75,6 +72,11 @@ export const AgentChatContextSchema = z.object({
   compactionStatus: z.string().optional().default("idle"),
 })
 
+export const AgentChatHistorySchema = z.object({
+  items: z.array(AgentChatEventSchema),
+  context: AgentChatContextSchema.optional(),
+})
+
 export type AgentChatEvent = z.infer<typeof AgentChatEventSchema>
 export type AgentChatHistory = z.infer<typeof AgentChatHistorySchema>
 export type AgentChatQueueSummary = z.infer<typeof AgentChatQueueSummarySchema>
@@ -109,6 +111,7 @@ export interface ClaimAgentMessagesInput {
   agentId: string
   threadId: string
   limit?: number
+  includeContext?: boolean
 }
 
 export interface ListPendingAgentPermissionsInput {
@@ -223,6 +226,7 @@ export function claimAgentChatMessages(input: ClaimAgentMessagesInput) {
           input.threadId,
           input.limit ?? 1
         ),
+        context: simulatorContextFor(input.agentId, input.threadId),
       })
     )
   }
@@ -336,12 +340,13 @@ export function sendAgentMessageStatusUpdate(
 
 export function sendAgentMessageClaim(
   socket: AgentChatSocket,
-  input: Pick<ClaimAgentMessagesInput, "limit">
+  input: Pick<ClaimAgentMessagesInput, "limit" | "includeContext">
 ) {
   socket.send(
     JSON.stringify({
       type: "claim_messages",
       limit: input.limit ?? 1,
+      includeContext: input.includeContext,
     })
   )
 }
@@ -1354,6 +1359,7 @@ function connectSimulatorAgentChat(
         decision?: string
         status?: UpdateAgentMessageStatusInput["status"]
         limit?: number
+        includeContext?: boolean
       }
       const now = new Date().toISOString()
       if (event.type === "enqueue") {
@@ -1475,6 +1481,16 @@ function connectSimulatorAgentChat(
           threadId,
           event.limit ?? 1
         )
+        if (event.includeContext) {
+          onEvent(
+            AgentChatEventSchema.parse({
+              type: "context",
+              agentID: agentId,
+              threadID: threadId,
+              context: simulatorContextFor(agentId, threadId),
+            })
+          )
+        }
         claimed.forEach((item) => onEvent(item))
         return
       }
