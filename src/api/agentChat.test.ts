@@ -302,11 +302,12 @@ describe("agent chat api", () => {
 
   it("parks linked simulator messages while permission is pending", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: AgentChatEvent[] = []
     const socket = connectAgentChat(
       "wait-agent",
       "thread-wait",
       "token",
-      () => undefined
+      (event) => received.push(event)
     )
     await Promise.resolve()
 
@@ -341,10 +342,23 @@ describe("agent chat api", () => {
     expect(waitingMessage?.status).toBe("waiting_permission")
     expect(permission?.messageID).toBe(claimed.items[0]?.messageID)
 
-    await decideAgentPermissionRequest({
+    decideAgentPermission(socket, {
       permissionID: permission?.permissionID ?? "",
       decision: "approved",
     })
+    const decisionEvent = received.find(
+      (item) =>
+        item.type === "permission_decision" &&
+        item.permissionID === permission?.permissionID
+    )
+    const resumedEvent = received.find(
+      (item) =>
+        item.type === "message" &&
+        item.messageID === claimed.items[0]?.messageID &&
+        item.status === "running"
+    )
+    expect(decisionEvent?.status).toBe("approved")
+    expect(resumedEvent?.status).toBe("running")
     const resumedHistory = await listAgentChatMessages(
       "wait-agent",
       "thread-wait"

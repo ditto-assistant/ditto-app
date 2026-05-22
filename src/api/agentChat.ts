@@ -502,6 +502,13 @@ const simulatorActionResult = (
 }
 
 function simulatorDecidePermission(input: DecideAgentPermissionInput) {
+  return simulatorDecidePermissionResult(input).permission
+}
+
+function simulatorDecidePermissionResult(input: DecideAgentPermissionInput): {
+  permission: AgentChatEvent
+  message?: AgentChatEvent
+} {
   const now = new Date().toISOString()
   let matchedPermission: AgentChatEvent | undefined
   let matchedKey = ""
@@ -535,6 +542,7 @@ function simulatorDecidePermission(input: DecideAgentPermissionInput) {
     payload,
     createdAt: now,
   })
+  let resumedMessage: AgentChatEvent | undefined
   if (matchedKey) {
     simulatorQueues.set(
       matchedKey,
@@ -547,13 +555,17 @@ function simulatorDecidePermission(input: DecideAgentPermissionInput) {
           item.messageID === matchedPermission.messageID &&
           item.status === "waiting_permission"
         ) {
-          return { ...item, status: "running" }
+          resumedMessage = AgentChatEventSchema.parse({
+            ...item,
+            status: "running",
+          })
+          return resumedMessage
         }
         return item
       })
     )
   }
-  return response
+  return { permission: response, message: resumedMessage }
 }
 
 function connectSimulatorAgentChat(
@@ -655,12 +667,13 @@ function connectSimulatorAgentChat(
       }
       if (event.type === "permission_decision") {
         try {
-          const response = simulatorDecidePermission({
+          const response = simulatorDecidePermissionResult({
             permissionID: event.permissionID ?? "",
             decision: event.decision === "denied" ? "denied" : "approved",
             payload: event.payload,
           })
-          onEvent(response)
+          onEvent(response.permission)
+          if (response.message) onEvent(response.message)
         } catch (error) {
           onEvent(
             AgentChatEventSchema.parse({
