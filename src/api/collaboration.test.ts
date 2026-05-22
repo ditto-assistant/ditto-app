@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest"
+import { fetchDittoAPIOrThrow as fetchSimulatorDittoAPIOrThrow } from "@/simulator/mockFetchDittoAPI"
 import {
   ACLListSchema,
   AgentThreadListSchema,
   CollaborationAgentListSchema,
+  CollaborationThreadSchema,
   CreateAgentResponseSchema,
   OrgListSchema,
   ProjectListSchema,
 } from "./collaboration"
+import { AgentChatHistorySchema } from "./agentChat"
 
 describe("collaboration schemas", () => {
   it("parses the v5 agent create response shape", () => {
@@ -145,5 +148,29 @@ describe("collaboration schemas", () => {
 
     expect(parsed.items[0].agentID).toBe("agent-1")
     expect(parsed.nextCursor).toBe("")
+  })
+})
+
+describe("collaboration simulator", () => {
+  it("preserves agent ownership on created threads and rejects cross-agent chat reads", async () => {
+    const thread = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/agents/sim-research-agent/threads",
+      CollaborationThreadSchema,
+      { method: "POST", body: { title: "Evidence review" } }
+    )
+    const threads = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/agents/sim-research-agent/threads?status=active",
+      AgentThreadListSchema
+    )
+
+    expect(thread.agentID).toBe("sim-research-agent")
+    expect(threads.items.map((item) => item.id)).toContain(thread.id)
+
+    await expect(
+      fetchSimulatorDittoAPIOrThrow(
+        () => `/api/v5/agents/main/chat/messages?thread_id=${thread.id}`,
+        AgentChatHistorySchema
+      )
+    ).rejects.toThrow("HTTP 403")
   })
 })

@@ -389,6 +389,24 @@ const simulatorId = (prefix: string) =>
 
 const currentSimulatorTimestamp = () => new Date().toISOString()
 
+const simulatorAgentThreadAccessError = (
+  agentId: string,
+  threadId: string
+): SimulatorResponse | null => {
+  if (agentId === "main" && threadId === "main") return null
+  const existing = simulatorAgentThreads.find(
+    (thread) => thread.id === threadId
+  )
+  if (!existing || existing.agentID === agentId) return null
+  return {
+    handled: true,
+    status: 403,
+    body: {
+      error: `thread ${threadId} belongs to ${existing.agentID}, not ${agentId}`,
+    },
+  }
+}
+
 let simulatorOrgs: SimulatorOrg[] = [
   {
     id: simulatorOrgID,
@@ -2725,6 +2743,8 @@ const handleSimulatorRequest = (
     const agentId = decodeURIComponent(agentChatMessagesMatch[1])
     const threadId =
       new URLSearchParams(path.split("?")[1] ?? "").get("thread_id") || agentId
+    const accessError = simulatorAgentThreadAccessError(agentId, threadId)
+    if (accessError) return accessError
     const key = `${agentId}:${threadId}`
     return {
       handled: true,
