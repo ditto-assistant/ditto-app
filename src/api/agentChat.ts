@@ -351,7 +351,7 @@ const simulatorUpdateMessageStatus = (
   simulatorQueues.set(
     key,
     (simulatorQueues.get(key) ?? []).map((item) => {
-      if (item.messageID !== messageID) return item
+      if (item.type !== "message" || item.messageID !== messageID) return item
       updated = AgentChatEventSchema.parse({ ...item, status })
       return updated
     })
@@ -530,6 +530,20 @@ function simulatorDecidePermissionResult(input: DecideAgentPermissionInput): {
   }
   if (matchedPermission.status !== "pending") {
     throw new Error("permission request is not pending")
+  }
+  if (matchedPermission.messageID) {
+    const linkedMessage = (simulatorQueues.get(matchedKey) ?? []).find(
+      (item) =>
+        item.type === "message" &&
+        item.messageID === matchedPermission?.messageID
+    )
+    if (!linkedMessage) {
+      throw new Error("message does not belong to this agent thread")
+    }
+    simulatorValidateStatusTransition(
+      linkedMessage.status,
+      input.decision === "denied" ? "canceled" : "running"
+    )
   }
   const payload =
     input.decision === "approved"

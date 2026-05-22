@@ -703,6 +703,87 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("does not apply simulator approvals after linked messages are canceled", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "main",
+      "thread-canceled-before-approval",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "cancel-before-approval-sim-1",
+      content: "Create this project only if the task stays active.",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "main",
+      threadId: "thread-canceled-before-approval",
+      limit: 1,
+    })
+
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "project.create",
+      title: "Create canceled simulator project",
+      payload: {
+        title: "Canceled Simulator Project",
+        slug: "canceled-simulator-project",
+      },
+    })
+
+    const waitingHistory = await listAgentChatMessages(
+      "main",
+      "thread-canceled-before-approval"
+    )
+    const permission = waitingHistory.items.find(
+      (item) => item.type === "permission_request"
+    )
+    expect(permission?.status).toBe("pending")
+
+    await updateAgentChatMessageStatus({
+      agentId: "main",
+      threadId: "thread-canceled-before-approval",
+      messageID: claimed.items[0]?.messageID ?? "",
+      status: "canceled",
+    })
+
+    await expect(
+      decideAgentPermissionRequest({
+        permissionID: permission?.permissionID ?? "",
+        decision: "approved",
+      })
+    ).rejects.toThrow('message status "canceled" is terminal')
+
+    const failedHistory = await listAgentChatMessages(
+      "main",
+      "thread-canceled-before-approval"
+    )
+    expect(
+      failedHistory.items.find(
+        (item) => item.permissionID === permission?.permissionID
+      )?.status
+    ).toBe("pending")
+    expect(
+      failedHistory.items.find(
+        (item) => item.clientMessageID === "cancel-before-approval-sim-1"
+      )?.status
+    ).toBe("canceled")
+
+    const projects = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/projects",
+      ProjectListSchema
+    )
+    expect(
+      projects.items.some(
+        (project) => project.slug === "canceled-simulator-project"
+      )
+    ).toBe(false)
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("rejects simulator decisions for missing or already decided permissions", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const received: AgentChatEvent[] = []
