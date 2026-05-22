@@ -188,7 +188,7 @@ describe("agentThreadContextSummary", () => {
     expect(
       agentThreadContextSummary({
         seedPacket: { content: "First task" },
-        compactedState: { compactedCount: 8 },
+        compactedState: { compactedCount: 4, totalCompactedCount: 8 },
         rawBuffer: [
           AgentChatEventSchema.parse({
             type: "message",

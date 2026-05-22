@@ -659,9 +659,11 @@ export const agentThreadContextSummary = (
     recentApprovals
   )
   const compactedCount =
-    typeof context.compactedState?.compactedCount === "number"
-      ? context.compactedState.compactedCount
-      : 0
+    typeof context.compactedState?.totalCompactedCount === "number"
+      ? context.compactedState.totalCompactedCount
+      : typeof context.compactedState?.compactedCount === "number"
+        ? context.compactedState.compactedCount
+        : 0
   if (compactedCount > 0) {
     return `${compactedCount} compacted / ${recentLabel}`
   }

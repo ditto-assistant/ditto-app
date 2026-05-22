@@ -469,11 +469,16 @@ const simulatorMaybeCompactThread = (key: string) => {
   const compactUntil = rows.length - SIMULATOR_COMPACTION_RAW_KEEP
   const compactedMessages = rows.slice(0, compactUntil)
   const lastCompacted = compactedMessages[compactedMessages.length - 1]
+  const previousTotal = simulatorCompactedStateCount(state.compactedState)
   state.compactedState = {
     version: 1,
-    previous: state.compactedState,
+    summary: simulatorCompactionSummary(
+      state.compactedState,
+      compactedMessages
+    ),
     compactedMessages,
     compactedCount: compactedMessages.length,
+    totalCompactedCount: previousTotal + compactedMessages.length,
     retainedRawCount: rows.length - compactUntil,
     lastCompactedSequence: lastCompacted?.sequence ?? 0,
     updatedAt: new Date().toISOString(),
@@ -481,6 +486,53 @@ const simulatorMaybeCompactThread = (key: string) => {
   state.lastCompactedSequence = lastCompacted?.sequence ?? 0
   state.rawBufferCount = rows.length - compactUntil
   state.compactionStatus = "idle"
+}
+
+const simulatorCompactedStateCount = (
+  compactedState: Record<string, unknown> | undefined
+) => {
+  if (!compactedState) return 0
+  if (typeof compactedState.totalCompactedCount === "number") {
+    return compactedState.totalCompactedCount
+  }
+  if (typeof compactedState.compactedCount === "number") {
+    return compactedState.compactedCount
+  }
+  return 0
+}
+
+const simulatorCompactionSummary = (
+  compactedState: Record<string, unknown> | undefined,
+  rows: AgentChatEvent[]
+) => {
+  const prior =
+    compactedState && typeof compactedState.summary === "string"
+      ? compactedState.summary.trim()
+      : ""
+  const next = rows
+    .map((row) => {
+      const content = row.content
+        ? ` ${simulatorCompactSummaryText(row.content, 120)}`
+        : ""
+      return `${row.clientMessageID}${content} [${row.status}]`
+    })
+    .join("; ")
+  return simulatorCompactSummaryText(
+    [
+      prior ? `Prior context: ${prior}` : "",
+      next ? `Compacted tasks: ${next}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    2000
+  )
+}
+
+const simulatorCompactSummaryText = (value: string, limit: number) => {
+  const compact = value.trim().split(/\s+/).filter(Boolean).join(" ")
+  if (compact.length <= limit) return compact
+  if (limit <= 3) return compact.slice(0, limit)
+  return `${compact.slice(0, limit - 3)}...`
 }
 
 const simulatorContextFor = (agentId: string, threadId: string) => {

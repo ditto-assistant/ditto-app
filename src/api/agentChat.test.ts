@@ -191,6 +191,9 @@ describe("agent chat api", () => {
 
     expect(context.seedPacket?.clientMessageID).toBe("context-1")
     expect(context.compactedState?.compactedCount).toBeGreaterThan(0)
+    expect(context.compactedState?.summary).toContain("Compacted tasks")
+    expect(context.compactedState?.totalCompactedCount).toBeGreaterThan(0)
+    expect(context.compactedState?.previous).toBeUndefined()
     expect(context.lastCompactedSequence).toBeGreaterThan(0)
     expect(context.rawBuffer.length).toBeLessThanOrEqual(6)
     expect(context.rawBuffer[0]?.sequence).toBeGreaterThan(
