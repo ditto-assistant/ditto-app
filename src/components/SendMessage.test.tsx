@@ -144,6 +144,17 @@ const mockEnqueueAgentChatMessage = vi.fn(async () => ({
   status: "queued",
   messageID: "queued-message-1",
 }))
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock queue rows vary by test
+const mockClaimAgentChatMessages = vi.fn(
+  async (): Promise<any> => ({
+    items: [],
+  })
+)
+const mockUpdateAgentChatMessageStatus = vi.fn(async () => ({
+  type: "message",
+  status: "completed",
+  messageID: "queued-message-1",
+}))
 const mockAgentChatHistoryByKey = new Map<
   string,
   {
@@ -349,12 +360,18 @@ vi.mock("@/api/LLM", () => ({
 }))
 
 vi.mock("@/api/agentChat", () => ({
+  claimAgentChatMessages: (
+    ...args: Parameters<typeof mockClaimAgentChatMessages>
+  ) => mockClaimAgentChatMessages(...args),
   enqueueAgentChatMessage: (
     ...args: Parameters<typeof mockEnqueueAgentChatMessage>
   ) => mockEnqueueAgentChatMessage(...args),
   listAgentChatMessages: (
     ...args: Parameters<typeof mockListAgentChatMessages>
   ) => mockListAgentChatMessages(...args),
+  updateAgentChatMessageStatus: (
+    ...args: Parameters<typeof mockUpdateAgentChatMessageStatus>
+  ) => mockUpdateAgentChatMessageStatus(...args),
 }))
 
 vi.mock("@/api/userContent", () => ({
@@ -727,6 +744,12 @@ beforeEach(() => {
   mockEnqueueAgentChatMessage.mockResolvedValue({
     type: "message",
     status: "queued",
+    messageID: "queued-message-1",
+  })
+  mockClaimAgentChatMessages.mockResolvedValue({ items: [] })
+  mockUpdateAgentChatMessageStatus.mockResolvedValue({
+    type: "message",
+    status: "completed",
     messageID: "queued-message-1",
   })
   mockAgentChatHistoryByKey.clear()
@@ -1164,6 +1187,50 @@ describe("SendMessage", () => {
 
       // 7. Clears rollback data after successful completion
       expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+    })
+
+    it("claims and sends queued follow-ups after the active prompt completes", async () => {
+      mockMessage[1]("First message")
+      mockActiveThreadId[1]("thread-drain")
+      mockActiveAgentId[1]("agent-drain")
+      mockClaimAgentChatMessages
+        .mockResolvedValueOnce({
+          items: [
+            {
+              type: "message",
+              status: "running",
+              messageID: "queued-message-1",
+              content: "Queued follow-up",
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ items: [] })
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(2)
+      })
+
+      expect(mockPrompt.mock.calls[1]![0]).toEqual(
+        expect.objectContaining({
+          agentId: "agent-drain",
+          sessionId: "thread-drain",
+          input: [{ type: "text", content: "Queued follow-up" }],
+        })
+      )
+      expect(mockClaimAgentChatMessages).toHaveBeenCalledWith({
+        agentId: "agent-drain",
+        threadId: "thread-drain",
+        limit: 1,
+      })
+      expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
+        agentId: "agent-drain",
+        threadId: "thread-drain",
+        messageID: "queued-message-1",
+        status: "completed",
+      })
     })
 
     it("returns focus to the composer after sending on desktop", async () => {

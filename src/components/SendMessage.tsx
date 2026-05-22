@@ -30,7 +30,12 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
-import { enqueueAgentChatMessage, listAgentChatMessages } from "@/api/agentChat"
+import {
+  claimAgentChatMessages,
+  enqueueAgentChatMessage,
+  listAgentChatMessages,
+  updateAgentChatMessageStatus,
+} from "@/api/agentChat"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   type ArtifactPresentedEventData,
@@ -282,6 +287,8 @@ export default function SendMessage(props: SendMessageProps) {
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
   const [isQueueingMessage, setIsQueueingMessage] = createSignal(false)
+  const [isDrainingQueuedFollowups, setIsDrainingQueuedFollowups] =
+    createSignal(false)
   const [queuedFollowupCounts, setQueuedFollowupCounts] = createStore<
     Record<string, number>
   >({})
@@ -895,6 +902,125 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const runPromptInput = (
+    input: PromptV2Content[],
+    targetThreadId: string | null,
+    targetAgentId: string | null | undefined
+  ) =>
+    prompt({
+      input,
+      sessionId: targetThreadId,
+      agentId: targetAgentId,
+      textCallback:
+        targetThreadId === null
+          ? updateOptimisticResponse
+          : (chunk) => updateOptimisticResponse(chunk, targetThreadId),
+      onPairID: (id) => {
+        if (targetThreadId === null) finalizeOptimisticMessage(id)
+        else finalizeOptimisticMessage(id, targetThreadId)
+      },
+      onImagePartial: (toolCallId, index, b64) => {
+        if (targetThreadId === null) setImagePartial(toolCallId, index, b64)
+        else setImagePartial(toolCallId, index, b64, targetThreadId)
+      },
+      onImageCompleted: (toolCallId, url, title) => {
+        if (targetThreadId === null) setImageCompleted(toolCallId, url, title)
+        else setImageCompleted(toolCallId, url, title, {}, targetThreadId)
+      },
+      onToolCalls:
+        targetThreadId === null
+          ? addToolCalls
+          : (toolCalls) => addToolCalls(toolCalls, targetThreadId),
+      onToolCallProgress: (toolCallData) => {
+        if (toolCallData.type === "image_preview") {
+          const tcId = String(toolCallData.id || "")
+          const index = Number(toolCallData.index ?? 0)
+          const b64 = String(toolCallData.b64 || "")
+          if (!Number.isNaN(index) && b64) {
+            if (targetThreadId === null) setImagePartial(tcId, index, b64)
+            else setImagePartial(tcId, index, b64, targetThreadId)
+          }
+          return
+        }
+        if (targetThreadId === null) addToolCallProgress(toolCallData)
+        else addToolCallProgress(toolCallData, targetThreadId)
+      },
+      onToolCallCompleted: (id, name) => {
+        if (targetThreadId === null) addToolCallCompleted(id, name)
+        else addToolCallCompleted(id, name, targetThreadId)
+      },
+      onToolResult: (toolResult) => {
+        if (targetThreadId === null) addToolResult(toolResult)
+        else addToolResult(toolResult, targetThreadId)
+      },
+      onArtifactPresented: handleArtifactPresented,
+      onReasoningContent: (content) => {
+        if (targetThreadId === null) addReasoningContent(content)
+        else addReasoningContent(content, targetThreadId)
+      },
+      onReasoningComplete: () => {
+        if (targetThreadId === null) setReasoningComplete()
+        else setReasoningComplete(targetThreadId)
+      },
+      onSeedMemories: (seedMemories) => {
+        if (targetThreadId === null) addSeedMemories(seedMemories)
+        else addSeedMemories(seedMemories, targetThreadId)
+      },
+    })
+
+  const drainQueuedFollowups = async (
+    targetAgentId: string,
+    targetThreadId: string
+  ) => {
+    if (isDrainingQueuedFollowups()) return
+    setIsDrainingQueuedFollowups(true)
+    try {
+      for (;;) {
+        const claimed = await claimAgentChatMessages({
+          agentId: targetAgentId,
+          threadId: targetThreadId,
+          limit: 1,
+        })
+        const next = claimed.items.find(
+          (item) => item.type === "message" && item.status === "running"
+        )
+        if (!next?.messageID || !next.content.trim()) return
+        const promptInput: PromptV2Content[] = [
+          { type: "text", content: next.content },
+        ]
+        addOptimisticMessage(promptInput, targetThreadId)
+        setLocalThreadStreamActive(targetThreadId, true)
+        setIsWaitingForResponse(true)
+        try {
+          await runPromptInput(promptInput, targetThreadId, targetAgentId)
+          await updateAgentChatMessageStatus({
+            agentId: targetAgentId,
+            threadId: targetThreadId,
+            messageID: next.messageID,
+            status: "completed",
+          })
+        } catch (error) {
+          await updateAgentChatMessageStatus({
+            agentId: targetAgentId,
+            threadId: targetThreadId,
+            messageID: next.messageID,
+            status: "failed",
+          })
+          console.error("Failed to process queued follow-up:", error)
+          toast.error("Failed to process queued follow-up")
+          return
+        } finally {
+          setLocalThreadStreamActive(targetThreadId, false)
+          setIsWaitingForResponse(false)
+          clearOptimisticQueuedFollowups(targetAgentId, targetThreadId)
+          invalidateAgentChatQueueState(targetAgentId, targetThreadId)
+        }
+      }
+    } finally {
+      setIsDrainingQueuedFollowups(false)
+    }
+  }
+
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
     if (isCurrentThreadStreaming()) {
@@ -1040,68 +1166,7 @@ export default function SendMessage(props: SendMessageProps) {
         }))
       )
 
-      await prompt({
-        input,
-        sessionId: targetThreadId,
-        agentId: activeAgentId(),
-        textCallback:
-          targetThreadId === null
-            ? updateOptimisticResponse
-            : (chunk) => updateOptimisticResponse(chunk, targetThreadId),
-        onPairID: (id) => {
-          if (targetThreadId === null) finalizeOptimisticMessage(id)
-          else finalizeOptimisticMessage(id, targetThreadId)
-        },
-        onImagePartial: (toolCallId, index, b64) => {
-          if (targetThreadId === null) setImagePartial(toolCallId, index, b64)
-          else setImagePartial(toolCallId, index, b64, targetThreadId)
-        },
-        onImageCompleted: (toolCallId, url, title) => {
-          if (targetThreadId === null) setImageCompleted(toolCallId, url, title)
-          else setImageCompleted(toolCallId, url, title, {}, targetThreadId)
-        },
-        onToolCalls:
-          targetThreadId === null
-            ? addToolCalls
-            : (toolCalls) => addToolCalls(toolCalls, targetThreadId),
-        onToolCallProgress: (toolCallData) => {
-          // Handle image previews from tool call progress
-          if (toolCallData.type === "image_preview") {
-            const tcId = String(toolCallData.id || "")
-            const index = Number(toolCallData.index ?? 0)
-            const b64 = String(toolCallData.b64 || "")
-            if (!Number.isNaN(index) && b64) {
-              if (targetThreadId === null) setImagePartial(tcId, index, b64)
-              else setImagePartial(tcId, index, b64, targetThreadId)
-            }
-          } else {
-            // Handle regular tool call argument streaming
-            if (targetThreadId === null) addToolCallProgress(toolCallData)
-            else addToolCallProgress(toolCallData, targetThreadId)
-          }
-        },
-        onToolCallCompleted: (id, name) => {
-          if (targetThreadId === null) addToolCallCompleted(id, name)
-          else addToolCallCompleted(id, name, targetThreadId)
-        },
-        onToolResult: (toolResult) => {
-          if (targetThreadId === null) addToolResult(toolResult)
-          else addToolResult(toolResult, targetThreadId)
-        },
-        onArtifactPresented: handleArtifactPresented,
-        onReasoningContent: (content) => {
-          if (targetThreadId === null) addReasoningContent(content)
-          else addReasoningContent(content, targetThreadId)
-        },
-        onReasoningComplete: () => {
-          if (targetThreadId === null) setReasoningComplete()
-          else setReasoningComplete(targetThreadId)
-        },
-        onSeedMemories: (seedMemories) => {
-          if (targetThreadId === null) addSeedMemories(seedMemories)
-          else addSeedMemories(seedMemories, targetThreadId)
-        },
-      })
+      await runPromptInput(input, targetThreadId, activeAgentId())
 
       // Immediately reset waiting state when prompt completes
       setLocalThreadStreamActive(targetThreadId, false)
@@ -1124,6 +1189,10 @@ export default function SendMessage(props: SendMessageProps) {
       }
       // Invalidate conversation count so frontend stays in sync
       dispatchMemoryUpdated({ action: "created" })
+      await drainQueuedFollowups(
+        activeAgentId() ?? targetThreadId ?? "main",
+        targetThreadId ?? "main"
+      )
     } catch (error) {
       if (isPaymentRequiredError(error)) {
         track("payment_required", { context: "send_message" })
