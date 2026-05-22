@@ -293,6 +293,19 @@ export const peoplePanelStats = (
     .length,
 })
 
+export const collaborationRailCounts = (input: {
+  projects: Project[]
+  agents: CollaborationAgent[]
+  friends: Friendship[]
+  friendRequests: Friendship[]
+  orgs: Org[]
+}): Record<CollaborationTab, number> => ({
+  projects: input.projects.length,
+  agents: input.agents.length,
+  people: input.friends.length + input.friendRequests.length,
+  teams: input.orgs.length,
+})
+
 export const resourceACLStats = (items: ResourceACL[]) => ({
   friends: items.filter((item) => item.subjectType === "user").length,
   teams: items.filter((item) => item.subjectType === "org").length,
@@ -1272,6 +1285,15 @@ export default function CollaborationSurface() {
   const orgs = createMemo(() => orgsQuery.data?.items ?? [])
   const friends = createMemo(() => friendsQuery.data ?? [])
   const friendRequests = createMemo(() => friendRequestsQuery.data ?? [])
+  const railCounts = createMemo(() =>
+    collaborationRailCounts({
+      projects: projects(),
+      agents: agents(),
+      friends: friends(),
+      friendRequests: friendRequests(),
+      orgs: orgs(),
+    })
+  )
 
   createEffect(() => {
     const projectItems = projects()
@@ -1390,7 +1412,19 @@ export default function CollaborationSurface() {
                       aria-current={activeTab() === tab.id ? "page" : undefined}
                     >
                       <Icon class="h-4 w-4" />
-                      <span>{tab.label}</span>
+                      <span class="min-w-0 truncate">{tab.label}</span>
+                      <Show when={railCounts()[tab.id] > 0}>
+                        <span
+                          class={cn(
+                            "ml-auto min-w-5 rounded-full border px-1.5 py-0.5 text-center text-[10px] leading-none",
+                            activeTab() === tab.id
+                              ? "border-primary/30 bg-primary/10 text-primary"
+                              : "border-border bg-background text-muted-foreground"
+                          )}
+                        >
+                          {railCounts()[tab.id]}
+                        </span>
+                      </Show>
                     </button>
                   )
                 }}

@@ -48,6 +48,7 @@ import {
   agentThreadContextLayerLabel,
   agentThreadContextSummary,
   agentThreadRecentContextLabel,
+  collaborationRailCounts,
   filterChoiceGridOptions,
   friendshipChoiceGridOptions,
   normalizeFriendInviteTarget,
@@ -614,6 +615,52 @@ describe("collaboration choice grid options", () => {
       friends: 1,
       incoming: 1,
       outgoing: 1,
+    })
+  })
+
+  it("summarizes sidebar workload counts", () => {
+    const project = ProjectSchema.parse({
+      id: "project-1",
+      ownerType: "user",
+      title: "Roadmap",
+      slug: "roadmap",
+      visibility: "private",
+    })
+    const helper = agent({
+      id: "helper",
+      title: "Helper Agent",
+    })
+    const org = OrgSchema.parse({
+      id: "org-1",
+      slug: "ops",
+      name: "Ops Team",
+    })
+    const accepted = FriendshipSchema.parse({
+      id: 1,
+      status: "accepted",
+      requester: { uid: "user-1" },
+      friend: { uid: "friend-1", username: "morgan" },
+    })
+    const incoming = FriendshipSchema.parse({
+      id: 2,
+      status: "pending",
+      direction: "incoming",
+      requester: { uid: "friend-2", username: "riley" },
+    })
+
+    expect(
+      collaborationRailCounts({
+        projects: [project],
+        agents: [helper],
+        friends: [accepted],
+        friendRequests: [incoming],
+        orgs: [org],
+      })
+    ).toEqual({
+      projects: 1,
+      agents: 1,
+      people: 2,
+      teams: 1,
     })
   })
 
