@@ -27,6 +27,7 @@ import {
   agentPermissionWaitLabel,
   agentQueueApprovalPauseLabel,
   agentQueueStatusCounts,
+  agentThreadContextSummary,
   filterChoiceGridOptions,
   friendshipChoiceGridOptions,
   orgChoiceGridOptions,
@@ -139,6 +140,69 @@ describe("agentClaimBatchSize", () => {
     expect(agentClaimBatchSize(1)).toBe(1)
     expect(agentClaimBatchSize(7)).toBe(7)
     expect(agentClaimBatchSize(60)).toBe(25)
+  })
+})
+
+describe("agentThreadContextSummary", () => {
+  it("summarizes loading, empty, raw, and compacted context states", () => {
+    expect(agentThreadContextSummary(null)).toBe("Context loading")
+    expect(
+      agentThreadContextSummary({
+        seedPacket: null,
+        compactedState: null,
+        rawBuffer: [],
+        rawBufferCount: 0,
+        lastCompactedSequence: 0,
+        compactionStatus: "idle",
+      })
+    ).toBe("No queued context yet")
+    expect(
+      agentThreadContextSummary({
+        seedPacket: { content: "First task" },
+        compactedState: null,
+        rawBuffer: [
+          AgentChatEventSchema.parse({
+            type: "message",
+            messageID: "message-1",
+            status: "queued",
+          }),
+          AgentChatEventSchema.parse({
+            type: "message",
+            messageID: "message-2",
+            status: "running",
+          }),
+        ],
+        rawBufferCount: 2,
+        lastCompactedSequence: 0,
+        compactionStatus: "idle",
+      })
+    ).toBe("2 recent")
+    expect(
+      agentThreadContextSummary({
+        seedPacket: { content: "First task" },
+        compactedState: { compactedCount: 8 },
+        rawBuffer: [
+          AgentChatEventSchema.parse({
+            type: "message",
+            messageID: "message-9",
+            status: "completed",
+          }),
+        ],
+        rawBufferCount: 1,
+        lastCompactedSequence: 8,
+        compactionStatus: "idle",
+      })
+    ).toBe("8 compacted / 1 recent")
+    expect(
+      agentThreadContextSummary({
+        seedPacket: { content: "First task" },
+        compactedState: null,
+        rawBuffer: [],
+        rawBufferCount: 12,
+        lastCompactedSequence: 0,
+        compactionStatus: "pending",
+      })
+    ).toBe("Context ready to compact")
   })
 })
 

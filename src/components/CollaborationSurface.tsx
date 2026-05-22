@@ -36,11 +36,13 @@ import {
   Switch,
 } from "solid-js"
 import {
+  type AgentChatContext,
   type AgentChatEvent,
   type AgentChatSocket,
   claimAgentChatMessages,
   connectAgentChat,
   decideAgentPermissionRequest,
+  getAgentChatContext,
   listAgentChatMessages,
   listPendingAgentPermissions,
   requestAgentPermission,
@@ -638,6 +640,23 @@ export const agentQueueApprovalPauseLabel = (
     return `${counts.waiting} ${noun} paused until approval`
   }
   return `${counts.waiting} ${noun} parked for approval`
+}
+
+export const agentThreadContextSummary = (
+  context: AgentChatContext | null | undefined
+) => {
+  if (!context) return "Context loading"
+  if (context.compactionStatus === "running") return "Compacting context"
+  if (context.compactionStatus === "pending") return "Context ready to compact"
+  const compactedCount =
+    typeof context.compactedState?.compactedCount === "number"
+      ? context.compactedState.compactedCount
+      : 0
+  if (compactedCount > 0) {
+    return `${compactedCount} compacted / ${context.rawBuffer.length} recent`
+  }
+  if (context.seedPacket) return `${context.rawBuffer.length} recent`
+  return "No queued context yet"
 }
 
 export const agentClaimBatchSize = (queuedCount: number, maxBatchSize = 25) => {
@@ -2225,6 +2244,8 @@ function AgentCommandCenter(props: {
   const [approvalOrgId, setApprovalOrgId] = createSignal("")
   const [approvalResourceAclId, setApprovalResourceAclId] = createSignal("")
   const [lastSocketError, setLastSocketError] = createSignal("")
+  const [threadContext, setThreadContext] =
+    createSignal<AgentChatContext | null>(null)
   const [connectionState, setConnectionState] = createSignal<
     "idle" | "connecting" | "connected" | "error"
   >("idle")
@@ -2439,6 +2460,7 @@ function AgentCommandCenter(props: {
     if (!agent) {
       closeSocket()
       setEvents([])
+      setThreadContext(null)
       setLastSocketError("")
       setAutoProcessEnabled(false)
       setConnectionState("idle")
@@ -2447,6 +2469,7 @@ function AgentCommandCenter(props: {
     if (previousAgentId === agent.id) return agent.id
     closeSocket()
     setEvents([])
+    setThreadContext(null)
     setLastSocketError("")
     setConnectionState("connecting")
 
@@ -2457,6 +2480,9 @@ function AgentCommandCenter(props: {
         )
       )
       .catch(() => setConnectionState("error"))
+    void getAgentChatContext(agent.id, threadId())
+      .then(setThreadContext)
+      .catch(() => undefined)
     void listPendingAgentPermissions()
       .then((history) =>
         setEvents((current) =>
@@ -2523,6 +2549,12 @@ function AgentCommandCenter(props: {
     })
     setDraft("")
     setLastSocketError("")
+    const agent = props.agent
+    if (agent) {
+      void getAgentChatContext(agent.id, threadId())
+        .then(setThreadContext)
+        .catch(() => undefined)
+    }
   }
 
   const askForPermission = (
@@ -2759,6 +2791,8 @@ function AgentCommandCenter(props: {
       setEvents((current) =>
         claimed.items.reduce(upsertAgentChatEvent, current)
       )
+      const context = await getAgentChatContext(agent.id, threadId())
+      setThreadContext(context)
     }, "Failed to claim agent messages")
   }
 
@@ -2774,6 +2808,8 @@ function AgentCommandCenter(props: {
         status: "completed",
       })
       setEvents((current) => upsertAgentChatEvent(current, completed))
+      const context = await getAgentChatContext(agent.id, threadId())
+      setThreadContext(context)
     }, "Failed to complete agent message")
   }
 
@@ -2788,6 +2824,8 @@ function AgentCommandCenter(props: {
         status: "canceled",
       })
       setEvents((current) => upsertAgentChatEvent(current, canceled))
+      const context = await getAgentChatContext(agent.id, threadId())
+      setThreadContext(context)
     }, "Failed to cancel agent message")
   }
 
@@ -2804,6 +2842,8 @@ function AgentCommandCenter(props: {
           status: "completed",
         })
         setEvents((current) => upsertAgentChatEvent(current, completed))
+        const context = await getAgentChatContext(agent.id, threadId())
+        setThreadContext(context)
         return
       }
       const claimed = await claimAgentChatMessages({
@@ -2814,6 +2854,8 @@ function AgentCommandCenter(props: {
       setEvents((current) =>
         claimed.items.reduce(upsertAgentChatEvent, current)
       )
+      const context = await getAgentChatContext(agent.id, threadId())
+      setThreadContext(context)
     }, "Failed to process queued agent message")
   }
 
@@ -3177,6 +3219,14 @@ function AgentCommandCenter(props: {
                   <p class="text-sm font-semibold text-foreground">
                     Queue runner
                   </p>
+                  <Badge
+                    variant={
+                      threadContext()?.compactedState ? "default" : "outline"
+                    }
+                    data-testid="agent-thread-context-summary"
+                  >
+                    {agentThreadContextSummary(threadContext())}
+                  </Badge>
                   <Badge variant="outline">{queueCounts().queued} queued</Badge>
                   <Badge variant="outline">
                     {queueCounts().running} running
