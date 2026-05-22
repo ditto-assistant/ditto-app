@@ -245,6 +245,44 @@ describe("ThreadSidebarContent", () => {
     expect(screen.getByText("1 running, 2 queued")).toBeInTheDocument()
   })
 
+  it("rolls up queued work from every active thread for an agent", () => {
+    threadState.sessions = [
+      {
+        id: "agent-parallel",
+        title: "Parallel Agent",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    threadState.queueSummaries = [
+      {
+        agentID: "agent-parallel",
+        agentTitle: "Parallel Agent",
+        threadID: "agent-parallel",
+        queuedCount: 1,
+        runningCount: 1,
+        waitingCount: 0,
+        pendingPermissionCount: 0,
+        lastActivityAt: "2026-05-12T12:04:00.000Z",
+      },
+      {
+        agentID: "agent-parallel",
+        agentTitle: "Parallel Agent",
+        threadID: "side-thread",
+        queuedCount: 2,
+        runningCount: 0,
+        waitingCount: 1,
+        pendingPermissionCount: 1,
+        lastActivityAt: "2026-05-12T12:05:00.000Z",
+      },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("waiting")).toBeInTheDocument()
+    expect(screen.getByText("2 waiting")).toBeInTheDocument()
+  })
+
   it("shows a compact queue badge without expanding text", () => {
     threadState.sessions = [
       {

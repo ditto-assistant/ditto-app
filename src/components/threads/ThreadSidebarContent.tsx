@@ -72,15 +72,31 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const externalSessions = createMemo(() =>
     filteredSessions().filter((s) => s.type === "external")
   )
-  const agentQueueSummariesByThread = createMemo(() => {
-    const byThread = new Map<string, AgentChatQueueSummary>()
+  const agentQueueSummariesByAgent = createMemo(() => {
+    const byAgent = new Map<string, AgentChatQueueSummary>()
     for (const item of agentQueueSummariesQuery.data?.items ?? []) {
-      byThread.set(`${item.agentID}:${item.threadID}`, item)
+      const existing = byAgent.get(item.agentID)
+      if (!existing) {
+        byAgent.set(item.agentID, item)
+        continue
+      }
+      byAgent.set(item.agentID, {
+        ...existing,
+        queuedCount: existing.queuedCount + item.queuedCount,
+        runningCount: existing.runningCount + item.runningCount,
+        waitingCount: existing.waitingCount + item.waitingCount,
+        pendingPermissionCount:
+          existing.pendingPermissionCount + item.pendingPermissionCount,
+        lastActivityAt:
+          existing.lastActivityAt.localeCompare(item.lastActivityAt) >= 0
+            ? existing.lastActivityAt
+            : item.lastActivityAt,
+      })
     }
-    return byThread
+    return byAgent
   })
   const agentQueueSummaryForSession = (session: Session) =>
-    agentQueueSummariesByThread().get(`${session.id}:${session.id}`)
+    agentQueueSummariesByAgent().get(session.id)
 
   const focusMenuTrigger = () => {
     document
