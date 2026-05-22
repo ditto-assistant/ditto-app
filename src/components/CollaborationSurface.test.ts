@@ -6,6 +6,7 @@ import {
   type AgentConfigurationDraft,
   agentConfigurationDraftFromAgent,
   agentConfigurationHasChanges,
+  agentHasPendingPermissionForAction,
   agentMessageHasPendingPermission,
   upsertAgentChatEvent,
 } from "./CollaborationSurface"
@@ -133,6 +134,55 @@ describe("agentMessageHasPendingPermission", () => {
     expect(agentMessageHasPendingPermission(events, "message-1")).toBe(true)
     expect(agentMessageHasPendingPermission(events, "message-2")).toBe(false)
     expect(agentMessageHasPendingPermission(events, "message-3")).toBe(false)
+  })
+})
+
+describe("agentHasPendingPermissionForAction", () => {
+  it("matches pending approval actions by action type and resource identifiers", () => {
+    const events: AgentChatEvent[] = [
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-project",
+        actionType: "project.update",
+        status: "pending",
+        payload: { resourceID: "project-1" },
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-agent",
+        actionType: "agent.update",
+        status: "pending",
+        payload: { agentID: "main" },
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-revoke",
+        actionType: "resource.revoke",
+        status: "pending",
+        payload: { aclID: "acl-1" },
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-decided",
+        actionType: "project.update",
+        status: "approved",
+        payload: { resourceID: "project-2" },
+      }),
+    ]
+
+    expect(
+      agentHasPendingPermissionForAction(events, "project.update", "project-1")
+    ).toBe(true)
+    expect(
+      agentHasPendingPermissionForAction(events, "agent.update", "main")
+    ).toBe(true)
+    expect(
+      agentHasPendingPermissionForAction(events, "resource.revoke", "acl-1")
+    ).toBe(true)
+    expect(
+      agentHasPendingPermissionForAction(events, "project.update", "project-2")
+    ).toBe(false)
+    expect(agentHasPendingPermissionForAction(events, "org.create")).toBe(false)
   })
 })
 

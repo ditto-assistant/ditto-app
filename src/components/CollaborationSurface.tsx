@@ -400,6 +400,28 @@ export const agentMessageHasPendingPermission = (
       event.status === "pending"
   )
 
+export const agentHasPendingPermissionForAction = (
+  events: AgentChatEvent[],
+  actionType: string,
+  resourceID?: string
+) =>
+  events.some((event) => {
+    if (
+      event.type !== "permission_request" ||
+      event.status !== "pending" ||
+      event.actionType !== actionType
+    ) {
+      return false
+    }
+    if (!resourceID) return true
+    const payload = agentEventPayloadRecord(event)
+    return (
+      payload.resourceID === resourceID ||
+      payload.agentID === resourceID ||
+      payload.aclID === resourceID
+    )
+  })
+
 const agentEventPayloadRecord = (event: AgentChatEvent) =>
   event.payload && typeof event.payload === "object"
     ? (event.payload as Record<string, unknown>)
@@ -2048,6 +2070,50 @@ function AgentCommandCenter(props: {
       linkedResources().find((acl) => acl.id === approvalResourceAclId()) ??
       linkedResources()[0]
   )
+  const pendingNewProjectApproval = createMemo(() =>
+    agentHasPendingPermissionForAction(events(), "project.create")
+  )
+  const pendingProjectApproval = createMemo(() =>
+    agentHasPendingPermissionForAction(
+      events(),
+      "project.update",
+      approvalProject()?.id
+    )
+  )
+  const pendingResourceGrantApproval = createMemo(() =>
+    agentHasPendingPermissionForAction(
+      events(),
+      "resource.grant",
+      approvalProject()?.id
+    )
+  )
+  const pendingResourceRevokeApproval = createMemo(() =>
+    agentHasPendingPermissionForAction(
+      events(),
+      "resource.revoke",
+      approvalResourceAcl()?.id
+    )
+  )
+  const pendingOrgApproval = createMemo(() =>
+    agentHasPendingPermissionForAction(
+      events(),
+      "org.update",
+      approvalOrg()?.id
+    )
+  )
+  const pendingNewOrgApproval = createMemo(() =>
+    agentHasPendingPermissionForAction(events(), "org.create")
+  )
+  const pendingNewAgentApproval = createMemo(() =>
+    agentHasPendingPermissionForAction(events(), "agent.create")
+  )
+  const pendingAgentApproval = createMemo(() =>
+    agentHasPendingPermissionForAction(
+      events(),
+      "agent.update",
+      props.agent?.id
+    )
+  )
 
   const invalidateAfterAgentDecision = async (event: AgentChatEvent) => {
     const userId = auth.user()?.uid
@@ -2636,7 +2702,11 @@ function AgentCommandCenter(props: {
                 variant="outline"
                 size="sm"
                 onClick={() => askForPermission("new-project")}
-                disabled={!socket() || !canRequestPermission("new-project")}
+                disabled={
+                  !socket() ||
+                  !canRequestPermission("new-project") ||
+                  pendingNewProjectApproval()
+                }
               >
                 <Plus class="h-4 w-4" />
                 Create project
@@ -2649,7 +2719,8 @@ function AgentCommandCenter(props: {
                 disabled={
                   !socket() ||
                   !canRequestPermission("project") ||
-                  props.projects.length === 0
+                  props.projects.length === 0 ||
+                  pendingProjectApproval()
                 }
               >
                 <FolderKanban class="h-4 w-4" />
@@ -2664,7 +2735,8 @@ function AgentCommandCenter(props: {
                   !socket() ||
                   !canRequestPermission("resource") ||
                   props.projects.length === 0 ||
-                  !props.agent
+                  !props.agent ||
+                  pendingResourceGrantApproval()
                 }
               >
                 <Link2 class="h-4 w-4" />
@@ -2678,7 +2750,8 @@ function AgentCommandCenter(props: {
                 disabled={
                   !socket() ||
                   !canRequestPermission("resource-revoke") ||
-                  linkedResources().length === 0
+                  linkedResources().length === 0 ||
+                  pendingResourceRevokeApproval()
                 }
               >
                 <Trash2 class="h-4 w-4" />
@@ -2692,7 +2765,8 @@ function AgentCommandCenter(props: {
                 disabled={
                   !socket() ||
                   !canRequestPermission("org") ||
-                  props.orgs.length === 0
+                  props.orgs.length === 0 ||
+                  pendingOrgApproval()
                 }
               >
                 <Building2 class="h-4 w-4" />
@@ -2703,7 +2777,11 @@ function AgentCommandCenter(props: {
                 variant="outline"
                 size="sm"
                 onClick={() => askForPermission("new-org")}
-                disabled={!socket() || !canRequestPermission("new-org")}
+                disabled={
+                  !socket() ||
+                  !canRequestPermission("new-org") ||
+                  pendingNewOrgApproval()
+                }
               >
                 <Building2 class="h-4 w-4" />
                 Create team
@@ -2713,7 +2791,11 @@ function AgentCommandCenter(props: {
                 variant="outline"
                 size="sm"
                 onClick={() => askForPermission("new-agent")}
-                disabled={!socket() || !canRequestPermission("new-agent")}
+                disabled={
+                  !socket() ||
+                  !canRequestPermission("new-agent") ||
+                  pendingNewAgentApproval()
+                }
               >
                 <Bot class="h-4 w-4" />
                 Create agent
@@ -2724,7 +2806,10 @@ function AgentCommandCenter(props: {
                 size="sm"
                 onClick={() => askForPermission("agent")}
                 disabled={
-                  !socket() || !canRequestPermission("agent") || !props.agent
+                  !socket() ||
+                  !canRequestPermission("agent") ||
+                  !props.agent ||
+                  pendingAgentApproval()
                 }
               >
                 <Bot class="h-4 w-4" />
