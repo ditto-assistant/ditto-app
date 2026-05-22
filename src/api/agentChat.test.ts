@@ -915,6 +915,16 @@ describe("agent chat api", () => {
         (item) => item.clientMessageID === "expired-permission-sim-1"
       )?.status
     ).toBe("canceled")
+    const context = await getAgentChatContext(
+      "main",
+      "thread-expired-permission"
+    )
+    expect(context.rawBufferCount).toBe(1)
+    expect(
+      context.rawBuffer.find(
+        (item) => item.clientMessageID === "expired-permission-sim-1"
+      )?.status
+    ).toBe("canceled")
     await expect(
       decideAgentPermissionRequest({
         permissionID: permission?.permissionID ?? "",

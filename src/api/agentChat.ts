@@ -419,6 +419,7 @@ const simulatorExpirePendingPermissions = () => {
     ) {
       continue
     }
+    let canceledLinkedMessageCount = 0
     simulatorQueues.set(
       key,
       items.map((item) => {
@@ -434,6 +435,7 @@ const simulatorExpirePendingPermissions = () => {
           item.status === "waiting_permission" &&
           expiredMessageIDs.has(item.messageID)
         ) {
+          canceledLinkedMessageCount += 1
           return AgentChatEventSchema.parse({
             ...item,
             status: "canceled",
@@ -443,6 +445,11 @@ const simulatorExpirePendingPermissions = () => {
         return item
       })
     )
+    if (canceledLinkedMessageCount > 0) {
+      const state = simulatorEnsureThreadState(key)
+      state.rawBufferCount += canceledLinkedMessageCount
+      simulatorMaybeCompactThread(key)
+    }
   }
 }
 
