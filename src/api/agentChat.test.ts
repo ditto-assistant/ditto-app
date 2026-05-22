@@ -1521,7 +1521,7 @@ describe("agent chat api", () => {
       actionType: "project.update",
       title: "Update simulator project",
       payload: {
-        resourceID: projectDecision.payload?.resourceID,
+        projectID: projectDecision.payload?.resourceID,
         title: "Agent State Project Updated",
         goals: "Updated through simulator approval",
       },
@@ -1578,7 +1578,7 @@ describe("agent chat api", () => {
       actionType: "org.update",
       title: "Update simulator team",
       payload: {
-        resourceID: orgDecision.payload?.resourceID,
+        orgID: orgDecision.payload?.resourceID,
         name: "Agent State Team Updated",
         description: "Updated after approval",
       },
@@ -1638,7 +1638,7 @@ describe("agent chat api", () => {
       actionType: "agent.update",
       title: "Update simulator agent",
       payload: {
-        resourceID: agentDecision.payload?.resourceID,
+        agentID: agentDecision.payload?.resourceID,
         title: "Agent State Helper Updated",
         canCreateProjects: true,
       },

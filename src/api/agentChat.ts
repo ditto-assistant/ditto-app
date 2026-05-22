@@ -958,20 +958,53 @@ const simulatorActionResult = (
           : ""
   if (!resourceType) return decisionPayload
   const requested = permission.payload as Record<string, unknown>
+  const requestedResourceID = (() => {
+    if (
+      permission.actionType === "resource.revoke" &&
+      typeof requested.aclID === "string" &&
+      requested.aclID
+    ) {
+      return requested.aclID
+    }
+    if (permission.actionType === "resource.grant") {
+      return `sim-resource-${simulatorSequence + 1}`
+    }
+    if (typeof requested.resourceID === "string" && requested.resourceID) {
+      return requested.resourceID
+    }
+    if (
+      permission.actionType === "project.update" &&
+      typeof requested.projectID === "string" &&
+      requested.projectID
+    ) {
+      return requested.projectID
+    }
+    if (
+      permission.actionType === "org.update" &&
+      typeof requested.orgID === "string" &&
+      requested.orgID
+    ) {
+      return requested.orgID
+    }
+    if (
+      permission.actionType === "agent.update" &&
+      typeof requested.agentID === "string" &&
+      requested.agentID
+    ) {
+      return requested.agentID
+    }
+    if (typeof requested.id === "string" && requested.id) {
+      return requested.id
+    }
+    if (typeof requested.agentID === "string" && requested.agentID) {
+      return requested.agentID
+    }
+    return `sim-${resourceType}-${simulatorSequence + 1}`
+  })()
   const resourceID =
-    permission.actionType === "resource.revoke" &&
-    typeof requested.aclID === "string" &&
-    requested.aclID
-      ? requested.aclID
-      : permission.actionType === "resource.grant"
-        ? `sim-resource-${simulatorSequence + 1}`
-        : typeof requested.resourceID === "string" && requested.resourceID
-          ? requested.resourceID
-          : typeof requested.id === "string" && requested.id
-            ? requested.id
-            : typeof requested.agentID === "string" && requested.agentID
-              ? requested.agentID
-              : `sim-${resourceType}-${simulatorSequence + 1}`
+    typeof requestedResourceID === "string" && requestedResourceID
+      ? requestedResourceID
+      : `sim-${resourceType}-${simulatorSequence + 1}`
   const resource = import.meta.env.VITE_SIMULATOR
     ? applySimulatorApprovedAgentAction({
         actionType: permission.actionType,
