@@ -1241,6 +1241,71 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("clears simulator queue summaries when terminal messages cancel linked approvals", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "terminal-summary-agent",
+      "thread-terminal-summary",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "terminal-summary-1",
+      content: "Cancel this waiting task directly",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "terminal-summary-agent",
+      threadId: "thread-terminal-summary",
+      limit: 1,
+    })
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "workflow.approve",
+      title: "Approve terminal summary task",
+    })
+
+    const waitingSummary = await listAgentChatQueueSummaries({
+      agentId: "terminal-summary-agent",
+    })
+    expect(waitingSummary.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          agentID: "terminal-summary-agent",
+          threadID: "thread-terminal-summary",
+          waitingCount: 1,
+          pendingPermissionCount: 1,
+        }),
+      ])
+    )
+
+    await updateAgentChatMessageStatus({
+      agentId: "terminal-summary-agent",
+      threadId: "thread-terminal-summary",
+      messageID: claimed.items[0]?.messageID ?? "",
+      status: "canceled",
+    })
+
+    const history = await listAgentChatMessages(
+      "terminal-summary-agent",
+      "thread-terminal-summary"
+    )
+    expect(
+      history.items.find((item) => item.type === "permission_request")?.status
+    ).toBe("canceled")
+    const clearedSummary = await listAgentChatQueueSummaries({
+      agentId: "terminal-summary-agent",
+    })
+    expect(
+      clearedSummary.items.some(
+        (item) => item.threadID === "thread-terminal-summary"
+      )
+    ).toBe(false)
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("rejects simulator resource approvals from non-main agents", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const received: AgentChatEvent[] = []
