@@ -31,6 +31,8 @@ import {
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import {
+  type AgentChatEvent,
+  type AgentChatHistory,
   claimAgentChatMessages,
   enqueueAgentChatMessage,
   listAgentChatMessages,
@@ -462,6 +464,32 @@ export default function SendMessage(props: SendMessageProps) {
     void queryClient.invalidateQueries({
       queryKey: ["agent-chat-queue-summary"],
     })
+  }
+  const updateAgentChatMessageStatusCache = (
+    agentId: string,
+    threadId: string,
+    messageID: string,
+    status: AgentChatEvent["status"]
+  ) => {
+    if (!messageID) return
+    queryClient.setQueryData<AgentChatHistory>(
+      ["agent-chat-messages", agentId, threadId],
+      (history) => {
+        if (!history) return history
+        return {
+          ...history,
+          items: history.items.map((item) =>
+            item.type === "message" && item.messageID === messageID
+              ? {
+                  ...item,
+                  status,
+                  updatedAt: new Date().toISOString(),
+                }
+              : item
+          ),
+        }
+      }
+    )
   }
   const agentChatMessagesQuery = useQuery(() => {
     const identity = activeQueueIdentity()
@@ -992,6 +1020,12 @@ export default function SendMessage(props: SendMessageProps) {
           (item) => item.type === "message" && item.status === "running"
         )
         if (!next?.messageID || !next.content.trim()) return
+        updateAgentChatMessageStatusCache(
+          targetAgentId,
+          targetThreadId,
+          next.messageID,
+          "running"
+        )
         const promptInput: PromptV2Content[] = [
           { type: "text", content: next.content },
         ]
@@ -1006,6 +1040,12 @@ export default function SendMessage(props: SendMessageProps) {
             messageID: next.messageID,
             status: "completed",
           })
+          updateAgentChatMessageStatusCache(
+            targetAgentId,
+            targetThreadId,
+            next.messageID,
+            "completed"
+          )
         } catch (error) {
           await updateAgentChatMessageStatus({
             agentId: targetAgentId,
@@ -1013,6 +1053,12 @@ export default function SendMessage(props: SendMessageProps) {
             messageID: next.messageID,
             status: "failed",
           })
+          updateAgentChatMessageStatusCache(
+            targetAgentId,
+            targetThreadId,
+            next.messageID,
+            "failed"
+          )
           console.error("Failed to process queued follow-up:", error)
           toast.error("Failed to process queued follow-up")
           return

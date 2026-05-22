@@ -705,6 +705,39 @@ function renderSendMessage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockQueryClient.setQueryData.mockImplementation(
+    (
+      queryKey: unknown[],
+      updater: (
+        current:
+          | {
+              items: Array<{
+                type: string
+                status?: string
+                messageID?: string
+                content?: string
+              }>
+            }
+          | undefined
+      ) =>
+        | {
+            items: Array<{
+              type: string
+              status?: string
+              messageID?: string
+              content?: string
+            }>
+          }
+        | undefined
+    ) => {
+      if (queryKey[0] !== "agent-chat-messages") return
+      const key = `${String(queryKey[1] ?? "main")}:${String(
+        queryKey[2] ?? "main"
+      )}`
+      const next = updater(mockAgentChatHistoryByKey.get(key))
+      if (next) mockAgentChatHistoryByKey.set(key, next)
+    }
+  )
 
   // Reset signals to defaults
   mockMessage[1]("")
@@ -1279,6 +1312,58 @@ describe("SendMessage", () => {
         threadId: "thread-resume",
         messageID: "queued-resume",
         status: "completed",
+      })
+    })
+
+    it("updates durable queue badges as claimed follow-ups run and complete", async () => {
+      let finishPrompt: (() => void) | undefined
+      mockPrompt.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finishPrompt = () => resolve("response")
+          })
+      )
+      mockActiveThreadId[1]("thread-visible-drain")
+      mockActiveAgentId[1]("agent-visible-drain")
+      mockAgentChatHistoryByKey.set(
+        "agent-visible-drain:thread-visible-drain",
+        {
+          items: [
+            {
+              type: "message",
+              status: "queued",
+              messageID: "queued-visible",
+              content: "Visible queued work",
+            },
+          ],
+        }
+      )
+      mockClaimAgentChatMessages.mockResolvedValueOnce({
+        items: [
+          {
+            type: "message",
+            status: "running",
+            messageID: "queued-visible",
+            content: "Visible queued work",
+          },
+        ],
+      })
+
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByText("1 queued for this agent")
+        ).not.toBeInTheDocument()
+        expect(screen.getByText("1 running for this agent")).toBeInTheDocument()
+      })
+
+      finishPrompt?.()
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByText("1 running for this agent")
+        ).not.toBeInTheDocument()
       })
     })
 
