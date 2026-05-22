@@ -21,6 +21,7 @@ export const AgentChatEventSchema = z.object({
   agentID: z.string().optional().default(""),
   agentTitle: z.string().optional().default(""),
   threadID: z.string().optional().default(""),
+  role: z.string().optional().default(""),
   content: z.string().optional().default(""),
   actionType: z.string().optional().default(""),
   title: z.string().optional().default(""),
