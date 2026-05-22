@@ -169,7 +169,11 @@ export function useAllServices(): AllServicesData {
       : openRouterModelsQuery.data.pages
           .flatMap((page) => page.models)
           .map(openRouterModelToLLMModel)
-    return mergePromptModels(catalogModels, openRouterModels)
+    return mergePromptModels(
+      catalogModels,
+      openRouterModels,
+      promptFilters().releaseSort
+    )
   })
 
   // Group prompt models by family — derived from API's pre-grouped response
@@ -241,7 +245,8 @@ export function useAllServices(): AllServicesData {
 
 function mergePromptModels(
   catalogModels: LLMModel[],
-  openRouterModels: LLMModel[]
+  openRouterModels: LLMModel[],
+  releaseSort: "release_desc" | "release_asc" = "release_desc"
 ) {
   const openRouterById = new Map<string, LLMModel>()
   for (const model of openRouterModels) {
@@ -277,7 +282,25 @@ function mergePromptModels(
     return !existing.has(model.name) && !existing.has(openRouterName)
   })
 
-  return [...enrichedCatalogModels, ...customModels]
+  // Interleave catalog and OpenRouter-only models by release timestamp so the
+  // user's selected "Newest"/"Oldest" sort applies across both sources.
+  // Without this, OpenRouter-only customs were always appended after the full
+  // catalog and a genuinely newer model (e.g. a same-day release that hasn't
+  // been added to our curated catalog yet) would sink below older catalog
+  // entries. Stable sort preserves the per-source backend tiebreakers when
+  // timestamps tie. Models without a timestamp drop to the bottom.
+  const merged = [...enrichedCatalogModels, ...customModels]
+  const direction = releaseSort === "release_asc" ? 1 : -1
+  merged.sort((a, b) => {
+    const aTs = a.releaseTimestamp
+    const bTs = b.releaseTimestamp
+    if (aTs == null && bTs == null) return 0
+    if (aTs == null) return 1
+    if (bTs == null) return -1
+    if (aTs === bTs) return 0
+    return aTs < bTs ? direction : -direction
+  })
+  return merged
 }
 
 function optionsFromModels(
