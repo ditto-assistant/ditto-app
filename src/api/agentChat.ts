@@ -182,7 +182,7 @@ export function updateAgentChatMessageStatus(
   input: UpdateAgentMessageStatusInput
 ) {
   if (import.meta.env.VITE_SIMULATOR) {
-    return Promise.resolve(
+    return Promise.resolve().then(() =>
       simulatorUpdateMessageStatus(
         input.agentId,
         input.threadId,
@@ -334,11 +334,14 @@ const simulatorUpdateMessageStatus = (
   status: UpdateAgentMessageStatusInput["status"]
 ) => {
   const key = simulatorKey(agentId, threadId)
-  let updated = AgentChatEventSchema.parse({
-    type: "message",
-    messageID,
-    status,
-  })
+  const current = (simulatorQueues.get(key) ?? []).find(
+    (item) => item.messageID === messageID
+  )
+  if (!current) {
+    throw new Error("message does not belong to this agent thread")
+  }
+  simulatorValidateStatusTransition(current.status, status)
+  let updated = current
   simulatorQueues.set(
     key,
     (simulatorQueues.get(key) ?? []).map((item) => {
@@ -348,6 +351,48 @@ const simulatorUpdateMessageStatus = (
     })
   )
   return updated
+}
+
+const simulatorValidateStatusTransition = (current: string, next: string) => {
+  if (current === next) return
+  if (current === "queued") {
+    if (
+      next === "running" ||
+      next === "waiting_permission" ||
+      next === "canceled" ||
+      next === "failed"
+    ) {
+      return
+    }
+  }
+  if (current === "running") {
+    if (
+      next === "waiting_permission" ||
+      next === "completed" ||
+      next === "failed" ||
+      next === "canceled"
+    ) {
+      return
+    }
+  }
+  if (current === "waiting_permission") {
+    if (
+      next === "running" ||
+      next === "completed" ||
+      next === "failed" ||
+      next === "canceled"
+    ) {
+      return
+    }
+  }
+  if (
+    current === "completed" ||
+    current === "failed" ||
+    current === "canceled"
+  ) {
+    throw new Error(`message status "${current}" is terminal`)
+  }
+  throw new Error(`cannot transition message from "${current}" to "${next}"`)
 }
 
 const simulatorCanWaitForPermission = (status: string) =>

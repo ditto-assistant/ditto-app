@@ -198,6 +198,60 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("rejects invalid simulator message status transitions", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "transition-agent",
+      "thread-transition",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "transition-sim-1",
+      content: "Complete this once",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "transition-agent",
+      threadId: "thread-transition",
+      limit: 1,
+    })
+    const messageID = claimed.items[0]?.messageID ?? ""
+
+    await updateAgentChatMessageStatus({
+      agentId: "transition-agent",
+      threadId: "thread-transition",
+      messageID,
+      status: "completed",
+    })
+
+    await expect(
+      updateAgentChatMessageStatus({
+        agentId: "transition-agent",
+        threadId: "thread-transition",
+        messageID,
+        status: "running",
+      })
+    ).rejects.toThrow('message status "completed" is terminal')
+    await expect(
+      updateAgentChatMessageStatus({
+        agentId: "transition-agent",
+        threadId: "thread-transition",
+        messageID: "missing-message",
+        status: "running",
+      })
+    ).rejects.toThrow("message does not belong to this agent thread")
+
+    const history = await listAgentChatMessages(
+      "transition-agent",
+      "thread-transition"
+    )
+    expect(history.items[0]?.status).toBe("completed")
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("parks linked simulator messages while permission is pending", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(
