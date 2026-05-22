@@ -19,6 +19,8 @@ import {
   agentClaimBatchSize,
   agentCommandActionContext,
   agentCommandApprovalDisabled,
+  agentCommandApprovalDisabledReason,
+  agentCommandApprovalTitle,
   agentCommandClaimDisabled,
   agentCommandCompleteDisabled,
   agentCommandEventsForThread,
@@ -171,6 +173,36 @@ describe("agent command action availability", () => {
         false
       )
     ).toBe(true)
+    expect(
+      agentCommandApprovalDisabledReason(
+        agent({ id: "research" }),
+        "project",
+        true,
+        false,
+        false
+      )
+    ).toBe("Select Main Agent to request resource approvals.")
+    expect(
+      agentCommandApprovalDisabledReason(
+        mainAgent,
+        "project",
+        false,
+        false,
+        false
+      )
+    ).toBe("Select an approval target first.")
+    expect(
+      agentCommandApprovalDisabledReason(
+        mainAgent,
+        "project",
+        true,
+        true,
+        false
+      )
+    ).toBe("Approval already requested.")
+    expect(
+      agentCommandApprovalTitle(mainAgent, "project", true, false, false)
+    ).toBe("Request approval")
   })
 })
 

@@ -1125,10 +1125,43 @@ export const agentCommandApprovalDisabled = (
   hasPendingPermission: boolean,
   queueActionPending: boolean
 ) =>
-  queueActionPending ||
-  !hasTarget ||
-  hasPendingPermission ||
-  agentCommandPermissionBlocker(agent, kind) !== ""
+  agentCommandApprovalDisabledReason(
+    agent,
+    kind,
+    hasTarget,
+    hasPendingPermission,
+    queueActionPending
+  ) !== ""
+
+export const agentCommandApprovalDisabledReason = (
+  agent: CollaborationAgent | null,
+  kind: AgentPermissionKind,
+  hasTarget: boolean,
+  hasPendingPermission: boolean,
+  queueActionPending: boolean
+) => {
+  const blocker = agentCommandPermissionBlocker(agent, kind)
+  if (queueActionPending) return "Another queue action is in progress."
+  if (blocker) return blocker
+  if (!hasTarget) return "Select an approval target first."
+  if (hasPendingPermission) return "Approval already requested."
+  return ""
+}
+
+export const agentCommandApprovalTitle = (
+  agent: CollaborationAgent | null,
+  kind: AgentPermissionKind,
+  hasTarget: boolean,
+  hasPendingPermission: boolean,
+  queueActionPending: boolean
+) =>
+  agentCommandApprovalDisabledReason(
+    agent,
+    kind,
+    hasTarget,
+    hasPendingPermission,
+    queueActionPending
+  ) || "Request approval"
 
 export const agentApprovalDecisionLabel = (
   pendingDecision: AgentApprovalDecisionPending,
@@ -3532,6 +3565,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("new-project")}
+                    title={agentCommandApprovalTitle(
+                      props.agent,
+                      "new-project",
+                      true,
+                      pendingNewProjectApproval(),
+                      queueActionPending()
+                    )}
                     disabled={agentCommandApprovalDisabled(
                       props.agent,
                       "new-project",
@@ -3549,6 +3589,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("new-org")}
+                    title={agentCommandApprovalTitle(
+                      props.agent,
+                      "new-org",
+                      true,
+                      pendingNewOrgApproval(),
+                      queueActionPending()
+                    )}
                     disabled={agentCommandApprovalDisabled(
                       props.agent,
                       "new-org",
@@ -3566,6 +3613,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("new-agent")}
+                    title={agentCommandApprovalTitle(
+                      props.agent,
+                      "new-agent",
+                      true,
+                      pendingNewAgentApproval(),
+                      queueActionPending()
+                    )}
                     disabled={agentCommandApprovalDisabled(
                       props.agent,
                       "new-agent",
@@ -3591,6 +3645,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("project")}
+                    title={agentCommandApprovalTitle(
+                      props.agent,
+                      "project",
+                      props.projects.length > 0,
+                      pendingProjectApproval(),
+                      queueActionPending()
+                    )}
                     disabled={agentCommandApprovalDisabled(
                       props.agent,
                       "project",
@@ -3608,6 +3669,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("org")}
+                    title={agentCommandApprovalTitle(
+                      props.agent,
+                      "org",
+                      props.orgs.length > 0,
+                      pendingOrgApproval(),
+                      queueActionPending()
+                    )}
                     disabled={agentCommandApprovalDisabled(
                       props.agent,
                       "org",
@@ -3625,6 +3693,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("agent")}
+                    title={agentCommandApprovalTitle(
+                      props.agent,
+                      "agent",
+                      Boolean(props.agent),
+                      pendingAgentApproval(),
+                      queueActionPending()
+                    )}
                     disabled={agentCommandApprovalDisabled(
                       props.agent,
                       "agent",
@@ -3650,6 +3725,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("resource")}
+                    title={agentCommandApprovalTitle(
+                      props.agent,
+                      "resource",
+                      props.projects.length > 0,
+                      pendingResourceGrantApproval(),
+                      queueActionPending()
+                    )}
                     disabled={agentCommandApprovalDisabled(
                       props.agent,
                       "resource",
@@ -3667,6 +3749,13 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={() => askForPermission("resource-revoke")}
+                    title={agentCommandApprovalTitle(
+                      props.agent,
+                      "resource-revoke",
+                      linkedResources().length > 0,
+                      pendingResourceRevokeApproval(),
+                      queueActionPending()
+                    )}
                     disabled={agentCommandApprovalDisabled(
                       props.agent,
                       "resource-revoke",
