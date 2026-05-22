@@ -121,4 +121,14 @@ describe("apiBase", () => {
       )
     ).toBe("https://staging-share.heyditto.ai/s/share-789")
   })
+
+  it("rewrites artifact share URLs to staging share 4 for staging API 4 previews", () => {
+    expect(
+      resolveShareURL(
+        "https://staging.heyditto.ai/s/share-1404",
+        "share-1404",
+        "https://staging-api-4.heyditto.ai"
+      )
+    ).toBe("https://staging-share-4.heyditto.ai/s/share-1404")
+  })
 })
