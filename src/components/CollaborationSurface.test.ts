@@ -1714,4 +1714,44 @@ describe("upsertAgentChatEvent", () => {
       )?.status
     ).toBe("canceled")
   })
+
+  it("keeps terminal messages terminal when canceled permission events arrive", () => {
+    const events: AgentChatEvent[] = [
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-canceled",
+        messageID: "message-canceled",
+        status: "pending",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "message-canceled",
+        clientMessageID: "client-canceled",
+        status: "canceled",
+        content: "This task already stopped.",
+      }),
+    ]
+
+    const nextEvents = upsertAgentChatEvent(
+      events,
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-canceled",
+        messageID: "message-canceled",
+        status: "canceled",
+        updatedAt: "2026-05-22T20:00:00Z",
+      })
+    )
+
+    expect(
+      nextEvents.find(
+        (event) =>
+          event.type === "message" && event.messageID === "message-canceled"
+      )?.status
+    ).toBe("canceled")
+    expect(
+      nextEvents.find((event) => event.permissionID === "permission-canceled")
+        ?.status
+    ).toBe("canceled")
+  })
 })

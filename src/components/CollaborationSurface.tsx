@@ -764,7 +764,11 @@ export const upsertAgentChatEvent = (
           : event
     )
   }
-  if (nextEvent.type === "permission_request" && nextEvent.messageID) {
+  if (
+    nextEvent.type === "permission_request" &&
+    nextEvent.messageID &&
+    nextEvent.status === "pending"
+  ) {
     events = events.map((event) =>
       event.type === "message" &&
       event.messageID === nextEvent.messageID &&
