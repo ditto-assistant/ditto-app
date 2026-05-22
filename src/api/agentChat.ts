@@ -531,6 +531,15 @@ let simulatorSequence = seededSimulatorEvents.length
 const simulatorKey = (agentId: string, threadId: string) =>
   `${agentId}:${threadId}`
 
+const simulatorParseKey = (key: string) => {
+  const splitIndex = key.indexOf(":")
+  if (splitIndex < 0) return { agentId: key, threadId: key }
+  return {
+    agentId: key.slice(0, splitIndex),
+    threadId: key.slice(splitIndex + 1),
+  }
+}
+
 const simulatorPermissionExpired = (permission: AgentChatEvent) =>
   permission.type === "permission_request" &&
   permission.status === "pending" &&
@@ -846,7 +855,7 @@ const simulatorPendingPermissions = (
   simulatorExpirePendingPermissions()
   return [...simulatorQueues.entries()]
     .flatMap(([key, items]) => {
-      const [agentId, threadId] = key.split(":")
+      const { agentId, threadId } = simulatorParseKey(key)
       return items.map((item) =>
         item.type === "permission_request"
           ? AgentChatEventSchema.parse({
@@ -874,7 +883,7 @@ const simulatorQueueSummaries = (
   simulatorExpirePendingPermissions()
   return [...simulatorQueues.entries()]
     .map(([key, items]) => {
-      const [agentId, threadId] = key.split(":")
+      const { agentId, threadId } = simulatorParseKey(key)
       const activeMessages = items.filter(
         (item) =>
           item.type === "message" &&

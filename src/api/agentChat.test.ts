@@ -818,6 +818,55 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("preserves simulator queue summaries for thread IDs with colons", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const threadId = "project:launch:thread"
+    const socket = connectAgentChat(
+      "colon-summary-agent",
+      threadId,
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "colon-summary-sim-1",
+      content: "Queue work on a colon-delimited thread.",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "colon-summary-agent",
+      threadId,
+      limit: 1,
+    })
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "workflow.review",
+      title: "Review colon-delimited thread",
+    })
+
+    const summaries = await listAgentChatQueueSummaries({
+      agentId: "colon-summary-agent",
+    })
+    expect(summaries.items[0]).toMatchObject({
+      agentID: "colon-summary-agent",
+      threadID: threadId,
+      queuedCount: 0,
+      runningCount: 0,
+      waitingCount: 1,
+      pendingPermissionCount: 1,
+    })
+
+    const pending = await listPendingAgentPermissions({
+      agentId: "colon-summary-agent",
+      threadId,
+    })
+    expect(pending.items).toHaveLength(1)
+    expect(pending.items[0]?.threadID).toBe(threadId)
+
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("updates simulator queue messages over the websocket", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const events: AgentChatEvent[] = []
