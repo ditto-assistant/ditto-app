@@ -12,9 +12,11 @@ import {
   type AgentChatEvent,
   AgentChatEventSchema,
   AgentChatQueueSummaryListSchema,
+  agentChatSessionWebSocketURL,
   agentChatWebSocketURL,
   claimAgentChatMessages,
   connectAgentChat,
+  connectAgentChatSession,
   decideAgentPermission,
   decideAgentPermissionRequest,
   enqueueAgentChatMessage,
@@ -27,6 +29,8 @@ import {
   sendAgentMessage,
   sendAgentMessageClaim,
   sendAgentMessageStatusUpdate,
+  subscribeAgentChatThread,
+  unsubscribeAgentChatThread,
   updateAgentChatMessageStatus,
 } from "./agentChat"
 
@@ -37,10 +41,13 @@ vi.mock("@/firebaseConfig", () => ({
 describe("agent chat api", () => {
   it("builds websocket urls for v5 agent chat", () => {
     expect(agentChatWebSocketURL("main agent", "thread/one")).toBe(
-      "wss://api.example.test/api/v5/agents/main%20agent/chat/ws?thread_id=thread%2Fone"
+      "wss://api.example.test/api/v5/agents/chat/ws"
     )
     expect(agentChatWebSocketURL("main", "thread", "token.123")).toBe(
-      "wss://api.example.test/api/v5/agents/main/chat/ws?thread_id=thread&token=token.123"
+      "wss://api.example.test/api/v5/agents/chat/ws?token=token.123"
+    )
+    expect(agentChatSessionWebSocketURL("token.123")).toBe(
+      "wss://api.example.test/api/v5/agents/chat/ws?token=token.123"
     )
   })
 
@@ -163,6 +170,81 @@ describe("agent chat api", () => {
       "permission_decision",
     ])
     expect(JSON.parse(sent[2]).decision).toBe("approved")
+  })
+
+  it("serializes session websocket thread controls", () => {
+    const sent: string[] = []
+    const socket = {
+      send: (value: string) => sent.push(value),
+      close: () => undefined,
+    }
+
+    subscribeAgentChatThread(socket, {
+      agentId: "research",
+      threadId: "thread-a",
+    })
+    sendAgentMessage(socket, {
+      agentId: "research",
+      threadId: "thread-a",
+      clientMessageID: "client-thread-a",
+      content: "Queue this in thread A",
+    })
+    unsubscribeAgentChatThread(socket, {
+      agentId: "research",
+      threadId: "thread-a",
+    })
+
+    expect(sent.map((value) => JSON.parse(value).type)).toEqual([
+      "subscribe_thread",
+      "enqueue",
+      "unsubscribe_thread",
+    ])
+    expect(JSON.parse(sent[1])).toMatchObject({
+      agentID: "research",
+      threadID: "thread-a",
+    })
+  })
+
+  it("multiplexes simulator session websocket subscriptions", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChatSession("token", (event) =>
+      received.push(event)
+    )
+    await Promise.resolve()
+
+    subscribeAgentChatThread(socket, {
+      agentId: "agent-a",
+      threadId: "thread-a",
+    })
+    subscribeAgentChatThread(socket, {
+      agentId: "agent-b",
+      threadId: "thread-b",
+    })
+    sendAgentMessage(socket, {
+      agentId: "agent-a",
+      threadId: "thread-a",
+      clientMessageID: "session-a",
+      content: "Run A",
+    })
+    sendAgentMessage(socket, {
+      agentId: "agent-b",
+      threadId: "thread-b",
+      clientMessageID: "session-b",
+      content: "Run B",
+    })
+
+    const messages = received.filter((event) => event.type === "message")
+    expect(messages.map((event) => event.agentID)).toEqual([
+      "agent-a",
+      "agent-b",
+    ])
+    expect(messages.map((event) => event.threadID)).toEqual([
+      "thread-a",
+      "thread-b",
+    ])
+    socket.close()
+    vi.unstubAllEnvs()
   })
 
   it("shares simulator websocket events with history reads", async () => {

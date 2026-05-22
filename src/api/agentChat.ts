@@ -140,18 +140,44 @@ export interface AgentChatSocket {
   close: () => void
 }
 
-export function agentChatWebSocketURL(
-  agentId: string,
-  threadId: string,
-  token?: string
-) {
+export interface AgentChatThreadTarget {
+  agentId: string
+  threadId: string
+}
+
+export function agentChatSessionWebSocketURL(token?: string) {
   const baseURL = new URL(getAPIBaseURL())
   baseURL.protocol = baseURL.protocol === "https:" ? "wss:" : "ws:"
-  baseURL.pathname = `/api/v5/agents/${encodeURIComponent(agentId)}/chat/ws`
-  const params = new URLSearchParams({ thread_id: threadId })
+  baseURL.pathname = "/api/v5/agents/chat/ws"
+  const params = new URLSearchParams()
   if (token) params.set("token", token)
   baseURL.search = params.toString()
   return baseURL.toString()
+}
+
+export function agentChatWebSocketURL(
+  _agentId: string,
+  _threadId: string,
+  token?: string
+) {
+  return agentChatSessionWebSocketURL(token)
+}
+
+export function connectAgentChatSession(
+  token: string,
+  onEvent: (event: AgentChatEvent) => void,
+  onError?: (error: Event) => void
+): AgentChatSocket {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return connectSimulatorAgentChatSession(onEvent)
+  }
+  const socket = new WebSocket(agentChatSessionWebSocketURL(token))
+  socket.onmessage = (message) => {
+    const parsed = AgentChatEventSchema.safeParse(JSON.parse(message.data))
+    if (parsed.success) onEvent(parsed.data)
+  }
+  socket.onerror = (error) => onError?.(error)
+  return socket
 }
 
 export function connectAgentChat(
@@ -161,16 +187,34 @@ export function connectAgentChat(
   onEvent: (event: AgentChatEvent) => void,
   onError?: (error: Event) => void
 ): AgentChatSocket {
-  if (import.meta.env.VITE_SIMULATOR) {
-    return connectSimulatorAgentChat(agentId, threadId, onEvent)
+  let hasSentThreadEvent = false
+  const session = connectAgentChatSession(
+    token,
+    (event) => {
+      if (event.type === "subscribed" || event.type === "unsubscribed") return
+      if (event.type === "context" && !hasSentThreadEvent) return
+      onEvent(event)
+    },
+    onError
+  )
+  subscribeAgentChatThread(session, { agentId, threadId })
+  return {
+    send(value: string) {
+      const event = JSON.parse(value) as Record<string, unknown>
+      hasSentThreadEvent = true
+      session.send(
+        JSON.stringify({
+          ...event,
+          agentID: event.agentID || agentId,
+          threadID: event.threadID || threadId,
+        })
+      )
+    },
+    close() {
+      unsubscribeAgentChatThread(session, { agentId, threadId })
+      session.close()
+    },
   }
-  const socket = new WebSocket(agentChatWebSocketURL(agentId, threadId, token))
-  socket.onmessage = (message) => {
-    const parsed = AgentChatEventSchema.safeParse(JSON.parse(message.data))
-    if (parsed.success) onEvent(parsed.data)
-  }
-  socket.onerror = (error) => onError?.(error)
-  return socket
 }
 
 export function listAgentChatMessages(agentId: string, threadId: string) {
@@ -318,11 +362,13 @@ export function updateAgentChatMessageStatus(
 
 export function sendAgentMessage(
   socket: AgentChatSocket,
-  input: EnqueueAgentMessageInput
+  input: EnqueueAgentMessageInput & Partial<AgentChatThreadTarget>
 ) {
   socket.send(
     JSON.stringify({
       type: "enqueue",
+      agentID: input.agentId,
+      threadID: input.threadId,
       clientMessageID: input.clientMessageID,
       content: input.content,
       metadata: input.metadata,
@@ -332,11 +378,14 @@ export function sendAgentMessage(
 
 export function sendAgentMessageStatusUpdate(
   socket: AgentChatSocket,
-  input: Pick<UpdateAgentMessageStatusInput, "messageID" | "status">
+  input: Pick<UpdateAgentMessageStatusInput, "messageID" | "status"> &
+    Partial<AgentChatThreadTarget>
 ) {
   socket.send(
     JSON.stringify({
       type: "update_message_status",
+      agentID: input.agentId,
+      threadID: input.threadId,
       messageID: input.messageID,
       status: input.status,
     })
@@ -345,13 +394,42 @@ export function sendAgentMessageStatusUpdate(
 
 export function sendAgentMessageClaim(
   socket: AgentChatSocket,
-  input: Pick<ClaimAgentMessagesInput, "limit" | "includeContext">
+  input: Pick<ClaimAgentMessagesInput, "limit" | "includeContext"> &
+    Partial<AgentChatThreadTarget>
 ) {
   socket.send(
     JSON.stringify({
       type: "claim_messages",
+      agentID: input.agentId,
+      threadID: input.threadId,
       limit: input.limit ?? 1,
       includeContext: input.includeContext,
+    })
+  )
+}
+
+export function subscribeAgentChatThread(
+  socket: AgentChatSocket,
+  input: AgentChatThreadTarget
+) {
+  socket.send(
+    JSON.stringify({
+      type: "subscribe_thread",
+      agentID: input.agentId,
+      threadID: input.threadId,
+    })
+  )
+}
+
+export function unsubscribeAgentChatThread(
+  socket: AgentChatSocket,
+  input: AgentChatThreadTarget
+) {
+  socket.send(
+    JSON.stringify({
+      type: "unsubscribe_thread",
+      agentID: input.agentId,
+      threadID: input.threadId,
     })
   )
 }
@@ -399,6 +477,8 @@ export function requestAgentPermission(
   socket.send(
     JSON.stringify({
       type: "request_permission",
+      agentID: input.agentId,
+      threadID: input.threadId,
       messageID: input.messageID,
       actionType: input.actionType,
       title: input.title,
@@ -436,7 +516,8 @@ export function requestAgentPermissionRequest(
           if (
             input.messageID &&
             event.type === "message" &&
-            event.messageID === input.messageID
+            event.messageID === input.messageID &&
+            event.status === "waiting_permission"
           ) {
             linkedMessage = event
           }
@@ -488,6 +569,8 @@ export function decideAgentPermission(
   socket.send(
     JSON.stringify({
       type: "permission_decision",
+      agentID: input.agentId,
+      threadID: input.threadId,
       permissionID: input.permissionID,
       decision: input.decision,
       payload: input.payload,
@@ -1489,8 +1572,33 @@ function connectSimulatorAgentChat(
   threadId: string,
   onEvent: (event: AgentChatEvent) => void
 ): AgentChatSocket {
-  const key = simulatorKey(agentId, threadId)
-  if (!simulatorQueues.has(key)) simulatorQueues.set(key, [])
+  const session = connectSimulatorAgentChatSession(onEvent)
+  subscribeAgentChatThread(session, { agentId, threadId })
+  let closed = false
+  return {
+    send(value: string) {
+      const event = JSON.parse(value) as Record<string, unknown>
+      session.send(
+        JSON.stringify({
+          ...event,
+          agentID: event.agentID || agentId,
+          threadID: event.threadID || threadId,
+        })
+      )
+    },
+    close() {
+      if (closed) return
+      closed = true
+      unsubscribeAgentChatThread(session, { agentId, threadId })
+      session.close()
+    },
+  }
+}
+
+function connectSimulatorAgentChatSession(
+  onEvent: (event: AgentChatEvent) => void
+): AgentChatSocket {
+  const subscriptions = new Set<string>()
   let closed = false
   queueMicrotask(() => {
     if (!closed) onEvent(AgentChatEventSchema.parse({ type: "ready" }))
@@ -1501,6 +1609,8 @@ function connectSimulatorAgentChat(
       if (closed) return
       const event = JSON.parse(value) as {
         type?: string
+        agentID?: string
+        threadID?: string
         clientMessageID?: string
         content?: string
         metadata?: Record<string, unknown>
@@ -1517,7 +1627,50 @@ function connectSimulatorAgentChat(
         limit?: number
         includeContext?: boolean
       }
+      const agentId = event.agentID || "main"
+      const threadId = event.threadID || agentId
+      const key = simulatorKey(agentId, threadId)
+      if (!simulatorQueues.has(key)) simulatorQueues.set(key, [])
       const now = new Date().toISOString()
+      if (event.type === "subscribe_thread") {
+        subscriptions.add(key)
+        onEvent(
+          AgentChatEventSchema.parse({
+            type: "subscribed",
+            status: "active",
+            agentID: agentId,
+            agentTitle: agentId,
+            threadID: threadId,
+          })
+        )
+        onEvent(
+          AgentChatEventSchema.parse({
+            type: "context",
+            agentID: agentId,
+            agentTitle: agentId,
+            threadID: threadId,
+            context: simulatorContextFor(agentId, threadId),
+          })
+        )
+        simulatorEventsFor(agentId, threadId).forEach((item) => onEvent(item))
+        return
+      }
+      if (event.type === "unsubscribe_thread") {
+        subscriptions.delete(key)
+        onEvent(
+          AgentChatEventSchema.parse({
+            type: "unsubscribed",
+            status: "inactive",
+            agentID: agentId,
+            agentTitle: agentId,
+            threadID: threadId,
+          })
+        )
+        return
+      }
+      const emit = (item: AgentChatEvent) => {
+        if (subscriptions.has(key)) onEvent(item)
+      }
       if (event.type === "enqueue") {
         const existing = (simulatorQueues.get(key) ?? []).find(
           (item) =>
@@ -1525,7 +1678,7 @@ function connectSimulatorAgentChat(
             item.clientMessageID === event.clientMessageID
         )
         if (existing) {
-          onEvent(existing)
+          emit(existing)
           return
         }
         const response = AgentChatEventSchema.parse({
@@ -1554,7 +1707,7 @@ function connectSimulatorAgentChat(
             createdAt: response.createdAt,
           }
         }
-        onEvent(response)
+        emit(response)
         return
       }
       if (event.type === "request_permission") {
@@ -1583,9 +1736,11 @@ function connectSimulatorAgentChat(
             event.messageID
           )
         } catch (error) {
-          onEvent(
+          emit(
             AgentChatEventSchema.parse({
               type: "error",
+              agentID: agentId,
+              threadID: threadId,
               error:
                 error instanceof Error
                   ? error.message
@@ -1631,8 +1786,8 @@ function connectSimulatorAgentChat(
           }),
           response,
         ])
-        onEvent(response)
-        if (waitingMessage) onEvent(waitingMessage)
+        emit(response)
+        if (waitingMessage) emit(waitingMessage)
         return
       }
       if (event.type === "claim_messages") {
@@ -1642,7 +1797,7 @@ function connectSimulatorAgentChat(
           event.limit ?? 1
         )
         if (event.includeContext) {
-          onEvent(
+          emit(
             AgentChatEventSchema.parse({
               type: "context",
               agentID: agentId,
@@ -1651,7 +1806,7 @@ function connectSimulatorAgentChat(
             })
           )
         }
-        claimed.forEach((item) => onEvent(item))
+        claimed.forEach((item) => emit(item))
         return
       }
       if (event.type === "permission_decision") {
@@ -1664,12 +1819,14 @@ function connectSimulatorAgentChat(
             },
             key
           )
-          onEvent(response.permission)
-          if (response.message) onEvent(response.message)
+          emit(response.permission)
+          if (response.message) emit(response.message)
         } catch (error) {
-          onEvent(
+          emit(
             AgentChatEventSchema.parse({
               type: "error",
+              agentID: agentId,
+              threadID: threadId,
               error:
                 error instanceof Error
                   ? error.message
@@ -1686,14 +1843,14 @@ function connectSimulatorAgentChat(
             event.messageID ?? "",
             event.status ?? "running"
           )
-          onEvent(response.message)
-          response.canceledPermissions.forEach((permission) =>
-            onEvent(permission)
-          )
+          emit(response.message)
+          response.canceledPermissions.forEach((permission) => emit(permission))
         } catch (error) {
-          onEvent(
+          emit(
             AgentChatEventSchema.parse({
               type: "error",
+              agentID: agentId,
+              threadID: threadId,
               error:
                 error instanceof Error
                   ? error.message

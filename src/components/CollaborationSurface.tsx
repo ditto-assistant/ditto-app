@@ -44,7 +44,7 @@ import {
   type AgentChatQueueSummary,
   type AgentChatSocket,
   claimAgentChatMessages,
-  connectAgentChat,
+  connectAgentChatSession,
   decideAgentPermissionRequest,
   enqueueAgentChatMessage,
   getAgentChatContext,
@@ -53,6 +53,8 @@ import {
   listPendingAgentPermissions,
   type RequestAgentPermissionInput,
   requestAgentPermissionRequest,
+  subscribeAgentChatThread,
+  unsubscribeAgentChatThread,
   updateAgentChatMessageStatus,
 } from "@/api/agentChat"
 import type {
@@ -2807,6 +2809,9 @@ function AgentCommandCenter(props: {
     "idle" | "connecting" | "connected" | "error"
   >("idle")
   let autoProcessTimer: ReturnType<typeof setInterval> | undefined
+  let subscribedThread:
+    | { agentId: string; threadId: string; key: string }
+    | undefined
 
   const threadId = () => agentCommandThreadID(props.agent)
   const canRequestPermission = (kind: AgentPermissionKind) =>
@@ -3018,7 +3023,14 @@ function AgentCommandCenter(props: {
     }
   })
 
+  const unsubscribeActiveThread = () => {
+    const currentSocket = socket()
+    if (!currentSocket || !subscribedThread) return
+    unsubscribeAgentChatThread(currentSocket, subscribedThread)
+    subscribedThread = undefined
+  }
   const closeSocket = () => {
+    unsubscribeActiveThread()
     socket()?.close()
     setSocket(null)
   }
@@ -3038,11 +3050,84 @@ function AgentCommandCenter(props: {
     if (autoProcessTimer) clearInterval(autoProcessTimer)
   })
 
+  createEffect(() => {
+    if (socket()) return
+    const tokenPromise = import.meta.env.VITE_SIMULATOR
+      ? Promise.resolve("simulator-token")
+      : auth.user()?.getIdToken()
+    if (!tokenPromise) {
+      setConnectionState("idle")
+      return
+    }
+    setConnectionState("connecting")
+    void tokenPromise
+      .then((token) => {
+        const nextSocket = connectAgentChatSession(
+          token,
+          (event) => {
+            if (event.type === "ready") {
+              setConnectionState("connected")
+              return
+            }
+            if (event.type === "subscribed" || event.type === "unsubscribed") {
+              return
+            }
+            if (event.type === "error") {
+              const message = event.error || "Agent command failed"
+              setLastSocketError(message)
+              setPendingApprovalDecision(null)
+              setQueueActionPending(false)
+              toast.error(message)
+              return
+            }
+            if (event.type === "context") {
+              if (
+                event.agentID === props.agent?.id &&
+                event.threadID === threadId()
+              ) {
+                const nextContext = agentThreadContextFromSocketEvent(event)
+                if (nextContext) setThreadContext(nextContext)
+              }
+              setLastSocketError("")
+              return
+            }
+            setLastSocketError("")
+            setEvents((current) => upsertAgentChatEvent(current, event))
+            if (
+              event.type === "message" ||
+              event.type === "permission_request" ||
+              event.type === "permission_decision"
+            ) {
+              void invalidateAgentQueueSummaries(
+                event.agentID || props.agent?.id || ""
+              )
+            }
+            if (event.type === "permission_decision") {
+              setPendingApprovalDecision(null)
+              setQueueActionPending(false)
+              if (event.status === "approved") {
+                void invalidateAfterAgentDecision(event)
+              }
+              toast.success(event.status === "approved" ? "Approved" : "Denied")
+            }
+            if (
+              event.agentID === props.agent?.id &&
+              event.threadID === threadId()
+            ) {
+              void refreshThreadContext(props.agent, threadId())
+            }
+          },
+          () => setConnectionState("error")
+        )
+        setSocket(nextSocket)
+      })
+      .catch(() => setConnectionState("error"))
+  })
+
   createEffect((previousThreadKey: string | undefined) => {
     const agent = props.agent
     if (!agent) {
-      closeSocket()
-      setEvents([])
+      unsubscribeActiveThread()
       setThreadContext(null)
       setLastSocketError("")
       setAutoProcessEnabled(false)
@@ -3051,12 +3136,27 @@ function AgentCommandCenter(props: {
     }
     const currentThreadId = agentCommandThreadID(agent)
     const currentThreadKey = agentCommandThreadKey(agent)
-    if (previousThreadKey === currentThreadKey) return currentThreadKey
-    closeSocket()
-    setEvents([])
+    if (
+      previousThreadKey === currentThreadKey &&
+      subscribedThread?.key === currentThreadKey
+    ) {
+      return currentThreadKey
+    }
+    unsubscribeActiveThread()
     setThreadContext(null)
     setLastSocketError("")
-    setConnectionState("connecting")
+    const currentSocket = socket()
+    if (currentSocket) {
+      subscribeAgentChatThread(currentSocket, {
+        agentId: agent.id,
+        threadId: currentThreadId,
+      })
+      subscribedThread = {
+        agentId: agent.id,
+        threadId: currentThreadId,
+        key: currentThreadKey,
+      }
+    }
 
     void listAgentChatMessages(agent.id, currentThreadId)
       .then((history) =>
@@ -3076,65 +3176,6 @@ function AgentCommandCenter(props: {
         )
       )
       .catch(() => undefined)
-
-    const tokenPromise = import.meta.env.VITE_SIMULATOR
-      ? Promise.resolve("simulator-token")
-      : auth.user()?.getIdToken()
-
-    if (!tokenPromise) {
-      setConnectionState("error")
-      return currentThreadKey
-    }
-
-    void tokenPromise
-      .then((token) => {
-        const nextSocket = connectAgentChat(
-          agent.id,
-          currentThreadId,
-          token,
-          (event) => {
-            if (event.type === "ready") {
-              setConnectionState("connected")
-              return
-            }
-            if (event.type === "error") {
-              const message = event.error || "Agent command failed"
-              setLastSocketError(message)
-              setPendingApprovalDecision(null)
-              setQueueActionPending(false)
-              toast.error(message)
-              return
-            }
-            if (event.type === "context") {
-              const nextContext = agentThreadContextFromSocketEvent(event)
-              if (nextContext) setThreadContext(nextContext)
-              setLastSocketError("")
-              return
-            }
-            setLastSocketError("")
-            setEvents((current) => upsertAgentChatEvent(current, event))
-            if (
-              event.type === "message" ||
-              event.type === "permission_request" ||
-              event.type === "permission_decision"
-            ) {
-              void invalidateAgentQueueSummaries(agent.id)
-            }
-            if (event.type === "permission_decision") {
-              setPendingApprovalDecision(null)
-              setQueueActionPending(false)
-              if (event.status === "approved") {
-                void invalidateAfterAgentDecision(event)
-              }
-              toast.success(event.status === "approved" ? "Approved" : "Denied")
-            }
-            void refreshThreadContext(agent, currentThreadId)
-          },
-          () => setConnectionState("error")
-        )
-        setSocket(nextSocket)
-      })
-      .catch(() => setConnectionState("error"))
 
     return currentThreadKey
   })
