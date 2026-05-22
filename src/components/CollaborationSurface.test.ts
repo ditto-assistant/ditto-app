@@ -25,6 +25,7 @@ import {
   agentHasQueuedMessages,
   agentHistoryOutcomeLabel,
   agentMessageHasPendingPermission,
+  agentPendingPermissionsForThread,
   agentPermissionIndefiniteWaitLabel,
   agentPermissionWaitLabel,
   agentQueueApprovalPauseLabel,
@@ -449,6 +450,40 @@ describe("agentChatEventBelongsToThread", () => {
         "main"
       )
     ).toBe(true)
+  })
+})
+
+describe("agentPendingPermissionsForThread", () => {
+  it("keeps global pending approvals out of unrelated command centers", () => {
+    const events: AgentChatEvent[] = [
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-main",
+        agentID: "main",
+        threadID: "main",
+        status: "pending",
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-research",
+        agentID: "research",
+        threadID: "research",
+        status: "pending",
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-approved",
+        agentID: "main",
+        threadID: "main",
+        status: "approved",
+      }),
+    ]
+
+    expect(
+      agentPendingPermissionsForThread(events, "main", "main").map(
+        (event) => event.permissionID
+      )
+    ).toEqual(["permission-main"])
   })
 })
 

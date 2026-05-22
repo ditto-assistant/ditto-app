@@ -554,6 +554,18 @@ export const agentChatEventBelongsToThread = (
   )
 }
 
+export const agentPendingPermissionsForThread = (
+  events: AgentChatEvent[],
+  agentID: string,
+  threadID: string
+) =>
+  events.filter(
+    (event) =>
+      event.type === "permission_request" &&
+      event.status === "pending" &&
+      agentChatEventBelongsToThread(event, agentID, threadID)
+  )
+
 export const agentHasPendingPermissionForAction = (
   events: AgentChatEvent[],
   actionType: string,
@@ -2326,10 +2338,9 @@ function AgentCommandCenter(props: {
     () => agentResourcesQuery.data?.items ?? []
   )
   const pendingPermissions = createMemo(() =>
-    events().filter(
-      (event) =>
-        event.type === "permission_request" && event.status === "pending"
-    )
+    props.agent
+      ? agentPendingPermissionsForThread(events(), props.agent.id, threadId())
+      : []
   )
   const pendingPermissionMessageIDs = createMemo(
     () =>
