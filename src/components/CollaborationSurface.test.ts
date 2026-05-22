@@ -46,6 +46,7 @@ import {
   orgChoiceGridOptions,
   peoplePanelStats,
   projectChoiceGridOptions,
+  resourceACLStats,
   showCompactAgentHistory,
   upsertAgentChatEvent,
   upsertAgentPermissionRequestResponse,
@@ -438,6 +439,32 @@ describe("collaboration choice grid options", () => {
       friends: 1,
       incoming: 1,
       outgoing: 1,
+    })
+  })
+
+  it("summarizes project access subjects by type", () => {
+    const acl = (overrides: Record<string, unknown>) =>
+      ResourceACLSchema.parse({
+        id: "acl-1",
+        resourceType: "project",
+        resourceID: "project-1",
+        subjectType: "user",
+        role: "viewer",
+        status: "active",
+        ...overrides,
+      })
+
+    expect(
+      resourceACLStats([
+        acl({ id: "acl-user", subjectType: "user" }),
+        acl({ id: "acl-team", subjectType: "org" }),
+        acl({ id: "acl-agent", subjectType: "agent" }),
+        acl({ id: "acl-agent-2", subjectType: "agent" }),
+      ])
+    ).toEqual({
+      friends: 1,
+      teams: 1,
+      agents: 2,
     })
   })
 

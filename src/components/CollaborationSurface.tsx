@@ -280,6 +280,12 @@ export const peoplePanelStats = (
     .length,
 })
 
+export const resourceACLStats = (items: ResourceACL[]) => ({
+  friends: items.filter((item) => item.subjectType === "user").length,
+  teams: items.filter((item) => item.subjectType === "org").length,
+  agents: items.filter((item) => item.subjectType === "agent").length,
+})
+
 export const normalizeFriendInviteTarget = (
   mode: FriendInviteMode,
   rawTarget: string
@@ -1763,6 +1769,8 @@ function ProjectAccessPanel(props: {
   const [teamId, setTeamId] = createSignal("")
   const [agentId, setAgentId] = createSignal("")
   const [role, setRole] = createSignal("viewer")
+  const accessItems = createMemo(() => projectACLQuery.data?.items ?? [])
+  const accessStats = createMemo(() => resourceACLStats(accessItems()))
 
   createEffect(() => {
     if (!friendUid()) setFriendUid(props.friends[0]?.friend?.uid ?? "")
@@ -1812,6 +1820,8 @@ function ProjectAccessPanel(props: {
         }
       >
         <div class="mt-4 space-y-3">
+          <AccessSummary stats={accessStats()} />
+
           <div class="grid gap-2">
             <Field label="Share with">
               <SegmentedControl
@@ -1887,7 +1897,7 @@ function ProjectAccessPanel(props: {
           </div>
 
           <ACLList
-            items={projectACLQuery.data?.items ?? []}
+            items={accessItems()}
             loading={projectACLQuery.isLoading}
             emptyLabel="Only you have direct access"
             labelFor={(acl) =>
@@ -4920,6 +4930,41 @@ function ACLList(props: {
           )}
         </For>
       </Show>
+    </div>
+  )
+}
+
+function AccessSummary(props: { stats: ReturnType<typeof resourceACLStats> }) {
+  const items = () => [
+    { label: "Friends", value: props.stats.friends, icon: UserCheck },
+    { label: "Teams", value: props.stats.teams, icon: Building2 },
+    { label: "Agents", value: props.stats.agents, icon: Bot },
+  ]
+  return (
+    <div class="grid gap-2 sm:grid-cols-3">
+      <For each={items()}>
+        {(item) => {
+          const Icon = item.icon
+          return (
+            <div class="rounded-md border border-border bg-background px-3 py-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-medium text-muted-foreground">
+                  {item.label}
+                </span>
+                <Icon class="h-3.5 w-3.5 text-primary" />
+              </div>
+              <p
+                class={cn(
+                  "mt-1 text-lg font-semibold",
+                  item.value === 0 ? "text-muted-foreground" : "text-foreground"
+                )}
+              >
+                {item.value}
+              </p>
+            </div>
+          )
+        }}
+      </For>
     </div>
   )
 }
