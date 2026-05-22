@@ -325,6 +325,35 @@ describe("ThreadSidebarContent", () => {
     ).toBeInTheDocument()
   })
 
+  it("shows pending approval-only agent work in the expanded sidebar", () => {
+    threadState.sessions = [
+      {
+        id: "agent-approval-only",
+        title: "Approval Agent",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    threadState.queueSummaries = [
+      {
+        agentID: "agent-approval-only",
+        agentTitle: "Approval Agent",
+        threadID: "agent-approval-only",
+        queuedCount: 0,
+        runningCount: 0,
+        waitingCount: 0,
+        pendingPermissionCount: 1,
+        lastActivityAt: "2026-05-12T12:04:00.000Z",
+      },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("approval")).toBeInTheDocument()
+    expect(screen.getByText("1 approval")).toBeInTheDocument()
+    expect(screen.queryByText("0")).not.toBeInTheDocument()
+  })
+
   it("shows a compact queue badge without expanding text", () => {
     threadState.sessions = [
       {

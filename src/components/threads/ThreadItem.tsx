@@ -149,18 +149,22 @@ export function ThreadItem(props: ThreadItemProps) {
                   "shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium leading-none",
                   queueSummary().waiting > 0
                     ? "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                    : queueSummary().running > 0
+                    : queueSummary().approvals > 0
                       ? "border-primary/30 bg-primary/10 text-primary"
-                      : "border-border bg-muted text-muted-foreground"
+                      : queueSummary().running > 0
+                        ? "border-primary/30 bg-primary/10 text-primary"
+                        : "border-border bg-muted text-muted-foreground"
                 )}
                 aria-label={queueLabel()}
                 title={queueLabel()}
               >
                 {queueSummary().waiting > 0
                   ? "waiting"
-                  : queueSummary().running > 0
-                    ? "running"
-                    : queueSummary().queued}
+                  : queueSummary().approvals > 0
+                    ? "approval"
+                    : queueSummary().running > 0
+                      ? "running"
+                      : queueSummary().queued}
               </span>
             </Show>
           </div>
