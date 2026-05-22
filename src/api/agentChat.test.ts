@@ -261,6 +261,64 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("approves simulator resource actions over REST and resumes the linked queue message", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+
+    const queued = await enqueueAgentChatMessage("main", "thread-rest-action", {
+      clientMessageID: "client-rest-action-1",
+      content: "Create a project after approval",
+    })
+    const permission = await requestAgentPermissionRequest({
+      agentId: "main",
+      threadId: "thread-rest-action",
+      messageID: queued.messageID,
+      actionType: "project.create",
+      title: "Create REST simulator project",
+      payload: {
+        title: "REST Simulator Project",
+        slug: "rest-simulator-project",
+        goals: "Exercise durable simulator approvals",
+      },
+    })
+
+    expect(permission.status).toBe("pending")
+    expect(permission.expiresAt).toBe("")
+    expect(permission.message?.status).toBe("waiting_permission")
+
+    const decision = await decideAgentPermissionRequest({
+      permissionID: permission.permissionID,
+      agentId: "main",
+      threadId: "thread-rest-action",
+      decision: "approved",
+      payload: { decidedFrom: "rest-command-center" },
+    })
+    const history = await listAgentChatMessages("main", "thread-rest-action")
+    const projects = await fetchSimulatorDittoAPIOrThrow(
+      () => "/api/v5/projects",
+      ProjectListSchema
+    )
+    const pending = await listPendingAgentPermissions({
+      agentId: "main",
+      threadId: "thread-rest-action",
+    })
+
+    expect(decision.status).toBe("approved")
+    expect(decision.message?.messageID).toBe(queued.messageID)
+    expect(decision.message?.status).toBe("running")
+    expect(decision.payload?.resourceType).toBe("project")
+    expect(decision.payload?.actionType).toBe("project.create")
+    expect(
+      projects.items.some(
+        (project) => project.id === decision.payload?.resourceID
+      )
+    ).toBe(true)
+    expect(
+      history.items.find((item) => item.messageID === queued.messageID)?.status
+    ).toBe("running")
+    expect(pending.items).toHaveLength(0)
+    vi.unstubAllEnvs()
+  })
+
   it("returns simulator thread context with seed, compacted state, and raw buffer", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const agentId = "context-agent"
