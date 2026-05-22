@@ -22,6 +22,7 @@ import {
   listPendingAgentPermissions,
   requestAgentPermission,
   sendAgentMessage,
+  sendAgentMessageStatusUpdate,
   updateAgentChatMessageStatus,
 } from "./agentChat"
 
@@ -447,6 +448,54 @@ describe("agent chat api", () => {
       (item) => item.clientMessageID === "claim-sim-1"
     )
     expect(completedHistoryItem?.updatedAt).toBe(completed.updatedAt)
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
+  it("updates simulator queue messages over the websocket", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const events: AgentChatEvent[] = []
+    const socket = connectAgentChat(
+      "ws-status-agent",
+      "thread-ws",
+      "token",
+      (event) => events.push(event)
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "ws-status-sim-1",
+      content: "Complete from the simulator websocket",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "ws-status-agent",
+      threadId: "thread-ws",
+      limit: 1,
+    })
+
+    sendAgentMessageStatusUpdate(socket, {
+      messageID: claimed.items[0]?.messageID ?? "",
+      status: "completed",
+    })
+    await Promise.resolve()
+
+    const completed = events.find(
+      (event) =>
+        event.type === "message" &&
+        event.clientMessageID === "ws-status-sim-1" &&
+        event.status === "completed"
+    )
+    expect(completed?.messageID).toBe(claimed.items[0]?.messageID)
+
+    sendAgentMessageStatusUpdate(socket, {
+      messageID: claimed.items[0]?.messageID ?? "",
+      status: "running",
+    })
+    await Promise.resolve()
+    expect(events.at(-1)?.type).toBe("error")
+    expect(events.at(-1)?.error).toContain(
+      'message status "completed" is terminal'
+    )
     socket.close()
     vi.unstubAllEnvs()
   })

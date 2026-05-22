@@ -282,6 +282,19 @@ export function sendAgentMessage(
   )
 }
 
+export function sendAgentMessageStatusUpdate(
+  socket: AgentChatSocket,
+  input: Pick<UpdateAgentMessageStatusInput, "messageID" | "status">
+) {
+  socket.send(
+    JSON.stringify({
+      type: "update_message_status",
+      messageID: input.messageID,
+      status: input.status,
+    })
+  )
+}
+
 export async function enqueueAgentChatMessage(
   agentId: string,
   threadId: string,
@@ -1236,6 +1249,7 @@ function connectSimulatorAgentChat(
         requestedAt?: string
         expiresAt?: string
         decision?: string
+        status?: UpdateAgentMessageStatusInput["status"]
       }
       const now = new Date().toISOString()
       if (event.type === "enqueue") {
@@ -1371,6 +1385,27 @@ function connectSimulatorAgentChat(
                 error instanceof Error
                   ? error.message
                   : "permission decision failed",
+            })
+          )
+        }
+      }
+      if (event.type === "update_message_status") {
+        try {
+          const response = simulatorUpdateMessageStatus(
+            agentId,
+            threadId,
+            event.messageID ?? "",
+            event.status ?? "running"
+          )
+          onEvent(response)
+        } catch (error) {
+          onEvent(
+            AgentChatEventSchema.parse({
+              type: "error",
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "message status update failed",
             })
           )
         }
