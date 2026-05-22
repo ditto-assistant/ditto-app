@@ -1306,6 +1306,62 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("emits canceled simulator approvals after websocket terminal status updates", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChat(
+      "terminal-event-agent",
+      "thread-terminal-event",
+      "token",
+      (event) => received.push(event)
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "terminal-event-1",
+      content: "Cancel this waiting task over the websocket",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "terminal-event-agent",
+      threadId: "thread-terminal-event",
+      limit: 1,
+    })
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "workflow.approve",
+      title: "Approve terminal event task",
+    })
+
+    const permission = received.find(
+      (event) => event.type === "permission_request"
+    )
+    expect(permission?.status).toBe("pending")
+
+    sendAgentMessageStatusUpdate(socket, {
+      messageID: claimed.items[0]?.messageID ?? "",
+      status: "canceled",
+    })
+
+    expect(
+      received.some(
+        (event) =>
+          event.type === "message" &&
+          event.messageID === claimed.items[0]?.messageID &&
+          event.status === "canceled"
+      )
+    ).toBe(true)
+    expect(
+      received.some(
+        (event) =>
+          event.type === "permission_request" &&
+          event.permissionID === permission?.permissionID &&
+          event.status === "canceled"
+      )
+    ).toBe(true)
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("rejects simulator resource approvals from non-main agents", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const received: AgentChatEvent[] = []

@@ -963,7 +963,7 @@ const simulatorClaimMessages = (
   return claimed.sort((left, right) => left.sequence - right.sequence)
 }
 
-const simulatorUpdateMessageStatus = (
+const simulatorUpdateMessageStatusResult = (
   agentId: string,
   threadId: string,
   messageID: string,
@@ -987,6 +987,7 @@ const simulatorUpdateMessageStatus = (
       return updated
     })
   )
+  const canceledPermissions: AgentChatEvent[] = []
   if (simulatorMessageStatusIsTerminal(status)) {
     const state = simulatorEnsureThreadState(key)
     state.rawBufferCount += 1
@@ -997,17 +998,30 @@ const simulatorUpdateMessageStatus = (
         item.type === "permission_request" &&
         item.messageID === messageID &&
         item.status === "pending"
-          ? AgentChatEventSchema.parse({
-              ...item,
-              status: "canceled",
-              updatedAt: now,
-            })
+          ? (() => {
+              const canceled = AgentChatEventSchema.parse({
+                ...item,
+                status: "canceled",
+                updatedAt: now,
+              })
+              canceledPermissions.push(canceled)
+              return canceled
+            })()
           : item
       )
     )
   }
-  return updated
+  return { message: updated, canceledPermissions }
 }
+
+const simulatorUpdateMessageStatus = (
+  agentId: string,
+  threadId: string,
+  messageID: string,
+  status: UpdateAgentMessageStatusInput["status"]
+) =>
+  simulatorUpdateMessageStatusResult(agentId, threadId, messageID, status)
+    .message
 
 const simulatorMessageStatusIsTerminal = (status: string) =>
   status === "completed" || status === "failed" || status === "canceled"
@@ -1666,13 +1680,16 @@ function connectSimulatorAgentChat(
       }
       if (event.type === "update_message_status") {
         try {
-          const response = simulatorUpdateMessageStatus(
+          const response = simulatorUpdateMessageStatusResult(
             agentId,
             threadId,
             event.messageID ?? "",
             event.status ?? "running"
           )
-          onEvent(response)
+          onEvent(response.message)
+          response.canceledPermissions.forEach((permission) =>
+            onEvent(permission)
+          )
         } catch (error) {
           onEvent(
             AgentChatEventSchema.parse({
