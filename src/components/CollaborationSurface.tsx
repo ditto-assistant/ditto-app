@@ -265,6 +265,25 @@ const upsertAgentChatEvent = (
   )
 }
 
+const agentEventPayloadRecord = (event: AgentChatEvent) =>
+  event.payload && typeof event.payload === "object"
+    ? (event.payload as Record<string, unknown>)
+    : {}
+
+const agentActionResourceLabel = (event: AgentChatEvent) => {
+  const payload = agentEventPayloadRecord(event)
+  const resource = payload.resource
+  if (resource && typeof resource === "object") {
+    const record = resource as Record<string, unknown>
+    if (typeof record.title === "string" && record.title) return record.title
+    if (typeof record.name === "string" && record.name) return record.name
+  }
+  if (typeof payload.resourceID === "string" && payload.resourceID) {
+    return payload.resourceID
+  }
+  return event.title || event.actionType
+}
+
 export default function CollaborationSurface() {
   const [activeTab, setActiveTab] = createSignal<CollaborationTab>(
     readInitialCollaborationTab()
@@ -1530,6 +1549,15 @@ function AgentCommandCenter(props: {
   const queuedMessages = createMemo(() =>
     events().filter((event) => event.type === "message")
   )
+  const completedActions = createMemo(() =>
+    events().filter(
+      (event) =>
+        event.type === "permission_request" &&
+        event.status !== "pending" &&
+        (event.actionType.startsWith("project.") ||
+          event.actionType.startsWith("org."))
+    )
+  )
 
   const closeSocket = () => {
     socket()?.close()
@@ -1605,11 +1633,27 @@ function AgentCommandCenter(props: {
     setDraft("")
   }
 
-  const askForPermission = (kind: "project" | "org") => {
+  const askForPermission = (kind: "project" | "org" | "new-project") => {
     const currentSocket = socket()
     if (!currentSocket) return
     const firstProject = props.projects[0]
     const firstOrg = props.orgs[0]
+    if (kind === "new-project") {
+      const suffix = Date.now().toString(36)
+      requestAgentPermission(currentSocket, {
+        actionType: "project.create",
+        title: "Create agent project",
+        body: "Main Agent wants to create a new project and become its default agent.",
+        payload: {
+          title: "Agent launch plan",
+          slug: `agent-launch-${suffix}`,
+          description: "Created after explicit user approval.",
+          goals: draft().trim() || "Plan the next collaborative milestone.",
+          visibility: "private",
+        },
+      })
+      return
+    }
     requestAgentPermission(currentSocket, {
       actionType: kind === "project" ? "project.update" : "org.update",
       title:
@@ -1697,6 +1741,16 @@ function AgentCommandCenter(props: {
               >
                 <SendHorizontal class="h-4 w-4" />
                 Queue message
+              </Button>
+              <Button
+                data-testid="agent-command-create-project"
+                variant="outline"
+                size="sm"
+                onClick={() => askForPermission("new-project")}
+                disabled={!socket()}
+              >
+                <Plus class="h-4 w-4" />
+                Create project
               </Button>
               <Button
                 data-testid="agent-command-project-approval"
@@ -1791,6 +1845,28 @@ function AgentCommandCenter(props: {
                 </div>
               )}
             </For>
+            <Show when={completedActions().length > 0}>
+              <div class="space-y-2 pt-3">
+                <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Completed actions
+                </p>
+                <For each={completedActions().slice(0, 4)}>
+                  {(event) => (
+                    <div class="rounded-md border border-border bg-background p-3">
+                      <div class="flex items-center justify-between gap-2">
+                        <p class="min-w-0 truncate text-sm font-medium text-foreground">
+                          {agentActionResourceLabel(event)}
+                        </p>
+                        <Badge variant="secondary">{event.status}</Badge>
+                      </div>
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        {event.actionType}
+                      </p>
+                    </div>
+                  )}
+                </For>
+              </div>
+            </Show>
           </div>
         </div>
       </Show>

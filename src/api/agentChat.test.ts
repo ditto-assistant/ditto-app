@@ -94,6 +94,7 @@ describe("agent chat api", () => {
     requestAgentPermission(socket, {
       actionType: "project.update",
       title: "Update project",
+      payload: { resourceID: "project-sim-1" },
     })
 
     const history = await listAgentChatMessages("test-agent", "thread-1")
@@ -115,11 +116,12 @@ describe("agent chat api", () => {
     })
 
     const decidedHistory = await listAgentChatMessages("test-agent", "thread-1")
-    expect(
-      decidedHistory.items.find(
-        (item) => item.permissionID === permission?.permissionID
-      )?.status
-    ).toBe("approved")
+    const decidedPermission = decidedHistory.items.find(
+      (item) => item.permissionID === permission?.permissionID
+    )
+    expect(decidedPermission?.status).toBe("approved")
+    expect(decidedPermission?.payload?.resourceID).toBe("project-sim-1")
+    expect(decidedPermission?.payload?.actionType).toBe("project.update")
     socket.close()
     vi.unstubAllEnvs()
   })

@@ -178,6 +178,36 @@ const simulatorEventsFor = (agentId: string, threadId: string) => {
   )
 }
 
+const simulatorActionResult = (
+  permission: AgentChatEvent | undefined,
+  decisionPayload: Record<string, unknown> | undefined
+) => {
+  if (!permission) return decisionPayload
+  if (permission.status !== "pending") return decisionPayload
+  if (!permission.actionType || !permission.payload) return decisionPayload
+  const resourceType = permission.actionType.startsWith("org.")
+    ? "org"
+    : permission.actionType.startsWith("project.")
+      ? "project"
+      : ""
+  if (!resourceType) return decisionPayload
+  const requested = permission.payload as Record<string, unknown>
+  const resourceID =
+    typeof requested.resourceID === "string" && requested.resourceID
+      ? requested.resourceID
+      : `sim-${resourceType}-${simulatorSequence + 1}`
+  return {
+    actionType: permission.actionType,
+    resourceType,
+    resourceID,
+    resource: {
+      ...requested,
+      id: resourceID,
+      createdBy: "simulator-main-agent",
+    },
+  }
+}
+
 function connectSimulatorAgentChat(
   agentId: string,
   threadId: string,
@@ -239,20 +269,27 @@ function connectSimulatorAgentChat(
         return
       }
       if (event.type === "permission_decision") {
+        const permission = (simulatorQueues.get(key) ?? []).find(
+          (item) => item.permissionID === event.permissionID
+        )
+        const payload =
+          event.decision === "approved"
+            ? simulatorActionResult(permission, event.payload)
+            : event.payload
         const response = AgentChatEventSchema.parse({
           type: "permission_decision",
           id: event.permissionID,
           permissionID: event.permissionID,
           status: event.decision,
           sequence: ++simulatorSequence,
-          payload: event.payload,
+          payload,
           createdAt: now,
         })
         simulatorQueues.set(
           key,
           (simulatorQueues.get(key) ?? []).map((item) =>
             item.permissionID === event.permissionID
-              ? { ...item, status: event.decision ?? item.status }
+              ? { ...item, status: event.decision ?? item.status, payload }
               : item
           )
         )
