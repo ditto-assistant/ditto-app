@@ -1999,6 +1999,23 @@ function AgentCommandCenter(props: {
     }
   }
 
+  const cancelMessage = async (message: AgentChatEvent) => {
+    const agent = props.agent
+    if (!agent || !message.messageID || queueActionPending()) return
+    setQueueActionPending(true)
+    try {
+      const canceled = await updateAgentChatMessageStatus({
+        agentId: agent.id,
+        threadId: threadId(),
+        messageID: message.messageID,
+        status: "canceled",
+      })
+      setEvents((current) => upsertAgentChatEvent(current, canceled))
+    } finally {
+      setQueueActionPending(false)
+    }
+  }
+
   const processNextQueuedMessage = async () => {
     const agent = props.agent
     if (!agent || queueActionPending()) return
@@ -2268,11 +2285,35 @@ function AgentCommandCenter(props: {
                           <p class="text-sm font-medium text-foreground">
                             Message {event.sequence || queuedMessages().length}
                           </p>
-                          <Badge
-                            variant={agentEventStatusVariant(event.status)}
-                          >
-                            {event.status}
-                          </Badge>
+                          <div class="flex shrink-0 items-center gap-2">
+                            <Badge
+                              variant={agentEventStatusVariant(event.status)}
+                            >
+                              {event.status}
+                            </Badge>
+                            <Show
+                              when={
+                                event.messageID &&
+                                [
+                                  "queued",
+                                  "running",
+                                  "waiting_permission",
+                                ].includes(event.status)
+                              }
+                            >
+                              <Button
+                                data-testid="agent-command-cancel-message"
+                                variant="outline"
+                                size="icon"
+                                class="relative z-10 h-7 w-7 bg-background"
+                                onClick={() => cancelMessage(event)}
+                                disabled={queueActionPending()}
+                                aria-label="Cancel queued message"
+                              >
+                                <X class="h-3.5 w-3.5" />
+                              </Button>
+                            </Show>
+                          </div>
                         </div>
                         <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                           <span>{event.clientMessageID}</span>
