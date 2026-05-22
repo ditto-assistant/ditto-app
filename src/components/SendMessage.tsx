@@ -439,11 +439,30 @@ export default function SendMessage(props: SendMessageProps) {
     agentChatMessagesQuery.data?.items.filter(
       (item) => item.status === "queued"
     ).length ?? 0
+  const durableRunningFollowupCount = () =>
+    agentChatMessagesQuery.data?.items.filter(
+      (item) => item.status === "running"
+    ).length ?? 0
+  const durableWaitingFollowupCount = () =>
+    agentChatMessagesQuery.data?.items.filter(
+      (item) => item.status === "waiting_permission"
+    ).length ?? 0
   const queuedFollowupCount = () =>
     Math.max(
       durableQueuedFollowupCount(),
       queuedFollowupCounts[activeQueueKey()] ?? 0
     )
+  const activeAgentQueueStatusText = () => {
+    const parts = [
+      queuedFollowupCount() > 0 && `${queuedFollowupCount()} queued`,
+      durableRunningFollowupCount() > 0 &&
+        `${durableRunningFollowupCount()} running`,
+      durableWaitingFollowupCount() > 0 &&
+        `${durableWaitingFollowupCount()} waiting for approval`,
+    ].filter(Boolean)
+    if (parts.length === 0) return ""
+    return `${parts.join(" · ")} for this agent`
+  }
   const modal = useModal()
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
@@ -1779,14 +1798,14 @@ export default function SendMessage(props: SendMessageProps) {
                 />
               </div>
 
-              <Show when={queuedFollowupCount() > 0}>
+              <Show when={activeAgentQueueStatusText()}>
                 <div
                   class="mb-2 flex items-center gap-1.5 px-1 text-xs text-muted-foreground"
                   role="status"
                   aria-live="polite"
                 >
                   <ListPlus class="h-3.5 w-3.5 text-primary" />
-                  <span>{queuedFollowupCount()} queued for this agent</span>
+                  <span>{activeAgentQueueStatusText()}</span>
                 </div>
               </Show>
 

@@ -1637,6 +1637,42 @@ describe("SendMessage", () => {
       })
     })
 
+    it("shows running and approval-waiting work in the composer queue status", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockActiveThreadId[1]("thread-active")
+      mockActiveAgentId[1]("agent-active")
+      mockAgentChatHistoryByKey.set("agent-active:thread-active", {
+        items: [
+          {
+            type: "message",
+            status: "queued",
+            messageID: "queued-message-1",
+            content: "next task",
+          },
+          {
+            type: "message",
+            status: "running",
+            messageID: "running-message-1",
+            content: "in progress",
+          },
+          {
+            type: "message",
+            status: "waiting_permission",
+            messageID: "waiting-message-1",
+            content: "needs approval",
+          },
+        ],
+      })
+
+      renderSendMessage()
+
+      expect(
+        screen.getByText(
+          "1 queued · 1 running · 1 waiting for approval for this agent"
+        )
+      ).toBeInTheDocument()
+    })
+
     it("queues on Enter while streaming instead of starting another SSE prompt", async () => {
       mockIsWaitingForResponse[1](true)
       mockMessage[1]("queue from keyboard")
