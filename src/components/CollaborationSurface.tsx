@@ -623,7 +623,9 @@ const agentEventStatusVariant = (status: string) => {
 }
 
 const agentEventTimeLabel = (event: AgentChatEvent) =>
-  event.createdAt ? formatTimestamp(event.createdAt) : ""
+  event.updatedAt || event.createdAt
+    ? formatTimestamp(event.updatedAt || event.createdAt)
+    : ""
 
 export default function CollaborationSurface() {
   const [activeTab, setActiveTab] = createSignal<CollaborationTab>(

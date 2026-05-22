@@ -27,6 +27,7 @@ export const AgentChatEventSchema = z.object({
   payload: MetadataSchema,
   error: z.string().optional().default(""),
   createdAt: DateStringSchema,
+  updatedAt: DateStringSchema,
 })
 
 export const AgentChatHistorySchema = z.object({
@@ -267,6 +268,7 @@ const seededSimulatorEvents = AgentChatEventSchema.array().parse([
       summary: "Prepare a launch checklist for the active project.",
     },
     createdAt: "2026-05-21T12:00:00Z",
+    updatedAt: "2026-05-21T12:00:00Z",
   },
 ])
 const simulatorQueues = new Map<string, AgentChatEvent[]>([
@@ -312,6 +314,7 @@ const simulatorClaimMessages = (
 ) => {
   const key = simulatorKey(agentId, threadId)
   if (!simulatorQueues.has(key)) simulatorQueues.set(key, [])
+  const now = new Date().toISOString()
   const normalizedLimit = Math.min(Math.max(Math.trunc(limit), 1), 25)
   const claimedIDs = new Set(
     (simulatorQueues.get(key) ?? [])
@@ -325,7 +328,11 @@ const simulatorClaimMessages = (
     key,
     (simulatorQueues.get(key) ?? []).map((item) => {
       if (!claimedIDs.has(item.messageID)) return item
-      const updated = AgentChatEventSchema.parse({ ...item, status: "running" })
+      const updated = AgentChatEventSchema.parse({
+        ...item,
+        status: "running",
+        updatedAt: now,
+      })
       claimed.push(updated)
       return updated
     })
@@ -347,12 +354,13 @@ const simulatorUpdateMessageStatus = (
     throw new Error("message does not belong to this agent thread")
   }
   simulatorValidateStatusTransition(current.status, status)
+  const now = new Date().toISOString()
   let updated = current
   simulatorQueues.set(
     key,
     (simulatorQueues.get(key) ?? []).map((item) => {
       if (item.type !== "message" || item.messageID !== messageID) return item
-      updated = AgentChatEventSchema.parse({ ...item, status })
+      updated = AgentChatEventSchema.parse({ ...item, status, updatedAt: now })
       return updated
     })
   )
@@ -363,7 +371,11 @@ const simulatorUpdateMessageStatus = (
         item.type === "permission_request" &&
         item.messageID === messageID &&
         item.status === "pending"
-          ? AgentChatEventSchema.parse({ ...item, status: "canceled" })
+          ? AgentChatEventSchema.parse({
+              ...item,
+              status: "canceled",
+              updatedAt: now,
+            })
           : item
       )
     )
@@ -635,6 +647,7 @@ function simulatorDecidePermissionResult(input: DecideAgentPermissionInput): {
     sequence: ++simulatorSequence,
     payload,
     createdAt: now,
+    updatedAt: now,
   })
   let resumedMessage: AgentChatEvent | undefined
   if (matchedKey) {
@@ -642,7 +655,7 @@ function simulatorDecidePermissionResult(input: DecideAgentPermissionInput): {
       matchedKey,
       (simulatorQueues.get(matchedKey) ?? []).map((item) => {
         if (item.permissionID === input.permissionID) {
-          return { ...item, status: input.decision, payload }
+          return { ...item, status: input.decision, payload, updatedAt: now }
         }
         if (
           matchedPermission?.messageID &&
@@ -654,6 +667,7 @@ function simulatorDecidePermissionResult(input: DecideAgentPermissionInput): {
           resumedMessage = AgentChatEventSchema.parse({
             ...item,
             status: nextStatus,
+            updatedAt: now,
           })
           return resumedMessage
         }
@@ -714,6 +728,7 @@ function connectSimulatorAgentChat(
           content: event.content,
           payload: event.metadata,
           createdAt: now,
+          updatedAt: now,
         })
         simulatorQueues.get(key)?.push(response)
         onEvent(response)
@@ -758,6 +773,7 @@ function connectSimulatorAgentChat(
           body: event.body,
           payload: event.payload,
           createdAt: event.requestedAt || now,
+          updatedAt: event.requestedAt || now,
         })
         let waitingMessage: AgentChatEvent | undefined
         simulatorQueues.set(key, [
@@ -770,6 +786,7 @@ function connectSimulatorAgentChat(
               waitingMessage = AgentChatEventSchema.parse({
                 ...item,
                 status: "waiting_permission",
+                updatedAt: now,
               })
               return waitingMessage
             }

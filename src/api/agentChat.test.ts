@@ -48,6 +48,7 @@ describe("agent chat api", () => {
     expect(message.error).toBe("")
     expect(message.sequence).toBe(7)
     expect(message.content).toBe("Queued content")
+    expect(message.updatedAt).toBe("")
 
     const permission = AgentChatEventSchema.parse({
       type: "permission_request",
@@ -230,6 +231,7 @@ describe("agent chat api", () => {
       status: "completed",
     })
     expect(completed.status).toBe("completed")
+    expect(completed.updatedAt).not.toBe("")
 
     const secondClaim = await claimAgentChatMessages({
       agentId: "claim-agent",
@@ -252,6 +254,10 @@ describe("agent chat api", () => {
     expect(statuses["claim-sim-1"]).toBe("completed")
     expect(statuses["claim-sim-2"]).toBe("running")
     expect(statuses["claim-sim-3"]).toBe("running")
+    const completedHistoryItem = history.items.find(
+      (item) => item.clientMessageID === "claim-sim-1"
+    )
+    expect(completedHistoryItem?.updatedAt).toBe(completed.updatedAt)
     socket.close()
     vi.unstubAllEnvs()
   })
