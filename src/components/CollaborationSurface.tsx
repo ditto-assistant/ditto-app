@@ -406,6 +406,14 @@ export const agentCommandPermissionBlocker = (
   }
 }
 
+export const agentCommandThreadID = (
+  agent: CollaborationAgent | null | undefined
+) => agent?.mainThreadID || agent?.id || ""
+
+export const agentCommandThreadKey = (
+  agent: CollaborationAgent | null | undefined
+) => (agent ? `${agent.id}:${agentCommandThreadID(agent)}` : "")
+
 export const agentConfigurationDraftFromAgent = (
   agent: CollaborationAgent
 ): AgentConfigurationDraft => ({
@@ -2317,7 +2325,7 @@ function AgentCommandCenter(props: {
   >("idle")
   let autoProcessTimer: ReturnType<typeof setInterval> | undefined
 
-  const threadId = () => props.agent?.mainThreadID || props.agent?.id || ""
+  const threadId = () => agentCommandThreadID(props.agent)
   const canRequestPermission = (kind: AgentPermissionKind) =>
     agentCommandPermissionBlocker(props.agent, kind) === ""
   const commandBlocker = createMemo(() => {
@@ -2523,9 +2531,12 @@ function AgentCommandCenter(props: {
     setSocket(null)
   }
 
-  const refreshThreadContext = (agent = props.agent) => {
+  const refreshThreadContext = (
+    agent = props.agent,
+    currentThreadId = threadId()
+  ) => {
     if (!agent) return Promise.resolve()
-    return getAgentChatContext(agent.id, threadId())
+    return getAgentChatContext(agent.id, currentThreadId)
       .then(setThreadContext)
       .catch(() => undefined)
   }
@@ -2535,7 +2546,7 @@ function AgentCommandCenter(props: {
     if (autoProcessTimer) clearInterval(autoProcessTimer)
   })
 
-  createEffect((previousAgentId: string | undefined) => {
+  createEffect((previousThreadKey: string | undefined) => {
     const agent = props.agent
     if (!agent) {
       closeSocket()
@@ -2546,24 +2557,26 @@ function AgentCommandCenter(props: {
       setConnectionState("idle")
       return undefined
     }
-    if (previousAgentId === agent.id) return agent.id
+    const currentThreadId = agentCommandThreadID(agent)
+    const currentThreadKey = agentCommandThreadKey(agent)
+    if (previousThreadKey === currentThreadKey) return currentThreadKey
     closeSocket()
     setEvents([])
     setThreadContext(null)
     setLastSocketError("")
     setConnectionState("connecting")
 
-    void listAgentChatMessages(agent.id, threadId())
+    void listAgentChatMessages(agent.id, currentThreadId)
       .then((history) =>
         setEvents((current) =>
           history.items.reduce(upsertAgentChatEvent, current)
         )
       )
       .catch(() => setConnectionState("error"))
-    void refreshThreadContext(agent)
+    void refreshThreadContext(agent, currentThreadId)
     void listPendingAgentPermissions({
       agentId: agent.id,
-      threadId: threadId(),
+      threadId: currentThreadId,
     })
       .then((history) =>
         setEvents((current) =>
@@ -2578,14 +2591,14 @@ function AgentCommandCenter(props: {
 
     if (!tokenPromise) {
       setConnectionState("error")
-      return agent.id
+      return currentThreadKey
     }
 
     void tokenPromise
       .then((token) => {
         const nextSocket = connectAgentChat(
           agent.id,
-          threadId(),
+          currentThreadId,
           token,
           (event) => {
             if (event.type === "ready") {
@@ -2600,7 +2613,7 @@ function AgentCommandCenter(props: {
             }
             setLastSocketError("")
             setEvents((current) => upsertAgentChatEvent(current, event))
-            void refreshThreadContext(agent)
+            void refreshThreadContext(agent, currentThreadId)
           },
           () => setConnectionState("error")
         )
@@ -2608,7 +2621,7 @@ function AgentCommandCenter(props: {
       })
       .catch(() => setConnectionState("error"))
 
-    return agent.id
+    return currentThreadKey
   })
 
   const queueMessage = () => {

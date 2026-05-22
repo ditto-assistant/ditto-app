@@ -17,6 +17,7 @@ import {
   agentClaimBatchSize,
   agentCommandHistoryEvents,
   agentCommandPermissionBlocker,
+  agentCommandThreadKey,
   type AgentConfigurationDraft,
   agentConfigurationDraftFromAgent,
   agentConfigurationHasChanges,
@@ -89,6 +90,19 @@ describe("agentCommandPermissionBlocker", () => {
     expect(agentCommandPermissionBlocker(agent({}), "org")).toBe("")
     expect(agentCommandPermissionBlocker(agent({}), "agent")).toBe("")
     expect(agentCommandPermissionBlocker(agent({}), "resource-revoke")).toBe("")
+  })
+})
+
+describe("agentCommandThreadKey", () => {
+  it("keys command state by the active thread for the same agent", () => {
+    expect(agentCommandThreadKey(agent({ id: "main" }))).toBe("main:main")
+    expect(
+      agentCommandThreadKey(agent({ id: "main", mainThreadID: "thread-a" }))
+    ).toBe("main:thread-a")
+    expect(
+      agentCommandThreadKey(agent({ id: "main", mainThreadID: "thread-b" }))
+    ).toBe("main:thread-b")
+    expect(agentCommandThreadKey(null)).toBe("")
   })
 })
 
