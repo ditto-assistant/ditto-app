@@ -1237,6 +1237,51 @@ describe("SendMessage", () => {
       })
     })
 
+    it("auto-drains durable queued follow-ups when an active thread is idle", async () => {
+      mockActiveThreadId[1]("thread-resume")
+      mockActiveAgentId[1]("agent-resume")
+      mockAgentChatHistoryByKey.set("agent-resume:thread-resume", {
+        items: [
+          {
+            type: "message",
+            status: "queued",
+            messageID: "queued-resume",
+            content: "Resume queued work",
+          },
+        ],
+      })
+      mockClaimAgentChatMessages
+        .mockResolvedValueOnce({
+          items: [
+            {
+              type: "message",
+              status: "running",
+              messageID: "queued-resume",
+              content: "Resume queued work",
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ items: [] })
+
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledWith(
+          expect.objectContaining({
+            agentId: "agent-resume",
+            sessionId: "thread-resume",
+            input: [{ type: "text", content: "Resume queued work" }],
+          })
+        )
+      })
+      expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
+        agentId: "agent-resume",
+        threadId: "thread-resume",
+        messageID: "queued-resume",
+        status: "completed",
+      })
+    })
+
     it("drains queued follow-ups independently across agent threads", async () => {
       mockPrompt.mockImplementation(
         () => new Promise((resolve) => setTimeout(() => resolve("response"), 5))

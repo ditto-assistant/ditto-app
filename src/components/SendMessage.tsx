@@ -290,6 +290,9 @@ export default function SendMessage(props: SendMessageProps) {
   const [drainingQueuedFollowups, setDrainingQueuedFollowups] = createStore<
     Record<string, boolean | undefined>
   >({})
+  const [autoDrainQueuedCounts, setAutoDrainQueuedCounts] = createStore<
+    Record<string, number | undefined>
+  >({})
   const [queuedFollowupCounts, setQueuedFollowupCounts] = createStore<
     Record<string, number>
   >({})
@@ -1024,6 +1027,27 @@ export default function SendMessage(props: SendMessageProps) {
       setDrainingQueuedFollowups(drainKey, undefined)
     }
   }
+
+  createEffect(() => {
+    const identity = activeQueueIdentity()
+    const drainKey = queueDrainKey(identity.agentId, identity.threadId)
+    const queuedCount = durableQueuedFollowupCount()
+    if (queuedCount === 0) {
+      setAutoDrainQueuedCounts(drainKey, undefined)
+      return
+    }
+    if (
+      showSalesPitch() ||
+      isCurrentThreadStreaming() ||
+      autoDrainQueuedCounts[drainKey] === queuedCount ||
+      durableRunningFollowupCount() > 0 ||
+      durableWaitingFollowupCount() > 0
+    ) {
+      return
+    }
+    setAutoDrainQueuedCounts(drainKey, queuedCount)
+    void drainQueuedFollowups(identity.agentId, identity.threadId)
+  })
 
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
