@@ -93,11 +93,8 @@ describe("agent chat api", () => {
   it("shares simulator websocket events with history reads", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const received: string[] = []
-    const socket = connectAgentChat(
-      "test-agent",
-      "thread-1",
-      "token",
-      (event) => received.push(event.type)
+    const socket = connectAgentChat("main", "thread-1", "token", (event) =>
+      received.push(event.type)
     )
 
     await Promise.resolve()
@@ -112,7 +109,7 @@ describe("agent chat api", () => {
       payload: { resourceID: "project-sim-1" },
     })
 
-    const history = await listAgentChatMessages("test-agent", "thread-1")
+    const history = await listAgentChatMessages("main", "thread-1")
 
     expect(received).toEqual(["ready", "message", "permission_request"])
     expect(history.items.map((item) => item.type)).toEqual([
@@ -130,7 +127,7 @@ describe("agent chat api", () => {
       decision: "approved",
     })
 
-    const decidedHistory = await listAgentChatMessages("test-agent", "thread-1")
+    const decidedHistory = await listAgentChatMessages("main", "thread-1")
     const decidedPermission = decidedHistory.items.find(
       (item) => item.permissionID === permission?.permissionID
     )
@@ -282,7 +279,7 @@ describe("agent chat api", () => {
 
     requestAgentPermission(socket, {
       messageID: claimed.items[0]?.messageID,
-      actionType: "project.create",
+      actionType: "workflow.approve",
       title: "Create simulator project",
       payload: { title: "Simulator Project" },
     })
@@ -316,6 +313,49 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("rejects simulator resource approvals from non-main agents", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChat(
+      "support-agent",
+      "thread-support",
+      "token",
+      (event) => received.push(event)
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "support-sim-1",
+      content: "Try to create a project from a helper agent",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "support-agent",
+      threadId: "thread-support",
+      limit: 1,
+    })
+
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "project.create",
+      title: "Create project",
+      payload: { title: "Support Project", slug: "support-project" },
+    })
+
+    const error = received.find((event) => event.type === "error")
+    expect(error?.error).toContain("only the main agent")
+
+    const history = await listAgentChatMessages(
+      "support-agent",
+      "thread-support"
+    )
+    expect(
+      history.items.some((item) => item.type === "permission_request")
+    ).toBe(false)
+    expect(history.items[0]?.status).toBe("running")
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("does not persist simulator permissions when linked messages cannot wait", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const received: AgentChatEvent[] = []
@@ -345,7 +385,7 @@ describe("agent chat api", () => {
 
     requestAgentPermission(socket, {
       messageID: claimed.items[0]?.messageID,
-      actionType: "project.update",
+      actionType: "workflow.update",
       title: "Update completed simulator work",
       payload: { resourceID: "project-invalid-wait" },
     })
@@ -368,7 +408,7 @@ describe("agent chat api", () => {
   it("leaves simulator approvals pending when the agent action fails", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(
-      "fail-agent",
+      "main",
       "thread-fail",
       "token",
       () => undefined
@@ -380,7 +420,7 @@ describe("agent chat api", () => {
       content: "Update the project after approval",
     })
     const claimed = await claimAgentChatMessages({
-      agentId: "fail-agent",
+      agentId: "main",
       threadId: "thread-fail",
       limit: 1,
     })
@@ -392,10 +432,7 @@ describe("agent chat api", () => {
       payload: { resourceID: "project-fail", simulateFailure: true },
     })
 
-    const waitingHistory = await listAgentChatMessages(
-      "fail-agent",
-      "thread-fail"
-    )
+    const waitingHistory = await listAgentChatMessages("main", "thread-fail")
     const permission = waitingHistory.items.find(
       (item) => item.type === "permission_request"
     )
@@ -408,10 +445,7 @@ describe("agent chat api", () => {
       })
     ).rejects.toThrow("Simulated agent action failure")
 
-    const failedHistory = await listAgentChatMessages(
-      "fail-agent",
-      "thread-fail"
-    )
+    const failedHistory = await listAgentChatMessages("main", "thread-fail")
     const failedPermission = failedHistory.items.find(
       (item) => item.permissionID === permission?.permissionID
     )
@@ -444,7 +478,7 @@ describe("agent chat api", () => {
     ).rejects.toThrow("permission request not found")
 
     requestAgentPermission(socket, {
-      actionType: "project.create",
+      actionType: "workflow.approve",
       title: "Create simulator project",
       payload: { title: "Decision Project" },
     })
@@ -483,7 +517,7 @@ describe("agent chat api", () => {
   it("returns simulator resource action payloads for approved agent actions", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(
-      "agent-action",
+      "main",
       "thread-action",
       "token",
       () => undefined
@@ -499,7 +533,7 @@ describe("agent chat api", () => {
       },
     })
 
-    const history = await listAgentChatMessages("agent-action", "thread-action")
+    const history = await listAgentChatMessages("main", "thread-action")
     const permission = history.items.find(
       (item) => item.actionType === "agent.create"
     )
@@ -508,10 +542,7 @@ describe("agent chat api", () => {
       decision: "approved",
     })
 
-    const decidedHistory = await listAgentChatMessages(
-      "agent-action",
-      "thread-action"
-    )
+    const decidedHistory = await listAgentChatMessages("main", "thread-action")
     const decidedPermission = decidedHistory.items.find(
       (item) => item.permissionID === permission?.permissionID
     )
@@ -525,7 +556,7 @@ describe("agent chat api", () => {
   it("returns simulator resource revoke results using the access grant id", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(
-      "resource-revoke-agent",
+      "main",
       "thread-resource-revoke",
       "token",
       () => undefined
@@ -543,7 +574,7 @@ describe("agent chat api", () => {
     })
 
     const history = await listAgentChatMessages(
-      "resource-revoke-agent",
+      "main",
       "thread-resource-revoke"
     )
     const permission = history.items.find(
@@ -555,7 +586,7 @@ describe("agent chat api", () => {
     })
 
     const decidedHistory = await listAgentChatMessages(
-      "resource-revoke-agent",
+      "main",
       "thread-resource-revoke"
     )
     const decidedPermission = decidedHistory.items.find(
@@ -571,7 +602,7 @@ describe("agent chat api", () => {
   it("returns simulator org create payloads for approved agent actions", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(
-      "org-action-agent",
+      "main",
       "thread-org-action",
       "token",
       () => undefined
@@ -588,10 +619,7 @@ describe("agent chat api", () => {
       },
     })
 
-    const history = await listAgentChatMessages(
-      "org-action-agent",
-      "thread-org-action"
-    )
+    const history = await listAgentChatMessages("main", "thread-org-action")
     const permission = history.items.find(
       (item) => item.actionType === "org.create"
     )
@@ -601,7 +629,7 @@ describe("agent chat api", () => {
     })
 
     const decidedHistory = await listAgentChatMessages(
-      "org-action-agent",
+      "main",
       "thread-org-action"
     )
     const decidedPermission = decidedHistory.items.find(
@@ -889,12 +917,12 @@ describe("agent chat api", () => {
     await Promise.resolve()
 
     requestAgentPermission(mainSocket, {
-      actionType: "project.create",
+      actionType: "workflow.create",
       title: "Create roadmap",
       payload: { title: "Roadmap" },
     })
     requestAgentPermission(opsSocket, {
-      actionType: "org.update",
+      actionType: "workflow.update",
       title: "Update ops",
       payload: { resourceID: "org-ops" },
     })
@@ -909,6 +937,7 @@ describe("agent chat api", () => {
     const decision = await decideAgentPermissionRequest({
       permissionID: opsPermission?.permissionID ?? "",
       decision: "approved",
+      payload: { resourceID: "org-ops" },
     })
     expect(decision.status).toBe("approved")
     expect(decision.payload?.resourceID).toBe("org-ops")

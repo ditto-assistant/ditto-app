@@ -413,6 +413,29 @@ const simulatorValidateLinkedMessage = (
   }
 }
 
+const SIMULATOR_RESOURCE_ACTION_TYPES = new Set([
+  "project.create",
+  "project.update",
+  "org.create",
+  "org.update",
+  "agent.create",
+  "agent.update",
+  "resource.grant",
+  "resource.revoke",
+])
+
+const simulatorValidatePermissionRequest = (
+  agentId: string,
+  actionType: string | undefined
+) => {
+  if (!actionType || !SIMULATOR_RESOURCE_ACTION_TYPES.has(actionType)) return
+  if (agentId !== "main") {
+    throw new Error(
+      "only the main agent can request resource-changing approvals"
+    )
+  }
+}
+
 const simulatorActionResult = (
   permission: AgentChatEvent | undefined,
   decisionPayload: Record<string, unknown> | undefined
@@ -570,6 +593,7 @@ function connectSimulatorAgentChat(
       }
       if (event.type === "request_permission") {
         try {
+          simulatorValidatePermissionRequest(agentId, event.actionType)
           simulatorValidateLinkedMessage(
             simulatorQueues.get(key) ?? [],
             event.messageID
