@@ -555,9 +555,11 @@ function simulatorDecidePermissionResult(input: DecideAgentPermissionInput): {
           item.messageID === matchedPermission.messageID &&
           item.status === "waiting_permission"
         ) {
+          const nextStatus =
+            input.decision === "denied" ? "canceled" : "running"
           resumedMessage = AgentChatEventSchema.parse({
             ...item,
-            status: "running",
+            status: nextStatus,
           })
           return resumedMessage
         }

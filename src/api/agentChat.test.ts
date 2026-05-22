@@ -425,6 +425,76 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("cancels linked simulator messages when permission is denied", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChat(
+      "deny-agent",
+      "thread-deny",
+      "token",
+      (event) => received.push(event)
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "deny-sim-1",
+      content: "Only continue if this approval passes",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "deny-agent",
+      threadId: "thread-deny",
+      limit: 1,
+    })
+
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "workflow.approve",
+      title: "Continue simulator task",
+    })
+
+    const waitingHistory = await listAgentChatMessages(
+      "deny-agent",
+      "thread-deny"
+    )
+    const permission = waitingHistory.items.find(
+      (item) => item.type === "permission_request"
+    )
+    expect(
+      waitingHistory.items.find((item) => item.clientMessageID === "deny-sim-1")
+        ?.status
+    ).toBe("waiting_permission")
+
+    decideAgentPermission(socket, {
+      permissionID: permission?.permissionID ?? "",
+      decision: "denied",
+    })
+
+    const deniedEvent = received.find(
+      (item) =>
+        item.type === "permission_decision" &&
+        item.permissionID === permission?.permissionID
+    )
+    const canceledEvent = received.find(
+      (item) =>
+        item.type === "message" &&
+        item.messageID === claimed.items[0]?.messageID &&
+        item.status === "canceled"
+    )
+    expect(deniedEvent?.status).toBe("denied")
+    expect(canceledEvent?.status).toBe("canceled")
+
+    const deniedHistory = await listAgentChatMessages(
+      "deny-agent",
+      "thread-deny"
+    )
+    expect(
+      deniedHistory.items.find((item) => item.clientMessageID === "deny-sim-1")
+        ?.status
+    ).toBe("canceled")
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("rejects simulator resource approvals from non-main agents", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const received: AgentChatEvent[] = []
