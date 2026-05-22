@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { type AgentChatEvent, AgentChatEventSchema } from "@/api/agentChat"
 import { CollaborationAgentSchema } from "@/api/collaboration"
 import {
+  activeAgentQueueMessages,
   agentApprovalActionsDisabled,
   agentApprovalDecisionLabel,
   agentChatEventBelongsToThread,
@@ -274,6 +275,52 @@ describe("agentHasQueuedMessages", () => {
         }),
       ])
     ).toBe(true)
+  })
+})
+
+describe("activeAgentQueueMessages", () => {
+  it("keeps terminal messages out of active queue views", () => {
+    const events: AgentChatEvent[] = [
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "queued",
+        status: "queued",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "running",
+        status: "running",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "waiting",
+        status: "waiting_permission",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "completed",
+        status: "completed",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "failed",
+        status: "failed",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "canceled",
+        status: "canceled",
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-queued-word",
+        status: "queued",
+      }),
+    ]
+
+    expect(
+      activeAgentQueueMessages(events).map((event) => event.messageID)
+    ).toEqual(["queued", "running", "waiting"])
   })
 })
 

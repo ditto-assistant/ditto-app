@@ -456,6 +456,19 @@ export const filterChoiceGridOptions = (
 export const agentHasQueuedMessages = (events: AgentChatEvent[]) =>
   events.some((event) => event.type === "message" && event.status === "queued")
 
+const ACTIVE_AGENT_MESSAGE_STATUSES = new Set([
+  "queued",
+  "running",
+  "waiting_permission",
+])
+
+export const activeAgentQueueMessages = (events: AgentChatEvent[]) =>
+  events.filter(
+    (event) =>
+      event.type === "message" &&
+      ACTIVE_AGENT_MESSAGE_STATUSES.has(event.status)
+  )
+
 export const agentQueueStatusCounts = (events: AgentChatEvent[]) => ({
   queued: events.filter(
     (event) => event.type === "message" && event.status === "queued"
@@ -2102,6 +2115,9 @@ function AgentCommandCenter(props: {
   const queuedMessages = createMemo(() =>
     events().filter((event) => event.type === "message")
   )
+  const activeQueueMessages = createMemo(() =>
+    activeAgentQueueMessages(events())
+  )
   const queueCounts = createMemo(() => agentQueueStatusCounts(events()))
   const threadEvents = createMemo(() =>
     events().filter((event) =>
@@ -2130,7 +2146,7 @@ function AgentCommandCenter(props: {
   const commandModes = createMemo<
     Array<{ id: AgentCommandMode; label: string; count: number }>
   >(() => [
-    { id: "work", label: "Work", count: queuedMessages().length },
+    { id: "work", label: "Work", count: activeQueueMessages().length },
     {
       id: "approvals",
       label: "Approvals",
@@ -3051,10 +3067,10 @@ function AgentCommandCenter(props: {
               <Match when={mode() === "work"}>
                 <div class="space-y-2">
                   <For
-                    each={queuedMessages()}
+                    each={activeQueueMessages()}
                     fallback={
                       <p class="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
-                        No queued messages yet.
+                        No active queued work.
                       </p>
                     }
                   >
@@ -3062,7 +3078,8 @@ function AgentCommandCenter(props: {
                       <div class="rounded-md border border-border bg-background p-3">
                         <div class="flex items-center justify-between gap-3">
                           <p class="text-sm font-medium text-foreground">
-                            Message {event.sequence || queuedMessages().length}
+                            Message{" "}
+                            {event.sequence || activeQueueMessages().length}
                           </p>
                           <div class="flex shrink-0 items-center gap-2">
                             <Badge
