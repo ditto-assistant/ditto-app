@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => ({
 
 const mockSessions = createSignal([
   {
-    id: "agent-research",
+    id: "thread-research",
+    agentID: "agent-research",
     title: "Research",
     updatedAt: new Date(Date.now() - 60_000).toISOString(),
   },
@@ -89,7 +90,8 @@ describe("NewChat", () => {
     vi.clearAllMocks()
     mockSessions[1]([
       {
-        id: "agent-research",
+        id: "thread-research",
+        agentID: "agent-research",
         title: "Research",
         updatedAt: new Date(Date.now() - 60_000).toISOString(),
       },
@@ -122,11 +124,27 @@ describe("NewChat", () => {
     fireEvent.click(screen.getByRole("button", { name: /Research/ }))
     fireEvent.click(screen.getByRole("button", { name: "Open Research chat" }))
 
-    expect(mocks.setActiveThreadId).toHaveBeenCalledWith("agent-research")
+    expect(mocks.setActiveThreadId).toHaveBeenCalledWith("thread-research", {
+      agentId: "agent-research",
+    })
     expect(mocks.requestThreadView).toHaveBeenCalled()
     expect(mocks.track).toHaveBeenCalledWith("new_chat", {
       action: "open_agent_thread",
       agent: "agent-research",
+    })
+  })
+
+  it("preserves the selected agent id when submitting from the home picker", () => {
+    render(() => <NewChat />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Research/ }))
+    const beforeSubmit =
+      mocks.registerBeforeSubmitCallback.mock.calls.at(-1)?.[0]
+
+    expect(beforeSubmit()).toBe("thread-research")
+    expect(mocks.setActiveThreadId).toHaveBeenCalledWith("thread-research", {
+      agentId: "agent-research",
+      invalidateConversations: false,
     })
   })
 

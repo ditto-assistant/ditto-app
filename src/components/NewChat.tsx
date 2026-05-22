@@ -72,12 +72,15 @@ const NewChat: Component = () => {
       .slice(0, 6)
   })
 
+  const selectedSession = createMemo(() => {
+    const threadId = selectedAgentId()
+    if (!threadId) return null
+    return sessions().find((session) => session.id === threadId) ?? null
+  })
+
   const selectedAgentName = createMemo(() => {
-    const agentId = selectedAgentId()
-    if (!agentId) return "Main Agent"
-    return (
-      sessions().find((session) => session.id === agentId)?.title || "Untitled"
-    )
+    if (!selectedAgentId()) return "Main Agent"
+    return selectedSession()?.title || "Untitled"
   })
 
   const handleAgentClick = (sessionId: string) => {
@@ -86,19 +89,26 @@ const NewChat: Component = () => {
   }
 
   const handleOpenSelectedAgent = () => {
-    const agentId = selectedAgentId()
+    const threadId = selectedAgentId()
+    const agentId = selectedSession()?.agentID || threadId
     track("new_chat", {
       action: "open_agent_thread",
       agent: agentId ?? "main",
     })
-    setActiveThreadId(agentId)
+    setActiveThreadId(threadId, { agentId })
     requestThreadView()
     requestAnimationFrame(() => focusMainInput())
   }
 
   onMount(() => {
     registerBeforeSubmitCallback(() => {
-      return selectedAgentId()
+      const threadId = selectedAgentId()
+      if (!threadId) return null
+      setActiveThreadId(threadId, {
+        agentId: selectedSession()?.agentID || threadId,
+        invalidateConversations: false,
+      })
+      return threadId
     })
   })
 

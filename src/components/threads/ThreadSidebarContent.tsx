@@ -119,12 +119,17 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
       context: sessionId ? "named" : "main",
       entry: "sidebar",
     })
+    const session = sessionId
+      ? sessions().find((item) => item.id === sessionId)
+      : undefined
     if (sessionId) {
       setMainSurface("chat")
     } else {
       requestMainAgent()
     }
-    setActiveThreadId(sessionId)
+    setActiveThreadId(sessionId, {
+      agentId: session?.agentID || sessionId,
+    })
     if (!props.persistent) props.onClose?.()
   }
 

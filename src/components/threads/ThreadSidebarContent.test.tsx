@@ -13,6 +13,7 @@ const threadState = {
   activeThreadId: null as string | null,
   sessions: [] as Array<{
     id: string
+    agentID?: string
     title: string
     type?: string
     updatedAt: string
@@ -215,6 +216,45 @@ describe("ThreadSidebarContent", () => {
       screen.getByRole("button", { name: "New agent" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+  })
+
+  it("preserves the real agent id when switching to an agent conversation", () => {
+    threadState.sessions = [
+      {
+        id: "thread-research",
+        agentID: "agent-research",
+        title: "Research",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Research" }))
+
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-research", {
+      agentId: "agent-research",
+    })
+  })
+
+  it("falls back to the thread id for legacy sessions without agent metadata", () => {
+    threadState.sessions = [
+      {
+        id: "legacy-agent",
+        title: "Legacy",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Legacy" }))
+
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("legacy-agent", {
+      agentId: "legacy-agent",
+    })
   })
 
   it("shows queued agent work in the expanded sidebar", () => {
