@@ -1,4 +1,5 @@
 import { z, ZodType } from "zod"
+import type { ZodIssue } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
 import {
@@ -105,10 +106,10 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     const rawData: unknown = JSON.parse(text)
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
-      console.error(
-        `"[fetchDittoAPI] Zod validation failed: for path ${resolvedUrl}`,
-        z.treeifyError(parseResult.error)
-      )
+      console.error("[fetchDittoAPI] Response validation failed", {
+        path: resolvedUrl,
+        issues: summarizeZodIssues(parseResult.error.issues),
+      })
       return {
         err: new ResponseValidationError(
           `Invalid response: ${parseResult.error.message}`,
@@ -123,6 +124,14 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       err: error instanceof Error ? error : new Error("Unknown error occurred"),
     }
   }
+}
+
+function summarizeZodIssues(issues: ZodIssue[]) {
+  return issues.map((issue) => ({
+    path: issue.path.length > 0 ? issue.path.join(".") : "(root)",
+    code: issue.code,
+    message: issue.message,
+  }))
 }
 
 /**
