@@ -30,6 +30,7 @@ import {
   friendshipChoiceGridOptions,
   orgChoiceGridOptions,
   projectChoiceGridOptions,
+  showCompactAgentHistory,
   upsertAgentChatEvent,
 } from "./CollaborationSurface"
 
@@ -532,6 +533,15 @@ describe("agent history labels", () => {
         })
       )
     ).toBe("Stopped before completion")
+  })
+})
+
+describe("showCompactAgentHistory", () => {
+  it("shows the compact preview outside the full history tab", () => {
+    expect(showCompactAgentHistory("work", 2)).toBe(true)
+    expect(showCompactAgentHistory("approvals", 1)).toBe(true)
+    expect(showCompactAgentHistory("history", 2)).toBe(false)
+    expect(showCompactAgentHistory("work", 0)).toBe(false)
   })
 })
 

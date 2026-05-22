@@ -656,6 +656,11 @@ export const agentApprovalDecisionLabel = (
   return decision === "approved" ? "Approving" : "Denying"
 }
 
+export const showCompactAgentHistory = (
+  mode: AgentCommandMode,
+  historyCount: number
+) => mode !== "history" && historyCount > 0
+
 const agentEventPayloadRecord = (event: AgentChatEvent) =>
   event.payload && typeof event.payload === "object"
     ? (event.payload as Record<string, unknown>)
@@ -3368,7 +3373,15 @@ function AgentCommandCenter(props: {
                 />
               )}
             </For>
-            <AgentActionHistory events={commandHistory().slice(0, 4)} compact />
+            <Show
+              when={showCompactAgentHistory(mode(), commandHistory().length)}
+            >
+              <AgentActionHistory
+                events={commandHistory().slice(0, 4)}
+                title="Recent decisions"
+                compact
+              />
+            </Show>
           </div>
         </div>
       </Show>
@@ -3548,13 +3561,14 @@ function AgentApprovalCard(props: {
 
 function AgentActionHistory(props: {
   events: AgentChatEvent[]
+  title?: string
   compact?: boolean
 }) {
   return (
     <Show when={props.events.length > 0}>
       <div class={cn("space-y-2", props.compact && "pt-3")}>
         <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Decision history
+          {props.title || "Decision history"}
         </p>
         <For each={props.events}>
           {(event) => (
