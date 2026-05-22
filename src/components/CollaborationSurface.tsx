@@ -269,6 +269,17 @@ const friendshipLabel = (friendship: Friendship) =>
 const friendByUid = (friends: Friendship[], uid: string) =>
   friends.find((friendship) => friendship.friend?.uid === uid)?.friend ?? null
 
+export const peoplePanelStats = (
+  friends: Friendship[],
+  requests: Friendship[]
+) => ({
+  friends: friends.length,
+  incoming: requests.filter((request) => request.direction === "incoming")
+    .length,
+  outgoing: requests.filter((request) => request.direction === "outgoing")
+    .length,
+})
+
 export const normalizeFriendInviteTarget = (
   mode: FriendInviteMode,
   rawTarget: string
@@ -4217,6 +4228,9 @@ function PeoplePanel(props: {
   const outgoingRequests = createMemo(() =>
     props.requests.filter((request) => request.direction === "outgoing")
   )
+  const stats = createMemo(() =>
+    peoplePanelStats(props.friends, props.requests)
+  )
   const normalizedInvite = createMemo(() =>
     normalizeFriendInviteTarget(inviteMode(), target())
   )
@@ -4231,6 +4245,24 @@ function PeoplePanel(props: {
   return (
     <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div class="space-y-4">
+        <section class="grid gap-2 sm:grid-cols-3">
+          <PeopleStat
+            label="Friends"
+            value={stats().friends}
+            tone={stats().friends > 0 ? "active" : "muted"}
+          />
+          <PeopleStat
+            label="Incoming"
+            value={stats().incoming}
+            tone={stats().incoming > 0 ? "attention" : "muted"}
+          />
+          <PeopleStat
+            label="Pending"
+            value={stats().outgoing}
+            tone={stats().outgoing > 0 ? "active" : "muted"}
+          />
+        </section>
+
         <section class="rounded-md border border-border bg-card p-4 shadow-paper">
           <div class="flex items-center gap-2">
             <UserPlus class="h-4 w-4 text-primary" />
@@ -4380,6 +4412,33 @@ function FriendRow(props: { friendship: Friendship; onRemove: () => void }) {
           <Trash2 class="h-3.5 w-3.5" />
         </Button>
       </div>
+    </div>
+  )
+}
+
+function PeopleStat(props: {
+  label: string
+  value: number
+  tone: "active" | "attention" | "muted"
+}) {
+  return (
+    <div
+      class={cn(
+        "rounded-md border bg-card px-3 py-2 shadow-paper",
+        props.tone === "attention" ? "border-primary/40" : "border-border"
+      )}
+    >
+      <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {props.label}
+      </p>
+      <p
+        class={cn(
+          "mt-1 text-lg font-semibold",
+          props.tone === "muted" ? "text-muted-foreground" : "text-foreground"
+        )}
+      >
+        {props.value}
+      </p>
     </div>
   )
 }

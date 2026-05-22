@@ -44,6 +44,7 @@ import {
   friendshipChoiceGridOptions,
   normalizeFriendInviteTarget,
   orgChoiceGridOptions,
+  peoplePanelStats,
   projectChoiceGridOptions,
   showCompactAgentHistory,
   upsertAgentChatEvent,
@@ -412,6 +413,34 @@ describe("normalizeFriendInviteTarget", () => {
 })
 
 describe("collaboration choice grid options", () => {
+  it("counts friends and request directions for the people panel summary", () => {
+    const accepted = FriendshipSchema.parse({
+      id: 1,
+      status: "accepted",
+      requester: { uid: "user-1" },
+      friend: { uid: "friend-1", username: "morgan" },
+    })
+    const incoming = FriendshipSchema.parse({
+      id: 2,
+      status: "pending",
+      direction: "incoming",
+      requester: { uid: "friend-2", username: "riley" },
+    })
+    const outgoing = FriendshipSchema.parse({
+      id: 3,
+      status: "pending",
+      direction: "outgoing",
+      requester: { uid: "user-1" },
+      recipient: { uid: "friend-3", username: "casey" },
+    })
+
+    expect(peoplePanelStats([accepted], [incoming, outgoing])).toEqual({
+      friends: 1,
+      incoming: 1,
+      outgoing: 1,
+    })
+  })
+
   it("adds context to friend, team, agent, and project choices", () => {
     const friendOptions = friendshipChoiceGridOptions([
       FriendshipSchema.parse({
