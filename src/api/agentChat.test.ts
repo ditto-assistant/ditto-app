@@ -15,6 +15,7 @@ import {
   connectAgentChat,
   decideAgentPermission,
   decideAgentPermissionRequest,
+  enqueueAgentChatMessage,
   listAgentChatMessages,
   listPendingAgentPermissions,
   requestAgentPermission,
@@ -138,6 +139,23 @@ describe("agent chat api", () => {
     expect(decidedPermission?.payload?.actionType).toBe("project.update")
     socket.close()
     vi.unstubAllEnvs()
+  })
+
+  it("enqueues a simulator message and resolves the matching queue event", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+
+    const event = await enqueueAgentChatMessage("main", "thread-helper", {
+      clientMessageID: "client-helper-1",
+      content: "Queue from composer",
+      metadata: { source: "test" },
+    })
+    const history = await listAgentChatMessages("main", "thread-helper")
+
+    expect(event.type).toBe("message")
+    expect(event.status).toBe("queued")
+    expect(event.clientMessageID).toBe("client-helper-1")
+    expect(history.items).toHaveLength(1)
+    expect(history.items[0]?.content).toBe("Queue from composer")
   })
 
   it("keeps simulator enqueue retries idempotent by client message id", async () => {

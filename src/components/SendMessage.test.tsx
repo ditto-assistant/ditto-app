@@ -131,6 +131,11 @@ const mockDispatchMemoryUpdated = vi.fn()
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
+const mockEnqueueAgentChatMessage = vi.fn(async () => ({
+  type: "message",
+  status: "queued",
+  messageID: "queued-message-1",
+}))
 const mockQueryClient = {
   invalidateQueries: vi.fn(),
   setQueryData: vi.fn(),
@@ -317,6 +322,12 @@ vi.mock("@/api/LLM", () => ({
   cancelPrompt: () => mockCancelPrompt(),
   getStreamStatus: (...args: Parameters<typeof mockGetStreamStatus>) =>
     mockGetStreamStatus(...args),
+}))
+
+vi.mock("@/api/agentChat", () => ({
+  enqueueAgentChatMessage: (
+    ...args: Parameters<typeof mockEnqueueAgentChatMessage>
+  ) => mockEnqueueAgentChatMessage(...args),
 }))
 
 vi.mock("@/api/userContent", () => ({
@@ -555,6 +566,7 @@ vi.mock("lucide-solid", () => ({
   FileText: () => <span data-testid="icon-filetext" />,
   Image: () => <span data-testid="icon-image" />,
   KeyRound: () => <span data-testid="icon-key" />,
+  ListPlus: () => <span data-testid="icon-list-plus" />,
   Loader2: () => <span data-testid="icon-loader" />,
   Mic: () => <span data-testid="icon-mic" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
@@ -664,6 +676,11 @@ beforeEach(() => {
   mockRollbackOptimisticMessage.mockReturnValue(null)
   mockBeforeSubmit.mockReturnValue(undefined)
   mockPrompt.mockResolvedValue("response")
+  mockEnqueueAgentChatMessage.mockResolvedValue({
+    type: "message",
+    status: "queued",
+    messageID: "queued-message-1",
+  })
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
     downloadURL: `https://example.com/${file.name}`,
@@ -1463,6 +1480,51 @@ describe("SendMessage", () => {
       fireEvent.click(stopBtn)
 
       expect(mockUserRefetch).toHaveBeenCalled()
+    })
+
+    it("queues a follow-up message while the current thread is streaming", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockMessage[1]("queue this next")
+      mockActiveThreadId[1]("thread-1")
+      mockActiveAgentId[1]("agent-1")
+      renderSendMessage()
+
+      const queueBtn = screen.getByLabelText("Queue message")
+      fireEvent.click(queueBtn)
+
+      await vi.waitFor(() => {
+        expect(mockEnqueueAgentChatMessage).toHaveBeenCalledWith(
+          "agent-1",
+          "thread-1",
+          {
+            clientMessageID: expect.stringMatching(/^composer-/),
+            content: "queue this next",
+            metadata: expect.objectContaining({
+              source: "chat-composer-followup",
+              queuedWhileStreaming: true,
+              threadId: "thread-1",
+              agentId: "agent-1",
+            }),
+          }
+        )
+      })
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockSetMessage).toHaveBeenCalledWith("")
+      expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+    })
+
+    it("queues on Enter while streaming instead of starting another SSE prompt", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockMessage[1]("queue from keyboard")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      await vi.waitFor(() => {
+        expect(mockEnqueueAgentChatMessage).toHaveBeenCalled()
+      })
+      expect(mockPrompt).not.toHaveBeenCalled()
     })
   })
 

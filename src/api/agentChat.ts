@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { getToken } from "@/api/auth"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
@@ -223,6 +224,64 @@ export function sendAgentMessage(
       metadata: input.metadata,
     })
   )
+}
+
+export async function enqueueAgentChatMessage(
+  agentId: string,
+  threadId: string,
+  input: EnqueueAgentMessageInput
+) {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return new Promise<AgentChatEvent>((resolve, reject) => {
+      const socket = connectSimulatorAgentChat(agentId, threadId, (event) => {
+        if (
+          event.type === "message" &&
+          event.clientMessageID === input.clientMessageID
+        ) {
+          socket.close()
+          resolve(event)
+        }
+        if (event.type === "error") {
+          socket.close()
+          reject(new Error(event.error || "failed to queue message"))
+        }
+      })
+      sendAgentMessage(socket, input)
+    })
+  }
+
+  const token = await getToken()
+  if (token.err) throw token.err
+  if (!token.ok) throw new Error("Unable to get token")
+  const auth = token.ok
+
+  return new Promise<AgentChatEvent>((resolve, reject) => {
+    const socket = new WebSocket(
+      agentChatWebSocketURL(agentId, threadId, auth.token)
+    )
+    socket.onopen = () => sendAgentMessage(socket, input)
+    socket.onerror = () => {
+      socket.close()
+      reject(new Error("failed to queue message"))
+    }
+    socket.onmessage = (message) => {
+      const parsed = AgentChatEventSchema.safeParse(JSON.parse(message.data))
+      if (!parsed.success) return
+      const event = parsed.data
+      if (event.type === "error") {
+        socket.close()
+        reject(new Error(event.error || "failed to queue message"))
+        return
+      }
+      if (
+        event.type === "message" &&
+        event.clientMessageID === input.clientMessageID
+      ) {
+        socket.close()
+        resolve(event)
+      }
+    }
+  })
 }
 
 export function requestAgentPermission(

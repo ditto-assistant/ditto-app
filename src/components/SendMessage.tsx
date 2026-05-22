@@ -7,6 +7,7 @@ import {
   FileText,
   Image,
   KeyRound,
+  ListPlus,
   Loader2,
   Mic,
   Paperclip,
@@ -29,6 +30,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
+import { enqueueAgentChatMessage } from "@/api/agentChat"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   type ArtifactPresentedEventData,
@@ -285,6 +287,8 @@ export default function SendMessage(props: SendMessageProps) {
   const [documents, setDocuments] = createSignal<File[]>([])
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
+  const [isQueueingMessage, setIsQueueingMessage] = createSignal(false)
+  const [queuedFollowupCount, setQueuedFollowupCount] = createSignal(0)
   // Store for upload progress - wrapped in { value: T | null } since stores can't be null at top level
   const [uploadProgressStore, setUploadProgressStore] = createStore<{
     value: UploadProgressState | null
@@ -767,8 +771,52 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const queueFollowupMessage = async () => {
+    if (isQueueingMessage()) return
+    const text = message().trim()
+    if (!text) return
+    if (images().length > 0 || documents().length > 0 || audios().length > 0) {
+      toast.error("Send attachments after the current response finishes")
+      return
+    }
+    const userID = authUser()?.uid
+    if (!userID) {
+      toast.error("Please log in to send a message")
+      return
+    }
+    const targetThreadId = activeThreadId() ?? "main"
+    const targetAgentId = activeAgentId() ?? activeThreadId() ?? "main"
+    setIsQueueingMessage(true)
+    try {
+      await enqueueAgentChatMessage(targetAgentId, targetThreadId, {
+        clientMessageID: `composer-${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2)}`,
+        content: text,
+        metadata: {
+          source: "chat-composer-followup",
+          queuedWhileStreaming: true,
+          threadId: targetThreadId,
+          agentId: targetAgentId,
+        },
+      })
+      setMessage("")
+      setQueuedFollowupCount((count) => count + 1)
+      toast.success("Queued for this agent")
+    } catch (error) {
+      console.error("Failed to queue follow-up message:", error)
+      toast.error("Failed to queue message")
+    } finally {
+      setIsQueueingMessage(false)
+    }
+  }
+
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
+    if (isCurrentThreadStreaming()) {
+      await queueFollowupMessage()
+      return
+    }
     if (
       message() === "" &&
       images().length === 0 &&
@@ -1700,6 +1748,17 @@ export default function SendMessage(props: SendMessageProps) {
                 />
               </div>
 
+              <Show when={queuedFollowupCount() > 0}>
+                <div
+                  class="mb-2 flex items-center gap-1.5 px-1 text-xs text-muted-foreground"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <ListPlus class="h-3.5 w-3.5 text-primary" />
+                  <span>{queuedFollowupCount()} queued for this agent</span>
+                </div>
+              </Show>
+
               <Show
                 when={!isVoiceRecording()}
                 fallback={
@@ -1988,16 +2047,45 @@ export default function SendMessage(props: SendMessageProps) {
                             </Button>
                           }
                         >
-                          <Button
-                            variant="destructive"
-                            size="icon"
-                            onClick={handleStopGeneration}
-                            aria-label="Stop generation"
-                            class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Square class="h-5 w-5" />
-                          </Button>
+                          <div class="flex items-center gap-1.5">
+                            <Show when={message().trim().length > 0}>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => queueFollowupMessage()}
+                                disabled={
+                                  showSalesPitch() ||
+                                  isUploading() ||
+                                  isAuthLoading() ||
+                                  isQueueingMessage()
+                                }
+                                aria-label={
+                                  isQueueingMessage()
+                                    ? "Queueing message..."
+                                    : "Queue message"
+                                }
+                                class="h-10 w-10 rounded-full bg-card ring-1 ring-primary/40 shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                onPointerDown={handleSendPointerDown}
+                              >
+                                <Show
+                                  when={isQueueingMessage()}
+                                  fallback={<ListPlus class="h-5 w-5" />}
+                                >
+                                  <Loader2 class="h-5 w-5 animate-spin" />
+                                </Show>
+                              </Button>
+                            </Show>
+                            <Button
+                              variant="destructive"
+                              size="icon"
+                              onClick={handleStopGeneration}
+                              aria-label="Stop generation"
+                              class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
+                              onPointerDown={vibrateLight}
+                            >
+                              <Square class="h-5 w-5" />
+                            </Button>
+                          </div>
                         </Show>
                       </TooltipTrigger>
                       <TooltipContent>
@@ -2007,6 +2095,12 @@ export default function SendMessage(props: SendMessageProps) {
                           </Match>
                           <Match when={isAuthLoading()}>Signing in...</Match>
                           <Match when={isUploading()}>Uploading files...</Match>
+                          <Match when={isQueueingMessage()}>
+                            Queueing message...
+                          </Match>
+                          <Match when={isCurrentThreadStreaming() && message()}>
+                            Queue message
+                          </Match>
                           <Match when={isCurrentThreadStreaming()}>
                             Stop generation
                           </Match>
