@@ -34,6 +34,40 @@ interface ThreadSidebarContentProps {
   persistent?: boolean
 }
 
+const activeQueueTotal = (summary: AgentChatQueueSummary | undefined) =>
+  summary
+    ? summary.queuedCount +
+      summary.runningCount +
+      summary.waitingCount +
+      summary.pendingPermissionCount
+    : 0
+
+const sessionQueueKey = (session: Session) => session.agentID || session.id
+
+function sortSessionsByActiveQueue(
+  sessions: Session[],
+  summaries: Map<string, AgentChatQueueSummary>
+) {
+  return sessions
+    .map((session, index) => ({ session, index }))
+    .sort((left, right) => {
+      const leftSummary = summaries.get(sessionQueueKey(left.session))
+      const rightSummary = summaries.get(sessionQueueKey(right.session))
+      const leftTotal = activeQueueTotal(leftSummary)
+      const rightTotal = activeQueueTotal(rightSummary)
+      if (leftTotal > 0 || rightTotal > 0) {
+        if (leftTotal === 0) return 1
+        if (rightTotal === 0) return -1
+        const activityOrder = (
+          rightSummary?.lastActivityAt ?? ""
+        ).localeCompare(leftSummary?.lastActivityAt ?? "")
+        if (activityOrder !== 0) return activityOrder
+      }
+      return left.index - right.index
+    })
+    .map((item) => item.session)
+}
+
 export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const {
     activeThreadId,
@@ -64,14 +98,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     return sessions().filter((s) => s.title.toLowerCase().includes(filter))
   })
 
-  // Split the (already filtered + sorted) list into chat vs external so we can
-  // render external agents in their own section at the bottom of the sidebar.
-  const chatSessions = createMemo(() =>
-    filteredSessions().filter((s) => s.type !== "external")
-  )
-  const externalSessions = createMemo(() =>
-    filteredSessions().filter((s) => s.type === "external")
-  )
   const agentQueueSummariesByAgent = createMemo(() => {
     const byAgent = new Map<string, AgentChatQueueSummary>()
     for (const item of agentQueueSummariesQuery.data?.items ?? []) {
@@ -95,8 +121,22 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     }
     return byAgent
   })
+  // Split the (already filtered + sorted) list into chat vs external so we can
+  // render external agents in their own section at the bottom of the sidebar.
+  const chatSessions = createMemo(() =>
+    sortSessionsByActiveQueue(
+      filteredSessions().filter((s) => s.type !== "external"),
+      agentQueueSummariesByAgent()
+    )
+  )
+  const externalSessions = createMemo(() =>
+    sortSessionsByActiveQueue(
+      filteredSessions().filter((s) => s.type === "external"),
+      agentQueueSummariesByAgent()
+    )
+  )
   const agentQueueSummaryForSession = (session: Session) =>
-    agentQueueSummariesByAgent().get(session.id)
+    agentQueueSummariesByAgent().get(session.agentID || session.id)
 
   const focusMenuTrigger = () => {
     document

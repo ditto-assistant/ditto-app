@@ -326,6 +326,71 @@ describe("ThreadSidebarContent", () => {
     ).toBeInTheDocument()
   })
 
+  it("moves active queued agents above idle agents in the sidebar", () => {
+    threadState.sessions = [
+      {
+        id: "agent-idle",
+        title: "Idle Agent",
+        type: "chat",
+        updatedAt: "2026-05-12T12:10:00.000Z",
+      },
+      {
+        id: "agent-active",
+        title: "Active Agent",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    threadState.queueSummaries = [
+      {
+        agentID: "agent-active",
+        agentTitle: "Active Agent",
+        threadID: "agent-active",
+        queuedCount: 1,
+        runningCount: 0,
+        waitingCount: 0,
+        pendingPermissionCount: 0,
+        lastActivityAt: "2026-05-12T12:04:00.000Z",
+      },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    const active = screen.getByRole("button", { name: "Active Agent" })
+    const idle = screen.getByRole("button", { name: "Idle Agent" })
+    expect(
+      active.compareDocumentPosition(idle) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it("matches queue summaries by session agent id when it differs from the thread id", () => {
+    threadState.sessions = [
+      {
+        id: "thread-research",
+        agentID: "agent-research",
+        title: "Research Thread",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    threadState.queueSummaries = [
+      {
+        agentID: "agent-research",
+        agentTitle: "Research Agent",
+        threadID: "thread-research",
+        queuedCount: 3,
+        runningCount: 0,
+        waitingCount: 0,
+        pendingPermissionCount: 0,
+        lastActivityAt: "2026-05-12T12:04:00.000Z",
+      },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("3 queued")).toBeInTheDocument()
+  })
+
   it("shows pending approval-only agent work in the expanded sidebar", () => {
     threadState.sessions = [
       {
