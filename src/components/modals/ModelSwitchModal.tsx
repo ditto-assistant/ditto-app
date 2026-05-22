@@ -102,7 +102,6 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     fetchNextPromptModels,
     legacyModelsVisible,
     showLegacyModels,
-    releaseWindowMonths,
   } = useAllServices()
   const modelPrefs = useModelPreferences()
   const modelCuration = useModelCuration()
@@ -201,12 +200,16 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
     const sections: Array<{ title: string; families: ModelFamily[] }> = []
     const listedModelIds = new Set<string>()
-    const appendSection = (title: string, sectionModels: LLMModel[]) => {
+    const appendSection = (
+      title: string,
+      sectionModels: LLMModel[],
+      sortFn: (models: LLMModel[]) => ModelFamily[] = sortedFamiliesForModels
+    ) => {
       const unlistedModels = sectionModels.filter(
         (model) => !listedModelIds.has(model.name)
       )
       for (const model of unlistedModels) listedModelIds.add(model.name)
-      const families = sortedFamiliesForModels(unlistedModels)
+      const families = sortFn(unlistedModels)
       if (families.length > 0) sections.push({ title, families })
     }
 
@@ -214,10 +217,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     appendSection("Favorites", favorites)
     appendSection("Ditto Picks", dittoPicks)
     appendSection(
-      legacyModelsVisible()
-        ? "Older Models"
-        : `Recent Models (${releaseWindowMonths()} months)`,
-      models.filter((model) => !listedModelIds.has(model.name))
+      legacyModelsVisible() ? "Older Models" : "Latest Models",
+      models.filter((model) => !listedModelIds.has(model.name)),
+      sortedFamiliesByReleaseDate
     )
 
     return sections
@@ -610,6 +612,25 @@ function modelListedInStarOrPickLists(
 
 function sortedFamiliesForModels(models: LLMModel[]) {
   return groupIntoFamilies(models).sort((a, b) => {
+    const aP = PROVIDER_ORDER.indexOf(a.provider)
+    const bP = PROVIDER_ORDER.indexOf(b.provider)
+    if (aP !== bP) {
+      return (
+        (aP === -1 ? PROVIDER_ORDER.length : aP) -
+        (bP === -1 ? PROVIDER_ORDER.length : bP)
+      )
+    }
+    const aMax = Math.max(...a.flavors.map((f) => f.intelligenceLevel))
+    const bMax = Math.max(...b.flavors.map((f) => f.intelligenceLevel))
+    return bMax - aMax
+  })
+}
+
+function sortedFamiliesByReleaseDate(models: LLMModel[]) {
+  return groupIntoFamilies(models).sort((a, b) => {
+    const aTs = Math.max(...a.flavors.map((f) => f.releaseTimestamp ?? 0))
+    const bTs = Math.max(...b.flavors.map((f) => f.releaseTimestamp ?? 0))
+    if (aTs !== bTs) return bTs - aTs
     const aP = PROVIDER_ORDER.indexOf(a.provider)
     const bP = PROVIDER_ORDER.indexOf(b.provider)
     if (aP !== bP) {
