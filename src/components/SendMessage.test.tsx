@@ -146,7 +146,11 @@ const mockEnqueueAgentChatMessage = vi.fn(async () => ({
 }))
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock queue rows vary by test
 const mockClaimAgentChatMessages = vi.fn(
-  async (): Promise<any> => ({
+  async (_input?: {
+    agentId: string
+    threadId: string
+    limit?: number
+  }): Promise<any> => ({
     items: [],
   })
 )
@@ -1229,6 +1233,83 @@ describe("SendMessage", () => {
         agentId: "agent-drain",
         threadId: "thread-drain",
         messageID: "queued-message-1",
+        status: "completed",
+      })
+    })
+
+    it("drains queued follow-ups independently across agent threads", async () => {
+      mockPrompt.mockImplementation(
+        () => new Promise((resolve) => setTimeout(() => resolve("response"), 5))
+      )
+      mockMessage[1]("First thread message")
+      mockActiveThreadId[1]("thread-one")
+      mockActiveAgentId[1]("agent-one")
+      const claimedAgents = new Set<string>()
+      mockClaimAgentChatMessages.mockImplementation(async (input) => {
+        const agentId = input?.agentId ?? ""
+        if (claimedAgents.has(agentId)) return { items: [] }
+        claimedAgents.add(agentId)
+        if (agentId === "agent-one") {
+          return {
+            items: [
+              {
+                type: "message",
+                status: "running",
+                messageID: "queued-one",
+                content: "Follow-up one",
+              },
+            ],
+          }
+        }
+        if (agentId === "agent-two") {
+          return {
+            items: [
+              {
+                type: "message",
+                status: "running",
+                messageID: "queued-two",
+                content: "Follow-up two",
+              },
+            ],
+          }
+        }
+        return { items: [] }
+      })
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      mockActiveThreadId[1]("thread-two")
+      mockActiveAgentId[1]("agent-two")
+      mockMessage[1]("Second thread message")
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledWith(
+          expect.objectContaining({
+            agentId: "agent-one",
+            sessionId: "thread-one",
+            input: [{ type: "text", content: "Follow-up one" }],
+          })
+        )
+        expect(mockPrompt).toHaveBeenCalledWith(
+          expect.objectContaining({
+            agentId: "agent-two",
+            sessionId: "thread-two",
+            input: [{ type: "text", content: "Follow-up two" }],
+          })
+        )
+      })
+
+      expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
+        agentId: "agent-one",
+        threadId: "thread-one",
+        messageID: "queued-one",
+        status: "completed",
+      })
+      expect(mockUpdateAgentChatMessageStatus).toHaveBeenCalledWith({
+        agentId: "agent-two",
+        threadId: "thread-two",
+        messageID: "queued-two",
         status: "completed",
       })
     })

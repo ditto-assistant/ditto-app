@@ -287,8 +287,9 @@ export default function SendMessage(props: SendMessageProps) {
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
   const [isQueueingMessage, setIsQueueingMessage] = createSignal(false)
-  const [isDrainingQueuedFollowups, setIsDrainingQueuedFollowups] =
-    createSignal(false)
+  const [drainingQueuedFollowups, setDrainingQueuedFollowups] = createStore<
+    Record<string, boolean | undefined>
+  >({})
   const [queuedFollowupCounts, setQueuedFollowupCounts] = createStore<
     Record<string, number>
   >({})
@@ -449,6 +450,8 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const clearOptimisticQueuedFollowups = (agentId: string, threadId: string) =>
     setQueuedFollowupCounts(`${agentId}:${threadId}`, 0)
+  const queueDrainKey = (agentId: string, threadId: string) =>
+    `${agentId}:${threadId}`
   const invalidateAgentChatQueueState = (agentId: string, threadId: string) => {
     void queryClient.invalidateQueries({
       queryKey: ["agent-chat-messages", agentId, threadId],
@@ -972,8 +975,9 @@ export default function SendMessage(props: SendMessageProps) {
     targetAgentId: string,
     targetThreadId: string
   ) => {
-    if (isDrainingQueuedFollowups()) return
-    setIsDrainingQueuedFollowups(true)
+    const drainKey = queueDrainKey(targetAgentId, targetThreadId)
+    if (drainingQueuedFollowups[drainKey]) return
+    setDrainingQueuedFollowups(drainKey, true)
     try {
       for (;;) {
         const claimed = await claimAgentChatMessages({
@@ -1017,7 +1021,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } finally {
-      setIsDrainingQueuedFollowups(false)
+      setDrainingQueuedFollowups(drainKey, undefined)
     }
   }
 
@@ -1049,6 +1053,7 @@ export default function SendMessage(props: SendMessageProps) {
     const pendingThreadId = beforeSubmit()
     const targetThreadId =
       pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+    const targetAgentId = activeAgentId() ?? targetThreadId ?? "main"
     const shouldActivateTargetThread = targetThreadId !== activeThreadId()
     setLocalThreadStreamActive(targetThreadId, true)
 
@@ -1166,19 +1171,13 @@ export default function SendMessage(props: SendMessageProps) {
         }))
       )
 
-      await runPromptInput(input, targetThreadId, activeAgentId())
+      await runPromptInput(input, targetThreadId, targetAgentId)
 
       // Immediately reset waiting state when prompt completes
       setLocalThreadStreamActive(targetThreadId, false)
       setIsWaitingForResponse(false)
-      clearOptimisticQueuedFollowups(
-        activeAgentId() ?? targetThreadId ?? "main",
-        targetThreadId ?? "main"
-      )
-      invalidateAgentChatQueueState(
-        activeAgentId() ?? targetThreadId ?? "main",
-        targetThreadId ?? "main"
-      )
+      clearOptimisticQueuedFollowups(targetAgentId, targetThreadId ?? "main")
+      invalidateAgentChatQueueState(targetAgentId, targetThreadId ?? "main")
       scheduleTextareaFocus()
       if (targetThreadId === null) setRollbackData(null)
       else setRollbackData(null, targetThreadId)
@@ -1189,10 +1188,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
       // Invalidate conversation count so frontend stays in sync
       dispatchMemoryUpdated({ action: "created" })
-      await drainQueuedFollowups(
-        activeAgentId() ?? targetThreadId ?? "main",
-        targetThreadId ?? "main"
-      )
+      await drainQueuedFollowups(targetAgentId, targetThreadId ?? "main")
     } catch (error) {
       if (isPaymentRequiredError(error)) {
         track("payment_required", { context: "send_message" })
@@ -1207,14 +1203,8 @@ export default function SendMessage(props: SendMessageProps) {
         restoreInputAfterError()
         setLocalThreadStreamActive(targetThreadId, false)
         setIsWaitingForResponse(false)
-        clearOptimisticQueuedFollowups(
-          activeAgentId() ?? targetThreadId ?? "main",
-          targetThreadId ?? "main"
-        )
-        invalidateAgentChatQueueState(
-          activeAgentId() ?? targetThreadId ?? "main",
-          targetThreadId ?? "main"
-        )
+        clearOptimisticQueuedFollowups(targetAgentId, targetThreadId ?? "main")
+        invalidateAgentChatQueueState(targetAgentId, targetThreadId ?? "main")
         if (!user.isLoading) {
           user.refetch()
         }
@@ -1270,14 +1260,8 @@ export default function SendMessage(props: SendMessageProps) {
         restoreInputAfterError()
         setLocalThreadStreamActive(targetThreadId, false)
         setIsWaitingForResponse(false)
-        clearOptimisticQueuedFollowups(
-          activeAgentId() ?? targetThreadId ?? "main",
-          targetThreadId ?? "main"
-        )
-        invalidateAgentChatQueueState(
-          activeAgentId() ?? targetThreadId ?? "main",
-          targetThreadId ?? "main"
-        )
+        clearOptimisticQueuedFollowups(targetAgentId, targetThreadId ?? "main")
+        invalidateAgentChatQueueState(targetAgentId, targetThreadId ?? "main")
         if (!user.isLoading) {
           user.refetch()
         }
