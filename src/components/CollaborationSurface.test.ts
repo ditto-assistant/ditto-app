@@ -15,6 +15,7 @@ import {
   agentHasPendingPermissionForAction,
   agentHasQueuedMessages,
   agentMessageHasPendingPermission,
+  agentPermissionIndefiniteWaitLabel,
   agentQueueStatusCounts,
   filterChoiceGridOptions,
   upsertAgentChatEvent,
@@ -124,6 +125,14 @@ describe("agentClaimBatchSize", () => {
     expect(agentClaimBatchSize(1)).toBe(1)
     expect(agentClaimBatchSize(7)).toBe(7)
     expect(agentClaimBatchSize(60)).toBe(25)
+  })
+})
+
+describe("agentPermissionIndefiniteWaitLabel", () => {
+  it("makes pending approval wait behavior explicit", () => {
+    expect(agentPermissionIndefiniteWaitLabel).toBe(
+      "Waits until you approve or deny"
+    )
   })
 })
 

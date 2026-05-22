@@ -146,6 +146,9 @@ const agentCapabilityOptions: Array<{
   },
 ]
 
+export const agentPermissionIndefiniteWaitLabel =
+  "Waits until you approve or deny"
+
 const readInitialCollaborationTab = (): CollaborationTab => {
   if (typeof window === "undefined") return "projects"
   const tab = new URL(window.location.href).searchParams.get("collab_tab")
@@ -3434,9 +3437,11 @@ function AgentApprovalCard(props: {
         </div>
       </Show>
       <Show when={agentEventTimeLabel(props.permission)}>
-        <p class="mt-2 text-xs text-muted-foreground">
-          Requested {agentEventTimeLabel(props.permission)}
-        </p>
+        <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>Requested {agentEventTimeLabel(props.permission)}</span>
+          <span class="text-border">/</span>
+          <span>{agentPermissionIndefiniteWaitLabel}</span>
+        </div>
       </Show>
       <div class="mt-3 grid grid-cols-2 gap-2">
         <Button
