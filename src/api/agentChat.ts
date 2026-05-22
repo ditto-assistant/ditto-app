@@ -431,6 +431,15 @@ const simulatorValidateLinkedMessage = (
   if (!simulatorCanWaitForPermission(message.status)) {
     throw new Error(`message status "${message.status}" is terminal`)
   }
+  const hasPendingPermission = items.some(
+    (item) =>
+      item.type === "permission_request" &&
+      item.messageID === messageID &&
+      item.status === "pending"
+  )
+  if (hasPendingPermission) {
+    throw new Error("message already has a pending permission request")
+  }
 }
 
 const SIMULATOR_RESOURCE_ACTION_TYPES = new Set([

@@ -778,6 +778,60 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("rejects duplicate simulator permissions for the same linked message", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChat(
+      "main",
+      "thread-duplicate-permission",
+      "token",
+      (event) => received.push(event)
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "duplicate-permission-sim-1",
+      content: "Only ask once before continuing.",
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "main",
+      threadId: "thread-duplicate-permission",
+      limit: 1,
+    })
+
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "workflow.approve",
+      title: "Approve simulator task",
+    })
+    requestAgentPermission(socket, {
+      messageID: claimed.items[0]?.messageID,
+      actionType: "workflow.approve",
+      title: "Approve simulator task again",
+    })
+
+    expect(
+      received.filter((item) => item.type === "permission_request")
+    ).toHaveLength(1)
+    expect(
+      received.some(
+        (item) =>
+          item.type === "error" &&
+          item.error.includes("pending permission request")
+      )
+    ).toBe(true)
+
+    const history = await listAgentChatMessages(
+      "main",
+      "thread-duplicate-permission"
+    )
+    expect(
+      history.items.filter((item) => item.type === "permission_request")
+    ).toHaveLength(1)
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("does not apply simulator approvals after linked messages are canceled", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(
