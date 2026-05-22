@@ -1806,7 +1806,8 @@ describe("agent chat api", () => {
       payload: {
         projectID: projectDecision.payload?.resourceID,
         title: "Agent State Project Updated",
-        goals: "Updated through simulator approval",
+        description: "",
+        goals: "",
       },
     })
     const projectUpdateHistory = await listAgentChatMessages(
@@ -1828,7 +1829,8 @@ describe("agent chat api", () => {
       (project) => project.id === projectUpdateDecision.payload?.resourceID
     )
     expect(updatedProject?.title).toBe("Agent State Project Updated")
-    expect(updatedProject?.goals).toBe("Updated through simulator approval")
+    expect(updatedProject?.description).toBe("")
+    expect(updatedProject?.goals).toBe("")
 
     requestAgentPermission(socket, {
       actionType: "org.create",
@@ -1863,7 +1865,7 @@ describe("agent chat api", () => {
       payload: {
         orgID: orgDecision.payload?.resourceID,
         name: "Agent State Team Updated",
-        description: "Updated after approval",
+        description: "",
       },
     })
     const orgUpdateHistory = await listAgentChatMessages(
@@ -1885,7 +1887,7 @@ describe("agent chat api", () => {
       (org) => org.id === orgUpdateDecision.payload?.resourceID
     )
     expect(updatedOrg?.name).toBe("Agent State Team Updated")
-    expect(updatedOrg?.description).toBe("Updated after approval")
+    expect(updatedOrg?.description).toBe("")
 
     requestAgentPermission(socket, {
       actionType: "agent.create",
@@ -1923,6 +1925,7 @@ describe("agent chat api", () => {
       payload: {
         agentID: agentDecision.payload?.resourceID,
         title: "Agent State Helper Updated",
+        instructions: "",
         canCreateProjects: true,
       },
     })
@@ -1945,6 +1948,7 @@ describe("agent chat api", () => {
       (agent) => agent.id === agentUpdateDecision.payload?.resourceID
     )
     expect(updatedAgent?.title).toBe("Agent State Helper Updated")
+    expect(updatedAgent?.instructions).toBe("")
     expect(updatedAgent?.canCreateProjects).toBe(true)
 
     requestAgentPermission(socket, {

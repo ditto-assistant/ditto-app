@@ -645,6 +645,14 @@ export function applySimulatorApprovedAgentAction(input: {
   const now = currentSimulatorTimestamp()
   const stringValue = (value: unknown) =>
     typeof value === "string" ? value : ""
+  const stringField = (
+    payload: Record<string, unknown>,
+    key: string,
+    fallback: string
+  ) =>
+    Object.prototype.hasOwnProperty.call(payload, key)
+      ? stringValue(payload[key])
+      : fallback
   const boolValue = (value: unknown, fallback: boolean) =>
     typeof value === "boolean" ? value : fallback
 
@@ -687,12 +695,19 @@ export function applySimulatorApprovedAgentAction(input: {
       if (project.id !== input.resourceID) return project
       updatedProject = {
         ...project,
-        title: stringValue(input.payload.title) || project.title,
-        slug: stringValue(input.payload.slug) || project.slug,
-        description:
-          stringValue(input.payload.description) || project.description,
-        goals: stringValue(input.payload.goals) || project.goals,
-        visibility: stringValue(input.payload.visibility) || project.visibility,
+        title: stringField(input.payload, "title", project.title),
+        slug: stringField(input.payload, "slug", project.slug),
+        description: stringField(
+          input.payload,
+          "description",
+          project.description
+        ),
+        goals: stringField(input.payload, "goals", project.goals),
+        visibility: stringField(
+          input.payload,
+          "visibility",
+          project.visibility
+        ),
         metadata:
           input.payload.metadata &&
           typeof input.payload.metadata === "object" &&
@@ -748,9 +763,9 @@ export function applySimulatorApprovedAgentAction(input: {
       if (org.id !== input.resourceID) return org
       updatedOrg = {
         ...org,
-        slug: stringValue(input.payload.slug) || org.slug,
-        name: stringValue(input.payload.name) || org.name,
-        description: stringValue(input.payload.description) || org.description,
+        slug: stringField(input.payload, "slug", org.slug),
+        name: stringField(input.payload, "name", org.name),
+        description: stringField(input.payload, "description", org.description),
         metadata:
           input.payload.metadata &&
           typeof input.payload.metadata === "object" &&
@@ -830,11 +845,17 @@ export function applySimulatorApprovedAgentAction(input: {
       if (agent.id !== input.resourceID) return agent
       updatedAgent = {
         ...agent,
-        title: stringValue(input.payload.title) || agent.title,
-        description:
-          stringValue(input.payload.description) || agent.description,
-        instructions:
-          stringValue(input.payload.instructions) || agent.instructions,
+        title: stringField(input.payload, "title", agent.title),
+        description: stringField(
+          input.payload,
+          "description",
+          agent.description
+        ),
+        instructions: stringField(
+          input.payload,
+          "instructions",
+          agent.instructions
+        ),
         canCreateProjects: boolValue(
           input.payload.canCreateProjects,
           agent.canCreateProjects
