@@ -202,6 +202,60 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("claims large simulator queue bursts in order", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "burst-agent",
+      "thread-burst",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    const queuedCount = 60
+    for (let index = 1; index <= queuedCount; index += 1) {
+      sendAgentMessage(socket, {
+        clientMessageID: `burst-sim-${index}`,
+        content: `Queued simulator burst task ${index}`,
+      })
+    }
+
+    const claimedIDs: string[] = []
+    for (const limit of [25, 25, 25]) {
+      const claimed = await claimAgentChatMessages({
+        agentId: "burst-agent",
+        threadId: "thread-burst",
+        limit,
+      })
+      claimedIDs.push(...claimed.items.map((item) => item.clientMessageID))
+      expect(claimed.items.every((item) => item.status === "running")).toBe(
+        true
+      )
+    }
+
+    expect(claimedIDs).toEqual(
+      Array.from(
+        { length: queuedCount },
+        (_, index) => `burst-sim-${index + 1}`
+      )
+    )
+
+    const emptyClaim = await claimAgentChatMessages({
+      agentId: "burst-agent",
+      threadId: "thread-burst",
+      limit: 25,
+    })
+    expect(emptyClaim.items).toEqual([])
+
+    const history = await listAgentChatMessages("burst-agent", "thread-burst")
+    expect(history.items.filter((item) => item.status === "queued")).toEqual([])
+    expect(
+      history.items.filter((item) => item.status === "running")
+    ).toHaveLength(queuedCount)
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("rejects simulator status updates outside the agent thread", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(
