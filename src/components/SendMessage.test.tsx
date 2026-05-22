@@ -1320,6 +1320,36 @@ describe("SendMessage", () => {
       })
     })
 
+    it("does not auto-drain durable queued follow-ups while approval is waiting", async () => {
+      mockActiveThreadId[1]("thread-waiting")
+      mockActiveAgentId[1]("agent-waiting")
+      mockAgentChatHistoryByKey.set("agent-waiting:thread-waiting", {
+        items: [
+          {
+            type: "message",
+            status: "queued",
+            messageID: "queued-waiting",
+            content: "Queued behind approval",
+          },
+          {
+            type: "message",
+            status: "waiting_permission",
+            messageID: "approval-waiting",
+            content: "Needs approval",
+          },
+        ],
+      })
+
+      renderSendMessage()
+
+      expect(
+        screen.getByText("1 queued · 1 waiting for approval for this agent")
+      ).toBeInTheDocument()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mockClaimAgentChatMessages).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
     it("updates durable queue badges as claimed follow-ups run and complete", async () => {
       let finishPrompt: (() => void) | undefined
       mockPrompt.mockImplementation(
