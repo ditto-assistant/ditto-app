@@ -618,6 +618,15 @@ function connectSimulatorAgentChat(
       }
       const now = new Date().toISOString()
       if (event.type === "enqueue") {
+        const existing = (simulatorQueues.get(key) ?? []).find(
+          (item) =>
+            item.type === "message" &&
+            item.clientMessageID === event.clientMessageID
+        )
+        if (existing) {
+          onEvent(existing)
+          return
+        }
         const response = AgentChatEventSchema.parse({
           type: "message",
           id: `sim-message-${++simulatorSequence}`,

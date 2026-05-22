@@ -139,6 +139,54 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("keeps simulator enqueue retries idempotent by client message id", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChat(
+      "duplicate-agent",
+      "thread-duplicate",
+      "token",
+      (event) => received.push(event)
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "duplicate-sim-1",
+      content: "Original simulator task",
+      metadata: { attempt: "first" },
+    })
+    const claimed = await claimAgentChatMessages({
+      agentId: "duplicate-agent",
+      threadId: "thread-duplicate",
+      limit: 1,
+    })
+    expect(claimed.items[0]?.status).toBe("running")
+
+    sendAgentMessage(socket, {
+      clientMessageID: "duplicate-sim-1",
+      content: "Retry should not mutate the running task",
+      metadata: { attempt: "retry" },
+    })
+
+    const messageEvents = received.filter((event) => event.type === "message")
+    expect(messageEvents).toHaveLength(2)
+    expect(messageEvents[1]?.messageID).toBe(messageEvents[0]?.messageID)
+    expect(messageEvents[1]?.content).toBe("Original simulator task")
+    expect(messageEvents[1]?.status).toBe("running")
+    expect(messageEvents[1]?.payload?.attempt).toBe("first")
+
+    const history = await listAgentChatMessages(
+      "duplicate-agent",
+      "thread-duplicate"
+    )
+    expect(
+      history.items.filter((item) => item.type === "message")
+    ).toHaveLength(1)
+    expect(history.items[0]?.content).toBe("Original simulator task")
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("claims and updates simulator queue messages in sequence", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     const socket = connectAgentChat(
