@@ -577,11 +577,17 @@ export const agentPendingPermissionsForThread = (
   agentID: string,
   threadID: string
 ) =>
-  events.filter(
-    (event) =>
-      event.type === "permission_request" &&
-      event.status === "pending" &&
-      agentChatEventBelongsToThread(event, agentID, threadID)
+  agentCommandEventsForThread(events, agentID, threadID).filter(
+    (event) => event.type === "permission_request" && event.status === "pending"
+  )
+
+export const agentCommandEventsForThread = (
+  events: AgentChatEvent[],
+  agentID: string,
+  threadID: string
+) =>
+  events.filter((event) =>
+    agentChatEventBelongsToThread(event, agentID, threadID)
   )
 
 export const agentHasPendingPermissionForAction = (
@@ -2355,6 +2361,11 @@ function AgentCommandCenter(props: {
   const linkedResources = createMemo(
     () => agentResourcesQuery.data?.items ?? []
   )
+  const threadEvents = createMemo(() =>
+    props.agent
+      ? agentCommandEventsForThread(events(), props.agent.id, threadId())
+      : []
+  )
   const pendingPermissions = createMemo(() =>
     props.agent
       ? agentPendingPermissionsForThread(events(), props.agent.id, threadId())
@@ -2376,19 +2387,12 @@ function AgentCommandCenter(props: {
   )
   const draftQueuePreview = createMemo(() => draftQueueItems().slice(0, 4))
   const queuedMessages = createMemo(() =>
-    events().filter((event) => event.type === "message")
+    threadEvents().filter((event) => event.type === "message")
   )
   const activeQueueMessages = createMemo(() =>
-    activeAgentQueueMessages(events())
+    activeAgentQueueMessages(threadEvents())
   )
-  const queueCounts = createMemo(() => agentQueueStatusCounts(events()))
-  const threadEvents = createMemo(() =>
-    events().filter((event) =>
-      props.agent
-        ? agentChatEventBelongsToThread(event, props.agent.id, threadId())
-        : false
-    )
-  )
+  const queueCounts = createMemo(() => agentQueueStatusCounts(threadEvents()))
   const runningMessages = createMemo(() =>
     queuedMessages().filter((event) => event.status === "running")
   )
@@ -2398,7 +2402,9 @@ function AgentCommandCenter(props: {
   const claimBatchSize = createMemo(() =>
     agentClaimBatchSize(queuedBacklog().length)
   )
-  const commandHistory = createMemo(() => agentCommandHistoryEvents(events()))
+  const commandHistory = createMemo(() =>
+    agentCommandHistoryEvents(threadEvents())
+  )
   const commandModes = createMemo<
     Array<{ id: AgentCommandMode; label: string; count: number }>
   >(() => [

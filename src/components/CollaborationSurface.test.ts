@@ -16,6 +16,7 @@ import {
   agentChoiceGridOptions,
   agentClaimBatchSize,
   agentCommandActionContext,
+  agentCommandEventsForThread,
   agentCommandHistoryEvents,
   agentCommandPermissionBlocker,
   agentCommandThreadKey,
@@ -115,6 +116,68 @@ describe("agentCommandThreadKey", () => {
       threadId: "main",
     })
     expect(agentCommandActionContext(null)).toBeNull()
+  })
+})
+
+describe("agentCommandEventsForThread", () => {
+  it("keeps command center queue views scoped to the active agent thread", () => {
+    const events: AgentChatEvent[] = [
+      AgentChatEventSchema.parse({
+        type: "message",
+        agentID: "main",
+        threadID: "thread-active",
+        messageID: "active-queued",
+        status: "queued",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        agentID: "main",
+        threadID: "thread-other",
+        messageID: "other-running",
+        status: "running",
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        agentID: "ops",
+        threadID: "thread-active",
+        permissionID: "ops-pending",
+        status: "pending",
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        agentID: "main",
+        threadID: "thread-active",
+        permissionID: "active-pending",
+        status: "pending",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "legacy-unscoped",
+        status: "completed",
+      }),
+    ]
+
+    const scoped = agentCommandEventsForThread(events, "main", "thread-active")
+
+    expect(
+      scoped.map((event) => event.messageID || event.permissionID)
+    ).toEqual(["active-queued", "active-pending", "legacy-unscoped"])
+    expect(agentQueueStatusCounts(scoped)).toEqual({
+      queued: 1,
+      running: 0,
+      waiting: 0,
+      completed: 1,
+      failed: 0,
+      canceled: 0,
+    })
+    expect(
+      agentPendingPermissionsForThread(events, "main", "thread-active").map(
+        (event) => event.permissionID
+      )
+    ).toEqual(["active-pending"])
+    expect(
+      activeAgentQueueMessages(scoped).map((event) => event.messageID)
+    ).toEqual(["active-queued"])
   })
 })
 
