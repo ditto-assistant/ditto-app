@@ -79,6 +79,9 @@ export const AgentChatHistorySchema = z.object({
 export type AgentChatEvent = z.infer<typeof AgentChatEventSchema>
 export type AgentChatHistory = z.infer<typeof AgentChatHistorySchema>
 export type AgentChatQueueSummary = z.infer<typeof AgentChatQueueSummarySchema>
+export type AgentChatQueueSummaryList = z.infer<
+  typeof AgentChatQueueSummaryListSchema
+>
 export type AgentChatContextLayer = z.infer<typeof AgentChatContextLayerSchema>
 export type AgentChatContext = z.infer<typeof AgentChatContextSchema>
 

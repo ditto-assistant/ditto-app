@@ -170,6 +170,21 @@ const mockAgentChatHistoryByKey = new Map<
     }>
   }
 >()
+const mockAgentChatQueueSummaryByKey = new Map<
+  string,
+  {
+    items: Array<{
+      agentID: string
+      agentTitle?: string
+      threadID: string
+      queuedCount: number
+      runningCount: number
+      waitingCount: number
+      pendingPermissionCount: number
+      lastActivityAt: string
+    }>
+  }
+>()
 const mockListAgentChatMessages = vi.fn(
   async (agentId: string, threadId: string) =>
     mockAgentChatHistoryByKey.get(`${agentId}:${threadId}`) ?? { items: [] }
@@ -708,34 +723,23 @@ beforeEach(() => {
   mockQueryClient.setQueryData.mockImplementation(
     (
       queryKey: unknown[],
-      updater: (
-        current:
-          | {
-              items: Array<{
-                type: string
-                status?: string
-                messageID?: string
-                content?: string
-              }>
-            }
-          | undefined
-      ) =>
-        | {
-            items: Array<{
-              type: string
-              status?: string
-              messageID?: string
-              content?: string
-            }>
-          }
-        | undefined
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test mock mirrors multiple query cache shapes
+      updater: (current: any) => any
     ) => {
-      if (queryKey[0] !== "agent-chat-messages") return
-      const key = `${String(queryKey[1] ?? "main")}:${String(
-        queryKey[2] ?? "main"
-      )}`
-      const next = updater(mockAgentChatHistoryByKey.get(key))
-      if (next) mockAgentChatHistoryByKey.set(key, next)
+      if (queryKey[0] === "agent-chat-messages") {
+        const key = `${String(queryKey[1] ?? "main")}:${String(
+          queryKey[2] ?? "main"
+        )}`
+        const next = updater(mockAgentChatHistoryByKey.get(key))
+        if (next) mockAgentChatHistoryByKey.set(key, next)
+        return
+      }
+      if (queryKey[0] === "agent-chat-queue-summary") {
+        const key =
+          queryKey.length === 1 ? "all" : `agent:${String(queryKey[1])}`
+        const next = updater(mockAgentChatQueueSummaryByKey.get(key))
+        if (next) mockAgentChatQueueSummaryByKey.set(key, next)
+      }
     }
   )
 
@@ -790,6 +794,7 @@ beforeEach(() => {
     messageID: "queued-message-1",
   })
   mockAgentChatHistoryByKey.clear()
+  mockAgentChatQueueSummaryByKey.clear()
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
     downloadURL: `https://example.com/${file.name}`,
@@ -1357,6 +1362,14 @@ describe("SendMessage", () => {
         ).not.toBeInTheDocument()
         expect(screen.getByText("1 running for this agent")).toBeInTheDocument()
       })
+      expect(mockAgentChatQueueSummaryByKey.get("all")?.items).toMatchObject([
+        {
+          agentID: "agent-visible-drain",
+          threadID: "thread-visible-drain",
+          queuedCount: 0,
+          runningCount: 1,
+        },
+      ])
 
       finishPrompt?.()
 
@@ -1365,6 +1378,7 @@ describe("SendMessage", () => {
           screen.queryByText("1 running for this agent")
         ).not.toBeInTheDocument()
       })
+      expect(mockAgentChatQueueSummaryByKey.get("all")?.items).toEqual([])
     })
 
     it("drains queued follow-ups independently across agent threads", async () => {

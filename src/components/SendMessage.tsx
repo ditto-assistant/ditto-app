@@ -33,6 +33,7 @@ import { toast } from "sonner-solid"
 import {
   type AgentChatEvent,
   type AgentChatHistory,
+  type AgentChatQueueSummaryList,
   claimAgentChatMessages,
   enqueueAgentChatMessage,
   listAgentChatMessages,
@@ -491,6 +492,76 @@ export default function SendMessage(props: SendMessageProps) {
       }
     )
   }
+  const updateAgentChatQueueSummaryCache = (
+    agentId: string,
+    threadId: string,
+    delta: {
+      queued?: number
+      running?: number
+      waiting?: number
+      approvals?: number
+    }
+  ) => {
+    const updateList = (list: AgentChatQueueSummaryList | undefined) => {
+      const now = new Date().toISOString()
+      const currentItems = list?.items ?? []
+      const existing = currentItems.find(
+        (item) => item.agentID === agentId && item.threadID === threadId
+      )
+      const next = {
+        agentID: agentId,
+        agentTitle: existing?.agentTitle || agentId,
+        threadID: threadId,
+        queuedCount: Math.max(
+          0,
+          (existing?.queuedCount ?? 0) + (delta.queued ?? 0)
+        ),
+        runningCount: Math.max(
+          0,
+          (existing?.runningCount ?? 0) + (delta.running ?? 0)
+        ),
+        waitingCount: Math.max(
+          0,
+          (existing?.waitingCount ?? 0) + (delta.waiting ?? 0)
+        ),
+        pendingPermissionCount: Math.max(
+          0,
+          (existing?.pendingPermissionCount ?? 0) + (delta.approvals ?? 0)
+        ),
+        lastActivityAt: now,
+      }
+      const activeTotal =
+        next.queuedCount +
+        next.runningCount +
+        next.waitingCount +
+        next.pendingPermissionCount
+      const items = existing
+        ? currentItems.map((item) =>
+            item.agentID === agentId && item.threadID === threadId ? next : item
+          )
+        : [...currentItems, next]
+      return {
+        items: items
+          .filter(
+            (item) =>
+              item.agentID !== agentId ||
+              item.threadID !== threadId ||
+              activeTotal > 0
+          )
+          .sort((left, right) =>
+            right.lastActivityAt.localeCompare(left.lastActivityAt)
+          ),
+      }
+    }
+    queryClient.setQueryData<AgentChatQueueSummaryList>(
+      ["agent-chat-queue-summary"],
+      updateList
+    )
+    queryClient.setQueryData<AgentChatQueueSummaryList>(
+      ["agent-chat-queue-summary", agentId],
+      updateList
+    )
+  }
   const agentChatMessagesQuery = useQuery(() => {
     const identity = activeQueueIdentity()
     return {
@@ -926,6 +997,9 @@ export default function SendMessage(props: SendMessageProps) {
         `${targetAgentId}:${targetThreadId}`,
         (count = 0) => count + 1
       )
+      updateAgentChatQueueSummaryCache(targetAgentId, targetThreadId, {
+        queued: 1,
+      })
       invalidateAgentChatQueueState(targetAgentId, targetThreadId)
       toast.success("Queued for this agent")
     } catch (error) {
@@ -1026,6 +1100,10 @@ export default function SendMessage(props: SendMessageProps) {
           next.messageID,
           "running"
         )
+        updateAgentChatQueueSummaryCache(targetAgentId, targetThreadId, {
+          queued: -1,
+          running: 1,
+        })
         const promptInput: PromptV2Content[] = [
           { type: "text", content: next.content },
         ]
@@ -1046,6 +1124,9 @@ export default function SendMessage(props: SendMessageProps) {
             next.messageID,
             "completed"
           )
+          updateAgentChatQueueSummaryCache(targetAgentId, targetThreadId, {
+            running: -1,
+          })
         } catch (error) {
           await updateAgentChatMessageStatus({
             agentId: targetAgentId,
@@ -1059,6 +1140,9 @@ export default function SendMessage(props: SendMessageProps) {
             next.messageID,
             "failed"
           )
+          updateAgentChatQueueSummaryCache(targetAgentId, targetThreadId, {
+            running: -1,
+          })
           console.error("Failed to process queued follow-up:", error)
           toast.error("Failed to process queued follow-up")
           return
