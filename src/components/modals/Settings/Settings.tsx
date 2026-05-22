@@ -2,6 +2,7 @@ import { toast } from "sonner-solid"
 import { For, JSX, Match, Show, Switch } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
+import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
 import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
@@ -151,6 +152,8 @@ function useSettingsContent() {
         return mcpTabContent
       case "dev":
         return <DevTabContent />
+      case "about":
+        return <AboutTabContent />
       case "danger":
         return dangerTabContent
       default:
@@ -247,6 +250,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "dev"}>
               {content.tabContent("dev")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "about"}>
+              {content.tabContent("about")}
             </Match>
             <Match when={settingsSurfaceTab() === "danger"}>
               {content.tabContent("danger")}
