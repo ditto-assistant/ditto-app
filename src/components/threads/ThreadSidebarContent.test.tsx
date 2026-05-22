@@ -2,6 +2,7 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { compactQueueBadgeLabel } from "./ThreadItem"
 
 const mockCreateOpenHandler = vi.fn(() => mockOpenNewThread)
 const mockOpenNewThread = vi.fn()
@@ -379,6 +380,36 @@ describe("ThreadSidebarContent", () => {
     render(() => <ThreadSidebarContent compact={true} persistent={true} />)
 
     expect(screen.getByLabelText("1 paused")).toBeInTheDocument()
-    expect(screen.queryByText("1 paused")).not.toBeInTheDocument()
+    expect(screen.getByText("1 paused")).toBeInTheDocument()
+  })
+
+  it("marks compact queue badges as overflow when many tasks are queued", () => {
+    threadState.sessions = [
+      {
+        id: "agent-backlog",
+        title: "Backlog Agent",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    threadState.queueSummaries = [
+      {
+        agentID: "agent-backlog",
+        agentTitle: "Backlog Agent",
+        threadID: "agent-backlog",
+        queuedCount: 23,
+        runningCount: 0,
+        waitingCount: 0,
+        pendingPermissionCount: 0,
+        lastActivityAt: "2026-05-12T12:04:00.000Z",
+      },
+    ]
+
+    render(() => <ThreadSidebarContent compact={true} persistent={true} />)
+
+    expect(compactQueueBadgeLabel(23)).toBe("9+")
+    expect(screen.getByText("9+")).toBeInTheDocument()
+    expect(screen.getByLabelText("23 queued")).toBeInTheDocument()
+    expect(screen.getByText("23 queued")).toBeInTheDocument()
   })
 })

@@ -23,6 +23,9 @@ interface ThreadItemProps {
   onDelete: () => void
 }
 
+export const compactQueueBadgeLabel = (total: number) =>
+  total > 9 ? "9+" : String(total)
+
 export function ThreadItem(props: ThreadItemProps) {
   const queueSummary = createMemo(() => {
     const summary = props.queueSummary
@@ -129,7 +132,7 @@ export function ThreadItem(props: ThreadItemProps) {
           aria-label={queueLabel()}
           title={queueLabel()}
         >
-          {Math.min(queueSummary().total, 9)}
+          {compactQueueBadgeLabel(queueSummary().total)}
         </span>
       </Show>
       <Show when={!props.compact}>
@@ -213,7 +216,12 @@ export function ThreadItem(props: ThreadItemProps) {
       <Tooltip placement="right">
         <TooltipTrigger asChild>{renderItem()}</TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
-          {props.session.title || "Untitled Agent"}
+          <div class="grid gap-0.5">
+            <span>{props.session.title || "Untitled Agent"}</span>
+            <Show when={queueLabel()}>
+              <span class="text-xs text-muted-foreground">{queueLabel()}</span>
+            </Show>
+          </div>
         </TooltipContent>
       </Tooltip>
     </Show>
