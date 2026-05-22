@@ -114,6 +114,38 @@ const tabs: Array<{
   { id: "teams", label: "Teams", icon: Building2 },
 ]
 
+const agentCapabilityOptions: Array<{
+  id: "projects" | "agents" | "teams" | "approval"
+  label: string
+  description: string
+  icon: Component<{ class?: string }>
+}> = [
+  {
+    id: "projects",
+    label: "Projects",
+    description: "Create and edit project records",
+    icon: FolderKanban,
+  },
+  {
+    id: "agents",
+    label: "Agents",
+    description: "Create and tune workspace agents",
+    icon: Bot,
+  },
+  {
+    id: "teams",
+    label: "Teams",
+    description: "Create and edit team spaces",
+    icon: Building2,
+  },
+  {
+    id: "approval",
+    label: "Approval gate",
+    description: "Ask before changing resources",
+    icon: Shield,
+  },
+]
+
 const readInitialCollaborationTab = (): CollaborationTab => {
   if (typeof window === "undefined") return "projects"
   const tab = new URL(window.location.href).searchParams.get("collab_tab")
@@ -1743,28 +1775,20 @@ function CreateAgentPanel(props: { orgs: Org[] }) {
               }
             />
           </Field>
-          <div class="grid grid-cols-2 gap-2">
-            <CapabilityToggle
-              label="Projects"
-              checked={canCreateProjects()}
-              onChange={setCanCreateProjects}
-            />
-            <CapabilityToggle
-              label="Agents"
-              checked={canCreateAgents()}
-              onChange={setCanCreateAgents}
-            />
-            <CapabilityToggle
-              label="Teams"
-              checked={canCreateOrgs()}
-              onChange={setCanCreateOrgs}
-            />
-            <CapabilityToggle
-              label="Approval"
-              checked={requiresUserApproval()}
-              onChange={setRequiresUserApproval}
-            />
-          </div>
+          <CapabilityMatrix
+            values={{
+              projects: canCreateProjects(),
+              agents: canCreateAgents(),
+              teams: canCreateOrgs(),
+              approval: requiresUserApproval(),
+            }}
+            onChange={{
+              projects: setCanCreateProjects,
+              agents: setCanCreateAgents,
+              teams: setCanCreateOrgs,
+              approval: setRequiresUserApproval,
+            }}
+          />
         </div>
       </div>
       <div class="mt-3 flex justify-end">
@@ -1920,26 +1944,20 @@ function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
           />
         </Field>
       </div>
-      <div class="mt-3 grid grid-cols-2 gap-2">
-        <CapabilityToggle
-          label="Projects"
-          checked={canCreateProjects()}
-          onChange={setCanCreateProjects}
-        />
-        <CapabilityToggle
-          label="Agents"
-          checked={canCreateAgents()}
-          onChange={setCanCreateAgents}
-        />
-        <CapabilityToggle
-          label="Teams"
-          checked={canCreateOrgs()}
-          onChange={setCanCreateOrgs}
-        />
-        <CapabilityToggle
-          label="Approval"
-          checked={requiresUserApproval()}
-          onChange={setRequiresUserApproval}
+      <div class="mt-3">
+        <CapabilityMatrix
+          values={{
+            projects: canCreateProjects(),
+            agents: canCreateAgents(),
+            teams: canCreateOrgs(),
+            approval: requiresUserApproval(),
+          }}
+          onChange={{
+            projects: setCanCreateProjects,
+            agents: setCanCreateAgents,
+            teams: setCanCreateOrgs,
+            approval: setRequiresUserApproval,
+          }}
         />
       </div>
       <div class="mt-3 rounded-md border border-border bg-muted/20 p-3">
@@ -4558,24 +4576,72 @@ function ChoiceGrid(props: {
   )
 }
 
+function CapabilityMatrix(props: {
+  values: Record<(typeof agentCapabilityOptions)[number]["id"], boolean>
+  onChange: Record<
+    (typeof agentCapabilityOptions)[number]["id"],
+    (checked: boolean) => void
+  >
+}) {
+  return (
+    <div class="grid gap-2 sm:grid-cols-2">
+      <For each={agentCapabilityOptions}>
+        {(option) => (
+          <CapabilityToggle
+            label={option.label}
+            description={option.description}
+            icon={option.icon}
+            checked={props.values[option.id]}
+            onChange={props.onChange[option.id]}
+          />
+        )}
+      </For>
+    </div>
+  )
+}
+
 function CapabilityToggle(props: {
   label: string
+  description: string
+  icon: Component<{ class?: string }>
   checked: boolean
   onChange: (checked: boolean) => void
 }) {
+  const Icon = props.icon
   return (
     <button
       type="button"
       class={cn(
-        "flex h-10 items-center justify-between rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors",
-        props.checked && "border-primary bg-primary/10 text-primary"
+        "flex min-h-16 items-start gap-3 rounded-md border border-border bg-background px-3 py-2.5 text-left transition-colors",
+        props.checked
+          ? "border-primary bg-primary/10 text-primary"
+          : "text-foreground hover:bg-muted/50"
       )}
+      aria-pressed={props.checked}
       onClick={() => props.onChange(!props.checked)}
     >
-      <span>{props.label}</span>
       <span
         class={cn(
-          "flex h-5 w-5 items-center justify-center rounded-full border border-border text-transparent",
+          "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground",
+          props.checked && "border-primary/30 bg-primary/15 text-primary"
+        )}
+      >
+        <Icon class="h-4 w-4" />
+      </span>
+      <span class="min-w-0 flex-1">
+        <span class="block text-sm font-semibold">{props.label}</span>
+        <span
+          class={cn(
+            "mt-0.5 block text-xs leading-5 text-muted-foreground",
+            props.checked && "text-primary/80"
+          )}
+        >
+          {props.description}
+        </span>
+      </span>
+      <span
+        class={cn(
+          "mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border text-transparent",
           props.checked && "border-primary bg-primary text-primary-foreground"
         )}
       >
