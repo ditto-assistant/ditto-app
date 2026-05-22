@@ -600,6 +600,24 @@ function simulatorDecidePermission(input: DecideAgentPermissionInput) {
   return simulatorDecidePermissionResult(input).permission
 }
 
+const simulatorOptionalRFC3339Pattern =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
+
+function simulatorValidateOptionalRFC3339(
+  value: string | undefined,
+  field: string
+) {
+  const trimmed = value?.trim()
+  if (!trimmed) return undefined
+  if (
+    !simulatorOptionalRFC3339Pattern.test(trimmed) ||
+    Number.isNaN(Date.parse(trimmed))
+  ) {
+    throw new Error(`${field} must be RFC3339`)
+  }
+  return trimmed
+}
+
 function simulatorDecidePermissionResult(input: DecideAgentPermissionInput): {
   permission: AgentChatEvent
   message?: AgentChatEvent
@@ -739,7 +757,12 @@ function connectSimulatorAgentChat(
         return
       }
       if (event.type === "request_permission") {
+        let expiresAt: string | undefined
         try {
+          expiresAt = simulatorValidateOptionalRFC3339(
+            event.expiresAt,
+            "expiresAt"
+          )
           simulatorValidatePermissionRequest(agentId, event.actionType)
           simulatorValidatePendingResourceAction(
             simulatorQueues.get(key) ?? [],
@@ -778,7 +801,7 @@ function connectSimulatorAgentChat(
           payload: event.payload,
           createdAt: event.requestedAt || now,
           updatedAt: event.requestedAt || now,
-          expiresAt: event.expiresAt,
+          expiresAt,
         })
         let waitingMessage: AgentChatEvent | undefined
         simulatorQueues.set(key, [

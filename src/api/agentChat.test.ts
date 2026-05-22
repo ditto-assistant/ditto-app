@@ -620,6 +620,35 @@ describe("agent chat api", () => {
     vi.unstubAllEnvs()
   })
 
+  it("rejects simulator permissions with invalid expiry timestamps", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const received: AgentChatEvent[] = []
+    const socket = connectAgentChat(
+      "main",
+      "thread-invalid-expiry",
+      "token",
+      (event) => received.push(event)
+    )
+    await Promise.resolve()
+
+    requestAgentPermission(socket, {
+      actionType: "workflow.update",
+      title: "Update workflow",
+      expiresAt: "tomorrow",
+      payload: { resourceID: "workflow-invalid-expiry" },
+    })
+
+    const error = received.find((event) => event.type === "error")
+    expect(error?.error).toContain("expiresAt must be RFC3339")
+
+    const history = await listAgentChatMessages("main", "thread-invalid-expiry")
+    expect(
+      history.items.some((item) => item.type === "permission_request")
+    ).toBe(false)
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
   it("rejects simulator resource approvals when main lacks project capability", async () => {
     vi.stubEnv("VITE_SIMULATOR", "true")
     await fetchSimulatorDittoAPIOrThrow(
