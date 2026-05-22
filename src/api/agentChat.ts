@@ -915,6 +915,14 @@ function simulatorDecidePermissionResult(input: DecideAgentPermissionInput): {
       })
     )
   }
+  if (
+    resumedMessage &&
+    simulatorMessageStatusIsTerminal(resumedMessage.status)
+  ) {
+    const state = simulatorEnsureThreadState(matchedKey)
+    state.rawBufferCount += 1
+    simulatorMaybeCompactThread(matchedKey)
+  }
   return { permission: response, message: resumedMessage }
 }
 

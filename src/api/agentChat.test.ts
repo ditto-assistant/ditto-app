@@ -633,6 +633,12 @@ describe("agent chat api", () => {
       deniedHistory.items.find((item) => item.clientMessageID === "deny-sim-1")
         ?.status
     ).toBe("canceled")
+    const context = await getAgentChatContext("deny-agent", "thread-deny")
+    const canceledContextMessage = context.rawBuffer.find(
+      (item) => item.type === "message" && item.clientMessageID === "deny-sim-1"
+    )
+    expect(context.rawBufferCount).toBe(1)
+    expect(canceledContextMessage?.status).toBe("canceled")
     socket.close()
     vi.unstubAllEnvs()
   })
