@@ -497,8 +497,14 @@ export const agentHasPendingPermissionForAction = (
     )
   })
 
+type ChoiceGridOption = {
+  value: string
+  label: string
+  description?: string
+}
+
 export const filterChoiceGridOptions = (
-  options: Array<{ value: string; label: string }>,
+  options: ChoiceGridOption[],
   query: string
 ) => {
   const normalizedQuery = query.trim().toLowerCase()
@@ -506,6 +512,7 @@ export const filterChoiceGridOptions = (
   return options.filter(
     (option) =>
       option.label.toLowerCase().includes(normalizedQuery) ||
+      option.description?.toLowerCase().includes(normalizedQuery) ||
       option.value.toLowerCase().includes(normalizedQuery)
   )
 }
@@ -3076,6 +3083,12 @@ function AgentCommandCenter(props: {
                   options={props.projects.map((project) => ({
                     value: project.id,
                     label: project.title,
+                    description: [
+                      project.ownerType === "org" ? "Team project" : "Personal",
+                      project.visibility,
+                    ]
+                      .filter(Boolean)
+                      .join(" / "),
                   }))}
                   onChange={setApprovalProjectId}
                 />
@@ -3087,6 +3100,7 @@ function AgentCommandCenter(props: {
                   options={props.orgs.map((org) => ({
                     value: org.id,
                     label: org.name,
+                    description: org.description || org.slug,
                   }))}
                   onChange={setApprovalOrgId}
                 />
@@ -3102,6 +3116,7 @@ function AgentCommandCenter(props: {
                   options={linkedResources().map((acl) => ({
                     value: acl.id,
                     label: projectLabel(acl, props.projects),
+                    description: agentResourceRoleLabels[acl.role] || acl.role,
                   }))}
                   onChange={setApprovalResourceAclId}
                 />
@@ -4532,7 +4547,7 @@ function SegmentedControl(props: {
 
 function ChoiceGrid(props: {
   value: string
-  options: Array<{ value: string; label: string }>
+  options: ChoiceGridOption[]
   emptyLabel: string
   onChange: (value: string) => void
 }) {
@@ -4572,20 +4587,34 @@ function ChoiceGrid(props: {
             </div>
           }
         >
-          <div class="grid max-h-56 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+          <div class="grid max-h-56 gap-2 overflow-y-auto pr-1">
             <For each={filteredOptions()}>
               {(option) => (
                 <button
                   type="button"
                   class={cn(
-                    "min-h-10 min-w-0 rounded-md border border-border bg-background px-3 py-2 text-left text-sm font-medium text-foreground transition-colors",
+                    "min-h-10 min-w-0 rounded-md border border-border bg-background px-3 py-2 text-left text-sm text-foreground transition-colors",
                     props.value === option.value &&
-                      "border-primary bg-primary/10 text-primary"
+                      "border-primary bg-primary/10 text-primary ring-1 ring-primary/20"
                   )}
                   aria-pressed={props.value === option.value}
                   onClick={() => props.onChange(option.value)}
                 >
-                  <span class="block truncate">{option.label}</span>
+                  <span class="flex min-w-0 items-center justify-between gap-2">
+                    <span class="min-w-0">
+                      <span class="block truncate font-medium">
+                        {option.label}
+                      </span>
+                      <Show when={option.description}>
+                        <span class="mt-0.5 block truncate text-xs font-normal text-muted-foreground">
+                          {option.description}
+                        </span>
+                      </Show>
+                    </span>
+                    <Show when={props.value === option.value}>
+                      <Check class="h-4 w-4 shrink-0" />
+                    </Show>
+                  </span>
                 </button>
               )}
             </For>

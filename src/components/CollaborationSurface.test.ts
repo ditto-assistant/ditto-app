@@ -129,6 +129,27 @@ describe("agentClaimBatchSize", () => {
   })
 })
 
+describe("filterChoiceGridOptions", () => {
+  it("searches labels, descriptions, and stable values", () => {
+    const options = [
+      {
+        value: "project-1",
+        label: "Launch Workspace",
+        description: "Team project / org",
+      },
+      {
+        value: "acl-2",
+        label: "Research Archive",
+        description: "Can use project",
+      },
+    ]
+
+    expect(filterChoiceGridOptions(options, "team")).toEqual([options[0]])
+    expect(filterChoiceGridOptions(options, "acl-2")).toEqual([options[1]])
+    expect(filterChoiceGridOptions(options, "missing")).toEqual([])
+  })
+})
+
 describe("agentPermissionIndefiniteWaitLabel", () => {
   it("makes pending approval wait behavior explicit", () => {
     expect(agentPermissionIndefiniteWaitLabel).toBe(
