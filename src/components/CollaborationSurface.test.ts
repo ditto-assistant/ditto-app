@@ -37,6 +37,7 @@ import {
   agentThreadRecentContextLabel,
   filterChoiceGridOptions,
   friendshipChoiceGridOptions,
+  normalizeFriendInviteTarget,
   orgChoiceGridOptions,
   projectChoiceGridOptions,
   showCompactAgentHistory,
@@ -345,6 +346,22 @@ describe("filterChoiceGridOptions", () => {
     expect(filterChoiceGridOptions(options, "team")).toEqual([options[0]])
     expect(filterChoiceGridOptions(options, "acl-2")).toEqual([options[1]])
     expect(filterChoiceGridOptions(options, "missing")).toEqual([])
+  })
+})
+
+describe("normalizeFriendInviteTarget", () => {
+  it("normalizes explicit username and email invite targets", () => {
+    expect(normalizeFriendInviteTarget("username", "  @Morgan  ")).toEqual({
+      username: "morgan",
+      preview: "@morgan",
+    })
+    expect(
+      normalizeFriendInviteTarget("email", "  Morgan@Example.COM  ")
+    ).toEqual({
+      email: "morgan@example.com",
+      preview: "morgan@example.com",
+    })
+    expect(normalizeFriendInviteTarget("username", "  ")).toBeNull()
   })
 })
 

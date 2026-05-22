@@ -170,6 +170,7 @@ const orgRoles = ["viewer", "member", "admin", "owner"]
 const agentResourceRoles = ["runner", "viewer", "editor", "admin", "owner"]
 type ProjectShareTarget = "friend" | "team" | "agent"
 type AgentShareTarget = "friend" | "team"
+type FriendInviteMode = "username" | "email"
 type AgentCommandMode = "work" | "approvals" | "history"
 type AgentPermissionKind =
   | "project"
@@ -261,6 +262,26 @@ const friendshipLabel = (friendship: Friendship) =>
 
 const friendByUid = (friends: Friendship[], uid: string) =>
   friends.find((friendship) => friendship.friend?.uid === uid)?.friend ?? null
+
+export const normalizeFriendInviteTarget = (
+  mode: FriendInviteMode,
+  rawTarget: string
+) => {
+  const value = rawTarget.trim()
+  if (!value) return null
+  if (mode === "email") {
+    return {
+      email: value.toLowerCase(),
+      preview: value.toLowerCase(),
+    }
+  }
+  const username = value.replace(/^@+/, "").toLowerCase()
+  if (!username) return null
+  return {
+    username,
+    preview: `@${username}`,
+  }
+}
 
 const subjectLabel = (
   acl: ResourceACL,
@@ -4069,6 +4090,7 @@ function PeoplePanel(props: {
   const updateFriendshipMutation = useUpdateFriendship()
   const removeFriendMutation = useRemoveFriend()
   const [target, setTarget] = createSignal("")
+  const [inviteMode, setInviteMode] = createSignal<FriendInviteMode>("username")
 
   const incomingRequests = createMemo(() =>
     props.requests.filter((request) => request.direction === "incoming")
@@ -4076,15 +4098,14 @@ function PeoplePanel(props: {
   const outgoingRequests = createMemo(() =>
     props.requests.filter((request) => request.direction === "outgoing")
   )
+  const normalizedInvite = createMemo(() =>
+    normalizeFriendInviteTarget(inviteMode(), target())
+  )
 
   const sendRequest = async () => {
-    const value = target().trim()
-    if (!value) return
-    await sendFriendRequestMutation.mutateAsync(
-      value.includes("@")
-        ? { email: value.toLowerCase() }
-        : { username: value.replace(/^@/, "").toLowerCase() }
-    )
+    const invite = normalizedInvite()
+    if (!invite) return
+    await sendFriendRequestMutation.mutateAsync(invite)
     setTarget("")
   }
 
@@ -4096,20 +4117,38 @@ function PeoplePanel(props: {
             <UserPlus class="h-4 w-4 text-primary" />
             <h2 class="text-sm font-semibold text-foreground">Add friend</h2>
           </div>
-          <div class="mt-4 grid gap-3 sm:grid-cols-[1fr_auto]">
+          <div class="mt-4 grid gap-3">
+            <SegmentedControl
+              value={inviteMode()}
+              options={[
+                { value: "username", label: "Username" },
+                { value: "email", label: "Email" },
+              ]}
+              onChange={(value) => setInviteMode(value as FriendInviteMode)}
+            />
             <Field label="Username or email">
               <Input
                 value={target()}
                 onInput={(event) => setTarget(event.currentTarget.value)}
-                placeholder="@teammate or name@example.com"
+                placeholder={
+                  inviteMode() === "email" ? "name@example.com" : "@teammate"
+                }
               />
             </Field>
-            <div class="flex items-end">
+            <div class="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
+              <p class="min-h-5 text-xs text-muted-foreground">
+                <Show
+                  when={normalizedInvite()}
+                  fallback="Choose how to find them, then send an invite."
+                >
+                  {(invite) => <>Invite {invite().preview}</>}
+                </Show>
+              </p>
               <Button
                 size="sm"
                 onClick={sendRequest}
                 disabled={
-                  !target().trim() || sendFriendRequestMutation.isPending
+                  !normalizedInvite() || sendFriendRequestMutation.isPending
                 }
               >
                 <Show
