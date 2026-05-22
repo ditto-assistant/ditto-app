@@ -1880,7 +1880,8 @@ function AgentCommandCenter(props: {
       | "new-agent"
       | "agent"
       | "resource",
-    messageID?: string
+    messageID?: string,
+    messageContent?: string
   ) => {
     const currentSocket = socket()
     if (!currentSocket) return
@@ -1958,7 +1959,19 @@ function AgentCommandCenter(props: {
             : "Main Agent wants to adjust team structure and member access.",
       payload:
         kind === "project"
-          ? { resourceType: "project", resourceID: firstProject?.id ?? "" }
+          ? {
+              resourceType: "project",
+              resourceID: firstProject?.id ?? "",
+              goals: messageContent?.trim()
+                ? `Agent-approved next step: ${messageContent.trim()}`
+                : firstProject?.goals ||
+                  "Agent-approved project goals and next steps.",
+              metadata: {
+                ...(firstProject?.metadata ?? {}),
+                agentRequestedAt: new Date().toISOString(),
+                agentRequestedBy: props.agent?.id ?? "",
+              },
+            }
           : kind === "agent"
             ? {
                 resourceType: "agent",
@@ -1966,7 +1979,18 @@ function AgentCommandCenter(props: {
                 description: "Updated after explicit user approval.",
                 requiresUserApproval: true,
               }
-            : { resourceType: "org", resourceID: firstOrg?.id ?? "" },
+            : {
+                resourceType: "org",
+                resourceID: firstOrg?.id ?? "",
+                description:
+                  firstOrg?.description ||
+                  "Updated after explicit agent approval.",
+                metadata: {
+                  ...(firstOrg?.metadata ?? {}),
+                  agentRequestedAt: new Date().toISOString(),
+                  agentRequestedBy: props.agent?.id ?? "",
+                },
+              },
     })
   }
 
@@ -2333,7 +2357,11 @@ function AgentCommandCenter(props: {
                                 size="sm"
                                 class="relative z-10 h-7 bg-background px-2 text-xs"
                                 onClick={() =>
-                                  askForPermission("project", event.messageID)
+                                  askForPermission(
+                                    "project",
+                                    event.messageID,
+                                    event.content
+                                  )
                                 }
                                 disabled={queueActionPending()}
                               >
