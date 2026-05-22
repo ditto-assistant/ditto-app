@@ -16,6 +16,7 @@ import { Model } from "@/types/llm"
  */
 const BaseModelCapabilitiesSchema = z.object({
   name: z.string() as z.ZodType<Model>,
+  openrouterName: z.string().optional(),
   displayName: z.string(),
   description: z.string(),
   version: z.string(),
@@ -48,9 +49,14 @@ export const LLMModelSchema = BaseModelCapabilitiesSchema.extend({
   isDateTagged: z.boolean(),
   isDisabled: z.boolean().optional(),
   attachableImageCount: z.number(),
+  attachableAudioFiles: z.number().optional(),
   costPerMillionInputTokens: z.number(),
   costPerMillionOutputTokens: z.number(),
   maxReasoningLevel: z.number().optional().default(0),
+  zeroDataRetentionSupported: z.boolean().optional(),
+  recommended: z.boolean().optional(),
+  releaseTimestamp: z.number().optional(),
+  contextLength: z.number().optional(),
 })
 
 export type LLMModel = z.infer<typeof LLMModelSchema>
@@ -89,6 +95,8 @@ export const PaginatedResponseSchema = <T extends z.ZodTypeAny>(
     nextPage: z.number(),
     prevPage: z.number().optional(),
     pageSize: z.number(),
+    releaseWindowMonths: z.number().optional(),
+    releaseCutoff: z.number().optional(),
   })
 
 export type PaginatedLLMModels = z.infer<

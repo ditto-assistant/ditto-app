@@ -28,11 +28,11 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
   requestFiles,
-  requestMainAgent,
   requestNewChat,
   requestProjects,
   requestSettings,
   requestSubjectView,
+  returnFromSettings,
   setSettingsSurfaceTab,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
@@ -81,14 +81,13 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const handleSettings = () => {
     if (isSurfaceSwitchDisabled("settings")) return
     track("settings", { action: "view", entry: "drawer" })
-    setActiveThreadId(null, { invalidateConversations: false })
     requestSettings()
     if (!props.persistent) props.onClose()
   }
 
   const handleBackFromSettings = () => {
     track("settings", { action: "close", context: "sidebar_footer" })
-    requestMainAgent()
+    returnFromSettings()
     if (!props.persistent) props.onClose()
   }
 
@@ -225,6 +224,9 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
               compact={props.compact}
               persistent={props.persistent}
               onCloseControl={closeControl}
+              onNavigate={() => {
+                if (!props.persistent) props.onClose()
+              }}
             />
           </Match>
           <Match when={true}>
@@ -247,12 +249,17 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       <div
         class={cn(
           "border-t border-border shrink-0",
-          props.compact ? "w-full py-1" : "px-3 py-2.5"
+          props.persistent && "flex h-16 items-center",
+          props.compact
+            ? "w-full justify-center py-1"
+            : props.persistent
+              ? "px-3"
+              : "px-3 py-2.5"
         )}
       >
         <div
           class={cn(
-            "flex items-center",
+            "flex w-full items-center",
             props.compact ? "flex-col gap-1" : "gap-2.5"
           )}
         >
@@ -296,8 +303,8 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                   ? "h-10 w-10 rounded-md"
                   : "h-10 w-full justify-start rounded-md px-3"
               )}
-              aria-label="Back to main agent"
-              title="Back to main agent"
+              aria-label="Back to previous screen"
+              title="Back to previous screen"
             >
               <ArrowLeft class="h-4 w-4" />
               <Show when={!props.compact}>
@@ -333,7 +340,17 @@ function SettingsSidebarNav(props: {
   compact?: boolean
   persistent?: boolean
   onCloseControl?: () => void
+  onNavigate?: () => void
 }) {
+  const navigateToSettingsItem = (item: SettingsNavItem) => {
+    setSettingsSurfaceTab(item.id)
+    track("settings", {
+      action: "navigate",
+      context: item.id,
+    })
+    props.onNavigate?.()
+  }
+
   return (
     <>
       <Show when={props.persistent && !props.compact}>
@@ -370,13 +387,7 @@ function SettingsSidebarNav(props: {
                 fallback={
                   <button
                     type="button"
-                    onClick={() => {
-                      setSettingsSurfaceTab(item.id)
-                      track("settings", {
-                        action: "navigate",
-                        context: item.id,
-                      })
-                    }}
+                    onClick={() => navigateToSettingsItem(item)}
                     class={cn(
                       "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
                       settingsSurfaceTab() === item.id
@@ -392,7 +403,10 @@ function SettingsSidebarNav(props: {
                   </button>
                 }
               >
-                <SettingsNavIconButton item={item} />
+                <SettingsNavIconButton
+                  item={item}
+                  onSelect={navigateToSettingsItem}
+                />
               </Show>
             )}
           </For>
@@ -560,19 +574,16 @@ function SidebarIconButton(props: SidebarIconButtonProps) {
   )
 }
 
-function SettingsNavIconButton(props: { item: SettingsNavItem }) {
+function SettingsNavIconButton(props: {
+  item: SettingsNavItem
+  onSelect: (item: SettingsNavItem) => void
+}) {
   return (
     <Tooltip placement="right">
       <TooltipTrigger asChild>
         <button
           type="button"
-          onClick={() => {
-            setSettingsSurfaceTab(props.item.id)
-            track("settings", {
-              action: "navigate",
-              context: props.item.id,
-            })
-          }}
+          onClick={() => props.onSelect(props.item)}
           class={cn(
             "mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35",
             settingsSurfaceTab() === props.item.id &&

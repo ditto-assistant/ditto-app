@@ -10,8 +10,8 @@ body.platform-android .app {
   padding-right: env(safe-area-inset-right, 0px);
 }
 
-/* Thread drawer is a Portal outside .app — needs its own safe area padding */
+/* Thread drawer panel already applies the top safe area. Keep only the bottom
+   inset here so the menu content does not get a second Android status-bar gap. */
 body.platform-android [data-menu-panel] {
-  padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }

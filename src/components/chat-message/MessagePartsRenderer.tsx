@@ -40,7 +40,15 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
+import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
+import {
+  CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
+  CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
+  CHAT_GENERATED_IMAGE_FRAME_CLASS,
+  CHAT_GENERATED_IMAGE_FRAME_STYLE,
+  CHAT_IMAGE_OBJECT_CLASS,
+} from "./chatImageLayout"
 import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
@@ -181,6 +189,25 @@ const getArtifactOperation = (...values: unknown[]) => {
   return ""
 }
 
+const getArtifactWorkingSummary = (...values: unknown[]) => {
+  for (const value of values) {
+    const record = parseRecord(value)
+    const summary =
+      typeof record?.workingSummary === "string"
+        ? record.workingSummary
+        : typeof record?.summary === "string"
+          ? record.summary
+          : typeof record?.description === "string"
+            ? record.description
+            : typeof record?.instruction === "string"
+              ? record.instruction
+              : ""
+    const normalized = summary.trim()
+    if (normalized) return normalized
+  }
+  return ""
+}
+
 const getArtifactOperationMeta = (operation: string) =>
   ARTIFACT_OPERATION_META[operation] ?? null
 
@@ -256,6 +283,30 @@ interface MessagePartsRendererProps {
   streamingArgs?: Accessor<Map<string, string>>
 }
 
+type ActivityPartItem = {
+  part: ContentV2
+  index: number
+}
+
+type DisplayItem =
+  | {
+      type: "activity"
+      key: string
+      items: ActivityPartItem[]
+    }
+  | {
+      type: "part"
+      part: ContentV2
+      index: number
+    }
+
+const ACTIVITY_PART_TYPES = new Set([
+  "seed_memories",
+  "reasoning",
+  "tool_call",
+  "tool_result",
+])
+
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
@@ -270,6 +321,43 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const nonImageParts = createMemo(() =>
     props.parts.filter((p) => p.type !== "image")
   )
+
+  const isActivityPart = (part: ContentV2) => ACTIVITY_PART_TYPES.has(part.type)
+
+  const getSeedMemoryCount = (part: ContentV2) => {
+    if (part.type !== "seed_memories") return 0
+    const parsed = parseRecord(part.content)
+    const memories = parsed?.memories
+    return Array.isArray(memories) ? memories.length : 0
+  }
+
+  const displayItems = createMemo<DisplayItem[]>(() => {
+    const items: DisplayItem[] = []
+    let activityParts: ActivityPartItem[] = []
+
+    const flushActivity = () => {
+      if (activityParts.length === 0) return
+      items.push({
+        type: "activity",
+        key: `${props.keyPrefix}-activity-${activityParts[0].index}`,
+        items: activityParts,
+      })
+      activityParts = []
+    }
+
+    nonImageParts().forEach((part, index) => {
+      if (isActivityPart(part)) {
+        activityParts.push({ part, index })
+        return
+      }
+
+      flushActivity()
+      items.push({ type: "part", part, index })
+    })
+
+    flushActivity()
+    return items
+  })
 
   // Map tool call IDs to their tool names (for looking up names in tool_result rendering)
   const toolCallNames = createMemo(() => {
@@ -318,6 +406,48 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       ...prev,
       [key]: isOpen,
     }))
+  }
+
+  const isToolCallDone = (part: ContentV2) =>
+    part.toolCall ? completedToolCallIds().has(part.toolCall.id) : false
+
+  const isToolCallStreaming = (part: ContentV2) =>
+    part.type === "tool_call" && !!part.toolCall && !isToolCallDone(part)
+
+  const getToolCallArgsText = (part: ContentV2) => {
+    if (!part.toolCall) return ""
+    const liveArgs = props.streamingArgs?.()?.get(part.toolCall.id)
+    if (liveArgs) return liveArgs
+    const raw = part.toolCall.rawArguments
+    if (raw) return raw
+    return part.toolCall.args
+  }
+
+  const getToolCallLabel = (part: ContentV2) => {
+    if (!part.toolCall) return ""
+    const { name, args } = part.toolCall
+    const meta = getToolMeta(name)
+    const artifactOperation =
+      name === "artifacts"
+        ? getArtifactOperation(getToolCallArgsText(part), args)
+        : ""
+    const artifactWorkingSummary =
+      name === "artifacts"
+        ? getArtifactWorkingSummary(getToolCallArgsText(part), args)
+        : ""
+    const artifactMeta = getArtifactOperationMeta(artifactOperation)
+
+    if (artifactWorkingSummary && isToolCallStreaming(part)) {
+      return artifactWorkingSummary
+    }
+
+    if (artifactMeta) {
+      return isToolCallStreaming(part)
+        ? artifactMeta.activeLabel
+        : artifactMeta.doneLabel
+    }
+
+    return isToolCallStreaming(part) ? meta.activeLabel : meta.doneLabel
   }
 
   const AudioPlayer: Component<{
@@ -426,40 +556,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
       case "tool_call": {
         if (!part.toolCall) return null
-        const { name, args } = part.toolCall
+        const { name } = part.toolCall
         const toolCallKey = `${key}-tool-call`
         const meta = getToolMeta(name)
         const ToolIcon = meta.icon
         // Tool is complete once its matching tool_result arrives; still pending otherwise
         // Must be reactive getters (not plain booleans) so SolidJS re-evaluates
         // when completedToolCallIds memo updates during streaming
-        const isToolDone = () => completedToolCallIds().has(part.toolCall!.id)
-        const isStreaming = () => !isToolDone()
+        const isStreaming = () => isToolCallStreaming(part)
         // Use getter function to maintain reactivity when accessing signal
         const getToolCallOpen = () =>
           collapsedStates()[toolCallKey] !== undefined
             ? collapsedStates()[toolCallKey]
             : isStreaming()
-        const getToolCallArgsText = () => {
-          const liveArgs = props.streamingArgs?.()?.get(part.toolCall!.id)
-          if (liveArgs) return liveArgs
-          const raw = part.toolCall!.rawArguments
-          if (raw) return raw
-          return args
-        }
-        const getToolCallLabel = () => {
-          const artifactOperation =
-            name === "artifacts"
-              ? getArtifactOperation(getToolCallArgsText(), args)
-              : ""
-          const artifactMeta = getArtifactOperationMeta(artifactOperation)
-          if (artifactMeta) {
-            return isStreaming()
-              ? artifactMeta.activeLabel
-              : artifactMeta.doneLabel
-          }
-          return isStreaming() ? meta.activeLabel : meta.doneLabel
-        }
         return (
           <Collapsible
             open={getToolCallOpen()}
@@ -474,7 +583,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   />
                   <div class="flex-1">
                     <span class="text-sm font-medium text-muted-foreground">
-                      {getToolCallLabel()}
+                      {getToolCallLabel(part)}
                     </span>
                   </div>
                   <Show
@@ -490,7 +599,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <CollapsibleContent class="px-3 pb-3">
                 <div class="text-xs text-muted-foreground">
                   <pre class="whitespace-pre-wrap wrap-break-word font-mono">
-                    {getToolCallArgsText()}
+                    {getToolCallArgsText(part)}
                   </pre>
                 </div>
               </CollapsibleContent>
@@ -590,7 +699,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <Show
                     when={imageURL()}
                     fallback={
-                      <div class="rounded-md border border-border max-w-md aspect-square bg-muted/50 flex flex-col items-center justify-center gap-3 animate-pulse">
+                      <div
+                        data-chat-image-frame
+                        class={cn(
+                          CHAT_GENERATED_IMAGE_FRAME_CLASS,
+                          "flex-col gap-3 animate-pulse"
+                        )}
+                        style={CHAT_GENERATED_IMAGE_FRAME_STYLE}
+                      >
                         <div class="relative">
                           <ImageIcon
                             size={32}
@@ -609,17 +725,23 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       </div>
                     }
                   >
-                    <img
-                      src={imageURL()!}
-                      alt={metadata?.title || "Generated image"}
-                      class="rounded-md border border-border max-w-md w-full object-contain cursor-pointer hover:opacity-90 transition-opacity"
-                      style={{ "aspect-ratio": "1 / 1" }}
-                      draggable={false}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        handleImageClick(imageURL()!)
-                      }}
-                    />
+                    <div
+                      data-chat-image-frame
+                      class={CHAT_GENERATED_IMAGE_FRAME_CLASS}
+                      style={CHAT_GENERATED_IMAGE_FRAME_STYLE}
+                    >
+                      <img
+                        src={imageURL()!}
+                        alt={metadata?.title || "Generated image"}
+                        loading="lazy"
+                        class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+                        draggable={false}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleImageClick(imageURL()!)
+                        }}
+                      />
+                    </div>
                   </Show>
                 </div>
               </CollapsibleContent>
@@ -1293,20 +1415,199 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   }
 
   // Render a single image (used when there's only one image)
-  // Uses aspect-ratio to reserve space before load, preventing CLS (layout shift)
   const renderSingleImage = (image: ContentV2) => (
-    <img
-      src={image.content}
-      alt={image.alt || `${props.keyPrefix} image`}
-      class="rounded-md border border-border max-w-md w-full object-contain cursor-pointer hover:opacity-90 transition-opacity"
-      style={{ "aspect-ratio": "4 / 3" }}
-      draggable={false}
-      onClick={(e) => {
-        e.stopPropagation()
-        handleImageClick(image.content)
-      }}
-    />
+    <div
+      data-chat-image-frame
+      class={CHAT_ATTACHMENT_IMAGE_FRAME_CLASS}
+      style={CHAT_ATTACHMENT_IMAGE_FRAME_STYLE}
+    >
+      <img
+        src={image.content}
+        alt={image.alt || `${props.keyPrefix} image`}
+        loading="lazy"
+        class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
+        draggable={false}
+        onClick={(e) => {
+          e.stopPropagation()
+          handleImageClick(image.content)
+        }}
+      />
+    </div>
   )
+
+  const ActivityGroup: Component<{
+    groupKey: string
+    items: ActivityPartItem[]
+  }> = (groupProps) => {
+    const [hasOpened, setHasOpened] = createSignal(false)
+    const getActivityOpen = () =>
+      collapsedStates()[groupProps.groupKey] ?? false
+    const activitySummary = createMemo(() => {
+      let reasoningCount = 0
+      let seedMemoryCount = 0
+      let toolCallCount = 0
+      let toolResultCount = 0
+      let activeTool: ActivityPartItem | undefined
+      let latestTool: ActivityPartItem | undefined
+      let hasStreamingReasoning = false
+      const toolNames: string[] = []
+
+      for (const item of groupProps.items) {
+        if (item.part.type === "seed_memories") {
+          seedMemoryCount += getSeedMemoryCount(item.part)
+        } else if (item.part.type === "reasoning") {
+          reasoningCount += 1
+          hasStreamingReasoning ||= !!item.part.isStreaming
+        } else if (item.part.type === "tool_call") {
+          toolCallCount += 1
+          latestTool = item
+          if (item.part.toolCall?.name) {
+            toolNames.push(item.part.toolCall.name)
+          }
+          if (isToolCallStreaming(item.part)) {
+            activeTool = item
+          }
+        } else if (item.part.type === "tool_result") {
+          toolResultCount += 1
+        }
+      }
+
+      const isActive = !!activeTool || hasStreamingReasoning
+      const actionCount = Math.max(toolCallCount, toolResultCount)
+      const actionDetail =
+        actionCount > 0 &&
+        toolNames.length > 0 &&
+        toolNames.every((name) => name === "artifacts")
+          ? "artifact work"
+          : actionCount
+            ? `${actionCount} ${actionCount === 1 ? "action" : "actions"}`
+            : ""
+      const title = isActive ? "Working" : "Worked"
+      const label = activeTool?.part.toolCall
+        ? getToolCallLabel(activeTool.part)
+        : hasStreamingReasoning
+          ? "Thinking..."
+          : latestTool?.part.toolCall
+            ? getToolCallLabel(latestTool.part)
+            : reasoningCount
+              ? "Thought process"
+              : seedMemoryCount
+                ? "Recalled memories"
+                : "Complete"
+
+      const details = [
+        seedMemoryCount
+          ? `${seedMemoryCount} ${seedMemoryCount === 1 ? "memory" : "memories"}`
+          : "",
+        reasoningCount ? "reasoning" : "",
+        actionDetail,
+      ].filter(Boolean)
+
+      return {
+        detail:
+          details.join(" + ") ||
+          `${groupProps.items.length} ${groupProps.items.length === 1 ? "event" : "events"}`,
+        isActive,
+        label,
+        title,
+      }
+    })
+    const timelineItems = createMemo(() => groupProps.items.slice(-8))
+    const hiddenTimelineCount = createMemo(() =>
+      Math.max(0, groupProps.items.length - timelineItems().length)
+    )
+    const getTimelineDotClass = (item: ActivityPartItem) =>
+      cn(
+        "h-1.5 w-1.5 rounded-full transition-colors",
+        (item.part.type === "reasoning" && item.part.isStreaming) ||
+          isToolCallStreaming(item.part)
+          ? "bg-primary animate-pulse"
+          : item.part.type === "tool_result"
+            ? "bg-muted-foreground/50"
+            : "bg-muted-foreground/30"
+      )
+    const handleActivityOpenChange = (isOpen: boolean) => {
+      if (isOpen) setHasOpened(true)
+      setOpenState(groupProps.groupKey, isOpen)
+    }
+
+    return (
+      <Collapsible
+        forceMount={hasOpened()}
+        open={getActivityOpen()}
+        onOpenChange={handleActivityOpenChange}
+      >
+        <div class="overflow-hidden rounded-md border border-border bg-muted">
+          <CollapsibleTrigger
+            asChild
+            class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
+            <div class="flex w-full items-center gap-2 px-2.5 py-2 text-left transition-colors hover:bg-muted/40">
+              <Brain
+                size={15}
+                class={cn(
+                  "shrink-0 text-muted-foreground",
+                  activitySummary().isActive && "animate-pulse text-primary"
+                )}
+              />
+              <div class="min-w-0 flex-1">
+                <div class="flex min-w-0 items-center gap-2">
+                  <span class="shrink-0 text-xs font-medium text-foreground">
+                    {activitySummary().title}
+                  </span>
+                  <span class="truncate text-xs text-muted-foreground">
+                    {activitySummary().label}
+                  </span>
+                </div>
+                <div class="truncate text-[11px] leading-4 text-muted-foreground/80">
+                  {activitySummary().detail}
+                </div>
+              </div>
+              <div class="hidden shrink-0 items-center gap-1 sm:flex">
+                <For each={timelineItems()}>
+                  {(item) => (
+                    <span
+                      class={getTimelineDotClass(item)}
+                      aria-hidden="true"
+                    />
+                  )}
+                </For>
+                <Show when={hiddenTimelineCount() > 0}>
+                  <span class="text-[10px] leading-none text-muted-foreground">
+                    +{hiddenTimelineCount()}
+                  </span>
+                </Show>
+              </div>
+              <Show
+                when={getActivityOpen()}
+                fallback={
+                  <ChevronRight
+                    size={15}
+                    class="shrink-0 text-muted-foreground"
+                  />
+                }
+              >
+                <ChevronDown size={15} class="shrink-0 text-muted-foreground" />
+              </Show>
+            </div>
+          </CollapsibleTrigger>
+          <CollapsibleContent
+            aria-hidden={!getActivityOpen()}
+            inert={!getActivityOpen()}
+            class="grid overflow-hidden border-t border-border/70 opacity-100 transition-[grid-template-rows,opacity,border-color] duration-150 [grid-template-rows:1fr] data-[closed]:border-transparent data-[closed]:opacity-0 data-[closed]:[grid-template-rows:0fr]"
+          >
+            <div class="min-h-0 overflow-hidden">
+              <div class="space-y-1.5 px-2 py-2">
+                <For each={groupProps.items}>
+                  {(item) => renderPart(item.part, item.index)}
+                </For>
+              </div>
+            </div>
+          </CollapsibleContent>
+        </div>
+      </Collapsible>
+    )
+  }
 
   return (
     <>
@@ -1356,8 +1657,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Show>
         </Show>
 
-        {/* Render non-image parts */}
-        <For each={nonImageParts()}>{(p, i) => renderPart(p, i())}</For>
+        {/* Render non-image parts, grouping activity details into one compact row. */}
+        <For each={displayItems()}>
+          {(item) => (
+            <Show
+              when={item.type === "activity"}
+              fallback={
+                item.type === "part" ? renderPart(item.part, item.index) : null
+              }
+            >
+              {item.type === "activity" ? (
+                <ActivityGroup groupKey={item.key} items={item.items} />
+              ) : null}
+            </Show>
+          )}
+        </For>
       </div>
     </>
   )

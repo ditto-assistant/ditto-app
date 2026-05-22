@@ -21,7 +21,7 @@ jobs:
         with:
           clean: true
 
-      - run: bun install
+      - run: bun install --frozen-lockfile
       - run: bun run build
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}

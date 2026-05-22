@@ -183,18 +183,18 @@ const PdfPreview: Component<{
           </div>
         }
       >
-        <div class="h-full min-h-0 overflow-auto bg-muted/30 p-3 sm:p-5">
+        <div class="h-full min-h-0 overflow-auto bg-background">
           <Show when={isLoading() && renderedCount() < pageCount()}>
-            <div class="sticky top-2 z-10 mx-auto mb-3 flex w-fit items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
+            <div class="sticky top-2 z-10 mx-auto mb-2 flex w-fit items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
               <Loader2 class="h-3.5 w-3.5 animate-spin" />
               Rendering {renderedCount()} of {pageCount()} pages
             </div>
           </Show>
-          <div class="mx-auto flex max-w-5xl flex-col items-center gap-4">
+          <div class="mx-auto flex max-w-6xl flex-col items-center gap-2">
             <For each={pages()}>
               {(page) => (
                 <figure
-                  class="w-full overflow-hidden rounded-md border border-border bg-card shadow-sm"
+                  class="w-full overflow-hidden bg-card"
                   style={{
                     "max-width": `${page.width}px`,
                     "aspect-ratio": `${page.width} / ${page.height}`,

@@ -1,28 +1,35 @@
-import { Info, Loader2, ZapIcon } from "lucide-solid"
+import { Info, KeyRound, Loader2, Star } from "lucide-solid"
 import { Component, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
-import { getCostMeter, getIntelligenceMeter, getSpeedMeter } from "./meters"
 import "./ModelRow.css"
 
 interface ModelRowProps {
   model: LLMModel | ImageModel
   isSelected: boolean
+  isStarred?: boolean
   isPending?: boolean
   userTier: number
   onSelect: () => void
+  onToggleStar?: () => void
   onShowDetails: () => void
-  allModels: LLMModel[]
   redirectToSubscription?: () => void
 }
 
 export const ModelRow: Component<ModelRowProps> = (props) => {
-  const isAccessible = () => props.model.minimumTier <= props.userTier
   const isLLMModel = () => "costPerMillionInputTokens" in props.model
+  const llmModel = () => props.model as LLMModel
+  const isAccessible = () => {
+    if (isLLMModel() && isOpenRouterRoutedModel(llmModel())) {
+      return true
+    }
+    return props.model.minimumTier <= props.userTier
+  }
 
   const handleRowClick = (e: MouseEvent) => {
     e.stopPropagation()
@@ -38,7 +45,7 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
   return (
     <div
       class={cn(
-        "grid grid-cols-[1fr_90px_80px] md:grid-cols-[1fr_90px_110px_80px_80px] gap-3 px-4 py-3 items-center min-h-14 border-b cursor-pointer transition-all",
+        "grid grid-cols-[minmax(0,1fr)_76px] md:grid-cols-[minmax(0,1fr)_92px] gap-3 px-4 py-2.5 items-center min-h-14 border-b cursor-pointer transition-colors",
         "hover:bg-muted/50",
         (props.isSelected || props.isPending) &&
           "bg-primary/15 ring-1 ring-primary/25",
@@ -72,33 +79,38 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
           </div>
           <div class="model-text">
             <div class="model-title">{props.model.displayName}</div>
+            <div class="model-subtitle">{props.model.provider}</div>
           </div>
         </div>
       </div>
 
-      {/* Speed Column - Hidden on mobile */}
-      <div class="col-speed hidden md:block">
-        {getSpeedMeter(props.model.speedLevel)}
-      </div>
-
-      {/* Intelligence Column - Visible on all screens */}
-      <div class="col-intelligence">
-        {getIntelligenceMeter(props.model.intelligenceLevel)}
-      </div>
-
-      {/* Cost Column - Hidden on mobile */}
-      <div class="col-cost hidden md:block">
-        <Show when={isLLMModel()}>
-          {getCostMeter(
-            (props.model as LLMModel).costPerMillionInputTokens,
-            (props.model as LLMModel).costPerMillionOutputTokens,
-            props.allModels
-          )}
-        </Show>
-      </div>
-
       {/* Actions Column */}
       <div class="col-actions">
+        <Show when={props.onToggleStar}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="info-btn text-muted-foreground hover:text-foreground"
+            aria-pressed={props.isStarred ?? false}
+            aria-label={
+              props.isStarred
+                ? `Remove ${props.model.displayName} from favorites`
+                : `Add ${props.model.displayName} to favorites`
+            }
+            onClick={(e: MouseEvent) => {
+              e.stopPropagation()
+              triggerHaptic(HapticPattern.Light)
+              props.onToggleStar?.()
+            }}
+          >
+            <Star
+              class={cn(
+                "h-4 w-4",
+                props.isStarred && "fill-current text-amber-500"
+              )}
+            />
+          </Button>
+        </Show>
         <Show
           when={isAccessible()}
           fallback={
@@ -112,12 +124,8 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
                 props.redirectToSubscription?.()
               }}
             >
-              <ZapIcon class="h-3.5 w-3.5 mr-1.5" />
-              {props.model.minimumTier >= 3
-                ? "Hero"
-                : props.model.minimumTier >= 2
-                  ? "Strong"
-                  : "Spark"}
+              <KeyRound class="h-3.5 w-3.5 mr-1.5" />
+              Key
             </Button>
           }
         >

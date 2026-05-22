@@ -1,4 +1,10 @@
-import { Briefcase, ChevronRight, GripVertical } from "lucide-solid"
+import {
+  Briefcase,
+  ChevronRight,
+  GripVertical,
+  Maximize2,
+  Minimize2,
+} from "lucide-solid"
 import {
   createEffect,
   createSignal,
@@ -16,11 +22,14 @@ import Spinner from "@/components/ui/Spinner"
 import {
   requestArtifactViewer,
   requestArtifactWorkspaceMode,
+  rightSidebarFullscreen,
   rightSidebarOpen,
+  setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
+import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
@@ -39,9 +48,10 @@ interface DesktopLayoutProps {
 export default function DesktopLayout(props: DesktopLayoutProps) {
   const { effectiveTheme } = useTheme()
   const modal = useModal()
+  const { activeThreadId, sessions } = useThreads()
 
   // Right sidebar state
-  const [sidebarWidth, setSidebarWidth] = createSignal(600)
+  const [sidebarWidth, setSidebarWidth] = createSignal(760)
   const [isResizing, setIsResizing] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let sidebarRef!: HTMLElement
@@ -49,6 +59,13 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   let resizeHandleRef!: HTMLDivElement
 
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
+  const activeFilesAgentName = () => {
+    const activeId = activeThreadId()
+    if (!activeId) return "Main Agent"
+    return (
+      sessions().find((session) => session.id === activeId)?.title || "Agent"
+    )
+  }
 
   // Widescreen keeps artifact inspection attached to the chat instead of
   // opening a fullscreen modal.
@@ -65,8 +82,9 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         } else {
           requestArtifactWorkspaceMode("artifacts")
         }
-        modal.createCloseHandler(ModalId.artifacts)()
         withScrollPreservation(() => {
+          modal.createCloseHandler(ModalId.artifacts)()
+          setRightSidebarFullscreen(false)
           setRightSidebarOpen(true)
         })
       })
@@ -85,8 +103,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     if (!container) return
     const containerRect = container.getBoundingClientRect()
     const newWidth = containerRect.right - e.clientX
-    const minWidth = 350
-    const maxWidth = Math.min(1200, containerRect.width * 0.65)
+    const minWidth = 420
+    const maxWidth = Math.min(1280, containerRect.width * 0.8)
     const clampedWidth = Math.max(minWidth, Math.min(maxWidth, newWidth))
     setSidebarWidth(clampedWidth)
   }
@@ -115,8 +133,14 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
   onCleanup(cleanupResize)
 
+  // Reset fullscreen when sidebar closes
+  createEffect(() => {
+    if (!rightSidebarOpen()) setRightSidebarFullscreen(false)
+  })
+
   const toggleCollapse = () => {
     withScrollPreservation(() => {
+      setRightSidebarFullscreen(false)
       setRightSidebarOpen((prev) => !prev)
     })
   }
@@ -152,13 +176,20 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             />
           </aside>
 
-          <main id="main-content" class="widescreen-chat-content">
+          <main
+            id="main-content"
+            class={cn(
+              "widescreen-chat-content",
+              rightSidebarFullscreen() &&
+                "!w-0 !min-w-0 !flex-none !overflow-hidden !opacity-0 !border-0"
+            )}
+          >
             {props.topBar}
             {props.chatFeed}
           </main>
 
           {/* Right Resize Handle */}
-          <Show when={rightSidebarOpen()}>
+          <Show when={rightSidebarOpen() && !rightSidebarFullscreen()}>
             <div
               ref={resizeHandleRef}
               class={cn(
@@ -192,11 +223,20 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             class={cn(
               "widescreen-sidebar",
               !rightSidebarOpen() && "widescreen-sidebar-collapsed",
-              isResizing() && "no-transition"
+              isResizing() && "no-transition",
+              rightSidebarFullscreen() && "flex-1 !border-l-0"
             )}
             style={{
-              width: !rightSidebarOpen() ? "0px" : `${sidebarWidth()}px`,
-              "min-width": !rightSidebarOpen() ? "0px" : `${sidebarWidth()}px`,
+              width: rightSidebarFullscreen()
+                ? "auto"
+                : !rightSidebarOpen()
+                  ? "0px"
+                  : `${sidebarWidth()}px`,
+              "min-width": rightSidebarFullscreen()
+                ? "0px"
+                : !rightSidebarOpen()
+                  ? "0px"
+                  : `${sidebarWidth()}px`,
             }}
           >
             <div
@@ -205,25 +245,55 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             >
               <Show when={rightSidebarOpen()}>
                 <div class="widescreen-sidebar-view-header">
-                  <div class="flex min-w-0 items-center gap-2">
+                  <div class="flex min-w-0 flex-1 items-center gap-2.5">
                     <Briefcase class="h-4 w-4 text-primary" />
-                    <span class="truncate text-sm font-semibold">Files</span>
+                    <div class="flex min-w-0 flex-1 items-center gap-2">
+                      <span class="shrink-0 text-sm font-semibold">Files</span>
+                      <span class="inline-flex h-7 min-w-0 max-w-[14rem] items-center rounded-md border border-border bg-muted/20 px-2 font-serif text-xs font-bold text-foreground">
+                        <span class="min-w-0 truncate">
+                          {activeFilesAgentName()}
+                        </span>
+                      </span>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    onClick={() => {
-                      triggerHaptic(HapticPattern.Light)
-                      track("artifacts", {
-                        action: "close",
-                        entry: "widescreen_sidebar",
-                      })
-                      setRightSidebarOpen(false)
-                    }}
-                    aria-label="Close files sidebar"
-                  >
-                    <ChevronRight class="h-4 w-4" />
-                  </button>
+                  <div class="flex items-center gap-1">
+                    <button
+                      type="button"
+                      class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      onClick={() => {
+                        triggerHaptic(HapticPattern.Light)
+                        setRightSidebarFullscreen((v) => !v)
+                      }}
+                      aria-label={
+                        rightSidebarFullscreen()
+                          ? "Exit fullscreen"
+                          : "Fullscreen"
+                      }
+                    >
+                      <Show
+                        when={rightSidebarFullscreen()}
+                        fallback={<Maximize2 class="h-4 w-4" />}
+                      >
+                        <Minimize2 class="h-4 w-4" />
+                      </Show>
+                    </button>
+                    <button
+                      type="button"
+                      class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      onClick={() => {
+                        triggerHaptic(HapticPattern.Light)
+                        track("artifacts", {
+                          action: "close",
+                          entry: "widescreen_sidebar",
+                        })
+                        setRightSidebarFullscreen(false)
+                        setRightSidebarOpen(false)
+                      }}
+                      aria-label="Close files sidebar"
+                    >
+                      <ChevronRight class="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               </Show>
 

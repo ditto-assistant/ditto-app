@@ -17,6 +17,19 @@ vi.mock("@/hooks/useImageViewerHandler", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({
+    isLoading: vi.fn(() => false),
+    viewMemory: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useSubjectViewer", () => ({
+  useSubjectViewer: () => ({
+    viewSubjectById: vi.fn(),
+  }),
+}))
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
@@ -33,6 +46,105 @@ const artifactResult = (
     id,
     output: JSON.stringify(operation ? { operation, artifact } : { artifact }),
   },
+})
+
+const openActivity = () => {
+  const activityToggle = screen.getByRole("button", {
+    name: /Working|Worked/i,
+  })
+  expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+  fireEvent.click(activityToggle)
+  expect(activityToggle).toHaveAttribute("aria-expanded", "true")
+  return activityToggle
+}
+
+describe("MessagePartsRenderer activity grouping", () => {
+  it("collapses recalled memories, reasoning, and actions into one activity row", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "seed_memories",
+        content: JSON.stringify({
+          memories: [
+            { pairID: "memory-1", preview: "First recalled memory" },
+            { pairID: "memory-2", preview: "Second recalled memory" },
+          ],
+        }),
+      },
+      {
+        type: "reasoning",
+        content: "Checking recent memory and web context.",
+        isStreaming: false,
+      },
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-search",
+          name: "search_web",
+          args: `{"query":"ditto"}`,
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-search",
+          output: JSON.stringify({ results: [] }),
+        },
+      },
+      {
+        type: "text",
+        content: "Answer stays visible.",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="activity-group" />
+    ))
+
+    const activityToggle = screen.getByRole("button", { name: /Worked/i })
+    expect(screen.getByText("Worked")).toBeInTheDocument()
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.getByText("2 memories + reasoning + 1 action")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Answer stays visible.")).toBeInTheDocument()
+
+    fireEvent.click(activityToggle)
+
+    expect(activityToggle).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("Recalled Memories (2)")).toBeInTheDocument()
+    expect(screen.getByText("Thought process")).toBeInTheDocument()
+    expect(screen.getAllByText("Searched the web").length).toBeGreaterThan(0)
+
+    fireEvent.click(activityToggle)
+
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByText("Thought process")).toBeInTheDocument()
+  })
+
+  it("labels pending activity as Working", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-search",
+          name: "search_web",
+          args: `{"query":"ditto"}`,
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="working-activity" />
+    ))
+
+    const activityToggle = screen.getByRole("button", { name: /Working/i })
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByText("Searching the web...")).toBeInTheDocument()
+    expect(screen.getByText("1 action")).toBeInTheDocument()
+  })
 })
 
 describe("MessagePartsRenderer artifact tool labels", () => {
@@ -74,8 +186,13 @@ describe("MessagePartsRenderer artifact tool labels", () => {
       <MessagePartsRenderer parts={parts} keyPrefix="artifact-tools" />
     ))
 
+    expect(screen.getByText("artifact work")).toBeInTheDocument()
+    expect(screen.queryByText(/tool calls|responses/)).not.toBeInTheDocument()
+
+    openActivity()
+
     expect(screen.getByText("Created artifact")).toBeInTheDocument()
-    expect(screen.getByText("Presented artifact")).toBeInTheDocument()
+    expect(screen.getAllByText("Presented artifact").length).toBeGreaterThan(0)
     expect(screen.queryByText("Updated artifacts")).not.toBeInTheDocument()
   })
 
@@ -106,6 +223,8 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     render(() => (
       <MessagePartsRenderer parts={parts} keyPrefix="artifact-present" />
     ))
+
+    openActivity()
 
     expect(screen.getAllByText("Presented artifact").length).toBeGreaterThan(0)
     fireEvent.click(screen.getByText("Open"))
@@ -139,6 +258,8 @@ describe("MessagePartsRenderer artifact tool labels", () => {
       <MessagePartsRenderer parts={parts} keyPrefix="artifact-error" />
     ))
 
+    openActivity()
+
     expect(screen.getByText("Artifact error")).toBeInTheDocument()
     expect(
       screen.getAllByText('unsupported artifacts operation "delete"').length
@@ -166,5 +287,62 @@ describe("MessagePartsRenderer attachments", () => {
     expect(
       screen.getByLabelText("Open Markdown file: notes.md")
     ).toBeInTheDocument()
+  })
+
+  it("reserves a fixed frame for single image attachments", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "image",
+        content: "/assets/simulator/slow-portrait.svg",
+        alt: "Portrait attachment",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="single-image" />
+    ))
+
+    const image = screen.getByAltText("Portrait attachment")
+    const frame = image.closest("[data-chat-image-frame]")
+
+    expect(frame).toBeInTheDocument()
+    expect(frame).toHaveClass("w-72", "sm:w-[28rem]")
+    expect(frame?.getAttribute("style")).toContain("aspect-ratio: 4 / 3")
+    expect(image).toHaveClass("h-full", "w-full", "object-contain")
+  })
+
+  it("reserves one fixed frame for mixed-dimension image galleries", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "image",
+        content: "/assets/simulator/slow-wide.svg",
+        alt: "Wide attachment",
+      },
+      {
+        type: "image",
+        content: "/assets/simulator/slow-portrait.svg",
+        alt: "Portrait attachment",
+      },
+      {
+        type: "image",
+        content: "/assets/simulator/slow-square.svg",
+        alt: "Square attachment",
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="gallery-image" />
+    ))
+
+    expect(
+      screen.getByRole("region", { name: "Image carousel with 3 images" })
+    ).toBeInTheDocument()
+    const frames = container.querySelectorAll("[data-chat-image-frame]")
+    expect(frames).toHaveLength(1)
+    expect(frames[0]).toHaveClass("rounded-md", "border")
+    expect(frames[0]?.getAttribute("style")).toContain("aspect-ratio: 4 / 3")
+    for (const image of screen.getAllByRole("img")) {
+      expect(image).toHaveClass("h-full", "w-full", "object-contain")
+    }
   })
 })

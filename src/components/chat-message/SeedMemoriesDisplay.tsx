@@ -5,9 +5,13 @@ import {
   ChevronRight,
   Clock,
   Eye,
+  GitBranch,
   Lightbulb,
+  Link2,
+  MessageSquare,
   Repeat,
   Sparkles,
+  Target,
 } from "lucide-solid"
 import {
   Component,
@@ -35,6 +39,11 @@ interface SeedMemory {
   recencyScore?: number
   frequencyScore?: number
   compositeScore?: number
+  // V2 per-memory signals
+  recencyExp?: number
+  subjectSemMatch?: number
+  sessionContinuity?: number
+  neighborDensity?: number
 }
 
 interface RetrievalInfo {
@@ -42,6 +51,16 @@ interface RetrievalInfo {
   w2Recency: number
   w3Frequency: number
   predictedIntent: string
+  // V2 weights
+  v2Cosine?: number
+  v2RecencyLinear?: number
+  v2RecencyExp?: number
+  v2SubjectFrequency?: number
+  v2SubjectSemMatch?: number
+  v2SessionContinuity?: number
+  v2NeighborDensity?: number
+  v2Scale?: number
+  variant?: string
 }
 
 interface SeedMemoriesDisplayProps {
@@ -58,6 +77,10 @@ interface MemoryNodeData {
   recencyScore?: number
   frequencyScore?: number
   compositeScore?: number
+  recencyExp?: number
+  subjectSemMatch?: number
+  sessionContinuity?: number
+  neighborDensity?: number
   children: string[]
 }
 
@@ -70,6 +93,8 @@ interface MemoryNodeProps {
   onToggleExpansion: (pairID: string) => void
   onViewMemory: (pairID: string) => void
   showScores: boolean
+  isV2: boolean
+  retrieval?: RetrievalInfo
 }
 
 /** Format a 0-1 score as a percentage string */
@@ -82,7 +107,7 @@ function pct(v: number | undefined): string {
 function ScoreBar(props: { value: number; color: string; label: string }) {
   return (
     <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-      <span class="w-14 text-right">{props.label}</span>
+      <span class="w-16 text-right">{props.label}</span>
       <div class="w-12 h-1.5 bg-muted rounded-full overflow-hidden">
         <div
           class={`h-full rounded-full ${props.color}`}
@@ -94,6 +119,122 @@ function ScoreBar(props: { value: number; color: string; label: string }) {
   )
 }
 
+/** Colored reason pill explaining why a memory was recalled */
+function ReasonTag(props: {
+  icon: LucideIcon
+  label: string
+  color: string
+  bgColor: string
+}) {
+  const Icon = props.icon
+  return (
+    <span
+      class={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium ${props.color} ${props.bgColor}`}
+    >
+      <Icon size={9} />
+      {props.label}
+    </span>
+  )
+}
+
+/** Compute per-memory reason tags based on weighted contributions */
+function memoryReasonTags(
+  node: MemoryNodeData,
+  retrieval: RetrievalInfo | undefined
+): Array<{ icon: LucideIcon; label: string; color: string; bgColor: string }> {
+  if (!retrieval?.variant || retrieval.variant !== "v2") return []
+
+  const tags: Array<{
+    icon: LucideIcon
+    label: string
+    color: string
+    bgColor: string
+  }> = []
+
+  const cosineW = retrieval.v2Cosine ?? 0
+  const subjSemW = retrieval.v2SubjectSemMatch ?? 0
+  const recLinW = retrieval.v2RecencyLinear ?? 0
+  const recExpW = retrieval.v2RecencyExp ?? 0
+  const sessW = retrieval.v2SessionContinuity ?? 0
+  const freqW = retrieval.v2SubjectFrequency ?? 0
+  const neighW = retrieval.v2NeighborDensity ?? 0
+
+  const meaningContrib =
+    cosineW * (node.cosineSim ?? 0) + subjSemW * (node.subjectSemMatch ?? 0)
+  const timingContrib =
+    recLinW * (node.recencyScore ?? 0) +
+    recExpW * (node.recencyExp ?? 0) +
+    sessW * (node.sessionContinuity ?? 0)
+  const contextContrib =
+    freqW * (node.frequencyScore ?? 0) + neighW * (node.neighborDensity ?? 0)
+
+  const total = meaningContrib + timingContrib + contextContrib
+  if (total <= 0) return []
+  const threshold = total * 0.15
+
+  if (meaningContrib > threshold) {
+    if (
+      subjSemW * (node.subjectSemMatch ?? 0) >
+      cosineW * (node.cosineSim ?? 0)
+    ) {
+      tags.push({
+        icon: Target,
+        label: "Topic match",
+        color: "text-blue-700 dark:text-blue-300",
+        bgColor: "bg-blue-100/60 dark:bg-blue-900/30",
+      })
+    } else {
+      tags.push({
+        icon: Sparkles,
+        label: "Similar meaning",
+        color: "text-blue-700 dark:text-blue-300",
+        bgColor: "bg-blue-100/60 dark:bg-blue-900/30",
+      })
+    }
+  }
+
+  if (timingContrib > threshold) {
+    if ((node.sessionContinuity ?? 0) > 0.5) {
+      tags.push({
+        icon: MessageSquare,
+        label: "Same conversation",
+        color: "text-amber-700 dark:text-amber-300",
+        bgColor: "bg-amber-100/60 dark:bg-amber-900/30",
+      })
+    } else {
+      tags.push({
+        icon: Clock,
+        label: "Recent",
+        color: "text-amber-700 dark:text-amber-300",
+        bgColor: "bg-amber-100/60 dark:bg-amber-900/30",
+      })
+    }
+  }
+
+  if (contextContrib > threshold) {
+    if (
+      neighW * (node.neighborDensity ?? 0) >
+      freqW * (node.frequencyScore ?? 0)
+    ) {
+      tags.push({
+        icon: GitBranch,
+        label: "Topic cluster",
+        color: "text-emerald-700 dark:text-emerald-300",
+        bgColor: "bg-emerald-100/60 dark:bg-emerald-900/30",
+      })
+    } else {
+      tags.push({
+        icon: Link2,
+        label: "Connected topic",
+        color: "text-emerald-700 dark:text-emerald-300",
+        bgColor: "bg-emerald-100/60 dark:bg-emerald-900/30",
+      })
+    }
+  }
+
+  return tags
+}
+
 // Separate component for each memory node to maintain proper SolidJS reactivity
 const MemoryNode: Component<MemoryNodeProps> = (props) => {
   const node = () => props.memoryMap().get(props.pairID)
@@ -101,6 +242,12 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
   const isNodeExpanded = () => props.expandedNodes[props.pairID] === true
   const isNodeLoading = () => props.isLoading(props.pairID)
   const hasScores = () => props.showScores && (node()?.compositeScore ?? 0) > 0
+
+  const reasonTags = createMemo(() => {
+    const n = node()
+    if (!n || !props.isV2) return []
+    return memoryReasonTags(n, props.retrieval)
+  })
 
   return (
     <Show when={node()}>
@@ -162,6 +309,21 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                   </Show>
                 </div>
               </button>
+              {/* V2: Reason tags */}
+              <Show when={reasonTags().length > 0}>
+                <div class="mt-1 flex flex-wrap gap-1 pl-5">
+                  <For each={reasonTags()}>
+                    {(tag) => (
+                      <ReasonTag
+                        icon={tag.icon}
+                        label={tag.label}
+                        color={tag.color}
+                        bgColor={tag.bgColor}
+                      />
+                    )}
+                  </For>
+                </div>
+              </Show>
               {/* Score breakdown */}
               <Show when={hasScores()}>
                 <div class="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 pl-5">
@@ -178,7 +340,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                   <ScoreBar
                     value={nodeData().frequencyScore ?? 0}
                     color="bg-emerald-500"
-                    label="often"
+                    label="connections"
                   />
                 </div>
               </Show>
@@ -197,6 +359,8 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                     onToggleExpansion={props.onToggleExpansion}
                     onViewMemory={props.onViewMemory}
                     showScores={props.showScores}
+                    isV2={props.isV2}
+                    retrieval={props.retrieval}
                   />
                 )}
               </For>
@@ -210,8 +374,11 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
 
 const intentMeta: Record<string, { label: string; icon: LucideIcon }> = {
   semantic: { label: "By meaning", icon: Sparkles },
+  topic_match: { label: "By topic", icon: Target },
   temporal: { label: "By recency", icon: Clock },
+  conversation: { label: "Same thread", icon: MessageSquare },
   frequency: { label: "By frequency", icon: Repeat },
+  cluster: { label: "By topic cluster", icon: GitBranch },
 }
 
 export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
@@ -224,6 +391,29 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   const hasScores = createMemo(() =>
     props.memories.some((m) => (m.compositeScore ?? 0) > 0)
   )
+
+  const isV2 = createMemo(() => props.retrieval?.variant === "v2")
+
+  // Grouped weights: collapse 7 v2 weights into 3 categories
+  const groupedWeights = createMemo(() => {
+    const r = props.retrieval
+    if (!r) return null
+    if (isV2()) {
+      return {
+        meaning: (r.v2Cosine ?? 0) + (r.v2SubjectSemMatch ?? 0),
+        timing:
+          (r.v2RecencyLinear ?? 0) +
+          (r.v2RecencyExp ?? 0) +
+          (r.v2SessionContinuity ?? 0),
+        context: (r.v2SubjectFrequency ?? 0) + (r.v2NeighborDensity ?? 0),
+      }
+    }
+    return {
+      meaning: r.w1Similarity,
+      timing: r.w2Recency,
+      context: r.w3Frequency,
+    }
+  })
 
   // Build parent/child tree structure
   const memoryTree = createMemo(() => {
@@ -240,6 +430,10 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
         recencyScore: mem.recencyScore,
         frequencyScore: mem.frequencyScore,
         compositeScore: mem.compositeScore,
+        recencyExp: mem.recencyExp,
+        subjectSemMatch: mem.subjectSemMatch,
+        sessionContinuity: mem.sessionContinuity,
+        neighborDensity: mem.neighborDensity,
         children: [],
       })
     })
@@ -314,9 +508,9 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
             </div>
           </CollapsibleTrigger>
           <CollapsibleContent class="px-3 pb-3">
-            {/* Retrieval metadata */}
-            <Show when={props.retrieval}>
-              {(r) => (
+            {/* Retrieval metadata — grouped weights */}
+            <Show when={groupedWeights()}>
+              {(gw) => (
                 <div class="mb-2 px-2 py-1.5 rounded bg-purple-100/50 dark:bg-purple-900/20 border border-purple-200/50 dark:border-purple-800/50">
                   <div class="flex items-center gap-1.5 mb-1">
                     <Lightbulb
@@ -332,19 +526,19 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                       <span class="text-blue-600 dark:text-blue-400">
                         relevance
                       </span>{" "}
-                      {(r().w1Similarity * 100).toFixed(0)}%
+                      {(gw().meaning * 100).toFixed(0)}%
                     </span>
                     <span>
                       <span class="text-amber-600 dark:text-amber-400">
-                        recent
+                        recency
                       </span>{" "}
-                      {(r().w2Recency * 100).toFixed(0)}%
+                      {(gw().timing * 100).toFixed(0)}%
                     </span>
                     <span>
                       <span class="text-emerald-600 dark:text-emerald-400">
-                        often
+                        connections
                       </span>{" "}
-                      {(r().w3Frequency * 100).toFixed(0)}%
+                      {(gw().context * 100).toFixed(0)}%
                     </span>
                   </div>
                 </div>
@@ -362,6 +556,8 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                     onToggleExpansion={toggleNodeExpansion}
                     onViewMemory={viewMemory}
                     showScores={hasScores()}
+                    isV2={isV2()}
+                    retrieval={props.retrieval}
                   />
                 )}
               </For>

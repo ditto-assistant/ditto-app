@@ -1,8 +1,8 @@
 export type ArtifactWorkspaceFilter =
   | "all"
   | "markdown"
-  | "attachment"
   | "image_generation"
+  | "audio"
   | "bookmark"
 
 export type ArtifactWorkspaceViewMode = "preview" | "edit"
@@ -28,8 +28,8 @@ export const ARTIFACT_WORKSPACE_STATE_STORAGE_KEY =
 const artifactWorkspaceFilters = new Set<ArtifactWorkspaceFilter>([
   "all",
   "markdown",
-  "attachment",
   "image_generation",
+  "audio",
   "bookmark",
 ])
 

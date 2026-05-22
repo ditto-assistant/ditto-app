@@ -58,6 +58,11 @@
   border-radius: 0;
   overflow: hidden;
   position: relative;
+  transition:
+    width 0.3s ease-in-out,
+    min-width 0.3s ease-in-out,
+    opacity 0.3s ease-in-out,
+    flex 0.3s ease-in-out;
 }
 
 /* Adjust border radius when sidebar is collapsed */
@@ -264,6 +269,9 @@
   padding: 0 0.75rem;
   border-bottom: 1px solid var(--border);
   background: var(--background);
+  position: relative;
+  z-index: 10;
+  flex-shrink: 0;
 }
 
 /* Light theme adjustments - removed, let neural-dashboard-container handle its own styling */
@@ -370,6 +378,7 @@
   overflow: hidden;
   flex: 1;
   min-height: 0;
+  height: 0;
   box-sizing: border-box;
 }
 

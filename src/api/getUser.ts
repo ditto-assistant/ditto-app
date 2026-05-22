@@ -27,6 +27,12 @@ const MemoryPreferencesSchema = z.object({
 
 const EnterKeyBehaviorSchema = z.enum(["send", "newline"])
 
+const BYOKKeyStatusSchema = z.object({
+  configured: z.boolean(),
+  enabled: z.boolean(),
+  keyHint: z.string().optional(),
+})
+
 // Define the preferences schema
 const UserPreferencesSchema = z.object({
   preferredModels: PreferredModelsSchema,
@@ -46,6 +52,8 @@ export const UserSchema = z.object({
   email: z.string().optional(),
   firstName: z.string().optional(),
   lastName: z.string().optional(),
+  username: z.string().optional().default(""),
+  handle: z.string().optional().default(""),
   subscriptionStatus: z.enum([
     "free",
     "active",
@@ -60,6 +68,14 @@ export const UserSchema = z.object({
   trialEnd: z.coerce.date().optional(),
   planTier: z.number(),
   stripeCustomerID: z.string().optional(),
+  openRouterKey: BYOKKeyStatusSchema.optional(),
+  braveSearchKey: BYOKKeyStatusSchema.optional(),
+  googleSearchKey: BYOKKeyStatusSchema.optional(),
+  parallelKey: BYOKKeyStatusSchema.optional(),
+  exaKey: BYOKKeyStatusSchema.optional(),
+  perplexityKey: BYOKKeyStatusSchema.optional(),
+  jinaKey: BYOKKeyStatusSchema.optional(),
+  firecrawlKey: BYOKKeyStatusSchema.optional(),
   preferences: UserPreferencesSchema,
 })
 
@@ -68,6 +84,13 @@ export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
 export type User = z.infer<typeof UserSchema>
+
+export function normalizeUserHandle(user: User): User {
+  return {
+    ...user,
+    handle: user.handle?.trim() || user.username?.trim() || "",
+  }
+}
 
 export function getUser(): Promise<Result<User>> {
   return fetchDittoAPI((userId) => `/api/v2/users/${userId}`, UserSchema)

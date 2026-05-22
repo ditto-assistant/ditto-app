@@ -1,0 +1,135 @@
+import { ArrowRight } from "lucide-solid"
+import { Component, For } from "solid-js"
+import hermesAgentIcon from "@/assets/integrations/hermesagent.jpg"
+import openClawIcon from "@/assets/integrations/openclaw.svg"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  mainSurface,
+  returnFromSettings,
+  setSettingsSurfaceTab,
+  type SettingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
+import { ModalId, useModal } from "@/hooks/useModal"
+import { track } from "@/lib/analytics"
+import { cn } from "@/lib/utils"
+
+type AgentIntegrationLink = {
+  href?: string
+  settingsTab?: SettingsSurfaceTab
+  label: string
+  description: string
+  icon?: string
+  iconClass?: string
+  mark?: string
+  context: string
+}
+
+const integrationLinks: AgentIntegrationLink[] = [
+  {
+    href: "/connect/openclaw",
+    label: "OpenClaw",
+    description: "Install the ClawHub skill and create an API key.",
+    icon: openClawIcon,
+    iconClass: "bg-background",
+    context: "connect_openclaw",
+  },
+  {
+    href: "/connect/hermes",
+    label: "Hermes Agent",
+    description: "Add the Hermes skill tap and create an API key.",
+    icon: hermesAgentIcon,
+    iconClass: "bg-white",
+    context: "connect_hermes",
+  },
+  {
+    settingsTab: "mcp",
+    label: "MCP Server",
+    description: "Connect Codex, Claude, Cursor, and other MCP clients.",
+    mark: "MCP",
+    context: "connect_mcp",
+  },
+]
+
+const IntegrationIcon: Component<{ link: AgentIntegrationLink }> = (props) => (
+  <span
+    class={cn(
+      "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-background",
+      props.link.iconClass
+    )}
+  >
+    {props.link.icon ? (
+      <img src={props.link.icon} alt="" class="h-7 w-7 object-cover" />
+    ) : (
+      <span class="text-[11px] font-semibold tracking-wide text-primary">
+        {props.link.mark}
+      </span>
+    )}
+  </span>
+)
+
+const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
+  props
+) => {
+  const modal = useModal()
+  const closeSettingsModal = modal.createCloseHandler(ModalId.settings)
+
+  const handleClick = (event: MouseEvent) => {
+    track("agent_integrations", {
+      action: "navigate",
+      context: props.link.context,
+    })
+    if (props.link.settingsTab) {
+      event.preventDefault()
+      setSettingsSurfaceTab(props.link.settingsTab)
+      return
+    }
+    if (modal.getModalState(ModalId.settings)) {
+      closeSettingsModal()
+    }
+    if (mainSurface() === "settings") {
+      returnFromSettings()
+    }
+  }
+
+  return (
+    <a
+      href={props.link.href ?? "#"}
+      class="group flex items-center gap-3 rounded-lg border bg-background/70 p-4 transition-colors hover:bg-muted"
+      onClick={handleClick}
+    >
+      <IntegrationIcon link={props.link} />
+      <span class="min-w-0 flex-1">
+        <span class="block text-sm font-semibold text-foreground">
+          {props.link.label}
+        </span>
+        <span class="mt-1 block text-xs leading-5 text-muted-foreground">
+          {props.link.description}
+        </span>
+      </span>
+      <ArrowRight class="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+    </a>
+  )
+}
+
+const AgentIntegrationsTabContent: Component = () => (
+  <div class="p-4">
+    <Card>
+      <CardHeader>
+        <CardTitle>Agent integrations</CardTitle>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <p class="text-sm text-muted-foreground">
+          Connect Ditto memory to agent tools. OpenClaw and Hermes use API keys
+          through the Ditto CLI; MCP clients use the MCP server.
+        </p>
+        <div class="grid gap-3 lg:grid-cols-3">
+          <For each={integrationLinks}>
+            {(link) => <AgentIntegrationCard link={link} />}
+          </For>
+        </div>
+      </CardContent>
+    </Card>
+  </div>
+)
+
+export default AgentIntegrationsTabContent

@@ -21,9 +21,9 @@
 }
 
 /* Memory link styling - Notion-inspired */
-.markdown-content a.memory-link,
-.markdown-content button.memory-link,
-.markdown-content button.memory-link-button {
+:is(.markdown-content, .artifact-markdown-preview) a.memory-link,
+:is(.markdown-content, .artifact-markdown-preview) button.memory-link,
+:is(.markdown-content, .artifact-markdown-preview) button.memory-link-button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -43,9 +43,10 @@
   line-height: inherit;
 }
 
-.markdown-content a.memory-link:hover,
-.markdown-content button.memory-link:hover,
-.markdown-content button.memory-link-button:hover {
+:is(.markdown-content, .artifact-markdown-preview) a.memory-link:hover,
+:is(.markdown-content, .artifact-markdown-preview) button.memory-link:hover,
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button:hover {
   transform: translateY(-1px);
   box-shadow: 0 4px 12px -2px rgba(16, 16, 25, 0.1);
   background-color: var(--card);
@@ -53,39 +54,56 @@
 }
 
 /* Focus styles for keyboard navigation (memory links) */
-.markdown-content button.memory-link-button:focus-visible {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
   border-color: var(--text-link);
 }
 
-.markdown-content a.memory-link .memory-link-icon,
-.markdown-content button.memory-link .memory-link-icon,
-.markdown-content button.memory-link-button .memory-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  a.memory-link
+  .memory-link-icon,
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link
+  .memory-link-icon,
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button
+  .memory-link-icon {
   flex-shrink: 0;
   opacity: 0.7;
   transition: opacity 0.2s ease;
 }
 
-.markdown-content a.memory-link:hover .memory-link-icon,
-.markdown-content button.memory-link:hover .memory-link-icon,
-.markdown-content button.memory-link-button:hover .memory-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  a.memory-link:hover
+  .memory-link-icon,
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link:hover
+  .memory-link-icon,
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button:hover
+  .memory-link-icon {
   opacity: 1;
 }
 
 /* Loading state for memory link button */
-.markdown-content button.memory-link-button.loading {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button.loading {
   opacity: 0.7;
   cursor: wait;
   pointer-events: none;
 }
 
 /* Spinner animation for memory link loading */
-.markdown-content button.memory-link-button.loading .memory-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button.loading
+  .memory-link-icon {
   display: none;
 }
 
-.markdown-content button.memory-link-button.loading::before {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button.loading::before {
   content: "";
   display: inline-block;
   width: 12px;
@@ -105,7 +123,7 @@
 }
 
 /* Artifact link styling */
-.markdown-content button.artifact-link-button {
+:is(.markdown-content, .artifact-markdown-preview) button.artifact-link-button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -123,40 +141,50 @@
   line-height: inherit;
 }
 
-.markdown-content button.artifact-link-button:hover {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button:hover {
   background-color: var(--muted);
   border-color: var(--text-link);
   opacity: 1;
   text-decoration: none;
 }
 
-.markdown-content button.artifact-link-button:focus-visible {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
   border-color: var(--text-link);
 }
 
-.markdown-content button.artifact-link-button .artifact-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button
+  .artifact-link-icon {
   flex-shrink: 0;
   opacity: 0.7;
   transition: opacity 0.2s ease;
 }
 
-.markdown-content button.artifact-link-button:hover .artifact-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button:hover
+  .artifact-link-icon {
   opacity: 1;
 }
 
-.markdown-content button.artifact-link-button.loading {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button.loading {
   opacity: 0.7;
   cursor: wait;
   pointer-events: none;
 }
 
-.markdown-content button.artifact-link-button.loading .artifact-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button.loading
+  .artifact-link-icon {
   display: none;
 }
 
-.markdown-content button.artifact-link-button.loading::before {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button.loading::before {
   content: "";
   display: inline-block;
   width: 12px;
@@ -170,7 +198,7 @@
 }
 
 /* Subject link styling */
-.markdown-content button.subject-link-button {
+:is(.markdown-content, .artifact-markdown-preview) button.subject-link-button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -190,7 +218,8 @@
   line-height: inherit;
 }
 
-.markdown-content button.subject-link-button:hover {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button:hover {
   transform: translateY(-1px);
   box-shadow: 0 4px 12px -2px rgba(16, 16, 25, 0.1);
   background-color: var(--card);
@@ -198,34 +227,43 @@
 }
 
 /* Focus styles for keyboard navigation (subject links) */
-.markdown-content button.subject-link-button:focus-visible {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
   border-color: var(--construction-blue);
 }
 
-.markdown-content button.subject-link-button .subject-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button
+  .subject-link-icon {
   flex-shrink: 0;
   opacity: 0.7;
   transition: opacity 0.2s ease;
 }
 
-.markdown-content button.subject-link-button:hover .subject-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button:hover
+  .subject-link-icon {
   opacity: 1;
 }
 
 /* Loading state for subject link button */
-.markdown-content button.subject-link-button.loading {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button.loading {
   opacity: 0.7;
   cursor: wait;
   pointer-events: none;
 }
 
-.markdown-content button.subject-link-button.loading .subject-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button.loading
+  .subject-link-icon {
   display: none;
 }
 
-.markdown-content button.subject-link-button.loading::before {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button.loading::before {
   content: "";
   display: inline-block;
   width: 12px;
@@ -239,27 +277,37 @@
 }
 
 /* Dark mode subject link styling */
-.dark .markdown-content button.subject-link-button {
+.dark
+  :is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button {
   color: var(--construction-blue);
   background-color: var(--card);
   border: none;
 }
 
-.dark .markdown-content button.subject-link-button:hover {
+.dark
+  :is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button:hover {
   background-color: var(--card);
 }
 
 /* Dark mode memory link styling */
-.dark .markdown-content a.memory-link,
-.dark .markdown-content button.memory-link,
-.dark .markdown-content button.memory-link-button {
+.dark :is(.markdown-content, .artifact-markdown-preview) a.memory-link,
+.dark :is(.markdown-content, .artifact-markdown-preview) button.memory-link,
+.dark
+  :is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button {
   background-color: var(--muted);
   border-color: var(--border);
 }
 
-.dark .markdown-content a.memory-link:hover,
-.dark .markdown-content button.memory-link:hover,
-.dark .markdown-content button.memory-link-button:hover {
+.dark :is(.markdown-content, .artifact-markdown-preview) a.memory-link:hover,
+.dark
+  :is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link:hover,
+.dark
+  :is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button:hover {
   background-color: var(--muted);
   border-color: var(--text-link);
 }
@@ -772,8 +820,104 @@
 
 .markdown-content.artifact-markdown-preview h1:first-child,
 .markdown-content.artifact-markdown-preview h2:first-child,
-.markdown-content.artifact-markdown-preview h3:first-child {
+.markdown-content.artifact-markdown-preview h3:first-child,
+.markdown-content.artifact-markdown-preview h4:first-child,
+.markdown-content.artifact-markdown-preview h5:first-child,
+.markdown-content.artifact-markdown-preview h6:first-child,
+.markdown-content.artifact-markdown-preview > *:first-child {
   margin-top: 0;
+}
+
+.markdown-content.artifact-markdown-preview > *:last-child {
+  margin-bottom: 0;
+}
+
+/* Tighter spacing for artifact preview — documents read better with less air */
+.markdown-content.artifact-markdown-preview h1,
+.markdown-content.artifact-markdown-preview h2,
+.markdown-content.artifact-markdown-preview h3,
+.markdown-content.artifact-markdown-preview h4,
+.markdown-content.artifact-markdown-preview h5,
+.markdown-content.artifact-markdown-preview h6 {
+  margin-top: 0.65em;
+  margin-bottom: 0.2em;
+  line-height: 1.25;
+}
+
+.markdown-content.artifact-markdown-preview h1 {
+  padding-bottom: 0.25rem;
+}
+
+/* Collapse extra space between adjacent block elements */
+.markdown-content.artifact-markdown-preview h1 + p,
+.markdown-content.artifact-markdown-preview h2 + p,
+.markdown-content.artifact-markdown-preview h3 + p,
+.markdown-content.artifact-markdown-preview h4 + p,
+.markdown-content.artifact-markdown-preview h5 + p,
+.markdown-content.artifact-markdown-preview h6 + p,
+.markdown-content.artifact-markdown-preview h1 + ul,
+.markdown-content.artifact-markdown-preview h2 + ul,
+.markdown-content.artifact-markdown-preview h3 + ul,
+.markdown-content.artifact-markdown-preview h4 + ul,
+.markdown-content.artifact-markdown-preview h5 + ul,
+.markdown-content.artifact-markdown-preview h6 + ul,
+.markdown-content.artifact-markdown-preview h1 + ol,
+.markdown-content.artifact-markdown-preview h2 + ol,
+.markdown-content.artifact-markdown-preview h3 + ol,
+.markdown-content.artifact-markdown-preview h4 + ol,
+.markdown-content.artifact-markdown-preview h5 + ol,
+.markdown-content.artifact-markdown-preview h6 + ol {
+  margin-top: 0.15em;
+}
+
+.markdown-content.artifact-markdown-preview p {
+  margin: 0.25em 0;
+}
+
+.markdown-content.artifact-markdown-preview ul,
+.markdown-content.artifact-markdown-preview ol {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+}
+
+.markdown-content.artifact-markdown-preview li {
+  margin: 0.1em 0;
+}
+
+.markdown-content.artifact-markdown-preview li > ul,
+.markdown-content.artifact-markdown-preview li > ol {
+  margin-top: 0.1em;
+  margin-bottom: 0.1em;
+}
+
+.markdown-content.artifact-markdown-preview pre {
+  margin: 0.4em 0;
+}
+
+.markdown-content.artifact-markdown-preview blockquote {
+  margin: 0.4em 0;
+}
+
+.markdown-content.artifact-markdown-preview .table-wrapper {
+  margin: 0.5em 0;
+}
+
+.markdown-content.artifact-markdown-preview br + br {
+  display: none;
+}
+
+/* Blank lines in markdown source are structural paragraph separators per
+   the CommonMark spec — they carry no visual content. The WYSIWYG loader
+   tags each blank-source-line placeholder with data-markdown-blank so it
+   round-trips through save/load while staying invisible here. Only the
+   loader's placeholders are hidden; an empty <p><br></p> created by the
+   user pressing Enter (no attribute) stays visible so the cursor never
+   disappears mid-edit. Selector is .artifact-markdown-preview alone (no
+   .markdown-content prefix) because the WYSIWYG editor's contenteditable
+   div only carries the artifact-markdown-preview class. */
+.artifact-markdown-preview p[data-markdown-blank]:empty,
+.artifact-markdown-preview p[data-markdown-blank]:has(> br:only-child) {
+  display: none;
 }
 
 /* Enhance blockquote styling for better light mode visibility */
@@ -1037,14 +1181,64 @@
   overflow-wrap: normal;
 }
 
-/* Fallback: make raw tables horizontally scrollable within the bubble */
-.markdown-content table {
+/* Raw markdown tables from chat messages should read as defined data blocks. */
+.markdown-content table:not(.markdown-table) {
   display: block;
-  max-width: 100%;
   width: max-content; /* allow table to exceed bubble width so scrolling engages */
+  max-width: 100%;
+  margin: 0.875rem 0;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  border-collapse: collapse;
+  border: 1px solid var(--border);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: var(--shadow-paper);
+}
+
+.markdown-content table:not(.markdown-table) thead {
+  background: color-mix(in oklch, var(--muted) 82%, var(--primary) 18%);
+}
+
+.markdown-content table:not(.markdown-table) th,
+.markdown-content table:not(.markdown-table) td {
+  min-width: 9rem;
+  padding: 0.625rem 0.75rem;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+.markdown-content table:not(.markdown-table) th {
+  color: var(--foreground);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.markdown-content table:not(.markdown-table) td {
+  color: var(--foreground);
+}
+
+.markdown-content table:not(.markdown-table) tbody tr:nth-child(even) td {
+  background: color-mix(in oklch, var(--muted) 28%, transparent);
+}
+
+.markdown-content table:not(.markdown-table) tr:last-child td {
+  border-bottom: 0;
+}
+
+.markdown-content table:not(.markdown-table) th:last-child,
+.markdown-content table:not(.markdown-table) td:last-child {
+  border-right: 0;
+}
+
+.dark .markdown-content table:not(.markdown-table) {
+  background: color-mix(in oklch, var(--card) 88%, var(--background) 12%);
 }
 
 /* Consolidated scrollbar styles for better performance */

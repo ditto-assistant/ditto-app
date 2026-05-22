@@ -29,22 +29,68 @@ const AcceptTOSResponseSchema = z.object({
 type TermsOfService = z.infer<typeof TermsOfServiceSchema>
 type TOSAcceptanceStatus = z.infer<typeof TOSAcceptanceStatusSchema>
 
+const TOS_ACCEPTANCE_STORAGE_PREFIX = "ditto:tos-accepted"
+
+function getTOSAcceptanceStorageKey(userId: string, tosVersion: string) {
+  return `${TOS_ACCEPTANCE_STORAGE_PREFIX}:${userId}:${tosVersion}`
+}
+
+export function rememberAcceptedTOS(userId: string, tosVersion: string) {
+  try {
+    localStorage.setItem(getTOSAcceptanceStorageKey(userId, tosVersion), "true")
+  } catch {
+    // localStorage can be unavailable in restricted browser contexts.
+  }
+}
+
+export function hasLocallyAcceptedTOS(userId: string, tosVersion: string) {
+  try {
+    return (
+      localStorage.getItem(getTOSAcceptanceStorageKey(userId, tosVersion)) ===
+      "true"
+    )
+  } catch {
+    return false
+  }
+}
+
+export function hasAcceptedCurrentTOS(
+  status: TOSAcceptanceStatus | null,
+  tos: TermsOfService | null,
+  userId: string | undefined
+) {
+  if (!status?.has_accepted || !tos) return false
+  if (status.tos_version === tos.version) return true
+
+  // Some status responses only report that the user has accepted, not the
+  // accepted version. Native restarts are more likely to lose the optimistic
+  // query cache, so fall back to the version recorded after a successful
+  // server-side accept on this device.
+  return (
+    !status.tos_version &&
+    !!userId &&
+    hasLocallyAcceptedTOS(userId, tos.version)
+  )
+}
+
 /**
  * Accepts the Terms of Service for a user
  * @param userId - The user ID accepting the TOS
  * @param tosId - The ID of the Terms of Service being accepted
+ * @param ageAcknowledged - Whether the user confirmed the required age
  * @returns Result indicating success or error
  */
 function acceptTermsOfService(
   userId: string,
-  tosId: number
+  tosId: number,
+  ageAcknowledged: boolean
 ): Promise<Result<{ success: boolean }>> {
   return fetchDittoAPI(
     `/api/v2/terms-of-service/accept`,
     AcceptTOSResponseSchema,
     {
       method: "POST",
-      body: { userID: userId, tosID: tosId },
+      body: { userID: userId, tosID: tosId, ageAcknowledged },
     }
   )
 }
@@ -55,7 +101,7 @@ interface UseTermsOfServiceResult {
   tosLoading: boolean
   statusLoading: boolean
   error: string | null
-  acceptTOS: (tosId: number) => Promise<boolean>
+  acceptTOS: (tosId: number, ageAcknowledged: boolean) => Promise<boolean>
 }
 
 /**
@@ -74,8 +120,10 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       : `/api/v2/terms-of-service`,
     schema: TermsOfServiceSchema,
     requiresAuth: false,
-    staleTime: 24 * 60 * 60 * 1000, // 24 hours - TOS documents are immutable
+    staleTime: version ? 24 * 60 * 60 * 1000 : 0,
     gcTime: 24 * 60 * 60 * 1000,
+    refetchOnMount: version ? false : "always",
+    cache: version ? undefined : "no-store",
   })
 
   const statusQuery = useDittoQuery({
@@ -83,28 +131,42 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     url: (userId) => `/api/v2/users/${userId}/tos-status`,
     schema: TOSAcceptanceStatusSchema,
     refetchOnWindowFocus: false,
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    refetchOnMount: "always",
+    staleTime: 0,
   })
 
   // Mutation to accept the Terms of Service
   const acceptMutation = useMutation(() => ({
-    mutationFn: async ({ uid, tosId }: { uid: string; tosId: number }) => {
-      const result = await acceptTermsOfService(uid, tosId)
+    mutationFn: async ({
+      uid,
+      tosId,
+      ageAcknowledged,
+    }: {
+      uid: string
+      tosId: number
+      ageAcknowledged: boolean
+    }) => {
+      const result = await acceptTermsOfService(uid, tosId, ageAcknowledged)
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to accept Terms of Service")
       }
       return result.ok.success
     },
-    onSuccess: (success) => {
+    onSuccess: (success, variables) => {
       if (!success) return
-      const userId = user()?.uid
+      const userId = variables.uid
+      const tosVersion = tosQuery.data?.version
+      if (tosVersion) {
+        rememberAcceptedTOS(userId, tosVersion)
+      }
+
       // Directly set the TOS status as accepted instead of refetching
       // This avoids race conditions where the refetch returns stale data
       queryClient.setQueryData<TOSAcceptanceStatus>(
         ["tosStatus", userId],
         (oldData) => ({
           has_accepted: true,
-          tos_version: tosQuery.data?.version ?? oldData?.tos_version,
+          tos_version: tosVersion ?? oldData?.tos_version,
           accepted_at: new Date().toISOString(),
         })
       )
@@ -112,12 +174,19 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
   }))
 
   // Helper function to accept TOS
-  const handleAcceptTOS = async (tosId: number): Promise<boolean> => {
+  const handleAcceptTOS = async (
+    tosId: number,
+    ageAcknowledged: boolean
+  ): Promise<boolean> => {
     const userId = user()?.uid
-    if (!userId) return false
+    if (!userId || !ageAcknowledged) return false
 
     try {
-      return await acceptMutation.mutateAsync({ uid: userId, tosId })
+      return await acceptMutation.mutateAsync({
+        uid: userId,
+        tosId,
+        ageAcknowledged,
+      })
     } catch (error) {
       console.error(`Error accepting TOS: ${error}`)
       return false

@@ -25,7 +25,7 @@ export default defineConfig({
   },
   plugins: [
     tailwindcss(),
-    solidGrab(),
+    ...(isSimulator ? [] : [solidGrab()]),
     solidPlugin(),
     // Disable PWA in simulator mode
     ...(isSimulator
@@ -119,30 +119,10 @@ export default defineConfig({
                     },
                   },
                 },
-                {
-                  urlPattern: ({ request }) =>
-                    request.destination === "script" ||
-                    request.url.includes("assets/"),
-                  handler: "StaleWhileRevalidate",
-                  options: {
-                    cacheName: "js-assets",
-                    expiration: {
-                      maxEntries: 50,
-                      maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
-                    },
-                  },
-                },
-                {
-                  urlPattern: ({ request }) => request.destination === "style",
-                  handler: "StaleWhileRevalidate",
-                  options: {
-                    cacheName: "styles",
-                    expiration: {
-                      maxEntries: 30,
-                      maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
-                    },
-                  },
-                },
+                // Same-origin build assets are already handled by Workbox
+                // precaching. Runtime StaleWhileRevalidate caches can serve an
+                // older module graph after Cloudflare Pages swaps deployments,
+                // which leaves Vite dynamic imports requesting stale chunks.
                 {
                   urlPattern: ({ request }) => request.destination === "image",
                   handler: "CacheFirst",

@@ -12,7 +12,12 @@ const mockTrack = vi.fn()
 
 const threadState = {
   activeThreadId: null as string | null,
-  sessions: [] as Array<{ id: string; title: string; type?: string }>,
+  sessions: [] as Array<{
+    id: string
+    title: string
+    type?: string
+    updatedAt: string
+  }>,
   isPending: false,
   isLoading: false,
   isFetching: false,
@@ -44,7 +49,27 @@ vi.mock("sonner-solid", () => ({
 
 vi.mock("@/components/ui/tooltip", () => ({
   Tooltip: (props: { children: JSX.Element }) => <>{props.children}</>,
-  TooltipTrigger: (props: { children: JSX.Element }) => <>{props.children}</>,
+  TooltipTrigger: (props: {
+    children: JSX.Element
+    onClick?: () => void
+    disabled?: boolean
+    type?: "button"
+    title?: string
+    "aria-label"?: string
+  }) =>
+    props["aria-label"] ? (
+      <button
+        type={props.type ?? "button"}
+        onClick={props.onClick}
+        disabled={props.disabled}
+        title={props.title}
+        aria-label={props["aria-label"]}
+      >
+        {props.children}
+      </button>
+    ) : (
+      <>{props.children}</>
+    ),
   TooltipContent: (props: { children: JSX.Element }) => (
     <div role="tooltip">{props.children}</div>
   ),
@@ -127,21 +152,40 @@ describe("ThreadSidebarContent", () => {
     ).toBeInTheDocument()
   })
 
-  it("uses a compact icon action instead of cramped empty-state copy", () => {
+  it("uses the compact header action instead of cramped empty-state copy", () => {
     render(() => <ThreadSidebarContent compact={true} persistent={true} />)
 
     expect(screen.queryByText("No agents yet")).not.toBeInTheDocument()
     expect(
       screen.queryByText("Create an agent to organize conversations by topic")
     ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Create your first agent" })
+    ).not.toBeInTheDocument()
 
-    const createButton = screen.getByRole("button", {
-      name: "Create your first agent",
-    })
+    const createButton = screen.getByRole("button", { name: "New agent" })
     fireEvent.click(createButton)
 
     expect(mockSetEditingSession).toHaveBeenCalledWith(null)
     expect(mockCreateOpenHandler).toHaveBeenCalledWith("newThread")
     expect(mockOpenNewThread).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the compact new-agent action visible when agents exist", () => {
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+
+    render(() => <ThreadSidebarContent compact={true} persistent={true} />)
+
+    expect(
+      screen.getByRole("button", { name: "New agent" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
   })
 })

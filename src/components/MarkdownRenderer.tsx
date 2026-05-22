@@ -89,18 +89,23 @@ const blurButtonBeforePanelOpen = (button: HTMLButtonElement) => {
   button.blur()
 }
 
-const renderDittoLinkButton = ({
+export const renderDittoLinkButton = ({
   kind,
   id,
   text,
   title,
   agentId,
+  extraAttributes = "",
 }: {
   kind: DittoLinkKind
   id: string
   text: string
   title?: string | null
   agentId?: string
+  /** Extra HTML attribute string spliced into the <button> opening tag.
+      Caller is responsible for escaping. Used by the WYSIWYG editor to add
+      contenteditable="false" and data-markdown-link for round-tripping. */
+  extraAttributes?: string
 }) => {
   const renderedText = renderLinkText(text)
   const accessibleText = escapeHtml(getAccessibleLinkText(text))
@@ -114,8 +119,9 @@ const renderDittoLinkButton = ({
       : kind === "subject"
         ? `data-subjectid="${escapedId}"`
         : `data-artifactid="${escapedId}"`
+  const extras = extraAttributes ? ` ${extraAttributes}` : ""
 
-  return `<button type="button" class="${className}" data-ditto-kind="${kind}" data-ditto-id="${escapedId}"${escapedAgent} ${dataAttribute}${escapedTitle} aria-label="${dittoLinkLabels[kind]}: ${accessibleText}">${dittoLinkIcons[kind]}${renderedText}</button>`
+  return `<button type="button" class="${className}" data-ditto-kind="${kind}" data-ditto-id="${escapedId}"${escapedAgent} ${dataAttribute}${escapedTitle}${extras} aria-label="${dittoLinkLabels[kind]}: ${accessibleText}">${dittoLinkIcons[kind]}${renderedText}</button>`
 }
 
 // Configure marked with custom renderer using marked.use() (v5+ API)

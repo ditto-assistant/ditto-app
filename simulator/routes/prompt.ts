@@ -3,7 +3,7 @@ import { streamCannedResponse, type StreamEvent } from "../lib/sse"
 import { getSimulatorArtifactForPresentation } from "./artifacts"
 import type { Scenario } from "../scenarios/_schema"
 
-const presentationArtifactId = "artifact-study-plan"
+const presentationArtifactId = "artifact-drive-rollout"
 const presentationAgentId = "main"
 
 function extractInputText(body: any): string {
@@ -71,11 +71,11 @@ function buildArtifactPresentation(inputText: string): {
     uri,
     markdownLink,
     presented: true,
-    message: "Presented simulator artifact",
+    message: "Presented Drive access rollout memo",
   }
 
   return {
-    responseText: `I opened ${markdownLink} in the artifacts panel. You can also jump to the related [study memory](ditto://memory/pair-study-schedule) or [Study Habits subject](ditto:///subject/subj-study).`,
+    responseText: `I opened ${markdownLink} in the artifacts panel. You can also jump to the related [Drive access memory](ditto://memory/pair-drive-rollout) or [Launch subject](ditto:///subject/subj-launch).`,
     preludeEvents: [
       {
         event: "tool.call.progress",

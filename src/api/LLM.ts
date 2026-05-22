@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { getToken } from "@/api/auth"
 import { routes } from "@/firebaseConfig"
+import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -8,7 +9,7 @@ import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
 import { addSimulatorConversation } from "@/simulator/mockChatState"
-import { PromptContentType } from "@/types/content"
+import type { PromptContentType } from "@/types/content"
 import { ErrorPaymentRequired, isPaymentRequiredError } from "@/types/errors"
 
 type TextCallback = (text: string) => void
@@ -36,6 +37,16 @@ export interface ArtifactPresentedEventData {
   fileURL?: string
   presented?: boolean
   message?: string
+}
+
+const stringifyToolOutput = (value: unknown) => {
+  if (typeof value === "string") return value
+  if (value == null) return ""
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
 }
 
 const asRecord = (value: unknown): Record<string, unknown> | null =>
@@ -77,6 +88,36 @@ const getImageCompletionData = (value: unknown) => {
       artifact?.path,
       artifact?.originalFilename
     ),
+  }
+}
+
+const simulatorArtifactEditPlan = (inputText: string) => {
+  if (!inputText.includes(artifactEditPromptMarker)) return null
+  const artifactId = firstString(
+    /"artifactId"\s*:\s*"([^"]+)"/.exec(inputText)?.[1]
+  )
+  const agentId = firstString(/"agentId"\s*:\s*"([^"]+)"/.exec(inputText)?.[1])
+  const baseRevision = Number(
+    /"baseRevision"\s*:\s*(\d+)/.exec(inputText)?.[1] ?? 1
+  )
+  if (!artifactId || !Number.isFinite(baseRevision)) return null
+
+  const request =
+    /User request:\s*([\s\S]+)$/i.exec(inputText)?.[1]?.trim() ||
+    "Polish this file."
+
+  return {
+    type: "artifact.edit_plan",
+    artifactId,
+    agentId: agentId || "main",
+    baseRevision,
+    operations: [
+      {
+        type: "append",
+        markdown: `## Ditto Draft Note\n\n${request}`,
+      },
+    ],
+    summary: "Added a structured draft note to the file.",
   }
 }
 
@@ -130,12 +171,25 @@ export async function prompt(opts: {
       recencyScore?: number
       frequencyScore?: number
       compositeScore?: number
+      recencyExp?: number
+      subjectSemMatch?: number
+      sessionContinuity?: number
+      neighborDensity?: number
     }>
     retrieval?: {
       w1Similarity: number
       w2Recency: number
       w3Frequency: number
       predictedIntent: string
+      v2Cosine?: number
+      v2RecencyLinear?: number
+      v2RecencyExp?: number
+      v2SubjectFrequency?: number
+      v2SubjectSemMatch?: number
+      v2SessionContinuity?: number
+      v2NeighborDensity?: number
+      v2Scale?: number
+      variant?: string
     }
   }) => void
   // Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
@@ -143,17 +197,54 @@ export async function prompt(opts: {
   memoryStats?: string
   sessionId?: string | null
   agentId?: string | null
+  // Source tags the memory pair origin (e.g. "artifact_edit").
+  source?: string
+  // When provided, the backend persists this instead of the raw input.
+  inputSummary?: PromptV2Content[]
+  // When provided, the backend persists this instead of the raw LLM output.
+  outputSummary?: PromptV2Content[]
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     opts.onOpen?.()
+    const inputText = opts.input
+      .map((part) => (typeof part.content === "string" ? part.content : ""))
+      .join("\n")
+    const editPlan = simulatorArtifactEditPlan(inputText)
+    if (editPlan) {
+      opts.onToolResult?.({
+        id: "sim-artifact-edit-plan",
+        output: JSON.stringify(editPlan),
+      })
+      const text = "I prepared a structured edit plan for this file."
+      opts.textCallback?.(text)
+      return text
+    }
+
+    const simulatorStreamConfig =
+      typeof window === "undefined"
+        ? undefined
+        : (
+            window as typeof window & {
+              __dittoSimulatorStreamConfig?: {
+                paragraphs?: number
+                chunkMs?: number
+              }
+            }
+          ).__dittoSimulatorStreamConfig
+    // Longer, slower chunks so QA can toggle the Files sidebar mid-stream and
+    // watch scroll via `window.__dittoReadChatScroll` / `__dittoSampleScroll`.
+    const SIMULATOR_STREAM_PARAGRAPHS = simulatorStreamConfig?.paragraphs ?? 14
+    const SIMULATOR_STREAM_CHUNK_MS = simulatorStreamConfig?.chunkMs ?? 90
     const text = Array.from(
-      { length: 8 },
+      { length: SIMULATOR_STREAM_PARAGRAPHS },
       (_, index) =>
-        `Simulator response paragraph ${index + 1}: this streamed response is intentionally long enough to overflow the chat feed after creating a new thread. It gives scroll instrumentation a meaningful top, bottom, and middle state while the app switches from the empty thread screen into an optimistic user message and a finalized assistant response.`
+        `Simulator streamed response paragraph ${index + 1}: this text is intentionally long so the assistant message grows over several seconds. Use DevTools — __dittoSampleScroll(200) — while opening and closing the right Files sidebar to confirm scroll position is not reset to the top. Reflow from sidebar width changes should preserve relative position when you are not pinned to the bottom.`
     ).join("\n\n")
     const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
     for (const chunk of chunks) {
-      await new Promise((resolve) => setTimeout(resolve, 45))
+      await new Promise((resolve) =>
+        setTimeout(resolve, SIMULATOR_STREAM_CHUNK_MS)
+      )
       opts.textCallback?.(chunk)
     }
     const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
@@ -185,6 +276,15 @@ export async function prompt(opts: {
     if (opts.agentId) {
       body.agentID = opts.agentId
     }
+    if (opts.source) {
+      body.source = opts.source
+    }
+    if (opts.inputSummary) {
+      body.inputSummary = opts.inputSummary
+    }
+    if (opts.outputSummary) {
+      body.outputSummary = opts.outputSummary
+    }
 
     await fetchEventSource(routes.promptV2, {
       method: "POST",
@@ -210,19 +310,21 @@ export async function prompt(opts: {
 
           // Handle all SSE events based on the event type
           switch (message.event) {
-            case "chat.content":
+            case "chat.content": {
               // Backend sends: EventContent{Data: delta} -> {"data": "text content"}
               const content = String(eventData?.data || "")
               if (opts.textCallback) opts.textCallback(content)
               responseChunks.push(content)
               break
+            }
 
-            case "reasoning.content":
+            case "reasoning.content": {
               // Backend sends: EventContent{Data: reasoningContent} -> {"data": "reasoning text"}
               const reasoningContent = String(eventData?.data || "")
               if (opts.onReasoningContent)
                 opts.onReasoningContent(reasoningContent)
               break
+            }
 
             case "reasoning.complete":
               // Backend sends: EventContent{} -> {}
@@ -230,15 +332,16 @@ export async function prompt(opts: {
               if (opts.onReasoningComplete) opts.onReasoningComplete()
               break
 
-            case "tool.call.progress":
+            case "tool.call.progress": {
               // Backend sends: EventContent{Data: {"id": "...", "name": "...", "arguments": "...", "type": "image_preview", "b64": "..."}}
               const toolCallProgressData = eventData?.data
               if (toolCallProgressData && opts.onToolCallProgress) {
                 opts.onToolCallProgress(toolCallProgressData)
               }
               break
+            }
 
-            case "tool.call.completed":
+            case "tool.call.completed": {
               // Backend sends: EventContent{Data: {"id": "...", "name": "..."}} -> {"data": {"id": "...", "name": "..."}}
               const toolCallCompletedData = eventData?.data
               if (toolCallCompletedData && opts.onToolCallCompleted) {
@@ -250,21 +353,25 @@ export async function prompt(opts: {
                 }
               }
               break
+            }
 
-            case "tool.result":
+            case "tool.result": {
               // Backend sends: EventContent{Data: ToolCallResponse{ID, Output}} -> {"data": {"id": "...", "output": "..."}}
               const toolResultData = eventData?.data
               if (toolResultData && opts.onToolResult) {
-                const id = String(toolResultData.id || "")
-                const output = String(toolResultData.output || "")
+                const id = firstString(toolResultData.id, toolResultData.ID)
+                const output = stringifyToolOutput(
+                  toolResultData.output ?? toolResultData.Output
+                )
                 if (id && output) {
                   devLog("✅ [LLM] Tool result received", { id })
                   opts.onToolResult({ id, output })
                 }
               }
               break
+            }
 
-            case "artifact.present":
+            case "artifact.present": {
               // Backend sends: EventContent{Data: {artifact, uri, markdownLink, presented}}
               const artifactPresentData = eventData?.data
               if (artifactPresentData && opts.onArtifactPresented) {
@@ -276,8 +383,9 @@ export async function prompt(opts: {
                 )
               }
               break
+            }
 
-            case "pair.created":
+            case "pair.created": {
               // Backend sends: EventContent{ID: pairID} -> {"id": "pair-id"}
               const pairId: string = String(eventData?.id || "")
               if (pairId) {
@@ -285,8 +393,9 @@ export async function prompt(opts: {
                 if (opts.onPairID) opts.onPairID(pairId)
               }
               break
+            }
 
-            case "image.partial":
+            case "image.partial": {
               // Backend sends: EventContent{Data: {"id": "...", "index": 0, "b64": "..."}} -> {"data": {"id": "...", "index": 0, "b64": "..."}}
               const imgPartialId = String(eventData?.data?.id || "")
               const idx = Number(eventData?.data?.index ?? 0)
@@ -294,8 +403,9 @@ export async function prompt(opts: {
               if (!Number.isNaN(idx) && b64)
                 opts.onImagePartial?.(imgPartialId, idx, b64)
               break
+            }
 
-            case "image.completed":
+            case "image.completed": {
               // Legacy image event sends {id, url, alt}; tolerate artifact-backed
               // shapes from newer streams and fallback paths.
               const { toolCallId, url, title } = getImageCompletionData(
@@ -306,8 +416,9 @@ export async function prompt(opts: {
                 opts.onImageCompleted?.(toolCallId, url, title)
               }
               break
+            }
 
-            case "seed.memories":
+            case "seed.memories": {
               // Backend sends: EventContent{Data: {"memories": [{pairID, parent?}]}} -> {"data": {"memories": [...]}}
               const seedMemoriesData = eventData?.data
               if (seedMemoriesData && opts.onSeedMemories) {
@@ -317,20 +428,23 @@ export async function prompt(opts: {
                 opts.onSeedMemories(seedMemoriesData)
               }
               break
+            }
 
-            case "tool.calls":
+            case "tool.calls": {
               // Backend sends: EventContent{Data: [ToolCallInfo]} -> {"data": [{"id": "...", "name": "...", "args": "{\"...\":...}"}]}
               const toolCalls: ToolCallInfo[] = eventData?.data ?? []
               if (toolCalls.length > 0) opts.onToolCalls?.(toolCalls)
               break
+            }
 
             case "chat.done":
               break
 
-            case "error":
+            case "error": {
               // Backend sends: EventContent{Message: msg} -> {"message": "error message"}
               const msg: string = String(eventData?.message || message.data)
               throw new Error(msg)
+            }
 
             default:
               console.warn("Unknown event: ", message.event)

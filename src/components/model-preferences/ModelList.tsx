@@ -1,19 +1,21 @@
-import { ArrowUpDown, Check, SearchX } from "lucide-solid"
+import { ChevronDown, Loader2, SearchX } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { ModalId, useModal } from "@/hooks/useModal"
+  useModelCuration,
+  useStarModel,
+  useUnstarModel,
+} from "@/hooks/useModelCuration"
+import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { getBestFlavor, groupIntoFamilies } from "@/lib/model-families"
+import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { FamilyCard } from "./FamilyCard"
 import { ModelDetails } from "./ModelDetails"
 import { ModelRow } from "./ModelRow"
@@ -23,22 +25,26 @@ interface ModelListProps {
   activeTab: "main"
   groupedModels: Record<string, unknown>
   viewMode?: "grid" | "list"
+  hasMore?: boolean
+  isFetchingMore?: boolean
+  onLoadMore?: () => void
+  legacyModelsVisible?: boolean
+  onShowLegacyModels?: () => void
   onResetFilters?: () => void
 }
 
 export const ModelList = (props: ModelListProps) => {
   const userQuery = useUser()
-  const { createOpenHandler } = useModal()
   const modelPrefs = useModelPreferences()
+  const modelCuration = useModelCuration()
+  const starModel = useStarModel()
+  const unstarModel = useUnstarModel()
+  const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const [selectedModelDetails, setSelectedModelDetails] = createSignal<
     LLMModel | ImageModel | null
   >(null)
-  const [sortBy, setSortBy] = createSignal<
-    "speed" | "intelligence" | "cost" | null
-  >(null)
-  const [sortDirection, setSortDirection] = createSignal<"asc" | "desc">("desc")
 
-  const user = () => userQuery.data
+  const user = () => (userQuery.isLoading ? undefined : userQuery.data)
 
   const isLLMGroup = () =>
     props.models.length > 0 && "costPerMillionInputTokens" in props.models[0]
@@ -47,75 +53,55 @@ export const ModelList = (props: ModelListProps) => {
   const sortedFamilies = createMemo(() => {
     if (!isLLMGroup()) return []
 
-    const families = groupIntoFamilies(props.models as LLMModel[])
-
-    if (!sortBy()) return families
-
-    // Sort families by their best flavor's stats
-    return [...families].sort((a, b) => {
-      const aModel = getBestFlavor(a, user()?.planTier || 0)
-      const bModel = getBestFlavor(b, user()?.planTier || 0)
-      let aValue = 0
-      let bValue = 0
-
-      if (sortBy() === "speed") {
-        aValue = aModel.speedLevel
-        bValue = bModel.speedLevel
-      } else if (sortBy() === "intelligence") {
-        aValue = aModel.intelligenceLevel
-        bValue = bModel.intelligenceLevel
-      } else if (sortBy() === "cost") {
-        aValue =
-          (aModel.costPerMillionInputTokens +
-            aModel.costPerMillionOutputTokens) /
-          2
-        bValue =
-          (bModel.costPerMillionInputTokens +
-            bModel.costPerMillionOutputTokens) /
-          2
-      }
-
-      return sortDirection() === "asc" ? aValue - bValue : bValue - aValue
-    })
+    return groupIntoFamilies(props.models as LLMModel[])
   })
 
   // Keep sorted models for list view fallback
   const sortedModels = createMemo(() => {
-    if (!sortBy()) return props.models
-
-    const sorted = [...props.models]
-    sorted.sort((a, b) => {
-      let aValue = 0
-      let bValue = 0
-
-      if (sortBy() === "speed") {
-        aValue = a.speedLevel
-        bValue = b.speedLevel
-      } else if (sortBy() === "intelligence") {
-        aValue = a.intelligenceLevel
-        bValue = b.intelligenceLevel
-      } else if (sortBy() === "cost" && isLLMGroup()) {
-        const aModel = a as LLMModel
-        const bModel = b as LLMModel
-        aValue =
-          (aModel.costPerMillionInputTokens +
-            aModel.costPerMillionOutputTokens) /
-          2
-        bValue =
-          (bModel.costPerMillionInputTokens +
-            bModel.costPerMillionOutputTokens) /
-          2
-      }
-
-      return sortDirection() === "asc" ? aValue - bValue : bValue - aValue
-    })
-
-    return sorted
+    return props.models
   })
 
-  const openSettingsGeneral = createOpenHandler(ModalId.settings, "general")
-  const redirectToGeneralTab = () => {
-    openSettingsGeneral()
+  const redirectToAPIKeysTab = () => {
+    setSettingsSurfaceTab("usage")
+    requestSettings()
+  }
+  const accessTier = () => effectivePlanTier(user())
+  const isLLMModelAccessible = (model: LLMModel) => {
+    if (isOpenRouterRoutedModel(model)) {
+      return true
+    }
+    return model.minimumTier <= accessTier()
+  }
+  const starredModelIdSet = createMemo(
+    () =>
+      new Set(
+        modelCuration.isLoading
+          ? []
+          : (modelCuration.data?.starredModelIds ?? [])
+      )
+  )
+
+  const isModelStarred = (model: LLMModel) =>
+    starredModelIdSet().has(model.openrouterName || model.name)
+
+  const toggleStar = (model: LLMModel) => {
+    const modelId = model.openrouterName || model.name
+    if (isModelStarred(model)) {
+      unstarModel.mutate(modelId)
+      return
+    }
+    starModel.mutate(modelId)
+  }
+
+  const selectLLMModel = (model: LLMModel) => {
+    track("model_preferences", {
+      action: "select",
+      context: model.name,
+    })
+    triggerHaptic(VibrationPatterns.Success)
+    maybeWarnBeforeModelSelect(model, () =>
+      modelPrefs.updatePreferences({ mainModel: model.name })
+    )
   }
 
   const isModelSelected = (item: LLMModel | ImageModel) => {
@@ -123,15 +109,6 @@ export const ModelList = (props: ModelListProps) => {
       return item.name === modelPrefs.preferences?.mainModel
     }
     return false
-  }
-
-  const handleSort = (column: "speed" | "intelligence" | "cost") => {
-    if (sortBy() === column) {
-      setSortDirection(sortDirection() === "asc" ? "desc" : "asc")
-    } else {
-      setSortBy(column)
-      setSortDirection("desc")
-    }
   }
 
   const viewMode = () => props.viewMode ?? "grid"
@@ -162,45 +139,8 @@ export const ModelList = (props: ModelListProps) => {
         }
       >
         <div class="w-full h-full flex flex-col">
-          {/* Header with Sort Controls */}
           <div class="flex justify-between items-center px-6 py-4 sticky top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-            <h2 class="text-lg font-semibold tracking-tight">
-              {sortBy() ? `Sorted by ${sortBy()}` : "Model Families"}
-            </h2>
-
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                as={Button}
-                variant="ghost"
-                size="sm"
-                class="h-8 gap-1"
-              >
-                <ArrowUpDown class="h-3.5 w-3.5" />
-                <span class="hidden sm:inline">Sort by</span>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent class="w-48">
-                <DropdownMenuItem onSelect={() => handleSort("speed")}>
-                  Speed
-                  <Show when={sortBy() === "speed"}>
-                    <Check class="ml-auto h-4 w-4" />
-                  </Show>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => handleSort("intelligence")}>
-                  Intelligence
-                  <Show when={sortBy() === "intelligence"}>
-                    <Check class="ml-auto h-4 w-4" />
-                  </Show>
-                </DropdownMenuItem>
-                <Show when={isLLMGroup()}>
-                  <DropdownMenuItem onSelect={() => handleSort("cost")}>
-                    Cost
-                    <Show when={sortBy() === "cost"}>
-                      <Check class="ml-auto h-4 w-4" />
-                    </Show>
-                  </DropdownMenuItem>
-                </Show>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <h2 class="text-lg font-semibold tracking-tight">Models</h2>
           </div>
 
           {/* Grid Content */}
@@ -215,94 +155,105 @@ export const ModelList = (props: ModelListProps) => {
                       <ModelRow
                         model={item}
                         isSelected={isModelSelected(item)}
+                        isStarred={
+                          isLLMGroup()
+                            ? isModelStarred(item as LLMModel)
+                            : false
+                        }
                         isPending={
                           modelPrefs.isPending &&
                           modelPrefs.pendingModel === item.name
                         }
-                        userTier={user()?.planTier || 0}
-                        allModels={
-                          isLLMGroup() ? (sortedModels() as LLMModel[]) : []
-                        }
+                        userTier={accessTier()}
                         onSelect={() => {
                           if (isModelSelected(item)) return
-                          track("model_preferences", {
-                            action: "select",
-                            context: item.name,
-                          })
-                          triggerHaptic(VibrationPatterns.Success)
-                          modelPrefs.updatePreferences({ mainModel: item.name })
+                          selectLLMModel(item as LLMModel)
                         }}
+                        onToggleStar={
+                          isLLMGroup()
+                            ? () => toggleStar(item as LLMModel)
+                            : undefined
+                        }
                         onShowDetails={() => setSelectedModelDetails(item)}
-                        redirectToSubscription={redirectToGeneralTab}
+                        redirectToSubscription={redirectToAPIKeysTab}
                       />
                     )}
                   </For>
+                  <LoadMoreModelsButton
+                    legacyModelsVisible={props.legacyModelsVisible}
+                    onShowLegacyModels={props.onShowLegacyModels}
+                    hasMore={props.hasMore}
+                    isFetchingMore={props.isFetchingMore}
+                    onLoadMore={props.onLoadMore}
+                  />
                 </div>
               }
             >
               {/* Family-based grid — fewer, richer cards */}
-              <div class="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-8">
-                <For each={sortedFamilies()}>
-                  {(family) => (
-                    <FamilyCard
-                      family={family}
-                      currentModelName={modelPrefs.preferences?.mainModel}
-                      userTier={user()?.planTier || 0}
-                      isPending={modelPrefs.isPending}
-                      pendingModel={modelPrefs.pendingModel}
-                      onSelectModel={(name) => {
-                        if (name === modelPrefs.preferences?.mainModel) return
-                        const model = family.flavors.find(
-                          (f) => f.name === name
-                        )
-                        if (
-                          model &&
-                          model.minimumTier > (user()?.planTier || 0)
-                        ) {
-                          redirectToGeneralTab()
-                          return
-                        }
-                        track("model_preferences", {
-                          action: "select",
-                          context: name,
-                        })
-                        triggerHaptic(VibrationPatterns.Success)
-                        modelPrefs.updatePreferences({ mainModel: name })
-                      }}
-                      onSelectDefault={() => {
-                        const tier = user()?.planTier || 0
-                        const best = getBestFlavor(family, tier)
-                        if (best.minimumTier > tier) {
-                          redirectToGeneralTab()
-                          return
-                        }
-                        if (best.name === modelPrefs.preferences?.mainModel)
-                          return
-                        track("model_preferences", {
-                          action: "select",
-                          context: best.name,
-                        })
-                        triggerHaptic(VibrationPatterns.Success)
-                        modelPrefs.updatePreferences({ mainModel: best.name })
-                      }}
-                      onInaccessibleSelect={() => {
-                        track("model_preferences", {
-                          action: "upgrade_prompt",
-                          context: family.name,
-                        })
-                        triggerHaptic(VibrationPatterns.Warning)
-                        redirectToGeneralTab()
-                      }}
-                      onShowDetails={(model) => {
-                        track("model_preferences", {
-                          action: "view_details",
-                          context: model.name,
-                        })
-                        setSelectedModelDetails(model)
-                      }}
-                    />
-                  )}
-                </For>
+              <div class="pb-8">
+                <div class="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  <For each={sortedFamilies()}>
+                    {(family) => (
+                      <FamilyCard
+                        family={family}
+                        currentModelName={modelPrefs.preferences?.mainModel}
+                        userTier={accessTier()}
+                        isPending={modelPrefs.isPending}
+                        pendingModel={modelPrefs.pendingModel}
+                        onSelectModel={(name) => {
+                          if (name === modelPrefs.preferences?.mainModel) return
+                          const model = family.flavors.find(
+                            (f) => f.name === name
+                          )
+                          if (model && !isLLMModelAccessible(model)) {
+                            redirectToAPIKeysTab()
+                            return
+                          }
+                          if (model) selectLLMModel(model)
+                        }}
+                        onSelectDefault={() => {
+                          const accessibleFlavors =
+                            family.flavors.filter(isLLMModelAccessible)
+                          if (accessibleFlavors.length === 0) {
+                            redirectToAPIKeysTab()
+                            return
+                          }
+                          const best = getBestFlavor(
+                            { ...family, flavors: accessibleFlavors },
+                            accessTier()
+                          )
+                          if (best.name === modelPrefs.preferences?.mainModel)
+                            return
+                          selectLLMModel(best)
+                        }}
+                        onInaccessibleSelect={() => {
+                          track("model_preferences", {
+                            action: "upgrade_prompt",
+                            context: family.name,
+                          })
+                          triggerHaptic(VibrationPatterns.Warning)
+                          redirectToAPIKeysTab()
+                        }}
+                        onShowDetails={(model) => {
+                          track("model_preferences", {
+                            action: "view_details",
+                            context: model.name,
+                          })
+                          setSelectedModelDetails(model)
+                        }}
+                        isStarred={isModelStarred}
+                        onToggleStar={toggleStar}
+                      />
+                    )}
+                  </For>
+                </div>
+                <LoadMoreModelsButton
+                  legacyModelsVisible={props.legacyModelsVisible}
+                  onShowLegacyModels={props.onShowLegacyModels}
+                  hasMore={props.hasMore}
+                  isFetchingMore={props.isFetchingMore}
+                  onLoadMore={props.onLoadMore}
+                />
               </div>
             </Show>
           </div>
@@ -315,6 +266,70 @@ export const ModelList = (props: ModelListProps) => {
         </div>
       </Show>
     </Show>
+  )
+}
+
+function LoadMoreModelsButton(props: {
+  hasMore?: boolean
+  isFetchingMore?: boolean
+  onLoadMore?: () => void
+  legacyModelsVisible?: boolean
+  onShowLegacyModels?: () => void
+}) {
+  return (
+    <div class="flex justify-center pt-6">
+      <Show
+        when={props.legacyModelsVisible}
+        fallback={
+          <Show
+            when={props.hasMore}
+            fallback={
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => props.onShowLegacyModels?.()}
+                class="text-muted-foreground hover:text-foreground"
+              >
+                <ChevronDown class="h-4 w-4" />
+                Show older models
+              </Button>
+            }
+          >
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={props.isFetchingMore}
+              onClick={() => props.onLoadMore?.()}
+            >
+              <Show
+                when={props.isFetchingMore}
+                fallback="Load more recent models"
+              >
+                <Loader2 class="h-4 w-4 animate-spin" />
+                Loading
+              </Show>
+            </Button>
+          </Show>
+        }
+      >
+        <Show when={props.hasMore}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={props.isFetchingMore}
+            onClick={() => props.onLoadMore?.()}
+          >
+            <Show when={props.isFetchingMore} fallback="Load more older models">
+              <Loader2 class="h-4 w-4 animate-spin" />
+              Loading
+            </Show>
+          </Button>
+        </Show>
+      </Show>
+    </div>
   )
 }
 

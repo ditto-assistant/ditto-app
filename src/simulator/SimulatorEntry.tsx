@@ -8,17 +8,16 @@
 
 import "./simulator-global.css"
 import { MemoryRouter, Route } from "@solidjs/router"
-import { Settings as SettingsIcon, UserCheck } from "lucide-solid"
-import { Component, lazy, Suspense } from "solid-js"
+import { UserCheck } from "lucide-solid"
+import { Component, lazy, onMount, Suspense } from "solid-js"
 import { Toaster } from "sonner-solid"
 import { Portal } from "solid-js/web"
+import LiveMode from "@/components/LiveMode"
 import ComposeModal from "@/components/modals/ComposeModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
 import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
-import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
-import TokenModal from "@/components/modals/TokenModal"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
@@ -36,7 +35,7 @@ import {
 import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
-import { ThreadProvider } from "@/hooks/useThreads"
+import { ThreadProvider, useThreads } from "@/hooks/useThreads"
 import { NewThreadModal } from "@/components/threads/NewThreadModal"
 import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
@@ -45,8 +44,20 @@ import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client
 import { persistOptions, queryClient } from "@/lib/queryClient"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { SimulatorGateProvider } from "./SimulatorGateDialog"
+import { installSimulatorControls } from "./simulatorControls"
+import { installSimulatorScrollProbe } from "./simulatorScrollProbe"
+import { installSimulatorSnapshotController } from "./snapshotController"
 
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
+
+function applySnapshotThemeOverride() {
+  if (typeof window === "undefined") return
+  const params = new URL(window.location.href).searchParams
+  const theme = params.get("snapshotTheme")
+  if (theme === "light" || theme === "dark") {
+    localStorage.setItem("ditto-ui-theme", theme)
+  }
+}
 
 // Minimal modal registry (same as App.tsx but without complex skeletons)
 const modalRegistry: ModalRegistry = {
@@ -57,27 +68,6 @@ const modalRegistry: ModalRegistry = {
         fallback={null}
       >
         {(ImageViewer) => <ImageViewer />}
-      </LazyShow>
-    ),
-  },
-  [ModalId.settings]: {
-    component: () => (
-      <LazyShow
-        load={() => import("@/components/modals/Settings")}
-        fallback={
-          <Modal
-            id={ModalId.settings}
-            title="Settings"
-            icon={<SettingsIcon class="h-5 w-5 text-primary" />}
-            fixedCentered={true}
-            initialSize={{ width: 1300, height: 850 }}
-            sidebarTabs={true}
-          >
-            <SettingsSkeleton />
-          </Modal>
-        }
-      >
-        {(Settings) => <Settings />}
       </LazyShow>
     ),
   },
@@ -110,9 +100,6 @@ const modalRegistry: ModalRegistry = {
   [ModalId.whatsNew]: {
     component: () => <WhatsNew />,
   },
-  [ModalId.tokenCheckout]: {
-    component: () => <TokenModal />,
-  },
   [ModalId.artifacts]: {
     component: () => (
       <LazyShow
@@ -133,6 +120,12 @@ interface SimulatorEntryProps {
 }
 
 const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
+  applySnapshotThemeOverride()
+
+  onMount(() => {
+    installSimulatorScrollProbe()
+  })
+
   return (
     <div class={props.class ?? "w-full h-full"}>
       <MemoryRouter>
@@ -158,6 +151,7 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                       <ModalProvider registry={modalRegistry}>
                                         <BookmarkProvider>
                                           <SimulatorGateProvider>
+                                            <SimulatorController />
                                             <MemoryLinkHandler />
                                             <ComposeModal />
                                             <Suspense
@@ -183,6 +177,7 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                     </MemoryNodeViewerProvider>
                                   </ReadAloudProvider>
                                 </ComposeProvider>
+                                <LiveMode />
                               </LiveModeProvider>
                             </ConversationProvider>
                           </ThreadProvider>
@@ -201,6 +196,17 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
 }
 
 export default SimulatorEntry
+
+function SimulatorController() {
+  const threads = useThreads()
+
+  onMount(() => {
+    installSimulatorControls(threads, queryClient)
+    installSimulatorSnapshotController(threads)
+  })
+
+  return null
+}
 
 // Re-export render for standalone iframe usage (solid-js is bundled in)
 export { render } from "solid-js/web"

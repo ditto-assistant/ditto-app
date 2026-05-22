@@ -1,4 +1,4 @@
-import { createMemo, createSignal } from "solid-js"
+import { createSignal } from "solid-js"
 
 export type MainSurface =
   | "new-chat"
@@ -7,15 +7,25 @@ export type MainSurface =
   | "projects"
   | "settings"
   | "subject"
+type SettingsReturnSurface = Exclude<MainSurface, "settings">
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
-const isHomeVisible = createMemo(() => mainSurface() === "new-chat")
+const [settingsReturnSurface, setSettingsReturnSurface] =
+  createSignal<SettingsReturnSurface>("new-chat")
+const isHomeVisible = () => mainSurface() === "new-chat"
 
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFiles = () => setMainSurface("files")
 const requestProjects = () => setMainSurface("projects")
-const requestSettings = () => setMainSurface("settings")
+const requestSettings = () => {
+  const currentSurface = mainSurface()
+  if (currentSurface !== "settings") {
+    setSettingsReturnSurface(currentSurface)
+  }
+  setMainSurface("settings")
+}
+const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
@@ -38,7 +48,10 @@ export { activeSubjectData }
 
 export type SettingsSurfaceTab =
   | "general"
+  | "preferences"
+  | "usage"
   | "apps"
+  | "agents"
   | "models"
   | "memory"
   | "voice"
@@ -53,7 +66,10 @@ const readSettingsTab = (): SettingsSurfaceTab => {
     const stored = localStorage.getItem("settings:lastTab")
     if (
       stored === "general" ||
+      stored === "preferences" ||
+      stored === "usage" ||
       stored === "apps" ||
+      stored === "agents" ||
       stored === "models" ||
       stored === "memory" ||
       stored === "voice" ||
@@ -64,6 +80,7 @@ const readSettingsTab = (): SettingsSurfaceTab => {
     ) {
       return stored
     }
+    if (stored === "billing" || stored === "api-keys") return "usage"
   } catch {
     // localStorage not available
   }
@@ -94,6 +111,7 @@ export {
   requestSettings,
   requestSubjectView,
   requestThreadView,
+  returnFromSettings,
   settingsSurfaceTab,
   setSettingsSurfaceTab,
   setMainSurface,

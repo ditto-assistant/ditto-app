@@ -93,8 +93,9 @@ export interface UpdateAgentArtifactContentInput {
   agentId: string
   artifactId: string
   content: string
+  path?: string
   title?: string
-  baseRevision: number
+  baseRevision?: number
   silent?: boolean
 }
 
@@ -103,7 +104,7 @@ export interface RenameAgentArtifactInput {
   artifactId: string
   path: string
   title?: string
-  baseRevision: number
+  baseRevision?: number
   silent?: boolean
 }
 
@@ -145,6 +146,13 @@ export function listAgentArtifactsPage(
   )
 }
 
+export function readAgentArtifact(agentId: string, artifactId: string) {
+  return fetchDittoAPIOrThrow(
+    () => artifactPath(agentId, artifactId),
+    AgentArtifactReadResultSchema
+  )
+}
+
 export function createAgentArtifact(input: CreateAgentArtifactInput) {
   return fetchDittoAPIOrThrow(
     () => artifactsPath(input.agentId),
@@ -174,9 +182,12 @@ export function updateAgentArtifactContent(
     {
       method: "PATCH",
       body: {
-        title: input.title ?? "",
         content: input.content,
-        baseRevision: input.baseRevision,
+        ...(input.path ? { path: input.path } : {}),
+        title: input.title ?? "",
+        ...(input.baseRevision !== undefined
+          ? { baseRevision: input.baseRevision }
+          : {}),
       },
     }
   )
@@ -191,7 +202,9 @@ export function renameAgentArtifact(input: RenameAgentArtifactInput) {
       body: {
         path: input.path,
         title: input.title ?? "",
-        baseRevision: input.baseRevision,
+        ...(input.baseRevision !== undefined
+          ? { baseRevision: input.baseRevision }
+          : {}),
       },
     }
   )

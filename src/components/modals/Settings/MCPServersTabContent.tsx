@@ -507,7 +507,8 @@ const MCPServersTabContent: Component = () => {
     null
   )
 
-  const servers = () => serversQuery.data?.servers || []
+  const servers = () =>
+    serversQuery.isLoading ? [] : serversQuery.data?.servers || []
 
   const handleCreateServer = async (request: CreateMCPServerRequest) => {
     try {
@@ -583,7 +584,7 @@ const MCPServersTabContent: Component = () => {
         <div class="p-4">Please log in to manage your MCP servers.</div>
       </Match>
       <Match when={auth.user()}>
-        <div class="p-4 space-y-6 h-full flex flex-col">
+        <div class="p-4 space-y-6">
           {/* Info Section */}
           <Card>
             <CardHeader>

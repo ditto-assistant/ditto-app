@@ -1,12 +1,14 @@
 import {
-  Crown,
+  Bot,
   FlaskConical,
   KeyRound,
   LayoutGrid,
   MemoryStick,
+  Palette,
   Skull,
   SlidersHorizontal,
   UserCheck,
+  UserCircle,
   Volume2,
 } from "lucide-solid"
 import { JSX } from "solid-js"
@@ -16,6 +18,7 @@ import { isDevAPIBaseSelectionEnabled } from "@/lib/apiBase"
 export interface SettingsNavItem {
   id: SettingsSurfaceTab
   label: string
+  pageTitle?: string
   icon: JSX.Element
   customClass?: "danger"
 }
@@ -24,12 +27,28 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "general",
     label: "Account",
-    icon: <Crown size={16} />,
+    pageTitle: "Account controls",
+    icon: <UserCircle size={16} />,
+  },
+  {
+    id: "preferences",
+    label: "Preferences",
+    icon: <Palette size={16} />,
+  },
+  {
+    id: "usage",
+    label: "Usage",
+    icon: <KeyRound size={16} />,
   },
   {
     id: "apps",
     label: "Apps",
     icon: <LayoutGrid size={16} />,
+  },
+  {
+    id: "agents",
+    label: "Agents",
+    icon: <Bot size={16} />,
   },
   {
     id: "models",
@@ -72,3 +91,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     customClass: "danger",
   },
 ]
+
+export const settingsNavTitleForTab = (tab: SettingsSurfaceTab): string => {
+  const item = settingsNavItems().find((navItem) => navItem.id === tab)
+  return item?.pageTitle ?? item?.label ?? "Account controls"
+}

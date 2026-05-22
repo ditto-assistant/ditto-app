@@ -46,6 +46,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const modal = useModal()
   const navigationLocked = createMemo(() => !!streamingAssistant())
   const chatSurfaceIsSelected = createMemo(() => mainSurface() === "chat")
+  const newAgentTitle = () =>
+    navigationLocked() ? "Wait for the current response to finish" : "New agent"
   const isSwitchDisabled = (sessionId: string | null) =>
     navigationLocked() && activeThreadId() !== sessionId
 
@@ -139,14 +141,19 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             onClick={handleNewThread}
             disabled={navigationLocked()}
             aria-label="New agent"
-            title={
-              navigationLocked()
-                ? "Wait for the current response to finish"
-                : "New agent"
-            }
+            title={newAgentTitle()}
           >
             <Plus class="h-4 w-4" />
           </Button>
+        </div>
+      </Show>
+      <Show when={props.compact}>
+        <div class="w-full shrink-0 border-b border-border py-1">
+          <CompactNewAgentButton
+            disabled={navigationLocked()}
+            title={newAgentTitle()}
+            onNewThread={handleNewThread}
+          />
         </div>
       </Show>
 
@@ -180,14 +187,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
 
         {/* Initial load states */}
         <Show when={isPending()}>
-          <div class="space-y-1 px-1 mt-1">
-            <div class="px-2 py-1 text-xs text-muted-foreground">
-              {isLoading() ? "Loading agents..." : "Preparing agents..."}
-            </div>
-            <Skeleton class="h-10 w-full rounded-md" />
-            <Skeleton class="h-10 w-full rounded-md" />
-            <Skeleton class="h-10 w-full rounded-md" />
-          </div>
+          <SidebarLoadingState
+            compact={props.compact}
+            label={isLoading() ? "Loading agents" : "Preparing agents"}
+          />
         </Show>
 
         {/* Background refresh state */}
@@ -250,16 +253,17 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         <Show when={externalSessions().length > 0}>
           <div
             class={cn(
-              "border-t border-border/50",
-              props.compact ? "mx-auto my-2 w-7" : "mx-3 mt-3 mb-1"
+              props.compact
+                ? "mx-auto my-2 w-7 border-t border-border/50"
+                : "mx-3 mt-4 mb-1.5"
             )}
           >
             <Show when={!props.compact}>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2.5">
                 <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
                   External
                 </span>
-                <div class="flex-1 border-t border-border/50" />
+                <div class="h-px flex-1 bg-border/45" />
               </div>
             </Show>
           </div>
@@ -291,6 +295,51 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   )
 }
 
+function SidebarLoadingState(props: { compact?: boolean; label: string }) {
+  return (
+    <Show
+      when={!props.compact}
+      fallback={
+        <div
+          class="grid auto-rows-[44px] gap-1 px-0 py-1"
+          role="status"
+          aria-label={props.label}
+        >
+          <For each={[0, 1, 2, 3]}>
+            {() => (
+              <div class="flex items-center justify-center">
+                <Skeleton class="h-9 w-9 rounded-md" />
+              </div>
+            )}
+          </For>
+        </div>
+      }
+    >
+      <div class="space-y-1.5 px-2 py-2" role="status" aria-label={props.label}>
+        <div class="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+          {props.label}
+        </div>
+        <For each={[0, 1, 2]}>
+          {(_, index) => (
+            <div class="flex items-center gap-3 rounded-md px-2 py-2">
+              <Skeleton class="h-8 w-8 shrink-0 rounded-md" />
+              <div class="min-w-0 flex-1 space-y-2">
+                <Skeleton
+                  class={cn(
+                    "h-3 rounded-full",
+                    index() === 1 ? "w-3/4" : "w-5/6"
+                  )}
+                />
+                <Skeleton class="h-2.5 w-1/2 rounded-full" />
+              </div>
+            </div>
+          )}
+        </For>
+      </div>
+    </Show>
+  )
+}
+
 function EmptyAgentsState(props: {
   compact?: boolean
   disabled: boolean
@@ -300,58 +349,57 @@ function EmptyAgentsState(props: {
     props.disabled ? "Wait for the current response to finish" : "New Agent"
 
   return (
-    <Show
-      when={props.compact}
-      fallback={
-        <div class="flex flex-col items-center gap-2 px-4 py-6 text-center">
-          <Bot class="h-8 w-8 text-muted-foreground/50" />
-          <div class="space-y-1">
-            <p class="text-sm text-muted-foreground">No agents yet</p>
-            <p class="text-xs text-muted-foreground/70">
-              Create an agent to organize conversations by topic
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            class="mt-1 text-construction-green border-construction-green/30 hover:bg-construction-green/10"
-            onClick={props.onNewThread}
-            disabled={props.disabled}
-            title={newAgentTitle()}
-          >
-            <Plus class="h-3.5 w-3.5 mr-1.5" />
-            New Agent
-          </Button>
+    <Show when={!props.compact}>
+      <div class="flex flex-col items-center gap-2 px-4 py-6 text-center">
+        <Bot class="h-8 w-8 text-muted-foreground/50" />
+        <div class="space-y-1">
+          <p class="text-sm text-muted-foreground">No agents yet</p>
+          <p class="text-xs text-muted-foreground/70">
+            Create an agent to organize conversations by topic
+          </p>
         </div>
-      }
-    >
-      <div class="grid auto-rows-[44px]" aria-label="No agents yet">
-        <Tooltip placement="right">
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={props.onNewThread}
-              disabled={props.disabled}
-              class={cn(
-                "mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-                props.disabled
-                  ? "cursor-not-allowed opacity-45 grayscale"
-                  : "hover:bg-muted hover:text-foreground"
-              )}
-              aria-label="Create your first agent"
-              title={newAgentTitle()}
-            >
-              <Plus class="h-[18px] w-[18px] text-primary/85" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right" gapSize={8}>
-            {props.disabled
-              ? "Wait for the current response to finish"
-              : "Create your first agent"}
-          </TooltipContent>
-        </Tooltip>
+        <Button
+          variant="outline"
+          size="sm"
+          class="mt-1 text-construction-green border-construction-green/30 hover:bg-construction-green/10"
+          onClick={props.onNewThread}
+          disabled={props.disabled}
+          title={newAgentTitle()}
+        >
+          <Plus class="h-3.5 w-3.5 mr-1.5" />
+          New Agent
+        </Button>
       </div>
     </Show>
+  )
+}
+
+function CompactNewAgentButton(props: {
+  disabled: boolean
+  title: string
+  onNewThread: () => void
+}) {
+  return (
+    <Tooltip placement="right">
+      <TooltipTrigger
+        type="button"
+        onClick={props.onNewThread}
+        disabled={props.disabled}
+        class={cn(
+          "mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+          props.disabled
+            ? "cursor-not-allowed opacity-45 grayscale"
+            : "hover:bg-muted hover:text-foreground"
+        )}
+        aria-label="New agent"
+        title={props.title}
+      >
+        <Plus class="h-[18px] w-[18px] text-primary/85" />
+      </TooltipTrigger>
+      <TooltipContent side="right" gapSize={8}>
+        {props.title}
+      </TooltipContent>
+    </Tooltip>
   )
 }
 

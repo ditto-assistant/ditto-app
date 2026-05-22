@@ -28,14 +28,15 @@ if (typeof window !== "undefined") {
         console.log("Unregistered service worker to break cache loop")
       }
     })
+  } else {
+    // Use requestIdleCallback to defer until browser is idle.
+    // Falls back to setTimeout for browsers without requestIdleCallback.
+    const deferInit =
+      window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))
+    deferInit(() => {
+      initUpdateService()
+    })
   }
-
-  // Use requestIdleCallback to defer until browser is idle
-  // Falls back to setTimeout for browsers without requestIdleCallback
-  const deferInit = window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))
-  deferInit(() => {
-    initUpdateService()
-  })
 }
 
 const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
@@ -83,7 +84,17 @@ const isOnboardingEntry =
   (window.location.pathname.startsWith("/mcp") ||
     window.location.pathname.startsWith("/connect/"))
 
+function applySnapshotThemeOverride() {
+  if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
+  const theme = new URL(window.location.href).searchParams.get("snapshotTheme")
+  if (theme === "light" || theme === "dark") {
+    localStorage.setItem("ditto-ui-theme", theme)
+  }
+}
+
 function App() {
+  applySnapshotThemeOverride()
+
   onMount(() => {
     const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
@@ -159,9 +170,17 @@ function App() {
           </FontSizeProvider>
         </ThemeProvider>
       </AuthProvider>
-      <SolidQueryDevtools initialIsOpen={false} buttonPosition="bottom-left" />
+      <ShowDevtools />
     </PersistQueryClientProvider>
   )
 }
 
 export default App
+
+function ShowDevtools() {
+  if (import.meta.env.DEV) return null
+  if (import.meta.env.VITE_SIMULATOR) return null
+  return (
+    <SolidQueryDevtools initialIsOpen={false} buttonPosition="bottom-right" />
+  )
+}

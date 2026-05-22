@@ -1,16 +1,32 @@
 import {
   ArrowLeft,
   Briefcase,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  File,
+  FileAudio,
+  FileImage,
+  FilePlus2,
+  FileText,
+  FolderOpen,
   LucideIcon,
   Menu,
   Pencil,
+  Settings as SettingsIcon,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, JSX, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
+import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   Tooltip,
   TooltipContent,
@@ -19,17 +35,28 @@ import {
 import {
   isHomeVisible,
   mainSurface,
-  requestMainAgent,
   requestNewChat,
   requestSettings,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import {
+  requestArtifactWorkspaceMode,
+  setRightSidebarOpen,
+} from "@/hooks/useArtifactViewer"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import {
+  filesSurfaceSelection,
+  filesSurfaceSelectionTitle,
+  filesSurfaceWorkspaceId,
+  setFilesSurfaceWorkspaceId,
+} from "@/hooks/useFilesSurfaceSelection"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
+import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
@@ -51,14 +78,20 @@ const TopBar: Component = () => {
     return sessions().find((s) => s.id === id) ?? null
   })
   const activeThreadName = () => activeSession()?.title || "Agent"
+  const filesWorkspaceName = (threadId: string | null) => {
+    if (!threadId) return "All conversations"
+    return (
+      sessions().find((session) => session.id === threadId)?.title || "Agent"
+    )
+  }
   const navigationLocked = createMemo(() => !!streamingAssistant())
   const streamLockReason = "Wait for the current response to finish"
 
   const handleBackToMain = () => {
     if (navigationLocked() && activeThreadId() !== null) return
-    track("threads", { action: "switch", context: "main", entry: "topbar" })
-    requestMainAgent()
+    track("threads", { action: "new_chat", entry: "topbar_back" })
     setActiveThreadId(null)
+    requestNewChat()
   }
 
   const handleEditThread = () => {
@@ -97,7 +130,6 @@ const TopBar: Component = () => {
       if (navigationLocked() && mainSurface() !== "settings") return
       track("settings", { action: "view", entry: "keyboard_shortcut" })
       if (isWidescreen()) {
-        setActiveThreadId(null, { invalidateConversations: false })
         requestSettings()
         return
       }
@@ -123,50 +155,168 @@ const TopBar: Component = () => {
     setMobileDrawerOpen(true)
   }
 
-  return (
-    <header
-      role="banner"
-      class={cn(
-        "top-bar w-full",
-        "px-3 h-[var(--header-height)] flex items-center relative z-10"
-      )}
-      style={{
-        background: "var(--header-background, var(--background))",
-      }}
-    >
-      <nav
-        aria-label="Main navigation"
-        class="flex items-center justify-between w-full"
-      >
-        {/* Left side - Menu + New Chat (New Chat hidden on narrow screens) */}
-        <TopBarButtonGroup>
-          <Show when={!isWidescreen()}>
-            <TopBarIconButton
-              icon={Menu}
-              tooltip="Open menu"
-              onClick={handleSettingsClick}
-              ariaLabel="Open menu"
-              data-modal-return-focus-default="true"
-              iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-            />
-          </Show>
-        </TopBarButtonGroup>
+  const hideDesktopTopBar = () => isWidescreen() && mainSurface() === "files"
+  const showSettingsTopBarTitle = () => mainSurface() === "settings"
+  const settingsSurfaceTitle = () =>
+    settingsNavTitleForTab(settingsSurfaceTab())
+  const FilesSelectionIcon = () => {
+    const kind = filesSurfaceSelection().kind.toLowerCase()
+    if (kind.includes("image")) return FileImage
+    if (
+      kind.includes("pdf") ||
+      kind.includes("markdown") ||
+      kind.includes("doc")
+    )
+      return FileText
+    if (kind.includes("audio")) return FileAudio
+    return File
+  }
 
-        {/* Center - Brand / agent indicator */}
-        <div class="flex-1 flex items-center justify-center min-w-0 px-4">
+  return (
+    <Show when={!hideDesktopTopBar()}>
+      <header
+        role="banner"
+        class={cn(
+          "top-bar w-full",
+          "px-3 h-[var(--header-height)] flex items-center relative z-10",
+          showSettingsTopBarTitle() && "border-b border-border"
+        )}
+        style={{
+          background: "var(--header-background, var(--background))",
+        }}
+      >
+        <nav
+          aria-label="Main navigation"
+          class="flex items-center justify-between w-full"
+        >
+          {/* Left side - Menu + New Chat (New Chat hidden on narrow screens) */}
+          <TopBarButtonGroup>
+            <Show when={!isWidescreen()}>
+              <TopBarIconButton
+                icon={Menu}
+                tooltip="Open menu"
+                onClick={handleSettingsClick}
+                ariaLabel="Open menu"
+                data-modal-return-focus-default="true"
+                iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+              />
+            </Show>
+            <Show when={showSettingsTopBarTitle()}>
+              <div class="flex min-w-0 items-center gap-2 pl-1">
+                <SettingsIcon
+                  class="h-5 w-5 shrink-0 text-primary"
+                  aria-hidden="true"
+                />
+                <h1 class="min-w-0 truncate font-serif text-xl font-bold leading-tight text-foreground">
+                  {settingsSurfaceTitle()}
+                </h1>
+              </div>
+            </Show>
+            <Show when={!isWidescreen() && mainSurface() === "files"}>
+              <div class="flex min-w-0 items-center gap-2 pl-1">
+                <Briefcase class="h-4 w-4 shrink-0 text-primary" />
+                <span class="shrink-0 truncate font-serif text-lg font-bold leading-tight text-foreground">
+                  Files
+                </span>
+                <Show when={filesSurfaceSelectionTitle()}>
+                  {(title) => (
+                    <>
+                      <span class="h-4 w-px shrink-0 bg-border" />
+                      <span class="flex min-w-0 max-w-[14.5rem] items-center gap-1.5 rounded-sm bg-muted/20 px-1.5 py-0.5 text-muted-foreground">
+                        {(() => {
+                          const Icon = FilesSelectionIcon()
+                          return (
+                            <Icon class="h-3.5 w-3.5 shrink-0 text-primary" />
+                          )
+                        })()}
+                        <span class="min-w-0 truncate font-mono text-[11px] font-semibold leading-tight">
+                          {title()}
+                        </span>
+                      </span>
+                    </>
+                  )}
+                </Show>
+              </div>
+            </Show>
+          </TopBarButtonGroup>
+
           <Show
-            when={mainSurface() === "chat" && activeSession()}
-            fallback={
-              <Show
-                when={isHomeVisible() && !activeThreadId()}
-                fallback={
-                  <Show
-                    when={mainSurface() === "chat"}
-                    fallback={<span class="hidden" />}
+            when={
+              !isWidescreen() &&
+              mainSurface() === "files" &&
+              !filesSurfaceSelectionTitle()
+            }
+          >
+            <div class="absolute left-1/2 top-1/2 z-10 min-w-0 -translate-x-1/2 -translate-y-1/2">
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  class={cn(
+                    "flex h-8 min-w-0 max-w-[11rem] items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2",
+                    "text-xs font-semibold text-foreground transition-colors hover:bg-muted/45",
+                    "focus:outline-none focus:ring-2 focus:ring-primary/35"
+                  )}
+                  aria-label="Select file workspace"
+                >
+                  <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
+                  <span class="min-w-0 truncate">
+                    {filesWorkspaceName(filesSurfaceWorkspaceId())}
+                  </span>
+                  <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent class="w-60">
+                  <DropdownMenuItem
+                    onClick={() => setFilesSurfaceWorkspaceId(null)}
+                    class="flex cursor-pointer items-center justify-between gap-2"
                   >
-                    <div class="relative inline-flex items-center">
-                      {/* Back to home — absolute, anchored to the badge */}
-                      <Show when={!isWidescreen()}>
+                    <span class="min-w-0 truncate">All conversations</span>
+                    <Check
+                      class={cn(
+                        "h-4 w-4 shrink-0 text-primary",
+                        filesSurfaceWorkspaceId() === null
+                          ? "opacity-100"
+                          : "opacity-0"
+                      )}
+                    />
+                  </DropdownMenuItem>
+                  <For each={sessions()}>
+                    {(session) => (
+                      <DropdownMenuItem
+                        onClick={() => setFilesSurfaceWorkspaceId(session.id)}
+                        class="flex cursor-pointer items-center justify-between gap-2"
+                      >
+                        <span class="min-w-0 truncate">
+                          {filesWorkspaceName(session.id)}
+                        </span>
+                        <Check
+                          class={cn(
+                            "h-4 w-4 shrink-0 text-primary",
+                            filesSurfaceWorkspaceId() === session.id
+                              ? "opacity-100"
+                              : "opacity-0"
+                          )}
+                        />
+                      </DropdownMenuItem>
+                    )}
+                  </For>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </Show>
+
+          {/* Center - Brand / agent indicator */}
+          <div class="flex-1 flex items-center justify-center min-w-0 px-4">
+            <Show
+              when={mainSurface() === "chat" && activeSession()}
+              fallback={
+                <Show
+                  when={isHomeVisible() && !activeThreadId()}
+                  fallback={
+                    <Show
+                      when={mainSurface() === "chat"}
+                      fallback={<span class="hidden" />}
+                    >
+                      <div class="relative inline-flex items-center">
+                        {/* Back to home — absolute, anchored to the badge */}
                         <button
                           onClick={() => {
                             if (
@@ -185,183 +335,210 @@ const TopBar: Component = () => {
                               ? "cursor-not-allowed opacity-45 grayscale"
                               : "hover:bg-muted"
                           )}
-                          aria-label="New chat"
+                          aria-label="Back to new chat"
                           title={
                             navigationLocked() && mainSurface() !== "new-chat"
                               ? streamLockReason
-                              : "New chat"
+                              : "Back to new chat"
                           }
                         >
                           <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                         </button>
-                      </Show>
-                      <span class="text-sm font-medium text-foreground">
-                        Main Agent
-                      </span>
-                    </div>
-                  </Show>
-                }
-              >
-                {/* Empty center when home screen is showing (no agent title) */}
-                <span class="hidden" />
-              </Show>
-            }
-          >
-            <div class="flex items-center gap-1.5">
-              {/* Back to main */}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    class="h-7 w-7 rounded-full"
-                    onClick={handleBackToMain}
-                    disabled={navigationLocked() && activeThreadId() !== null}
-                    aria-label="Back to main agent"
-                    title={
-                      navigationLocked() && activeThreadId() !== null
-                        ? streamLockReason
-                        : "Back to main agent"
-                    }
-                  >
-                    <ArrowLeft class="h-3.5 w-3.5 text-primary" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  Back to main agent
-                </TooltipContent>
-              </Tooltip>
-              {/* Agent badge */}
-              <div class="min-w-0 px-1">
-                <span class="block text-sm font-semibold text-foreground truncate max-w-[120px] sm:max-w-[200px]">
-                  {activeThreadName()}
-                </span>
+                        <span class="text-sm font-medium text-foreground">
+                          Main Agent
+                        </span>
+                      </div>
+                    </Show>
+                  }
+                >
+                  {/* Empty center when home screen is showing (no agent title) */}
+                  <span class="hidden" />
+                </Show>
+              }
+            >
+              <div class="flex items-center gap-1.5">
+                {/* Back to main */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="h-7 w-7 rounded-full"
+                      onClick={handleBackToMain}
+                      disabled={navigationLocked() && activeThreadId() !== null}
+                      aria-label="Back to new chat"
+                      title={
+                        navigationLocked() && activeThreadId() !== null
+                          ? streamLockReason
+                          : "Back to new chat"
+                      }
+                    >
+                      <ArrowLeft class="h-3.5 w-3.5 text-primary" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">
+                    Back to new chat
+                  </TooltipContent>
+                </Tooltip>
+                {/* Agent badge */}
+                <div class="min-w-0 px-1">
+                  <span class="block text-sm font-semibold text-foreground truncate max-w-[120px] sm:max-w-[200px]">
+                    {activeThreadName()}
+                  </span>
+                </div>
+                {/* Edit button */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="h-7 w-7 rounded-full"
+                      onClick={handleEditThread}
+                      aria-label="Edit agent"
+                    >
+                      <Pencil class="h-3 w-3 text-primary" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">Edit agent</TooltipContent>
+                </Tooltip>
               </div>
-              {/* Edit button */}
-              <Tooltip>
-                <TooltipTrigger asChild>
+            </Show>
+          </div>
+
+          {/* Right - desktop files previewer lives as a secondary opener. */}
+          <TopBarButtonGroup>
+            <Show
+              when={isWidescreen() && mainSurface() !== "files"}
+              fallback={
+                <Show
+                  when={
+                    !isWidescreen() &&
+                    mainSurface() === "files" &&
+                    !filesSurfaceSelectionTitle()
+                  }
+                  fallback={<span aria-hidden="true" class="h-8 w-8" />}
+                >
                   <Button
-                    variant="ghost"
-                    size="icon"
-                    class="h-7 w-7 rounded-full"
-                    onClick={handleEditThread}
-                    aria-label="Edit agent"
+                    variant="outline"
+                    size="sm"
+                    class="h-8 gap-1.5 rounded-md px-2.5 text-xs font-medium"
+                    aria-label="New doc"
+                    onClick={() => {
+                      window.dispatchEvent(
+                        new CustomEvent("ditto:open-new-artifact-document")
+                      )
+                    }}
                   >
-                    <Pencil class="h-3 w-3 text-primary" />
+                    <FilePlus2 class="h-4 w-4 text-primary" />
+                    <span>New doc</span>
                   </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">Edit agent</TooltipContent>
-              </Tooltip>
-            </div>
-          </Show>
-        </div>
+                </Show>
+              }
+            >
+              <TopBarIconButton
+                icon={Briefcase}
+                tooltip="Open files preview"
+                ariaLabel="Open files preview"
+                onClick={() => {
+                  track("artifacts", {
+                    action: "view",
+                    entry: "topbar_files_preview",
+                  })
+                  requestArtifactWorkspaceMode("artifacts")
+                  withScrollPreservation(() => setRightSidebarOpen(true))
+                }}
+                iconClass="h-[18px] w-[18px] text-muted-foreground group-hover:text-foreground transition-colors"
+                customClass="rounded-md shadow-none"
+              />
+            </Show>
+          </TopBarButtonGroup>
+        </nav>
 
-        {/* Right - desktop files previewer lives as a secondary opener. */}
-        <TopBarButtonGroup>
-          <Show
-            when={isWidescreen()}
-            fallback={<span aria-hidden="true" class="h-8 w-8" />}
-          >
-            <TopBarIconButton
-              icon={Briefcase}
-              tooltip="Open files preview"
-              ariaLabel="Open files preview"
-              modalId={ModalIdEnum.artifacts}
-              initialTabId="artifacts"
-              iconClass="h-[18px] w-[18px] text-muted-foreground group-hover:text-foreground transition-colors"
-              customClass="rounded-md shadow-none"
-            />
-          </Show>
-        </TopBarButtonGroup>
-      </nav>
-
-      {/* Quick Search Modal — Portal to modal root so it is not clipped by header */}
-      <Portal mount={document.getElementById("modal-root") ?? document.body}>
-        <QuickSearch
-          isOpen={searchOpen()}
-          onClose={() => setSearchOpen(false)}
-          anchorRef={searchAnchorRef()}
-        />
-      </Portal>
-    </header>
+        {/* Quick Search Modal — Portal to modal root so it is not clipped by header */}
+        <Portal mount={document.getElementById("modal-root") ?? document.body}>
+          <QuickSearch
+            isOpen={searchOpen()}
+            onClose={() => setSearchOpen(false)}
+            anchorRef={searchAnchorRef()}
+          />
+        </Portal>
+      </header>
+    </Show>
   )
 }
 
-// TopBar Icon Button Component
-// Modal shells now appear instantly with skeleton loading, no button spinner needed
 interface TopBarIconButtonProps {
   icon: LucideIcon
   tooltip: string
   ariaLabel: string
+  onClick: () => void
+  active?: boolean
+  disabled?: boolean
   iconClass?: string
-  "data-modal-return-focus-default"?: "true"
-  buttonRef?: (el: HTMLButtonElement) => void
-  modalId?: ModalIdEnum // Optional if onClick is provided
-  initialTabId?: string
-  onClick?: () => void // Optional custom click handler (overrides modal behavior)
-  showChevron?: "left" | "right" // Show chevron indicator (for widescreen sidebar toggle)
   customClass?: string
+  showChevron?: "left" | "right" // Show chevron indicator (for widescreen sidebar toggle)
+  chevronActive?: boolean // Whether chevron should appear active/expanded
+  "data-modal-return-focus-default"?: string
 }
 
 const TopBarIconButton: Component<TopBarIconButtonProps> = (props) => {
-  const modal = useModal()
-  const Icon = props.icon
-  const iconClass = () =>
-    props.iconClass ||
-    "h-5 w-5 text-muted-foreground group-hover:text-foreground transition-colors"
-
-  // Use custom onClick if provided, otherwise create modal handler
-  const handleClick = () => {
-    if (props.onClick) {
-      props.onClick()
-    } else if (props.modalId) {
-      modal.createOpenHandler(props.modalId, props.initialTabId)()
-    }
-  }
+  const [isHovered, setIsHovered] = createSignal(false)
 
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          ref={props.buttonRef}
-          variant="ghost"
-          size="icon"
-          onClick={handleClick}
-          aria-label={props.ariaLabel}
-          data-modal-return-focus-default={
-            props["data-modal-return-focus-default"]
-          }
+    <div class="relative flex items-center">
+      <Show when={props.showChevron === "left"}>
+        <ChevronLeft
           class={cn(
-            "h-8 p-0 border-none shadow-none",
-            "bg-transparent hover:bg-muted/60 focus:bg-muted/60 transition-colors group",
-            // Widescreen sidebar toggle: wider button with chevron
-            props.showChevron
-              ? "h-8 w-12 rounded-l-full rounded-r-lg gap-0.5"
-              : "h-8 w-8 rounded-md",
-            props.customClass
+            "h-3 w-3 text-muted-foreground/60 transition-all",
+            props.chevronActive && "text-primary rotate-180",
+            isHovered() && "text-primary"
           )}
-        >
-          <Icon class={iconClass()} />
-          <Show when={props.showChevron === "right"}>
-            <ChevronRight class="h-3 w-3 -ml-0.5 text-primary/70 group-hover:opacity-80 transition-opacity" />
-          </Show>
-          <Show when={props.showChevron === "left"}>
-            <ChevronLeft class="h-3 w-3 -ml-0.5 text-primary/70 group-hover:opacity-80 transition-opacity" />
-          </Show>
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{props.tooltip}</TooltipContent>
-    </Tooltip>
+        />
+      </Show>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            class={cn(
+              "group relative flex h-8 w-8 items-center justify-center rounded-lg transition-all duration-200",
+              "text-muted-foreground hover:text-foreground",
+              "hover:bg-muted/70 active:bg-muted",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+              props.active &&
+                "bg-accent text-accent-foreground shadow-sm ring-1 ring-border",
+              props.disabled && "opacity-50 cursor-not-allowed",
+              props.customClass
+            )}
+            onClick={props.onClick}
+            disabled={props.disabled}
+            aria-label={props.ariaLabel}
+            aria-pressed={props.active}
+            data-modal-return-focus-default={
+              props["data-modal-return-focus-default"]
+            }
+            onMouseEnter={() => setIsHovered(true)}
+            onMouseLeave={() => setIsHovered(false)}
+            type="button"
+          >
+            <props.icon class={cn("h-4 w-4 transition-all", props.iconClass)} />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>{props.tooltip}</TooltipContent>
+      </Tooltip>
+      <Show when={props.showChevron === "right"}>
+        <ChevronRight
+          class={cn(
+            "h-3 w-3 text-muted-foreground/60 transition-all",
+            props.chevronActive && "text-primary rotate-180",
+            isHovered() && "text-primary"
+          )}
+        />
+      </Show>
+    </div>
   )
 }
 
-// TopBar Button Group Component
-interface TopBarButtonGroupProps {
-  children: JSX.Element
-}
-
-const TopBarButtonGroup: Component<TopBarButtonGroupProps> = (props) => {
-  return <div class="flex items-center gap-2">{props.children}</div>
-}
+const TopBarButtonGroup: Component<{ children: JSX.Element }> = (props) => (
+  <div class="flex min-w-0 items-center gap-1">{props.children}</div>
+)
 
 export default TopBar

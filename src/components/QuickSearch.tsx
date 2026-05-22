@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
-import { requestSubjectView } from "@/hooks/useHomeScreen"
+import { requestSubjectView, requestThreadView } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
@@ -230,6 +230,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const handleThreadClick = (thread: QuickSearchThreadResult) => {
     track("quick_search", { action: "thread_click" })
     props.onClose()
+    requestThreadView()
     setActiveThreadId(thread.id)
     focusMainInput()
   }

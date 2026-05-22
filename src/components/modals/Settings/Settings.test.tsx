@@ -1,0 +1,141 @@
+/// <reference lib="dom" />
+import { render, screen } from "@solidjs/testing-library"
+import type { JSX } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { SettingsSurfaceContent } from "./Settings"
+
+const mocks = vi.hoisted(() => ({
+  closeSettingsModal: vi.fn(),
+  showConfirmationDialog: vi.fn(),
+  signOut: vi.fn(),
+  gate: vi.fn(),
+  track: vi.fn(),
+  settingsTab: "general",
+  setSettingsSurfaceTab: vi.fn((tab: string) => {
+    mocks.settingsTab = tab
+  }),
+}))
+
+vi.mock("lucide-solid", () => {
+  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  )
+  return {
+    Bot: Icon,
+    FlaskConical: Icon,
+    KeyRound: Icon,
+    LayoutGrid: Icon,
+    MemoryStick: Icon,
+    Palette: Icon,
+    Settings: Icon,
+    Skull: Icon,
+    SlidersHorizontal: Icon,
+    UserCheck: Icon,
+    UserCircle: Icon,
+    Volume2: Icon,
+  }
+})
+
+vi.mock("@/api/userContent", () => ({
+  deleteUserAccount: vi.fn(),
+}))
+
+vi.mock("@/components/modals/Settings/AgentIntegrationsTabContent", () => ({
+  default: () => <div>Agents settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
+  default: () => <div>Apps settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/DevTabContent", () => ({
+  default: () => <div>Dev settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/MCPKeysTabContent", () => ({
+  default: () => <div>MCP keys settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/MCPServersTabContent", () => ({
+  default: () => <div>MCP servers settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/MemoryControlsModal", () => ({
+  default: () => <div>Memory settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/PreferencesTabContent", () => ({
+  default: () => <div>Preferences settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/UsageTabContent", () => ({
+  default: () => <div>Usage settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/AccountTabContent", () => ({
+  default: () => <div>Account settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/VoiceSettingsContent", () => ({
+  default: () => <div>Voice settings content</div>,
+}))
+
+vi.mock("@/components/model-preferences/ModelPreferencesModal", () => ({
+  default: () => <div>Models settings content</div>,
+}))
+
+vi.mock("@/components/PersonalitySidebarContent", () => ({
+  default: () => <div>Personality settings content</div>,
+}))
+
+vi.mock("@/components/ui/buttons/ModalButton", () => ({
+  ModalButton: (props: { children: JSX.Element }) => (
+    <button>{props.children}</button>
+  ),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    signOut: mocks.signOut,
+    user: { uid: "test-user" },
+  }),
+}))
+
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: mocks.showConfirmationDialog,
+  }),
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  settingsSurfaceTab: () => mocks.settingsTab,
+  setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
+}))
+
+vi.mock("@/lib/analytics", () => ({
+  track: mocks.track,
+}))
+
+vi.mock("@/simulator/useSimulatorGate", () => ({
+  useSimulatorGate: () => ({
+    gate: mocks.gate,
+    isSimulator: false,
+  }),
+}))
+
+describe("SettingsSurfaceContent", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.settingsTab = "general"
+  })
+
+  it("uses the external settings menu instead of rendering mobile tab buttons", () => {
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.getByText("Account settings content")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Account" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Apps" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Agents" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Models" })).toBeNull()
+  })
+})

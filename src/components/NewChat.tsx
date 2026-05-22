@@ -59,8 +59,8 @@ const NewChat: Component = () => {
   )
 
   const firstName = createMemo(() => {
-    if (userQuery.isLoading) return ""
-    return userQuery.data?.firstName || user()?.displayName?.split(" ")[0] || ""
+    const profile = userQuery.isLoading ? undefined : userQuery.data
+    return profile?.firstName || user()?.displayName?.split(" ")[0] || ""
   })
 
   const greeting = createMemo(() => {
@@ -113,30 +113,30 @@ const NewChat: Component = () => {
   })
 
   return (
-    <div class="flex-1 flex items-center justify-center px-4 py-10 sm:py-14">
-      <div class="w-full max-w-3xl space-y-5">
+    <div class="flex-1 flex items-start justify-center px-5 pb-10 pt-[calc(22vh+10px)] sm:px-6 sm:pt-[24vh]">
+      <div class="w-full max-w-4xl space-y-7">
         {/* Greeting */}
-        <div class="flex flex-col items-center justify-center gap-3 text-center sm:flex-row sm:gap-4">
+        <div class="flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
           <img
             src="/assets/originals/paperditto.svg"
             alt="Ditto face"
-            class="h-14 w-14 shrink-0 rounded-full bg-card shadow-paper ring-1 ring-border/70 sm:h-16 sm:w-16"
+            class="h-16 w-16 shrink-0 rounded-full bg-card shadow-paper ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]"
           />
-          <h1 class="text-2xl font-semibold leading-tight text-foreground sm:text-3xl">
+          <h1 class="text-2xl font-semibold leading-tight text-foreground sm:text-3xl md:text-[2rem]">
             {greeting()}
           </h1>
         </div>
 
-        <div class="space-y-3">
+        <div class="space-y-4">
           <div class="flex justify-center">
-            <div class="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2 py-1 shadow-paper">
-              <span class="pl-2 text-xs font-medium text-muted-foreground">
+            <div class="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1.5 shadow-paper">
+              <span class="pl-2.5 text-xs font-medium text-muted-foreground">
                 Send to
               </span>
               <DropdownMenu>
                 <DropdownMenuTrigger
                   class={cn(
-                    "flex items-center gap-1.5 rounded-full px-2.5 py-1.5",
+                    "flex items-center gap-1.5 rounded-full px-3 py-2",
                     "text-sm font-semibold text-foreground hover:bg-muted",
                     "focus:outline-none focus:ring-2 focus:ring-primary/40"
                   )}
@@ -199,7 +199,7 @@ const NewChat: Component = () => {
                   <button
                     type="button"
                     class={cn(
-                      "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full",
+                      "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
                       "border border-border/80 text-primary transition-colors",
                       "hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
                     )}

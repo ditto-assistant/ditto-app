@@ -9,17 +9,19 @@ import {
   Match,
   on,
   onCleanup,
+  onMount,
   Show,
   Switch,
 } from "solid-js"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import "./ChatFeed.css"
 import {
-  ArrowLeft,
   Briefcase,
+  Check,
+  ChevronDown,
   ChevronUp,
   FolderOpen,
   Loader2,
-  Settings,
 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
@@ -28,9 +30,14 @@ import CollaborationSurface from "@/components/CollaborationSurface"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
-  requestMainAgent,
+  returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
+import {
+  filesSurfaceWorkspaceId,
+  setFilesSurfaceWorkspaceId,
+} from "@/hooks/useFilesSurfaceSelection"
+import { ModalId, useModal } from "@/hooks/useModal"
 import SubjectSurface from "@/components/SubjectSurface"
 import { LazyShow } from "@/lib/LazyShow"
 import {
@@ -51,8 +58,13 @@ import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { DITTO_AVATAR } from "@/constants"
-import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -193,16 +205,43 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
   const displayMessages = createMemo(() => messages().slice().reverse())
 
+  const isNewChatSurface = createMemo(
+    () => mainSurface() === "new-chat" && !activeThreadId()
+  )
   const isLoading = createMemo(
     () =>
-      isAuthLoading() || conversationHistory.isLoading() || switchingThread()
+      switchingThread() ||
+      (conversationHistory.isLoading() && !isNewChatSurface()) ||
+      (isAuthLoading() && !isNewChatSurface())
   )
-  const hasContent = createMemo(() => messages().length > 0)
+  const hasContentRaw = createMemo(() => messages().length > 0)
+
+  // One-way latch: once content appears for a thread, hasContent stays true
+  // until the thread changes. Prevents transient query.isLoading flickers
+  // (e.g., Solid Query reconcile, token refresh, refetch race) from
+  // unmounting the entire message list via <Switch><Match> and resetting
+  // scrollTop to 0.
+  const [hasContentLatch, setHasContentLatch] = createSignal(false)
+  createEffect(
+    on(
+      () => activeThreadId() ?? "main",
+      () => setHasContentLatch(false)
+    )
+  )
+  createEffect(() => {
+    if (hasContentRaw() && !isLoading()) {
+      setHasContentLatch(true)
+    }
+  })
+  const hasContent = () => hasContentLatch() || hasContentRaw()
+  const showLoadingSkeleton = createMemo(
+    () =>
+      switchingThread() ||
+      ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent())
+  )
 
   // Main surfaces are first-class views, not side effects of the chat feed.
-  const showHome = createMemo(
-    () => mainSurface() === "new-chat" && !activeThreadId() && !isLoading()
-  )
+  const showHome = createMemo(() => isNewChatSurface() && !isLoading())
   const showFiles = createMemo(() => mainSurface() === "files")
   const showProjects = createMemo(() => mainSurface() === "projects")
   const showSettings = createMemo(() => mainSurface() === "settings")
@@ -339,9 +378,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             }}
             role="log"
             aria-label="Chat messages"
+            scrollStabilityKey={activeThreadId() ?? "main"}
           >
             <Switch>
-              <Match when={isLoading()}>
+              <Match when={showLoadingSkeleton()}>
                 <ConversationSkeleton />
               </Match>
 
@@ -404,12 +444,11 @@ const FilesSurface: Component<{
   initialWorkspaceId: string | null
   sessions: Session[]
 }> = (props) => {
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = createSignal<
-    string | null
-  >(props.initialWorkspaceId)
+  const [searchQuery, setSearchQuery] = createSignal("")
+  onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
 
   const workspaceName = (threadId: string | null) => {
-    if (!threadId) return "Main Agent"
+    if (!threadId) return "All conversations"
     return (
       props.sessions.find((session) => session.id === threadId)?.title ||
       "Agent"
@@ -423,125 +462,136 @@ const FilesSurface: Component<{
       data-main-surface="files"
     >
       <div class="main-surface-header main-surface-header-files">
-        <div class="flex items-center gap-3 min-w-0">
-          <Briefcase class="h-5 w-5 text-primary" />
-          <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        <div class="main-surface-title flex items-center gap-2.5 min-w-0">
+          <Briefcase class="h-4 w-4 shrink-0 text-primary" />
+          <div class="min-w-0 shrink-0">
+            <h1 class="truncate font-serif text-lg font-bold leading-tight text-foreground">
               Files
-            </p>
-            <h1 class="truncate font-serif text-xl font-bold text-foreground">
-              Workspaces
             </h1>
           </div>
-        </div>
-        <div
-          class="main-surface-workspaces"
-          role="tablist"
-          aria-label="File workspaces"
-        >
-          <WorkspaceButton
-            label="Main Agent"
-            selected={selectedWorkspaceId() === null}
-            onClick={() => setSelectedWorkspaceId(null)}
-          />
-          <For each={props.sessions}>
-            {(session) => (
-              <WorkspaceButton
-                label={workspaceName(session.id)}
-                selected={selectedWorkspaceId() === session.id}
-                onClick={() => setSelectedWorkspaceId(session.id)}
-              />
-            )}
-          </For>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              class={cn(
+                "ml-1 flex h-8 min-w-0 max-w-[15rem] items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2.5",
+                "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
+                "focus:outline-none focus:ring-2 focus:ring-primary/35"
+              )}
+              aria-label="Select file workspace"
+            >
+              <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span class="truncate">
+                {workspaceName(filesSurfaceWorkspaceId())}
+              </span>
+              <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent class="w-60">
+              <DropdownMenuItem
+                onClick={() => setFilesSurfaceWorkspaceId(null)}
+                class="flex cursor-pointer items-center justify-between gap-2"
+              >
+                <span class="min-w-0 truncate">All conversations</span>
+                <Check
+                  class={cn(
+                    "h-4 w-4 shrink-0 text-primary",
+                    filesSurfaceWorkspaceId() === null
+                      ? "opacity-100"
+                      : "opacity-0"
+                  )}
+                />
+              </DropdownMenuItem>
+              <For each={props.sessions}>
+                {(session) => (
+                  <DropdownMenuItem
+                    onClick={() => setFilesSurfaceWorkspaceId(session.id)}
+                    class="flex cursor-pointer items-center justify-between gap-2"
+                  >
+                    <span class="min-w-0 truncate">
+                      {workspaceName(session.id)}
+                    </span>
+                    <Check
+                      class={cn(
+                        "h-4 w-4 shrink-0 text-primary",
+                        filesSurfaceWorkspaceId() === session.id
+                          ? "opacity-100"
+                          : "opacity-0"
+                      )}
+                    />
+                  </DropdownMenuItem>
+                )}
+              </For>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
       <div class="main-surface-body">
         <ArtifactsWorkspace
           context="modal"
           variant="workspace"
-          agentId={selectedWorkspaceId()}
-          threadTitle={workspaceName(selectedWorkspaceId())}
+          agentId={filesSurfaceWorkspaceId()}
+          threadTitle={workspaceName(filesSurfaceWorkspaceId())}
+          searchQuery={searchQuery()}
+          onSearchQueryChange={setSearchQuery}
+          hideBrowserTitle
+          browserPaneWidth="w-[680px]"
         />
       </div>
     </section>
   )
 }
 
-const WorkspaceButton: Component<{
-  label: string
-  selected: boolean
-  onClick: () => void
-}> = (props) => (
-  <button
-    type="button"
-    role="tab"
-    aria-selected={props.selected}
-    onClick={props.onClick}
-    class={cn(
-      "inline-flex h-8 max-w-[12rem] shrink-0 items-center gap-2 rounded-md border px-2.5 text-xs font-medium transition-all",
-      props.selected
-        ? "border-primary/60 bg-accent text-foreground shadow-sm"
-        : "border-border bg-muted/20 text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-    )}
-  >
-    <FolderOpen class="h-3.5 w-3.5 shrink-0" />
-    <span class="truncate">{props.label}</span>
-  </button>
-)
+const SettingsSurface: Component = () => {
+  const modal = useModal()
 
-const SettingsSurface: Component = () => (
-  <section
-    class="main-surface-shell"
-    aria-label="Settings"
-    data-main-surface="settings"
-  >
-    <div class="main-surface-header">
-      <div class="flex items-center gap-3 min-w-0">
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-9 w-9 rounded-full md:hidden"
-          onClick={() => {
-            track("settings", {
-              action: "close",
-              context: "surface",
-              entry: "settings_header",
-            })
-            requestMainAgent()
-          }}
-          aria-label="Back to main agent"
-          title="Back to main agent"
+  const closeSettingsSurface = (entry: string) => {
+    track("settings", {
+      action: "close",
+      context: "surface",
+      entry,
+    })
+    returnFromSettings()
+  }
+
+  const hasOpenModal = () =>
+    Object.values(ModalId).some((id) => modal.getModalState(id))
+
+  createHotkey(
+    "Escape",
+    (event) => {
+      if (event.defaultPrevented || hasOpenModal()) return
+      event.preventDefault()
+      closeSettingsSurface("keyboard_escape")
+    },
+    {
+      ignoreInputs: false,
+      preventDefault: false,
+      stopPropagation: false,
+    }
+  )
+
+  return (
+    <section
+      class="main-surface-shell"
+      aria-label="Settings"
+      data-main-surface="settings"
+    >
+      <div class="main-surface-body">
+        <LazyShow
+          load={() =>
+            import("@/components/modals/Settings").then((mod) => ({
+              default: mod.SettingsSurfaceContent,
+            }))
+          }
+          cacheKey="settings-surface"
+          fallback={<SettingsSkeleton />}
         >
-          <ArrowLeft class="h-4 w-4 text-primary" />
-        </Button>
-        <Settings class="h-5 w-5 text-primary" />
-        <div class="min-w-0">
-          <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Settings
-          </p>
-          <h1 class="truncate font-serif text-xl font-bold text-foreground">
-            Account controls
-          </h1>
-        </div>
+          {(SettingsSurfaceContent) => (
+            <SettingsSurfaceContent showDesktopSidebar={false} />
+          )}
+        </LazyShow>
       </div>
-    </div>
-    <div class="main-surface-body">
-      <LazyShow
-        load={() =>
-          import("@/components/modals/Settings").then((mod) => ({
-            default: mod.SettingsSurfaceContent,
-          }))
-        }
-        cacheKey="settings-surface"
-        fallback={<SettingsSkeleton />}
-      >
-        {(SettingsSurfaceContent) => (
-          <SettingsSurfaceContent showDesktopSidebar={false} />
-        )}
-      </LazyShow>
-    </div>
-  </section>
-)
+    </section>
+  )
+}
 
 // ----------------------------------------------------------------------------
 // OnboardingEmptyState - Shown to new users with no conversation history
@@ -643,7 +693,8 @@ const ThreadEmptyState: Component = () => {
         console.warn("Failed to generate starter prompts:", err)
         return null
       }
-    }
+    },
+    { initialValue: null }
   )
 
   const handleStarterClick = (label: string, prompt: string) => {

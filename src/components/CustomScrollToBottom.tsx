@@ -4,11 +4,17 @@ import {
   createSignal,
   JSX,
   on,
+  onCleanup,
   Show,
 } from "solid-js"
 import "./ChatFeed.css"
 import { ChevronDown } from "lucide-solid"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
+import {
+  captureChatScrollState,
+  type ChatScrollSnapshot,
+  restoreChatScrollState,
+} from "@/lib/chat-scroll"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   A11Y_CONSTANTS,
@@ -27,6 +33,8 @@ interface CustomScrollToBottomProps {
   "aria-label"?: JSX.AriaAttributes["aria-label"]
   /** When this changes from false to true, scroll to bottom. Use for content transitions (e.g., skeleton → messages) */
   scrollOnReady?: boolean
+  /** Resets same-container scroll stability history when the logical feed changes. */
+  scrollStabilityKey?: string
 }
 
 /**
@@ -51,6 +59,75 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   let scrollButtonRef!: HTMLButtonElement
   const prefersReducedMotion = useReducedMotion()
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
+  let lastStableSnapshot: ChatScrollSnapshot | null = null
+  let userScrollIntentUntil = 0
+  let restoreQueued = false
+
+  const markUserScrollIntent = () => {
+    userScrollIntentUntil = Date.now() + 1000
+  }
+
+  const shouldTreatAsGhostTopReset = (snapshot: ChatScrollSnapshot) => {
+    if (!lastStableSnapshot) return false
+    if (Date.now() <= userScrollIntentUntil) return false
+    if (!snapshot.wasAtTop) return false
+    if (snapshot.maxScroll < 300) return false
+    if (lastStableSnapshot.wasAtTop) return false
+    return lastStableSnapshot.scrollTop > 120
+  }
+
+  const shouldTreatAsTransientCollapse = (snapshot: ChatScrollSnapshot) => {
+    if (!lastStableSnapshot) return false
+    if (Date.now() <= userScrollIntentUntil) return false
+    if (lastStableSnapshot.wasAtTop) return false
+    if (lastStableSnapshot.maxScroll < 300) return false
+    return snapshot.maxScroll < lastStableSnapshot.maxScroll * 0.25
+  }
+
+  const queueGhostTopRestore = () => {
+    if (restoreQueued || !lastStableSnapshot?.anchor || !scrollContainerRef) {
+      return
+    }
+
+    restoreQueued = true
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        restoreQueued = false
+        if (!scrollContainerRef || !lastStableSnapshot) return
+
+        const currentSnapshot = captureChatScrollState(scrollContainerRef)
+        if (!currentSnapshot || !shouldTreatAsGhostTopReset(currentSnapshot)) {
+          return
+        }
+
+        const restored = restoreChatScrollState(lastStableSnapshot, {
+          container: scrollContainerRef,
+          mode: "anchor-only",
+        })
+        if (restored) {
+          lastStableSnapshot = captureChatScrollState(scrollContainerRef)
+          checkOverflow()
+        }
+      })
+    })
+  }
+
+  const recordStableSnapshot = () => {
+    if (!scrollContainerRef) return
+    const snapshot = captureChatScrollState(scrollContainerRef)
+    if (!snapshot) return
+
+    if (shouldTreatAsGhostTopReset(snapshot)) {
+      queueGhostTopRestore()
+      return
+    }
+
+    if (shouldTreatAsTransientCollapse(snapshot)) {
+      return
+    }
+
+    lastStableSnapshot = snapshot
+  }
 
   // Scroll to bottom when scrollOnReady transitions from false to true (e.g., messages finish loading)
   // Uses requestAnimationFrame to ensure DOM has updated before scrolling
@@ -67,6 +144,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
           requestAnimationFrame(() => {
             // Instant scroll (no animation) for initial load
             el.scrollTop = el.scrollHeight
+            lastStableSnapshot = captureChatScrollState(el)
           })
         }
       }
@@ -85,6 +163,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     const hasOverflow = scrollHeight > clientHeight
     // Only show button when there's overflow AND user is not at bottom
     setShowScrollToBottom(hasOverflow && !isAtBottom)
+    recordStableSnapshot()
   }
 
   const handleScroll = checkOverflow
@@ -95,12 +174,20 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     const el = scrollContainerRef
     if (!el) return
     const observer = new ResizeObserver(() => checkOverflow())
+    const mutationObserver = new MutationObserver(() => checkOverflow())
     // Observe both the container and its first child (content) for size changes
     observer.observe(el)
     if (el.firstElementChild) {
       observer.observe(el.firstElementChild)
     }
-    return () => observer.disconnect()
+    mutationObserver.observe(el, {
+      childList: true,
+      subtree: true,
+    })
+    onCleanup(() => {
+      observer.disconnect()
+      mutationObserver.disconnect()
+    })
   })
 
   // Scroll to bottom on button click
@@ -112,7 +199,27 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       top: scrollContainerRef.scrollHeight,
       behavior,
     })
+    requestAnimationFrame(() => {
+      if (scrollContainerRef) {
+        lastStableSnapshot = captureChatScrollState(scrollContainerRef)
+      }
+    })
   }
+
+  createEffect(
+    on(
+      () => props.scrollStabilityKey,
+      () => {
+        lastStableSnapshot = null
+        restoreQueued = false
+        requestAnimationFrame(() => {
+          if (scrollContainerRef) {
+            lastStableSnapshot = captureChatScrollState(scrollContainerRef)
+          }
+        })
+      }
+    )
+  )
 
   // Mobile scroll selection fix (#549)
   // When a user starts selecting text and then scrolls, iOS/Android extend the
@@ -131,6 +238,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 
     const handleTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 1) {
+        markUserScrollIntent()
         touchStartY = e.touches[0].clientY
         touchStartX = e.touches[0].clientX
         selectionCleared = false
@@ -143,6 +251,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       const dx = Math.abs(e.touches[0].clientX - touchStartX)
       // Primarily vertical gesture = scroll intent
       if (dy > SCROLL_INTENT_THRESHOLD && dy > dx) {
+        markUserScrollIntent()
         const sel = window.getSelection()
         if (sel && sel.toString().length > 0) {
           sel.removeAllRanges()
@@ -151,12 +260,41 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       }
     }
 
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.target === el) {
+        markUserScrollIntent()
+      }
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.target !== el) return
+      if (
+        [
+          "ArrowDown",
+          "ArrowUp",
+          "End",
+          "Home",
+          "PageDown",
+          "PageUp",
+          " ",
+        ].includes(event.key)
+      ) {
+        markUserScrollIntent()
+      }
+    }
+
     el.addEventListener("touchstart", handleTouchStart, { passive: true })
     el.addEventListener("touchmove", handleTouchMove, { passive: true })
-    return () => {
+    el.addEventListener("wheel", markUserScrollIntent, { passive: true })
+    el.addEventListener("pointerdown", handlePointerDown, { passive: true })
+    el.addEventListener("keydown", handleKeyDown)
+    onCleanup(() => {
       el.removeEventListener("touchstart", handleTouchStart)
       el.removeEventListener("touchmove", handleTouchMove)
-    }
+      el.removeEventListener("wheel", markUserScrollIntent)
+      el.removeEventListener("pointerdown", handlePointerDown)
+      el.removeEventListener("keydown", handleKeyDown)
+    })
   })
 
   // Mobile keyboard handling - adjust button position when keyboard appears
@@ -198,9 +336,9 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     }
 
     window.addEventListener("resize", handleResize)
-    return () => {
+    onCleanup(() => {
       window.removeEventListener("resize", handleResize)
-    }
+    })
   })
 
   return (

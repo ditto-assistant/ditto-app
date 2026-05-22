@@ -10,6 +10,8 @@ export type DevAPIBaseOption = {
   label: string
   host: string
   url: string
+  shareHost: string
+  shareUrl: string
   queryValue: string
 }
 
@@ -19,6 +21,8 @@ export const DEV_API_BASE_OPTIONS: readonly DevAPIBaseOption[] = [
     label: "Staging 1",
     host: "staging-api.heyditto.ai",
     url: "https://staging-api.heyditto.ai",
+    shareHost: "staging-share.heyditto.ai",
+    shareUrl: "https://staging-share.heyditto.ai",
     queryValue: "staging-api",
   },
   {
@@ -26,6 +30,8 @@ export const DEV_API_BASE_OPTIONS: readonly DevAPIBaseOption[] = [
     label: "Staging 2",
     host: "staging-api-2.heyditto.ai",
     url: "https://staging-api-2.heyditto.ai",
+    shareHost: "staging-share-2.heyditto.ai",
+    shareUrl: "https://staging-share-2.heyditto.ai",
     queryValue: "staging-api-2",
   },
   {
@@ -33,6 +39,8 @@ export const DEV_API_BASE_OPTIONS: readonly DevAPIBaseOption[] = [
     label: "Staging 3",
     host: "staging-api-3.heyditto.ai",
     url: "https://staging-api-3.heyditto.ai",
+    shareHost: "staging-share-3.heyditto.ai",
+    shareUrl: "https://staging-share-3.heyditto.ai",
     queryValue: "staging-api-3",
   },
   {
@@ -40,13 +48,53 @@ export const DEV_API_BASE_OPTIONS: readonly DevAPIBaseOption[] = [
     label: "Staging 4",
     host: "staging-api-4.heyditto.ai",
     url: "https://staging-api-4.heyditto.ai",
+    shareHost: "staging-share-4.heyditto.ai",
+    shareUrl: "https://staging-share-4.heyditto.ai",
     queryValue: "staging-api-4",
+  },
+  {
+    id: "staging-5",
+    label: "Staging 5",
+    host: "staging-api-5.heyditto.ai",
+    url: "https://staging-api-5.heyditto.ai",
+    shareHost: "staging-share-5.heyditto.ai",
+    shareUrl: "https://staging-share-5.heyditto.ai",
+    queryValue: "staging-api-5",
+  },
+  {
+    id: "staging-6",
+    label: "Staging 6",
+    host: "staging-api-6.heyditto.ai",
+    url: "https://staging-api-6.heyditto.ai",
+    shareHost: "staging-share-6.heyditto.ai",
+    shareUrl: "https://staging-share-6.heyditto.ai",
+    queryValue: "staging-api-6",
+  },
+  {
+    id: "staging-7",
+    label: "Staging 7",
+    host: "staging-api-7.heyditto.ai",
+    url: "https://staging-api-7.heyditto.ai",
+    shareHost: "staging-share-7.heyditto.ai",
+    shareUrl: "https://staging-share-7.heyditto.ai",
+    queryValue: "staging-api-7",
+  },
+  {
+    id: "staging-8",
+    label: "Staging 8",
+    host: "staging-api-8.heyditto.ai",
+    url: "https://staging-api-8.heyditto.ai",
+    shareHost: "staging-share-8.heyditto.ai",
+    shareUrl: "https://staging-share-8.heyditto.ai",
+    queryValue: "staging-api-8",
   },
   {
     id: "production",
     label: "Production",
     host: "api.heyditto.ai",
     url: "https://api.heyditto.ai",
+    shareHost: "share.heyditto.ai",
+    shareUrl: "https://share.heyditto.ai",
     queryValue: "prod",
   },
 ]
@@ -180,6 +228,61 @@ export function getDevAPIBaseOptionByURL(url: string) {
   const normalized = normalizeDevAPIBaseURL(url)
   if (!normalized) return undefined
   return DEV_API_BASE_OPTIONS.find((option) => option.url === normalized)
+}
+
+function inferShareBaseURLFromPublicURL(publicURL: string) {
+  if (!publicURL) return null
+
+  try {
+    const { hostname, origin } = new URL(publicURL)
+    if (hostname === "staging.heyditto.ai") {
+      return "https://staging-share.heyditto.ai"
+    }
+    if (
+      hostname === "share.heyditto.ai" ||
+      hostname === "staging-share.heyditto.ai" ||
+      /^staging-share-[2-8]\.heyditto\.ai$/.test(hostname)
+    ) {
+      return origin
+    }
+  } catch {
+    return null
+  }
+
+  return null
+}
+
+export function getShareBaseURL(apiBaseURL = getAPIBaseURL(), publicURL = "") {
+  return (
+    getDevAPIBaseOptionByURL(apiBaseURL)?.shareUrl ??
+    inferShareBaseURLFromPublicURL(publicURL) ??
+    "https://share.heyditto.ai"
+  )
+}
+
+export function resolveShareURL(
+  publicURL: string,
+  shareID = "",
+  apiBaseURL = getAPIBaseURL()
+) {
+  const shareBaseURL = getShareBaseURL(apiBaseURL, publicURL)
+  if (shareID) return `${shareBaseURL}/s/${encodeURIComponent(shareID)}`
+  if (!publicURL) return ""
+
+  try {
+    const url = new URL(publicURL)
+    if (url.pathname.startsWith("/s/")) {
+      const shareURL = new URL(
+        url.pathname + url.search + url.hash,
+        shareBaseURL
+      )
+      return shareURL.toString()
+    }
+  } catch {
+    return publicURL
+  }
+
+  return publicURL
 }
 
 hydrateDevAPIBaseURLFromQuery()

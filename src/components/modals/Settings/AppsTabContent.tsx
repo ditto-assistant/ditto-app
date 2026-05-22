@@ -1,4 +1,4 @@
-import { Check, Crown, Link, Plus, Trash2, Unlink } from "lucide-solid"
+import { Check, Link, Plus, Trash2, Unlink } from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -26,8 +26,6 @@ import {
   useUpdateGoogleSettings,
 } from "@/hooks/useGoogleApps"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
-import { useUser } from "@/hooks/useUser"
-import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import type { GoogleAccount } from "@/api/apps"
@@ -36,7 +34,6 @@ const AppCard: Component<{
   app: AppInfo
   enabled: boolean
   isConnected: boolean
-  isPaid: boolean
   onToggle: (enabled: boolean) => void
 }> = (props) => {
   const IconComponent = GOOGLE_APP_ICONS[props.app.id]
@@ -45,7 +42,6 @@ const AppCard: Component<{
     <div
       class={cn(
         "flex items-center justify-between rounded-lg border p-3 transition-colors",
-        !props.isPaid && "opacity-50 pointer-events-none",
         props.enabled && props.isConnected
           ? "border-primary/30 bg-primary/5"
           : "border-border"
@@ -70,7 +66,7 @@ const AppCard: Component<{
       <Switch
         checked={props.enabled}
         onChange={props.onToggle}
-        disabled={!props.isConnected || !props.isPaid}
+        disabled={!props.isConnected}
         aria-label={`Toggle ${props.app.name}`}
         class="ml-3 flex-shrink-0"
       />
@@ -172,19 +168,12 @@ const ConnectedAccountRow: Component<{
 }
 
 const AppsTabContent: Component = () => {
-  const userQuery = useUser()
   const googleStatus = useGoogleStatus()
   const updateSettings = useUpdateGoogleSettings()
   const updateAccount = useUpdateGoogleAccount()
   const disconnectAccount = useDisconnectGoogleAccount()
   const { connect, isConnecting } = useGoogleOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const modal = useModal()
-
-  const isPaid = createMemo(() => {
-    if (userQuery.isLoading) return false
-    return (userQuery.data?.planTier ?? 0) >= 1
-  })
 
   const status = createMemo(() => {
     if (googleStatus.isLoading) return null
@@ -240,110 +229,78 @@ const AppsTabContent: Component = () => {
     return s[app.settingsKey] as boolean
   }
 
-  const openSubscription = () => {
-    modal.createOpenHandler(ModalId.settings, "general")()
-  }
-
   return (
-    <div class="p-4 space-y-6 h-full overflow-y-auto">
-      {/* Free User CTA */}
-      <Show when={!isPaid() && !userQuery.isLoading}>
-        <Card class="border-primary/30 bg-linear-to-r from-primary/5 to-primary/10">
-          <CardContent class="p-4">
-            <div class="flex items-start gap-3">
-              <div class="h-10 w-10 rounded-full bg-primary/20 flex items-center justify-center flex-shrink-0">
-                <Crown class="h-5 w-5 text-primary" />
-              </div>
-              <div class="flex-1">
-                <h3 class="text-sm font-semibold">
-                  Unlock Google Workspace Apps
-                </h3>
-                <p class="text-xs text-muted-foreground mt-1">
-                  Connect your Google account to let Ditto send emails, manage
-                  your calendar, and edit documents. Available on paid plans.
-                </p>
-                <Button size="sm" class="mt-3" onClick={openSubscription}>
-                  <Crown class="h-3.5 w-3.5 mr-1.5" />
-                  Upgrade to Pro
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </Show>
-
+    <div class="settings-apps-content p-4 space-y-6 h-full overflow-y-auto">
       {/* Connected Accounts */}
-      <Show when={isPaid()}>
-        <Card>
-          <CardHeader>
-            <div class="flex items-center justify-between">
-              <CardTitle class="text-base">Google Accounts</CardTitle>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  track("apps", { action: "connect_google" })
-                  connect()
-                }}
-                disabled={isConnecting()}
-              >
-                <Plus class="h-4 w-4 mr-1" />
-                {isConnecting() ? "Connecting..." : "Add Account"}
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <p class="text-xs text-muted-foreground mb-3">
-              Ditto uses the primary account for Google Workspace tools. Add
-              multiple accounts, then choose which one should power Gmail,
-              Calendar, Docs, and Sheets actions. You can also save a nickname
-              like Work or Personal to make account selection clearer.
-            </p>
+      <Card>
+        <CardHeader>
+          <div class="flex items-center justify-between">
+            <CardTitle class="text-base">Google Accounts</CardTitle>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                track("apps", { action: "connect_google" })
+                connect()
+              }}
+              disabled={isConnecting()}
+            >
+              <Plus class="h-4 w-4 mr-1" />
+              {isConnecting() ? "Connecting..." : "Add Account"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <p class="text-xs text-muted-foreground mb-3">
+            Ditto uses the primary account for Google Workspace tools. Add
+            multiple accounts, then choose which one should power Gmail,
+            Calendar, Docs, and Sheets actions. You can also save a nickname
+            like Work or Personal to make account selection clearer.
+          </p>
+          <Show
+            when={!googleStatus.isLoading}
+            fallback={
+              <div class="space-y-2">
+                <Skeleton class="h-8 w-full" />
+                <Skeleton class="h-8 w-full" />
+              </div>
+            }
+          >
             <Show
-              when={!googleStatus.isLoading}
+              when={status()?.accounts && status()!.accounts.length > 0}
               fallback={
-                <div class="space-y-2">
-                  <Skeleton class="h-8 w-full" />
-                  <Skeleton class="h-8 w-full" />
+                <div class="text-center py-6">
+                  <Unlink class="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
+                  <p class="text-sm text-muted-foreground">
+                    No Google accounts connected
+                  </p>
+                  <p class="text-xs text-muted-foreground mt-1">
+                    Connect your Google account to enable Workspace apps
+                  </p>
                 </div>
               }
             >
-              <Show
-                when={status()?.accounts && status()!.accounts.length > 0}
-                fallback={
-                  <div class="text-center py-6">
-                    <Unlink class="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
-                    <p class="text-sm text-muted-foreground">
-                      No Google accounts connected
-                    </p>
-                    <p class="text-xs text-muted-foreground mt-1">
-                      Connect your Google account to enable Workspace apps
-                    </p>
-                  </div>
-                }
-              >
-                <div class="divide-y divide-border">
-                  <For each={status()!.accounts}>
-                    {(account) => (
-                      <ConnectedAccountRow
-                        account={account}
-                        onMakeActive={() => handleMakeActive(account)}
-                        onSaveNickname={(nickname) =>
-                          handleSaveNickname(account, nickname)
-                        }
-                        onDisconnect={() => handleDisconnect(account)}
-                        isUpdating={updateSettings.isPending}
-                        isSavingNickname={updateAccount.isPending}
-                        isDisconnecting={disconnectAccount.isPending}
-                      />
-                    )}
-                  </For>
-                </div>
-              </Show>
+              <div class="divide-y divide-border">
+                <For each={status()!.accounts}>
+                  {(account) => (
+                    <ConnectedAccountRow
+                      account={account}
+                      onMakeActive={() => handleMakeActive(account)}
+                      onSaveNickname={(nickname) =>
+                        handleSaveNickname(account, nickname)
+                      }
+                      onDisconnect={() => handleDisconnect(account)}
+                      isUpdating={updateSettings.isPending}
+                      isSavingNickname={updateAccount.isPending}
+                      isDisconnecting={disconnectAccount.isPending}
+                    />
+                  )}
+                </For>
+              </div>
             </Show>
-          </CardContent>
-        </Card>
-      </Show>
+          </Show>
+        </CardContent>
+      </Card>
 
       {/* Apps Grid */}
       <Card>
@@ -375,7 +332,6 @@ const AppsTabContent: Component = () => {
                     app={app}
                     enabled={isAppEnabled(app)}
                     isConnected={status()?.isConnected ?? false}
-                    isPaid={isPaid()}
                     onToggle={(enabled) => handleToggle(app, enabled)}
                   />
                 )}

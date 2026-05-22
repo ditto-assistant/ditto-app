@@ -1,0 +1,4 @@
+interface:
+  display_name: "Dependency Diff Security Scan"
+  short_description: "Audit dependency bumps from upstream diffs"
+  default_prompt: "Use $dependency-diff-security-scan to security-review open dependency bump PRs against upstream package diffs."

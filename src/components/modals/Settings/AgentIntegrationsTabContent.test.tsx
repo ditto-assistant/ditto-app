@@ -1,0 +1,96 @@
+/// <reference lib="dom" />
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import type { JSX } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import AgentIntegrationsTabContent from "./AgentIntegrationsTabContent"
+
+const mocks = vi.hoisted(() => ({
+  closeSettingsModal: vi.fn(),
+  returnFromSettings: vi.fn(),
+  setSettingsSurfaceTab: vi.fn(),
+  track: vi.fn(),
+  state: {
+    mainSurface: "new-chat",
+    settingsModalOpen: false,
+  },
+}))
+
+vi.mock("lucide-solid", () => {
+  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  )
+  return {
+    ArrowRight: Icon,
+  }
+})
+
+vi.mock("@/assets/integrations/hermesagent.jpg", () => ({
+  default: "/hermesagent.jpg",
+}))
+
+vi.mock("@/assets/integrations/openclaw.svg", () => ({
+  default: "/openclaw.svg",
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => mocks.state.mainSurface,
+  returnFromSettings: mocks.returnFromSettings,
+  setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
+}))
+
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { settings: 2 },
+  useModal: () => ({
+    createCloseHandler: () => mocks.closeSettingsModal,
+    getModalState: () =>
+      mocks.state.settingsModalOpen ? { zIndex: 1 } : undefined,
+  }),
+}))
+
+vi.mock("@/lib/analytics", () => ({
+  track: mocks.track,
+}))
+
+describe("AgentIntegrationsTabContent", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.state.mainSurface = "new-chat"
+    mocks.state.settingsModalOpen = false
+  })
+
+  it("closes the settings modal before opening a connector route", () => {
+    mocks.state.settingsModalOpen = true
+    render(() => <AgentIntegrationsTabContent />)
+
+    fireEvent.click(screen.getByRole("link", { name: /openclaw/i }))
+
+    expect(mocks.closeSettingsModal).toHaveBeenCalledTimes(1)
+    expect(mocks.returnFromSettings).not.toHaveBeenCalled()
+    expect(mocks.track).toHaveBeenCalledWith("agent_integrations", {
+      action: "navigate",
+      context: "connect_openclaw",
+    })
+  })
+
+  it("leaves the mobile settings surface before opening a connector route", () => {
+    mocks.state.mainSurface = "settings"
+    render(() => <AgentIntegrationsTabContent />)
+
+    fireEvent.click(screen.getByRole("link", { name: /openclaw/i }))
+
+    expect(mocks.closeSettingsModal).not.toHaveBeenCalled()
+    expect(mocks.returnFromSettings).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps MCP navigation inside settings", () => {
+    mocks.state.settingsModalOpen = true
+    mocks.state.mainSurface = "settings"
+    render(() => <AgentIntegrationsTabContent />)
+
+    fireEvent.click(screen.getByRole("link", { name: /mcp server/i }))
+
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("mcp")
+    expect(mocks.closeSettingsModal).not.toHaveBeenCalled()
+    expect(mocks.returnFromSettings).not.toHaveBeenCalled()
+  })
+})

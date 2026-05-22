@@ -1,4 +1,5 @@
 import { Component, createEffect, createSignal, For, Show } from "solid-js"
+import { CircleAlert, ShieldCheck } from "lucide-solid"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -9,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { hasReliableModelStats } from "@/lib/model-metadata"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
@@ -24,6 +26,16 @@ interface ModelDetailsProps {
 const formatDescription = (text: string): string => {
   if (!text) return ""
   return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+const formatReleaseDate = (timestamp?: number): string => {
+  if (!timestamp) return ""
+  const millis = timestamp > 1_000_000_000_000 ? timestamp : timestamp * 1000
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(millis))
 }
 
 // Meter colors are theme-aware to keep model details readable in both themes.
@@ -60,6 +72,7 @@ const getModelStats = (model: LLMModel | ImageModel) => {
 
 export const ModelDetails: Component<ModelDetailsProps> = (props) => {
   const modelStats = () => (props.model ? getModelStats(props.model) : [])
+  const hasStats = () => props.model && hasReliableModelStats(props.model)
   const isLLMModel = () =>
     props.model && "costPerMillionInputTokens" in props.model
 
@@ -76,7 +89,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
     const isOpen = props.isOpen
     const model = props.model
 
-    if (isOpen && model && !wasOpen) {
+    if (isOpen && model && hasReliableModelStats(model) && !wasOpen) {
       // Modal just opened - reset and animate
       setAnimatedValues([0, 0, 0, 0])
 
@@ -145,41 +158,43 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
             </DialogHeader>
 
             <div class="py-4">
-              <h3 class="text-sm font-medium mb-4">Stats</h3>
-              <div class="space-y-4">
-                <For each={modelStats()}>
-                  {(stat, index) => {
-                    const animatedValue = () => animatedValues()[index()]
-                    const isHighStat = () => stat.value >= 8
-                    // Use animated value if available, fall back to actual value
-                    const displayValue = () => {
-                      const animated = animatedValue()
-                      return animated !== undefined ? animated : stat.value
-                    }
+              <Show when={hasStats()}>
+                <h3 class="text-sm font-medium mb-4">Stats</h3>
+                <div class="space-y-4">
+                  <For each={modelStats()}>
+                    {(stat, index) => {
+                      const animatedValue = () => animatedValues()[index()]
+                      const isHighStat = () => stat.value >= 8
+                      // Use animated value if available, fall back to actual value
+                      const displayValue = () => {
+                        const animated = animatedValue()
+                        return animated !== undefined ? animated : stat.value
+                      }
 
-                    return (
-                      <div class="space-y-1">
-                        <div class="flex justify-between text-sm">
-                          <span>{stat.name}</span>
-                          <span>{stat.value}/10</span>
+                      return (
+                        <div class="space-y-1">
+                          <div class="flex justify-between text-sm">
+                            <span>{stat.name}</span>
+                            <span>{stat.value}/10</span>
+                          </div>
+                          <div class="h-2 bg-muted-foreground/20 rounded-full overflow-hidden">
+                            <div
+                              class="h-full rounded-full transition-all duration-500 ease-out"
+                              style={{
+                                width: `${displayValue() * 10}%`,
+                                background: stat.color,
+                                "box-shadow": isHighStat()
+                                  ? `0 0 8px ${stat.color}80, 0 0 16px ${stat.color}40`
+                                  : "none",
+                              }}
+                            />
+                          </div>
                         </div>
-                        <div class="h-2 bg-muted-foreground/20 rounded-full overflow-hidden">
-                          <div
-                            class="h-full rounded-full transition-all duration-500 ease-out"
-                            style={{
-                              width: `${displayValue() * 10}%`,
-                              background: stat.color,
-                              "box-shadow": isHighStat()
-                                ? `0 0 8px ${stat.color}80, 0 0 16px ${stat.color}40`
-                                : "none",
-                            }}
-                          />
-                        </div>
-                      </div>
-                    )
-                  }}
-                </For>
-              </div>
+                      )
+                    }}
+                  </For>
+                </div>
+              </Show>
 
               <div class="mt-6 space-y-4">
                 <div class="grid grid-cols-2 gap-4">
@@ -199,6 +214,19 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                     <h4 class="text-sm font-medium">Version</h4>
                     <p class="text-sm">{model().version}</p>
                   </div>
+                  <Show
+                    when={
+                      "releaseTimestamp" in model() &&
+                      formatReleaseDate((model() as LLMModel).releaseTimestamp)
+                    }
+                  >
+                    {(releaseDate) => (
+                      <div>
+                        <h4 class="text-sm font-medium">Release Date</h4>
+                        <p class="text-sm">{releaseDate()}</p>
+                      </div>
+                    )}
+                  </Show>
                   <div>
                     <h4 class="text-sm font-medium">Strengths</h4>
                     <p class="text-sm">{model().strengths}</p>
@@ -210,6 +238,46 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                 </div>
 
                 {/* LLM-specific info */}
+                <Show
+                  when={isLLMModel() && "costPerMillionInputTokens" in model()}
+                >
+                  <div class="mt-4 rounded-lg bg-secondary/20 p-4">
+                    <h4 class="mb-2 text-sm font-medium">Data Policy</h4>
+                    <div class="space-y-2 text-sm">
+                      <div class="flex items-center gap-2">
+                        <Show
+                          when={
+                            (model() as LLMModel).zeroDataRetentionSupported ===
+                            true
+                          }
+                          fallback={
+                            <CircleAlert class="h-4 w-4 text-amber-500" />
+                          }
+                        >
+                          <ShieldCheck class="h-4 w-4 text-primary" />
+                        </Show>
+                        <span>
+                          {(model() as LLMModel).zeroDataRetentionSupported ===
+                          true
+                            ? "Zero Data Retention"
+                            : (model() as LLMModel)
+                                  .zeroDataRetentionSupported === false
+                              ? "Provider may retain or train on prompts"
+                              : "Data policy unavailable"}
+                        </span>
+                      </div>
+                      <Show when={(model() as LLMModel).openrouterName}>
+                        <div class="grid grid-cols-[96px_1fr] gap-2 text-muted-foreground">
+                          <span>OpenRouter ID</span>
+                          <span class="break-all font-mono text-xs">
+                            {(model() as LLMModel).openrouterName}
+                          </span>
+                        </div>
+                      </Show>
+                    </div>
+                  </div>
+                </Show>
+
                 <Show
                   when={
                     isLLMModel() &&

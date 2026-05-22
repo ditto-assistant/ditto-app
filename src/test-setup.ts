@@ -11,6 +11,22 @@
 import "@testing-library/jest-dom/vitest"
 import { vi } from "vitest"
 
+// jsdom does not implement matchMedia; hooks like useMediaQuery need it.
+Object.defineProperty(window, "matchMedia", {
+  writable: true,
+  configurable: true,
+  value: (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }),
+})
+
 // ============================================================================
 // Virtual Module Mocks
 // ============================================================================
@@ -34,6 +50,19 @@ vi.mock("virtual:pwa-register", () => ({
     onRegistered: vi.fn(),
     onRegisterError: vi.fn(),
   })),
+}))
+
+// pdfjs-dist touches browser-only globals (DOMMatrix, Path2D, OffscreenCanvas)
+// at import time. Components like PdfPreview pull it in, so any test that
+// transitively imports such a component crashes under jsdom. Stub the package
+// to no-ops — tests don't exercise PDF rendering.
+vi.mock("pdfjs-dist", () => ({
+  GlobalWorkerOptions: { workerSrc: "" },
+  getDocument: vi.fn(),
+  version: "test",
+}))
+vi.mock("pdfjs-dist/build/pdf.worker.mjs?url", () => ({
+  default: "data:application/javascript,",
 }))
 
 // ============================================================================

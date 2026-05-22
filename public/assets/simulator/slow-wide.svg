@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+  <title id="title">Wide simulator image</title>
+  <desc id="desc">A wide test image for chat attachment layout stability.</desc>
+  <rect width="1600" height="900" fill="#e6f3f4"/>
+  <rect x="72" y="72" width="1456" height="756" rx="28" fill="#ffffff" stroke="#25636a" stroke-width="10"/>
+  <path d="M142 660 434 382 664 586 842 420 1458 706v72H142z" fill="#8bc2c7"/>
+  <circle cx="1232" cy="250" r="88" fill="#f2c879"/>
+  <rect x="150" y="138" width="480" height="52" rx="18" fill="#25636a"/>
+  <rect x="150" y="220" width="720" height="34" rx="17" fill="#7ba0a5"/>
+</svg>

@@ -1,19 +1,20 @@
 import { Route, Router } from "@solidjs/router"
+import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
-  Briefcase,
-  Image,
-  Settings as SettingsIcon,
-  UserCheck,
-} from "lucide-solid"
-import { Component, createEffect, JSX, lazy, Show, Suspense } from "solid-js"
+  Component,
+  createEffect,
+  JSX,
+  lazy,
+  onMount,
+  Show,
+  Suspense,
+} from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
 import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
-import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
-import TokenModal from "@/components/modals/TokenModal"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
@@ -33,15 +34,19 @@ import { ModalId, ModalProvider, ModalRegistry } from "@/hooks/useModal"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
-import { ThreadProvider } from "@/hooks/useThreads"
+import { ThreadProvider, useThreads } from "@/hooks/useThreads"
 import { NewThreadModal } from "@/components/threads/NewThreadModal"
 import { track } from "@/lib/analytics"
 import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
+import HomeScreen from "@/components/HomeScreen"
+import { queryClient } from "@/lib/queryClient"
+import { installSimulatorControls } from "@/simulator/simulatorControls"
+import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
+import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
 
 const Login = lazy(() => import("@/components/Login"))
-const HomeScreen = lazy(() => import("@/components/HomeScreen"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
@@ -49,19 +54,6 @@ const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
-
-const SettingsSkeletonModal = () => (
-  <Modal
-    id={ModalId.settings}
-    title="Settings"
-    icon={<SettingsIcon class="h-5 w-5 text-primary" />}
-    fixedCentered={true}
-    initialSize={{ width: 1300, height: 850 }}
-    sidebarTabs={true}
-  >
-    <SettingsSkeleton />
-  </Modal>
-)
 
 const PersonalitySkeletonModal = () => (
   <Modal
@@ -105,16 +97,6 @@ const modalRegistry: ModalRegistry = {
       </LazyShow>
     ),
   },
-  [ModalId.settings]: {
-    component: () => (
-      <LazyShow
-        load={() => import("@/components/modals/Settings")}
-        fallback={<SettingsSkeletonModal />}
-      >
-        {(Settings) => <Settings />}
-      </LazyShow>
-    ),
-  },
   [ModalId.memoryNodeViewer]: {
     component: () => <MemoryNodeModal />,
   },
@@ -135,9 +117,6 @@ const modalRegistry: ModalRegistry = {
   },
   [ModalId.whatsNew]: {
     component: () => <WhatsNew />,
-  },
-  [ModalId.tokenCheckout]: {
-    component: () => <TokenModal />,
   },
   [ModalId.artifacts]: {
     component: () => (
@@ -230,6 +209,7 @@ const FullApp = () => (
                 <MemoryNodeViewerProvider>
                   <ModalProvider registry={modalRegistry}>
                     <BookmarkProvider>
+                      <SimulatorSnapshotController />
                       <MemoryLinkHandler />
                       <ComposeModal />
                       <Router>
@@ -344,3 +324,15 @@ const FullApp = () => (
 )
 
 export default FullApp
+
+function SimulatorSnapshotController() {
+  const threads = useThreads()
+
+  onMount(() => {
+    installSimulatorScrollProbe()
+    installSimulatorControls(threads, queryClient)
+    installSimulatorSnapshotController(threads)
+  })
+
+  return null
+}

@@ -6,7 +6,15 @@ import {
   Plus,
   Trash2,
 } from "lucide-solid"
-import { Component, createSignal, For, Match, Show, Switch } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { MCPAPIKeyListItem } from "@/api/mcpKeys"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
@@ -17,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
+  getMCPKeyDisplayName,
   useCreateMCPKey,
   useMCPKeysList,
   useRevokeMCPKey,
@@ -53,7 +62,7 @@ function formatRelativeDate(date: Date): string {
 
 const KeyRow: Component<{
   keyItem: MCPAPIKeyListItem
-  onRevoke: (id: number) => void
+  onRevoke: (keyItem: MCPAPIKeyListItem) => void
 }> = (props) => {
   const isRevoked = () => !!props.keyItem.revokedAt
 
@@ -88,7 +97,7 @@ const KeyRow: Component<{
           variant="ghost"
           size="sm"
           class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-          onClick={() => props.onRevoke(props.keyItem.id)}
+          onClick={() => props.onRevoke(props.keyItem)}
           aria-label={`Revoke key ${props.keyItem.name || "Unnamed Key"}`}
         >
           <Trash2 class="h-4 w-4" />
@@ -99,7 +108,7 @@ const KeyRow: Component<{
 }
 
 // Simple syntax highlighter for JSON and bash
-function highlightCode(code: string, lang: "json" | "bash"): string {
+function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
   if (lang === "json") {
     return code
       .replace(/"([^"]+)":/g, '<span class="text-blue-400">"$1"</span>:') // Keys
@@ -109,6 +118,11 @@ function highlightCode(code: string, lang: "json" | "bash"): string {
         ': <span class="text-purple-400">$1</span>'
       ) // Booleans/null
       .replace(/([{}[\],])/g, '<span class="text-gray-500">$1</span>') // Punctuation
+  } else if (lang === "toml") {
+    return code
+      .replace(/(\[[^\]]+\])/g, '<span class="text-purple-400">$1</span>') // Section headers
+      .replace(/^(\w+)\s*=/gm, '<span class="text-blue-400">$1</span> =') // Keys
+      .replace(/"([^"]*)"/g, '<span class="text-green-400">"$1"</span>') // String values
   } else if (lang === "bash") {
     // For bash, highlight URLs first to prevent fragmenting them
     // Use placeholder to protect URLs from subsequent replacements
@@ -122,7 +136,7 @@ function highlightCode(code: string, lang: "json" | "bash"): string {
     // Apply other syntax highlighting
     processed = processed
       .replace(
-        /(claude|codex|export|mcp|add|list|--transport|--url|http|--header|--bearer-token-env-var)/g,
+        /(claude|codex|export|mcp|add|list|login|remove|--transport|--url|http|--header|--bearer-token-env-var)/g,
         '<span class="text-blue-400">$1</span>'
       ) // Commands and flags
       .replace(
@@ -143,7 +157,7 @@ function highlightCode(code: string, lang: "json" | "bash"): string {
 const CodeBlock: Component<{
   code: string
   label?: string
-  lang?: "json" | "bash"
+  lang?: "json" | "bash" | "toml"
 }> = (props) => {
   const [copied, setCopied] = createSignal(false)
 
@@ -259,19 +273,37 @@ interface SetupIntegration {
   steps: string[]
   codeLabel?: string
   code?: string
-  lang?: "json" | "bash"
+  lang?: "json" | "bash" | "toml"
+  /** Show a "Create an API key" CTA on the primary view (for non-OAuth flows). */
+  needsApiKey?: boolean
+  /**
+   * Pre-filled key name used when creating an API key inline from this
+   * integration. Surfaced in the CTA so users know what gets created.
+   */
+  suggestedKeyName?: string
   advanced?: {
     title: string
     description: string
     codeLabel: string
     code: string
-    lang?: "json" | "bash"
+    lang?: "json" | "bash" | "toml"
+    /** Inner fields rendered above the code block (e.g. header value). */
+    fields?: CopyFieldProps[]
+    /** Show a "Create an API key" CTA inside this disclosure. */
+    needsApiKey?: boolean
+    suggestedKeyName?: string
   }
 }
 
-const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
-  const [expanded, setExpanded] = createSignal(false)
-  const [activeId, setActiveId] = createSignal("codex-app")
+const SetupInstructions: Component<{
+  apiKey?: string
+  newlyCreatedKey?: string | null
+  onDismissNewKey?: () => void
+  /** Create an API key inline with the given pre-filled name. */
+  onCreateKeyInline?: (name: string) => void
+  isCreatingKey?: boolean
+}> = (props) => {
+  const [activeId, setActiveId] = createSignal("claude-code")
 
   const apiKeyPlaceholder = () => props.apiKey || "YOUR_API_KEY"
   const bearerHeaderValue = () => `Bearer ${apiKeyPlaceholder()}`
@@ -305,83 +337,25 @@ const SetupInstructions: Component<{ apiKey?: string }> = (props) => {
     () => `claude mcp add --transport http ditto ${getCurrentMCPURL()} \\
   --header "Authorization: Bearer ${apiKeyPlaceholder()}"`
 
-  const codexCliCommand =
-    () => `export DITTO_MCP_API_KEY="${apiKeyPlaceholder()}"
-codex mcp add --url ${getCurrentMCPURL()} \\
-  --bearer-token-env-var DITTO_MCP_API_KEY ditto
+  // OAuth-first: codex mcp add then codex mcp login. No env var, no bearer flag.
+  const codexCliCommand = () => `codex mcp add ditto --url ${getCurrentMCPURL()}
+codex mcp login ditto
 codex mcp list`
 
-  const codexAppEnvVar = "MCP_BEARER_TOKEN"
+  // Advanced fallback: inline the env var on the same line so nothing leaks
+  // into shell history via `export`.
+  const codexCliTokenCommand =
+    () => `DITTO_MCP_API_KEY="${apiKeyPlaceholder()}" codex mcp add ditto \\
+  --url ${getCurrentMCPURL()} \\
+  --bearer-token-env-var DITTO_MCP_API_KEY
+codex mcp list`
 
+  // Inline the bearer token directly in config.toml — no separate env var.
   const codexConfig = () => `[mcp_servers.ditto]
 url = "${getCurrentMCPURL()}"
-bearer_token_env_var = "${codexAppEnvVar}"`
+bearer_token = "${apiKeyPlaceholder()}"`
 
   const integrations = (): SetupIntegration[] => [
-    {
-      id: "codex-app",
-      label: "Codex App",
-      description:
-        "Use these values in Codex Settings > Integrations & MCP > Connect to a custom MCP.",
-      icon: SiOpenai,
-      docsUrl: "https://developers.openai.com/codex/app/settings",
-      fields: [
-        { label: "Name", value: "Ditto" },
-        { label: "URL", value: getCurrentMCPURL() },
-        { label: "Header key", value: "Authorization" },
-        {
-          label: "Header value",
-          value: bearerHeaderValue(),
-          secret: !props.apiKey,
-        },
-      ],
-      guidance: [
-        {
-          label: "Transport",
-          value: "Streamable HTTP",
-          hint: "Select this option in the segmented control.",
-          copyable: false,
-        },
-      ],
-      steps: [
-        "Open Codex settings with Cmd + ,.",
-        "Choose Integrations & MCP, then add a custom MCP server named Ditto.",
-        "Select Streamable HTTP, paste the URL, then add the Authorization header.",
-      ],
-      advanced: {
-        title: "Advanced: config.toml",
-        description:
-          "Use this only if you want to edit Codex's config file instead of using the app form.",
-        codeLabel: "Copy config.toml snippet",
-        code: codexConfig(),
-      },
-    },
-    {
-      id: "codex-cli",
-      label: "Codex CLI",
-      description:
-        "Register Ditto once in the CLI. Codex shares this MCP config with the IDE extension and app.",
-      icon: SiOpenai,
-      docsUrl: "https://developers.openai.com/codex/mcp",
-      fields: [],
-      guidance: [
-        { label: "Server name", value: "ditto", copyable: false },
-        { label: "URL", value: getCurrentMCPURL(), copyable: false },
-        {
-          label: "Token env var",
-          value: "DITTO_MCP_API_KEY",
-          copyable: false,
-        },
-      ],
-      steps: [
-        "Export your Ditto API key in your shell.",
-        "Run the Codex MCP command below.",
-        "Confirm Ditto appears in codex mcp list.",
-      ],
-      codeLabel: "Copy Codex CLI command",
-      code: codexCliCommand(),
-      lang: "bash",
-    },
     {
       id: "claude-ai",
       label: "Claude.ai",
@@ -423,10 +397,12 @@ bearer_token_env_var = "${codexAppEnvVar}"`
       advanced: {
         title: "Advanced: token command",
         description:
-          "Use this only if OAuth is unavailable and you want to pass a Ditto API key as an Authorization header.",
+          "Use this only if OAuth is unavailable or you need a long-lived service token.",
         codeLabel: "Copy Claude Code token command",
         code: claudeCodeTokenCommand(),
         lang: "bash",
+        needsApiKey: true,
+        suggestedKeyName: "claude-code",
       },
     },
     {
@@ -447,10 +423,12 @@ bearer_token_env_var = "${codexAppEnvVar}"`
       advanced: {
         title: "Advanced: local JSON config",
         description:
-          "Use this only if you want Claude Desktop to connect through a local token-backed config at ~/Library/Application Support/Claude/claude_desktop_config.json instead of the connector flow.",
+          "Use this only if OAuth is unavailable or you want a token-backed config at ~/Library/Application Support/Claude/claude_desktop_config.json.",
         codeLabel: "Copy Claude Desktop JSON",
         code: cursorConfig(),
         lang: "json",
+        needsApiKey: true,
+        suggestedKeyName: "claude-desktop",
       },
     },
     {
@@ -478,10 +456,87 @@ bearer_token_env_var = "${codexAppEnvVar}"`
       advanced: {
         title: "Advanced: token JSON config",
         description:
-          "Use this only if OAuth is unavailable in your Cursor build or you need a token-backed config file.",
+          "Use this only if OAuth is unavailable or you need a token-backed config file.",
         codeLabel: "Copy Cursor JSON",
         code: cursorConfig(),
         lang: "json",
+        needsApiKey: true,
+        suggestedKeyName: "cursor",
+      },
+    },
+    {
+      id: "codex-cli",
+      label: "Codex CLI",
+      description:
+        "Register Ditto once in the CLI and authenticate via OAuth. Codex shares this MCP config with the IDE extension.",
+      icon: SiOpenai,
+      docsUrl: "https://developers.openai.com/codex/mcp",
+      fields: [],
+      guidance: [
+        { label: "Server name", value: "ditto", copyable: false },
+        { label: "URL", value: getCurrentMCPURL(), copyable: false },
+        { label: "Auth", value: "OAuth (PKCE)", copyable: false },
+      ],
+      steps: [
+        "Run the commands below to register Ditto and sign in.",
+        "If you previously registered with a bearer token, run codex mcp remove ditto first — Codex skips the OAuth handshake when an Authorization header is already configured.",
+        "Confirm Ditto appears in codex mcp list.",
+      ],
+      codeLabel: "Copy Codex CLI command",
+      code: codexCliCommand(),
+      lang: "bash",
+      advanced: {
+        title: "Advanced: bearer-token fallback",
+        description:
+          "Use this only if OAuth is unavailable or you need a long-lived service token. The env var is inlined on the same shell line — no separate export.",
+        codeLabel: "Copy Codex CLI token command",
+        code: codexCliTokenCommand(),
+        lang: "bash",
+        needsApiKey: true,
+        suggestedKeyName: "codex-cli",
+      },
+    },
+    {
+      id: "codex-app",
+      label: "Codex App",
+      description:
+        "The Codex app does not yet support OAuth for custom MCP servers — connect with a bearer token. Use the Codex CLI tab for OAuth.",
+      icon: SiOpenai,
+      docsUrl: "https://developers.openai.com/codex/app/settings",
+      fields: [
+        { label: "Name", value: "Ditto" },
+        { label: "URL", value: getCurrentMCPURL() },
+        { label: "Header key", value: "Authorization" },
+        {
+          label: "Header value",
+          value: bearerHeaderValue(),
+          secret: !props.apiKey,
+        },
+      ],
+      guidance: [
+        {
+          label: "Transport",
+          value: "Streamable HTTP",
+          hint: "Select this option in the segmented control.",
+          copyable: false,
+        },
+      ],
+      steps: [
+        "Open Codex Settings with Cmd + ,.",
+        "Choose Integrations & MCP > Add custom MCP. Name it Ditto, select Streamable HTTP, and paste the URL.",
+        "Under Headers, add Key Authorization with the Bearer value below, then click Save.",
+      ],
+      needsApiKey: true,
+      suggestedKeyName: "codex-app",
+      advanced: {
+        title: "Advanced: config.toml",
+        description:
+          "Edit Codex's config.toml directly instead of the app form. The bearer token is inlined — no separate env var.",
+        codeLabel: "Copy config.toml snippet",
+        code: codexConfig(),
+        lang: "toml",
+        needsApiKey: true,
+        suggestedKeyName: "codex-app",
       },
     },
     {
@@ -515,6 +570,8 @@ bearer_token_env_var = "${codexAppEnvVar}"`
       codeLabel: "Copy Antigravity JSON",
       code: antigravityConfig(),
       lang: "json",
+      needsApiKey: true,
+      suggestedKeyName: "antigravity",
     },
   ]
 
@@ -522,150 +579,215 @@ bearer_token_env_var = "${codexAppEnvVar}"`
     integrations().find((integration) => integration.id === activeId()) ??
     integrations()[0]
 
+  const handleInlineCreate = (suggestedName: string) => {
+    track("mcp_keys", {
+      action: "create",
+      context: `setup_${activeId()}`,
+    })
+    props.onCreateKeyInline?.(suggestedName)
+  }
+
+  const CreateKeyCta: Component<{ suggestedName: string }> = (ctaProps) => (
+    <Show when={!props.apiKey && props.onCreateKeyInline}>
+      <div class="flex items-center justify-between gap-3 rounded-md border border-dashed border-primary/40 bg-primary/5 px-3 py-2">
+        <div class="min-w-0 text-xs">
+          <div class="font-medium text-foreground">Need an API key?</div>
+          <div class="text-muted-foreground">
+            We'll create one named{" "}
+            <code class="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
+              {ctaProps.suggestedName}
+            </code>{" "}
+            and plug it into the snippets below.
+          </div>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          class="h-7 shrink-0 px-2 text-xs"
+          onClick={() => handleInlineCreate(ctaProps.suggestedName)}
+          disabled={props.isCreatingKey}
+        >
+          <Show
+            when={props.isCreatingKey}
+            fallback={
+              <>
+                <Plus class="h-3.5 w-3.5 mr-1" />
+                Create API key
+              </>
+            }
+          >
+            Creating...
+          </Show>
+        </Button>
+      </div>
+    </Show>
+  )
+
   return (
     <Card>
-      <CardHeader
-        class="cursor-pointer"
-        onClick={() => setExpanded(!expanded())}
-      >
-        <CardTitle class="text-sm flex items-center justify-between">
-          <span>Setup Instructions</span>
-          <span
-            class={cn(
-              "text-xs text-muted-foreground transition-transform",
-              expanded() && "rotate-180"
-            )}
-          >
-            ▼
-          </span>
-        </CardTitle>
+      <CardHeader>
+        <CardTitle class="text-sm">Setup Instructions</CardTitle>
       </CardHeader>
-      <Show when={expanded()}>
-        <CardContent class="space-y-4">
-          <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-            <For each={integrations()}>
-              {(integration) => (
-                <button
-                  type="button"
-                  class={cn(
-                    "flex min-w-max items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium transition-colors",
-                    activeId() === integration.id
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "border-border bg-background hover:bg-muted"
-                  )}
-                  onClick={() => setActiveId(integration.id)}
-                >
-                  <Dynamic component={integration.icon} class="h-4 w-4" />
-                  {integration.label}
-                </button>
-              )}
-            </For>
+      <CardContent class="space-y-4">
+        <Show when={props.newlyCreatedKey}>
+          {(key) => (
+            <NewKeyDisplay
+              apiKey={key()}
+              onDismiss={() => props.onDismissNewKey?.()}
+            />
+          )}
+        </Show>
+
+        <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+          <For each={integrations()}>
+            {(integration) => (
+              <button
+                type="button"
+                class={cn(
+                  "flex min-w-max items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium transition-colors",
+                  activeId() === integration.id
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border bg-background hover:bg-muted"
+                )}
+                onClick={() => setActiveId(integration.id)}
+              >
+                <Dynamic component={integration.icon} class="h-4 w-4" />
+                {integration.label}
+              </button>
+            )}
+          </For>
+        </div>
+
+        <div class="space-y-4 rounded-lg border bg-muted/20 p-4">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0 space-y-1">
+              <div class="flex items-center gap-2">
+                <Dynamic
+                  component={activeIntegration().icon}
+                  class="h-5 w-5 text-foreground"
+                />
+                <h4 class="text-sm font-semibold">
+                  {activeIntegration().label}
+                </h4>
+              </div>
+              <p class="text-xs leading-5 text-muted-foreground">
+                {activeIntegration().description}
+              </p>
+            </div>
+            <Button
+              as="a"
+              href={activeIntegration().docsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="outline"
+              size="sm"
+              class="h-8 shrink-0 px-2 text-xs"
+            >
+              Docs
+              <ExternalLink class="h-3.5 w-3.5" />
+            </Button>
           </div>
 
-          <div class="space-y-4 rounded-lg border bg-muted/20 p-4">
-            <div class="flex items-start justify-between gap-3">
-              <div class="min-w-0 space-y-1">
-                <div class="flex items-center gap-2">
-                  <Dynamic
-                    component={activeIntegration().icon}
-                    class="h-5 w-5 text-foreground"
-                  />
-                  <h4 class="text-sm font-semibold">
-                    {activeIntegration().label}
-                  </h4>
-                </div>
-                <p class="text-xs leading-5 text-muted-foreground">
-                  {activeIntegration().description}
-                </p>
-              </div>
-              <Button
-                as="a"
-                href={activeIntegration().docsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                variant="outline"
-                size="sm"
-                class="h-8 shrink-0 px-2 text-xs"
-              >
-                Docs
-                <ExternalLink class="h-3.5 w-3.5" />
-              </Button>
-            </div>
+          <ol class="space-y-1 text-xs leading-5 text-muted-foreground">
+            <For each={activeIntegration().steps}>
+              {(step, index) => (
+                <li>
+                  <span class="mr-2 font-mono text-[11px] text-primary">
+                    {index() + 1}.
+                  </span>
+                  {step}
+                </li>
+              )}
+            </For>
+          </ol>
 
-            <ol class="space-y-1 text-xs leading-5 text-muted-foreground">
-              <For each={activeIntegration().steps}>
-                {(step, index) => (
-                  <li>
-                    <span class="mr-2 font-mono text-[11px] text-primary">
-                      {index() + 1}.
-                    </span>
-                    {step}
-                  </li>
-                )}
+          <Show when={activeIntegration().guidance?.length}>
+            <div class="grid gap-2 md:grid-cols-2">
+              <For each={activeIntegration().guidance}>
+                {(field) => <CopyField {...field} />}
               </For>
-            </ol>
+            </div>
+          </Show>
 
-            <Show when={activeIntegration().guidance?.length}>
+          <Show when={activeIntegration().fields.length > 0}>
+            <div class="space-y-2">
+              <div class="text-xs font-medium text-muted-foreground">
+                Copy these values
+              </div>
               <div class="grid gap-2 md:grid-cols-2">
-                <For each={activeIntegration().guidance}>
+                <For each={activeIntegration().fields}>
                   {(field) => <CopyField {...field} />}
                 </For>
               </div>
-            </Show>
+            </div>
+          </Show>
 
-            <Show when={activeIntegration().fields.length > 0}>
+          <Show when={activeIntegration().code}>
+            {(code) => (
               <div class="space-y-2">
                 <div class="text-xs font-medium text-muted-foreground">
-                  Copy these values
+                  {activeIntegration().codeLabel}
                 </div>
-                <div class="grid gap-2 md:grid-cols-2">
-                  <For each={activeIntegration().fields}>
-                    {(field) => <CopyField {...field} />}
-                  </For>
-                </div>
+                <CodeBlock
+                  code={code()}
+                  label={activeIntegration().codeLabel}
+                  lang={activeIntegration().lang}
+                />
               </div>
-            </Show>
+            )}
+          </Show>
 
-            <Show when={activeIntegration().code}>
-              {(code) => (
-                <div class="space-y-2">
+          <Show
+            when={
+              activeIntegration().needsApiKey &&
+              activeIntegration().suggestedKeyName
+            }
+          >
+            <CreateKeyCta
+              suggestedName={activeIntegration().suggestedKeyName ?? "ditto"}
+            />
+          </Show>
+
+          <Show when={activeIntegration().advanced}>
+            {(advanced) => (
+              <details class="rounded-md border bg-background/60 p-3">
+                <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+                  {advanced().title}
+                </summary>
+                <p class="mt-2 text-xs leading-5 text-muted-foreground">
+                  {advanced().description}
+                </p>
+                <Show when={advanced().fields?.length}>
+                  <div class="mt-3 grid gap-2 md:grid-cols-2">
+                    <For each={advanced().fields}>
+                      {(field) => <CopyField {...field} />}
+                    </For>
+                  </div>
+                </Show>
+                <div class="mt-3 space-y-2">
                   <div class="text-xs font-medium text-muted-foreground">
-                    {activeIntegration().codeLabel}
+                    {advanced().codeLabel}
                   </div>
                   <CodeBlock
-                    code={code()}
-                    label={activeIntegration().codeLabel}
-                    lang={activeIntegration().lang}
+                    code={advanced().code}
+                    label={advanced().codeLabel}
+                    lang={advanced().lang}
                   />
                 </div>
-              )}
-            </Show>
-
-            <Show when={activeIntegration().advanced}>
-              {(advanced) => (
-                <details class="rounded-md border bg-background/60 p-3">
-                  <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                    {advanced().title}
-                  </summary>
-                  <p class="mt-2 text-xs leading-5 text-muted-foreground">
-                    {advanced().description}
-                  </p>
-                  <div class="mt-3 space-y-2">
-                    <div class="text-xs font-medium text-muted-foreground">
-                      {advanced().codeLabel}
-                    </div>
-                    <CodeBlock
-                      code={advanced().code}
-                      label={advanced().codeLabel}
-                      lang={advanced().lang}
+                <Show
+                  when={advanced().needsApiKey && advanced().suggestedKeyName}
+                >
+                  <div class="mt-3">
+                    <CreateKeyCta
+                      suggestedName={advanced().suggestedKeyName ?? "ditto"}
                     />
                   </div>
-                </details>
-              )}
-            </Show>
-          </div>
-        </CardContent>
-      </Show>
+                </Show>
+              </details>
+            )}
+          </Show>
+        </div>
+      </CardContent>
     </Card>
   )
 }
@@ -684,6 +806,25 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
   )
+  const [keysExpanded, setKeysExpanded] = createSignal(!!props.autoOpenCreate)
+
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let newKeyNameInputRef: HTMLInputElement | undefined
+
+  // Auto-expand the keys card whenever a key was just created so the list
+  // (and the dismissable banner above) stay in sync.
+  createEffect(() => {
+    if (newlyCreatedKey()) {
+      setKeysExpanded(true)
+    }
+  })
+
+  // Focus the name input when the create form opens.
+  createEffect(() => {
+    if (showCreateForm() && newKeyNameInputRef) {
+      newKeyNameInputRef.focus()
+    }
+  })
 
   const activeKeys = () => {
     if (keysQuery.isLoading) return []
@@ -705,19 +846,31 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
     }
   }
 
-  const handleRevokeKey = (keyId: number) => {
+  const handleRevokeKey = (keyItem: MCPAPIKeyListItem) => {
+    const keyName = getMCPKeyDisplayName(keyItem.name)
     showConfirmationDialog({
       title: "Revoke API Key",
-      content:
-        "Are you sure you want to revoke this API key? Any MCP clients using it will lose access immediately.",
+      content: `Are you sure you want to revoke "${keyName}"? Any MCP clients using it will lose access immediately.`,
       confirmLabel: "Revoke",
       cancelLabel: "Cancel",
       onConfirm: () => {
         track("mcp_keys", { action: "revoke" })
-        revokeKeyMutation.mutate(keyId)
+        revokeKeyMutation.mutate({ id: keyItem.id, name: keyItem.name })
       },
       variant: "destructive",
     })
+  }
+
+  const handleCreateKeyInline = async (name: string) => {
+    try {
+      track("mcp_keys", { action: "create", context: `inline_${name}` })
+      const result = await createKeyMutation.mutateAsync(name)
+      if (result.key) {
+        setNewlyCreatedKey(result.key)
+      }
+    } catch {
+      // Error handled by mutation hook
+    }
   }
 
   return (
@@ -739,116 +892,127 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
         <div class="p-4">Please log in to manage your MCP API keys.</div>
       </Match>
       <Match when={auth.user()}>
-        <div class="p-4 space-y-6 h-full flex flex-col">
-          {/* Info Section */}
-          <Card>
-            <CardHeader>
-              <CardTitle>MCP API Keys</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p class="text-sm text-muted-foreground">
-                API keys allow MCP clients like Cursor, Claude Desktop, and
-                other tools to access your Ditto memories. Each key provides
-                full read access to your memory network.
-              </p>
-            </CardContent>
-          </Card>
+        <div class="p-4 space-y-6">
+          {/* Setup Instructions — expanded by default, primary view */}
+          <SetupInstructions
+            apiKey={newlyCreatedKey() || undefined}
+            newlyCreatedKey={newlyCreatedKey()}
+            onDismissNewKey={() => setNewlyCreatedKey(null)}
+            onCreateKeyInline={handleCreateKeyInline}
+            isCreatingKey={createKeyMutation.isPending}
+          />
 
-          {/* Newly Created Key Display */}
-          <Show when={newlyCreatedKey()}>
-            {(key) => (
-              <NewKeyDisplay
-                apiKey={key()}
-                onDismiss={() => setNewlyCreatedKey(null)}
-              />
-            )}
-          </Show>
-
-          {/* Create Key Section */}
+          {/* Manage API Keys — collapsed by default, used for revoke + manual create */}
           <Card>
-            <CardHeader>
-              <div class="flex items-center justify-between">
-                <CardTitle class="text-base">Your Keys</CardTitle>
-                <Show
-                  when={!showCreateForm()}
-                  fallback={
+            <CardHeader
+              class="cursor-pointer"
+              onClick={() => setKeysExpanded(!keysExpanded())}
+            >
+              <div class="flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <CardTitle class="text-base">Manage API Keys</CardTitle>
+                  <p class="mt-1 text-xs leading-4 text-muted-foreground">
+                    View and revoke keys, or create a custom-named one.
+                  </p>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <Show when={keysExpanded() && !showCreateForm()}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setShowCreateForm(true)
+                      }}
+                    >
+                      <Plus class="h-4 w-4 mr-1" />
+                      Create Key
+                    </Button>
+                  </Show>
+                  <Show when={keysExpanded() && showCreateForm()}>
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => setShowCreateForm(false)}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setShowCreateForm(false)
+                      }}
                     >
                       Cancel
                     </Button>
-                  }
-                >
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setShowCreateForm(true)}
+                  </Show>
+                  <span
+                    class={cn(
+                      "text-xs text-muted-foreground transition-transform",
+                      keysExpanded() && "rotate-180"
+                    )}
+                    aria-hidden="true"
                   >
-                    <Plus class="h-4 w-4 mr-1" />
-                    Create Key
-                  </Button>
-                </Show>
+                    ▼
+                  </span>
+                </div>
               </div>
             </CardHeader>
-            <CardContent class="space-y-4">
-              {/* Create Form */}
-              <Show when={showCreateForm()}>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    handleCreateKey()
-                  }}
-                  class="flex items-center gap-2"
-                >
-                  <Input
-                    placeholder="Key name (optional)"
-                    aria-label="API key name"
-                    value={newKeyName()}
-                    onInput={(e) => setNewKeyName(e.currentTarget.value)}
-                    class="h-9"
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={createKeyMutation.isPending}
+            <Show when={keysExpanded()}>
+              <CardContent class="space-y-4">
+                {/* Create Form */}
+                <Show when={showCreateForm()}>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      handleCreateKey()
+                    }}
+                    class="flex items-center gap-2"
                   >
-                    <Show when={createKeyMutation.isPending} fallback="Create">
-                      Creating...
+                    <Input
+                      ref={newKeyNameInputRef}
+                      placeholder="Key name (optional)"
+                      aria-label="API key name"
+                      value={newKeyName()}
+                      onInput={(e) => setNewKeyName(e.currentTarget.value)}
+                      class="h-9"
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={createKeyMutation.isPending}
+                    >
+                      <Show
+                        when={createKeyMutation.isPending}
+                        fallback="Create"
+                      >
+                        Creating...
+                      </Show>
+                    </Button>
+                  </form>
+                </Show>
+
+                {/* Keys List */}
+                <Show
+                  when={activeKeys().length > 0}
+                  fallback={
+                    <Show when={!showCreateForm()}>
+                      <div class="text-center py-8 text-sm text-muted-foreground">
+                        <Key class="h-8 w-8 mx-auto mb-2 opacity-40" />
+                        <p>No API keys yet</p>
+                        <p class="text-xs mt-1">
+                          Create one to connect legacy MCP clients to Ditto
+                        </p>
+                      </div>
                     </Show>
-                  </Button>
-                </form>
-              </Show>
-
-              {/* Keys List */}
-              <Show
-                when={activeKeys().length > 0}
-                fallback={
-                  <Show when={!showCreateForm()}>
-                    <div class="text-center py-8 text-sm text-muted-foreground">
-                      <Key class="h-8 w-8 mx-auto mb-2 opacity-40" />
-                      <p>No API keys yet</p>
-                      <p class="text-xs mt-1">
-                        Create one to connect MCP clients to Ditto
-                      </p>
-                    </div>
-                  </Show>
-                }
-              >
-                <div class="space-y-2">
-                  <For each={activeKeys()}>
-                    {(keyItem) => (
-                      <KeyRow keyItem={keyItem} onRevoke={handleRevokeKey} />
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </CardContent>
+                  }
+                >
+                  <div class="space-y-2">
+                    <For each={activeKeys()}>
+                      {(keyItem) => (
+                        <KeyRow keyItem={keyItem} onRevoke={handleRevokeKey} />
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </CardContent>
+            </Show>
           </Card>
-
-          {/* Setup Instructions */}
-          <SetupInstructions apiKey={newlyCreatedKey() || undefined} />
         </div>
       </Match>
     </Switch>

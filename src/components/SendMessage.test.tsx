@@ -77,6 +77,27 @@ const mockUserData = {
   planTier: 1,
   preferences: { enterKeyBehavior: "send" as EnterKeyBehavior },
 }
+const mockModelPreferences = {
+  mainModel: "claude-sonnet-4-20250514",
+}
+let mockModelPreferencesIsLoading = false
+let mockModelPreferencesIsError = false
+let mockModelDetailsData:
+  | {
+      displayName: string
+      provider?: string
+      attachableImageCount?: number
+      attachableAudioFiles?: number
+    }
+  | undefined = {
+  displayName: "Claude Sonnet 4",
+  provider: "anthropic",
+  attachableImageCount: 1,
+  attachableAudioFiles: 1,
+}
+let mockModelDetailsIsLoading = false
+let mockModelDetailsIsError = false
+let mockModelDetailsSuspendsOnDataAccess = false
 const mockPlatformInfo = {
   isMobile: false,
   isTablet: false,
@@ -207,13 +228,23 @@ vi.mock("@/hooks/useUser", () => ({
 
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
-    preferences: { mainModel: "claude-sonnet-4-20250514" },
+    preferences: mockModelPreferences,
+    isLoading: mockModelPreferencesIsLoading,
+    isError: mockModelPreferencesIsError,
   }),
 }))
 
 vi.mock("@/hooks/useModelDetails", () => ({
   useLLMModelDetails: () => ({
-    data: { displayName: "Claude Sonnet 4" },
+    get data() {
+      if (mockModelDetailsSuspendsOnDataAccess) {
+        throw new Promise(() => {})
+      }
+      return mockModelDetailsData
+    },
+    isLoading: mockModelDetailsIsLoading,
+    isError: mockModelDetailsIsError,
+    isPending: mockModelDetailsIsLoading,
   }),
 }))
 
@@ -410,6 +441,7 @@ vi.mock("@/components/ui/button", () => ({
     disabled?: boolean
     "aria-label"?: string
     class?: string
+    style?: JSX.CSSProperties
     variant?: string
     size?: string
     type?: string
@@ -420,6 +452,8 @@ vi.mock("@/components/ui/button", () => ({
       onPointerDown={props.onPointerDown}
       disabled={props.disabled}
       aria-label={props["aria-label"]}
+      class={props.class}
+      style={props.style}
       data-variant={props.variant}
     >
       {props.children}
@@ -511,13 +545,14 @@ vi.mock("@/components/ui/tooltip", () => ({
 
 // Mock lucide-solid icons as simple spans
 vi.mock("lucide-solid", () => ({
+  AlertTriangle: () => <span data-testid="icon-alert-triangle" />,
   AudioLines: () => <span data-testid="icon-audio" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
-  Crown: () => <span data-testid="icon-crown" />,
   Expand: () => <span data-testid="icon-expand" />,
   FileText: () => <span data-testid="icon-filetext" />,
   Image: () => <span data-testid="icon-image" />,
+  KeyRound: () => <span data-testid="icon-key" />,
   Loader2: () => <span data-testid="icon-loader" />,
   Mic: () => <span data-testid="icon-mic" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
@@ -600,6 +635,18 @@ beforeEach(() => {
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
+  mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
+  mockModelPreferencesIsLoading = false
+  mockModelPreferencesIsError = false
+  mockModelDetailsData = {
+    displayName: "Claude Sonnet 4",
+    provider: "anthropic",
+    attachableImageCount: 1,
+    attachableAudioFiles: 1,
+  }
+  mockModelDetailsIsLoading = false
+  mockModelDetailsIsError = false
+  mockModelDetailsSuspendsOnDataAccess = false
   Object.assign(mockPlatformInfo, {
     isMobile: false,
     isTablet: false,
@@ -626,6 +673,7 @@ beforeEach(() => {
   Object.assign(mockUserData, {
     balance: 1000,
     planTier: 1,
+    openRouterKey: undefined,
     preferences: { enterKeyBehavior: "send" },
   })
 })
@@ -675,6 +723,126 @@ describe("SendMessage", () => {
       expect(modelBtn).toHaveTextContent("Claude Sonnet 4")
     })
 
+    it("groups composer actions so send aligns to the right edge", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+
+      const actionRow = screen.getByTestId("composer-action-row")
+      const leadingActions = screen.getByTestId("composer-leading-actions")
+      const trailingActions = screen.getByTestId("composer-trailing-actions")
+
+      expect(actionRow).toHaveClass("justify-between", "w-full")
+      expect(leadingActions).toHaveClass("flex-1")
+      expect(trailingActions).toHaveClass("shrink-0", "justify-end")
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Open camera")
+      )
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Add media")
+      )
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Switch model: Claude Sonnet 4")
+      )
+      expect(trailingActions).toContainElement(
+        screen.getByLabelText("Live mode")
+      )
+      expect(trailingActions).toContainElement(
+        screen.getByLabelText("Voice input")
+      )
+      expect(trailingActions).toContainElement(
+        screen.getByLabelText("Send message")
+      )
+    })
+
+    it("lets the phone model button fill the leading action group", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+      })
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
+      const modelSlot = screen.getByTestId("model-button-slot")
+      expect(modelBtn).toHaveClass("justify-start")
+      expect(modelBtn).toHaveClass("w-full")
+      expect(modelSlot).toHaveClass("flex-1")
+      expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
+    })
+
+    it.each([
+      ["iOS", { isIOS: true }],
+      ["Android", { isAndroid: true }],
+    ])(
+      "sizes the %s phone model button from its text within the leading action group",
+      (_, platform) => {
+        Object.assign(mockPlatformInfo, {
+          isMobile: true,
+          isTablet: false,
+          ...platform,
+        })
+        mockCameraHasCamera[1](true)
+
+        renderSendMessage()
+
+        const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
+        const modelSlot = screen.getByTestId("model-button-slot")
+        expect(modelBtn).toHaveClass("justify-start")
+        expect(modelBtn).toHaveClass("w-auto")
+        expect(modelBtn).toHaveClass("max-w-full")
+        expect(modelBtn).toHaveClass("px-2.5")
+        expect(modelSlot).toHaveClass("flex-[0_1_auto]")
+        expect(modelSlot.querySelectorAll("button")).toHaveLength(1)
+        expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
+      }
+    )
+
+    it("shows model loading while preferences load without blocking prompt send", () => {
+      mockModelPreferencesIsLoading = true
+      mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
+      mockModelDetailsData = undefined
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Loading selected model")
+      expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Loading model")
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
+    it("shows model loading while model details load without suspending the page", () => {
+      mockModelPreferences.mainModel = "google/gemini-3.1-flash-lite-preview"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsLoading = true
+      mockModelDetailsSuspendsOnDataAccess = true
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Loading selected model")
+      expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Loading model")
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
+    it("shows a failed selected-model state after model details fail", () => {
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText("Selected model failed to load")
+      expect(modelBtn).toBeInTheDocument()
+      expect(modelBtn).toHaveTextContent("Model failed to load")
+      expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
     it("renders hidden file inputs for image, documents, and audio", () => {
       const { container } = renderSendMessage()
       expect(
@@ -700,11 +868,11 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
     })
 
-    it("shows 'Signing in...' when auth is loading", () => {
+    it("keeps the composer prompt visible when auth is loading", () => {
       mockIsAuthLoading[1](true)
       renderSendMessage()
       const textarea = screen.getByTestId("message-textarea")
-      expect(textarea).toHaveAttribute("placeholder", "Signing in...")
+      expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
     it("shows 'Message Ditto' in normal state", () => {
@@ -1041,7 +1209,10 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Please upgrade to a paid plan to continue"
+          "Add an OpenRouter key to continue",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "API Keys" }),
+          })
         )
       })
       expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
@@ -1073,7 +1244,10 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Please upgrade to a paid plan to continue"
+          "Add an OpenRouter key to continue",
+          expect.objectContaining({
+            action: expect.objectContaining({ label: "API Keys" }),
+          })
         )
       })
     })
@@ -1937,32 +2111,40 @@ describe("SendMessage", () => {
   })
 
   // --------------------------------------------------------------------------
-  // Out of Tokens / Sales Pitch
+  // BYOK Required
   // --------------------------------------------------------------------------
-  describe("out of tokens (sales pitch)", () => {
-    it("shows sales pitch card when balance is zero", () => {
+  describe("BYOK required card", () => {
+    it("shows API key card when balance is zero", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      // The Card component renders with "Out of Ditto Tokens" text
-      expect(screen.getByText("Out of Ditto Tokens")).toBeInTheDocument()
+      expect(screen.getByText("Add an API Key")).toBeInTheDocument()
     })
 
-    it("shows 'Subscribe to a Plan' for free users", () => {
+    it("shows API Keys action for users without BYOK", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Subscribe to a Plan")).toBeInTheDocument()
+      expect(screen.getByText("API Keys")).toBeInTheDocument()
     })
 
-    it("shows 'Manage Subscription' for paid users", () => {
-      Object.assign(mockUserData, { balance: 0, planTier: 1 })
+    it("does not block composer when OpenRouter BYOK is enabled", () => {
+      Object.assign(mockUserData, {
+        balance: 0,
+        planTier: 0,
+        openRouterKey: {
+          configured: true,
+          enabled: true,
+          keyHint: "sk-...abcd",
+        },
+      })
       renderSendMessage()
 
-      expect(screen.getByText("Manage Subscription")).toBeInTheDocument()
+      expect(screen.queryByText("Add an API Key")).not.toBeInTheDocument()
+      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
     })
 
-    it("hides the message input when sales pitch is shown", () => {
+    it("hides the message input when API key card is shown", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 

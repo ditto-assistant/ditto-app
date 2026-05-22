@@ -1,17 +1,16 @@
-// External dependencies
-import { Settings as SettingsIcon } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { For, JSX, Match, Show, Switch } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
-// UI Components
-import Modal, { ModalTab } from "@/components/modals/Modal"
+import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
+import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
-import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
+import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
+import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 // Settings Components
@@ -23,11 +22,8 @@ import {
 } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
-import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "@/lib/apiBase"
 import { cn } from "@/lib/utils"
 import { settingsNavItems } from "./settingsNav"
 
@@ -49,25 +45,11 @@ function ShowDesktopSettingsSidebar(props: {
 
 function useSettingsContent() {
   const { signOut, user } = useAuth()
-  const { createCloseHandler } = useModal()
   const { showConfirmationDialog } = useConfirmationDialog()
   const { gate, isSimulator } = useSimulatorGate()
-  const closeModal = createCloseHandler(ModalId.settings)
 
   const handleLogout = () => {
-    // Preserve keys that should survive logout (user prefs and local-only data)
-    const keysToPreserve = ["hasSeenTOS", DEV_API_BASE_LOCAL_STORAGE_KEY]
-    const preserved: Record<string, string> = {}
-    for (const key of keysToPreserve) {
-      const value = localStorage.getItem(key)
-      if (value !== null) preserved[key] = value
-    }
-    localStorage.clear()
-    for (const [key, value] of Object.entries(preserved)) {
-      localStorage.setItem(key, value)
-    }
     signOut()
-    closeModal()
   }
 
   const handleDeleteAccount = async () => {
@@ -110,15 +92,15 @@ function useSettingsContent() {
     })
   }
 
-  // Create the combined general and subscription tab content
+  // Create the account tab content.
   const generalTabContent = (
     <div class="h-full">
-      <SubscriptionTabContent />
+      <AccountTabContent onLogout={handleLogout} />
     </div>
   )
 
   const mcpTabContent = (
-    <div class="h-full overflow-auto">
+    <div class="min-h-full">
       <MCPKeysTabContent />
       <div class="mx-4 border-t" />
       <MCPServersTabContent />
@@ -149,8 +131,14 @@ function useSettingsContent() {
     switch (tabId) {
       case "general":
         return generalTabContent
+      case "preferences":
+        return <PreferencesTabContent />
+      case "usage":
+        return <UsageTabContent />
       case "apps":
         return <AppsTabContent />
+      case "agents":
+        return <AgentIntegrationsTabContent />
       case "models":
         return <ModelPreferencesModal />
       case "memory":
@@ -170,20 +158,11 @@ function useSettingsContent() {
     }
   }
 
-  const modalTabs: ModalTab[] = settingsNavItems().map((item) => ({
-    id: item.id,
-    label: item.label,
-    content: tabContent(item.id),
-    customClass: item.customClass,
-    icon: item.icon,
-  }))
-
   const handleTabChange = (tabId: string) => {
     track("settings", { action: "navigate", context: tabId })
   }
 
   return {
-    modalTabs,
     tabContent,
     handleTabChange,
   }
@@ -202,7 +181,7 @@ export function SettingsSurfaceContent(props: {
   }
 
   return (
-    <div class="flex h-full min-h-0 bg-background text-foreground">
+    <div class="settings-surface-content flex h-full min-h-0 bg-background text-foreground">
       <ShowDesktopSettingsSidebar when={props.showDesktopSidebar !== false}>
         <div class="px-3 py-3">
           <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -233,33 +212,23 @@ export function SettingsSurfaceContent(props: {
           </For>
         </nav>
       </ShowDesktopSettingsSidebar>
-      <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div class="flex gap-2 overflow-x-auto border-b border-border p-2 md:hidden">
-          <For each={settingsNavItems()}>
-            {(item) => (
-              <button
-                type="button"
-                onClick={() => selectTab(item.id)}
-                class={cn(
-                  "inline-flex h-9 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium",
-                  settingsSurfaceTab() === item.id
-                    ? "border-primary/60 bg-accent text-foreground"
-                    : "border-border bg-muted/20 text-muted-foreground"
-                )}
-              >
-                <span class="shrink-0">{item.icon}</span>
-                <span>{item.label}</span>
-              </button>
-            )}
-          </For>
-        </div>
-        <div class="min-h-0 flex-1 overflow-auto">
+      <div class="settings-surface-panel flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div class="settings-surface-scroll min-h-0 flex-1 overflow-auto">
           <Switch fallback={content.tabContent("general")}>
             <Match when={settingsSurfaceTab() === "general"}>
               {content.tabContent("general")}
             </Match>
+            <Match when={settingsSurfaceTab() === "preferences"}>
+              {content.tabContent("preferences")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "usage"}>
+              {content.tabContent("usage")}
+            </Match>
             <Match when={settingsSurfaceTab() === "apps"}>
               {content.tabContent("apps")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "agents"}>
+              {content.tabContent("agents")}
             </Match>
             <Match when={settingsSurfaceTab() === "models"}>
               {content.tabContent("models")}
@@ -289,22 +258,4 @@ export function SettingsSurfaceContent(props: {
   )
 }
 
-export default function Settings() {
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
-  const content = useSettingsContent()
-
-  return (
-    <Modal
-      id={ModalId.settings}
-      title="Settings"
-      icon={<SettingsIcon class="h-5 w-5 text-primary" />}
-      tabs={content.modalTabs}
-      defaultTabId="general"
-      onTabChange={content.handleTabChange}
-      persistTabKey="settings:lastTab"
-      fixedCentered={isWidescreen()}
-      initialSize={{ width: 1300, height: 850 }}
-      sidebarTabs={isWidescreen()}
-    />
-  )
-}
+export default SettingsSurfaceContent

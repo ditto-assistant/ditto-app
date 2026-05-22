@@ -165,10 +165,61 @@
 .home-compose-floating {
   position: absolute;
   left: 50%;
-  top: calc(50% + 96px);
+  top: min(clamp(23rem, 46vh, 31rem), calc(100% - 248px));
   transform: translateX(-50%);
-  width: min(calc(100% - 32px), 48rem);
+  width: min(calc(100% - 48px), 46rem);
   z-index: 20;
+}
+
+.home-compose-shell > div > div > div {
+  padding-inline: 0;
+}
+
+.home-compose-shell textarea {
+  min-height: 72px;
+  padding: 14px 16px;
+}
+
+.home-compose-shell textarea::placeholder {
+  color: var(--foreground);
+  opacity: 0.86;
+}
+
+.home-compose-shell [data-testid="model-button-slot"] {
+  margin-inline: 4px;
+}
+
+.home-compose-shell [data-testid="model-button-slot"] button {
+  padding-inline: 16px;
+}
+
+body.platform-ios .home-compose-shell [data-testid="model-button-slot"],
+body.platform-android .home-compose-shell [data-testid="model-button-slot"] {
+  margin-inline: 0;
+}
+
+body.platform-ios .home-compose-shell [data-testid="model-button-slot"] button,
+body.platform-android
+  .home-compose-shell
+  [data-testid="model-button-slot"]
+  button {
+  padding-inline: 10px;
+}
+
+.home-compose-shell .relative.w-full.mb-2 {
+  margin-bottom: 12px;
+}
+
+@media (min-width: 640px) {
+  .home-compose-floating {
+    top: min(clamp(24rem, 48vh, 32rem), calc(100% - 260px));
+    width: min(calc(100% - 72px), 48rem);
+  }
+
+  .home-compose-shell textarea {
+    min-height: 82px;
+    padding: 16px 18px;
+  }
 }
 
 .main-surface-shell {
@@ -192,18 +243,97 @@
   background: color-mix(in srgb, var(--background) 96%, var(--card));
 }
 
-.main-surface-header-files {
-  align-items: flex-start;
+.main-surface-shell[data-main-surface="files"] {
+  --files-browser-pane-width: 680px;
+  position: relative;
 }
 
-.main-surface-workspaces {
+.main-surface-shell[data-main-surface="files"]:has(
+    .files-surface-browser-pane
+  )::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--files-browser-pane-width);
+  z-index: 5;
+  width: 1px;
+  pointer-events: none;
+  background: var(--border);
+}
+
+.main-surface-header-files {
+  box-sizing: border-box;
+  width: var(--files-browser-pane-width);
+  height: 52px;
+  min-height: 52px;
+  max-height: 52px;
+  position: relative;
+  z-index: 2;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0 16px;
+  border-bottom: 0;
+  border-right: 0;
+  background: var(--background);
+  gap: 16px;
+}
+
+.main-surface-header-files .main-surface-title {
+  align-self: auto;
+  flex: 0 1 auto;
+  max-width: min(34rem, 45vw);
+  align-items: center;
+  border-right: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.main-surface-workspace-column {
   display: flex;
   min-width: 0;
-  max-width: min(62vw, 56rem);
-  gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: thin;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.main-surface-workspace-heading {
+  padding: 2px 8px 6px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+.artifact-workspace-scope {
+  margin: -2px;
+  padding: 2px;
+  scrollbar-width: none;
+}
+
+.artifact-workspace-scope::-webkit-scrollbar {
+  display: none;
+}
+
+.artifact-workspace-scope .main-surface-workspace-column {
+  min-width: max-content;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+}
+
+.artifact-workspace-scope .main-surface-workspace-heading {
+  display: none;
+}
+
+.artifact-workspace-scope [role="tab"] {
+  width: auto;
+  max-width: 9rem;
+  height: 1.75rem;
+  padding-inline: 0.5rem;
+  white-space: nowrap;
 }
 
 .main-surface-body {
@@ -212,7 +342,80 @@
   overflow: hidden;
 }
 
+body.platform-native .top-bar {
+  z-index: 30;
+  isolation: isolate;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+body.platform-native .main-surface-shell[data-main-surface="settings"],
+body.platform-native
+  .main-surface-shell[data-main-surface="settings"]
+  .main-surface-body,
+body.platform-native .settings-surface-content,
+body.platform-native .settings-surface-panel {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--background);
+}
+
+body.platform-native .settings-surface-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+body.platform-native .settings-apps-content {
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
+}
+
+.main-surface-shell[data-main-surface="files"] .main-surface-body {
+  overflow: visible;
+  position: relative;
+  z-index: 1;
+}
+
+.main-surface-shell[data-main-surface="files"]
+  .files-surface-artifacts-workspace,
+.main-surface-shell[data-main-surface="files"]
+  .files-surface-artifacts-workspace
+  > .flex {
+  overflow: visible;
+}
+
+.main-surface-shell[data-main-surface="files"] .files-surface-browser-pane {
+  box-sizing: border-box;
+  width: var(--files-browser-pane-width);
+  flex-basis: var(--files-browser-pane-width);
+  position: relative;
+  z-index: 1;
+  background: var(--background);
+  border-right-width: 0 !important;
+}
+
+.main-surface-shell[data-main-surface="files"] .files-surface-viewer-pane {
+  position: relative;
+  margin-top: -52px;
+  height: calc(100% + 52px);
+  z-index: 3;
+}
+
 @media (max-width: 767px) {
+  .main-surface-shell[data-main-surface="files"] {
+    background: var(--background);
+  }
+
   .main-surface-header {
     min-height: auto;
     flex-direction: column;
@@ -220,8 +423,136 @@
     padding: 12px 14px;
   }
 
-  .main-surface-workspaces {
+  .main-surface-header-files {
+    display: none;
+    height: 0;
+    min-height: 0;
+    max-height: 0;
+    padding: 0;
+    border: 0;
+    width: 100%;
+    position: relative;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    min-height: 48px;
+    max-height: none;
+    height: 48px;
+    border-right: 0;
+    padding: 8px 14px;
+    gap: 8px;
+  }
+
+  .main-surface-shell[data-main-surface="files"]::after {
+    display: none;
+  }
+
+  .main-surface-header-files .main-surface-title {
+    display: none;
+  }
+
+  .main-surface-files-search {
+    max-width: none;
+    min-width: 0;
+  }
+
+  .main-surface-files-search input {
+    height: 44px;
+  }
+
+  .main-surface-files-search button {
+    right: 0;
+    height: 44px;
+    width: 44px;
+  }
+
+  .artifact-browser-layout {
+    flex-direction: column;
+    width: 100%;
     max-width: 100%;
+    overflow-x: hidden;
+  }
+
+  .artifact-file-column {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
+  .artifact-workspace-rail {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 8px;
+    scrollbar-width: none;
+  }
+
+  .artifact-workspace-rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .main-surface-workspace-column {
+    min-width: max-content;
+    flex-direction: row;
+    gap: 6px;
+  }
+
+  .main-surface-workspace-heading {
+    display: none;
+  }
+
+  .main-surface-workspace-column button {
+    width: auto;
+    min-width: max-content;
+    height: 44px;
+    padding-inline: 12px;
+  }
+
+  .artifact-filter-controls {
+    width: 100%;
+    max-width: 100%;
+    justify-items: stretch;
+    overflow: hidden;
+  }
+
+  .artifact-filter-controls button {
+    justify-content: center;
+    min-height: 40px;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .artifact-file-column > .space-y-3 {
+    padding: 12px;
+  }
+
+  .artifact-file-column > .space-y-3 > .flex:first-child {
+    align-items: center;
+  }
+
+  .artifact-file-column > .space-y-3 > .flex:first-child p {
+    font-size: 1rem;
+  }
+
+  .artifact-file-column > .space-y-3 > .flex:first-child button {
+    min-height: 40px;
+  }
+
+  .artifact-file-column input {
+    min-height: 44px;
+  }
+
+  .artifact-file-column .flex.flex-wrap.gap-1\.5 {
+    gap: 6px;
+  }
+
+  .artifact-file-column .flex.flex-wrap.gap-1\.5 button {
+    min-height: 36px;
+    padding-inline: 12px;
   }
 }
 

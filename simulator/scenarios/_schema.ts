@@ -11,6 +11,7 @@ export interface ScenarioUser {
   email: string
   firstName: string
   lastName: string
+  username?: string
   subscriptionStatus: "free" | "active" | "canceled"
   cancelAtPeriodEnd: boolean
   planTier: number

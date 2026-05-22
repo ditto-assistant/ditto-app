@@ -136,6 +136,41 @@ describe("UserSchema", () => {
       expect(result.balance).toBe(-50)
     })
 
+    it("should parse optional OpenRouter key status", () => {
+      const result = UserSchema.parse(
+        validUserData({
+          openRouterKey: {
+            configured: true,
+            enabled: true,
+            keyHint: "sk-or-...abcd",
+          },
+        })
+      )
+      expect(result.openRouterKey?.enabled).toBe(true)
+      expect(result.openRouterKey?.keyHint).toBe("sk-or-...abcd")
+    })
+
+    it("should parse optional search and link reader BYOK statuses", () => {
+      const result = UserSchema.parse(
+        validUserData({
+          braveSearchKey: {
+            configured: true,
+            enabled: true,
+            keyHint: "br-...abcd",
+          },
+          jinaKey: { configured: false, enabled: false },
+          firecrawlKey: {
+            configured: true,
+            enabled: false,
+            keyHint: "fc-...off",
+          },
+        })
+      )
+      expect(result.braveSearchKey?.enabled).toBe(true)
+      expect(result.jinaKey?.configured).toBe(false)
+      expect(result.firecrawlKey?.keyHint).toBe("fc-...off")
+    })
+
     it("should coerce ISO date strings to Date", () => {
       const data = validUserData({
         currentPeriodEnd: "2024-02-29T12:00:00.000Z",
