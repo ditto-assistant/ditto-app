@@ -18,6 +18,8 @@ import {
   agentClaimBatchSize,
   agentCommandActionContext,
   agentCommandApprovalDisabled,
+  agentCommandClaimDisabled,
+  agentCommandCompleteDisabled,
   agentCommandEventsForThread,
   agentCommandHistoryEvents,
   agentCommandPermissionBlocker,
@@ -141,6 +143,13 @@ describe("agent command action availability", () => {
     expect(agentCommandQueueDisabled(mainAgent, 2, false)).toBe(false)
     expect(agentCommandQueueDisabled(mainAgent, 0, false)).toBe(true)
     expect(agentCommandQueueDisabled(mainAgent, 2, true)).toBe(true)
+    expect(agentCommandClaimDisabled(mainAgent, true, false)).toBe(false)
+    expect(agentCommandClaimDisabled(mainAgent, false, false)).toBe(true)
+    expect(agentCommandClaimDisabled(null, true, false)).toBe(true)
+    expect(agentCommandClaimDisabled(mainAgent, true, true)).toBe(true)
+    expect(agentCommandCompleteDisabled(1, false)).toBe(false)
+    expect(agentCommandCompleteDisabled(0, false)).toBe(true)
+    expect(agentCommandCompleteDisabled(1, true)).toBe(true)
 
     expect(
       agentCommandApprovalDisabled(mainAgent, "new-project", true, false, false)

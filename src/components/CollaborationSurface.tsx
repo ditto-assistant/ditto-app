@@ -1088,6 +1088,17 @@ export const agentCommandQueueDisabled = (
   queueActionPending: boolean
 ) => !agent || draftCount === 0 || queueActionPending
 
+export const agentCommandClaimDisabled = (
+  agent: CollaborationAgent | null,
+  hasQueuedMessages: boolean,
+  queueActionPending: boolean
+) => !agent || !hasQueuedMessages || queueActionPending
+
+export const agentCommandCompleteDisabled = (
+  runningCount: number,
+  queueActionPending: boolean
+) => runningCount === 0 || queueActionPending
+
 export const agentCommandApprovalDisabled = (
   agent: CollaborationAgent | null,
   kind: AgentPermissionKind,
@@ -3409,11 +3420,11 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={claimNextMessages}
-                    disabled={
-                      !props.agent ||
-                      !agentHasQueuedMessages(queuedMessages()) ||
+                    disabled={agentCommandClaimDisabled(
+                      props.agent,
+                      agentHasQueuedMessages(queuedMessages()),
                       queueActionPending()
-                    }
+                    )}
                   >
                     <RefreshCw class="h-4 w-4" />
                     {claimBatchSize() > 1
@@ -3426,9 +3437,10 @@ function AgentCommandCenter(props: {
                     size="sm"
                     class="justify-start"
                     onClick={completeFirstRunningMessage}
-                    disabled={
-                      runningMessages().length === 0 || queueActionPending()
-                    }
+                    disabled={agentCommandCompleteDisabled(
+                      runningMessages().length,
+                      queueActionPending()
+                    )}
                   >
                     <Check class="h-4 w-4" />
                     Complete
