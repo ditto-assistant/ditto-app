@@ -18,8 +18,10 @@ import {
   type AgentConfigurationDraft,
   agentConfigurationDraftFromAgent,
   agentConfigurationHasChanges,
+  agentEventStatusLabel,
   agentHasPendingPermissionForAction,
   agentHasQueuedMessages,
+  agentHistoryOutcomeLabel,
   agentMessageHasPendingPermission,
   agentPermissionIndefiniteWaitLabel,
   agentPermissionWaitLabel,
@@ -495,6 +497,41 @@ describe("agentCommandHistoryEvents", () => {
         (event) => event.messageID || event.permissionID
       )
     ).toEqual(["completed", "failed", "canceled", "approved-project"])
+  })
+})
+
+describe("agent history labels", () => {
+  it("uses user-facing status and outcome labels for queue and approval events", () => {
+    expect(agentEventStatusLabel("waiting_permission")).toBe("Waiting")
+    expect(agentEventStatusLabel("expired")).toBe("Expired")
+    expect(agentEventStatusLabel("completed")).toBe("Done")
+
+    expect(
+      agentHistoryOutcomeLabel(
+        AgentChatEventSchema.parse({
+          type: "permission_request",
+          actionType: "project.update",
+          status: "approved",
+        })
+      )
+    ).toBe("Approved and applied")
+    expect(
+      agentHistoryOutcomeLabel(
+        AgentChatEventSchema.parse({
+          type: "permission_request",
+          actionType: "project.update",
+          status: "expired",
+        })
+      )
+    ).toBe("Expired before approval")
+    expect(
+      agentHistoryOutcomeLabel(
+        AgentChatEventSchema.parse({
+          type: "message",
+          status: "canceled",
+        })
+      )
+    ).toBe("Stopped before completion")
   })
 })
 

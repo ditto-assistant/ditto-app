@@ -696,6 +696,34 @@ const agentHistoryTypeLabel = (event: AgentChatEvent) =>
     ? "Queued task"
     : agentActionTypeLabel(event.actionType)
 
+export const agentEventStatusLabel = (status: string) => {
+  if (status === "approved") return "Approved"
+  if (status === "denied") return "Denied"
+  if (status === "expired") return "Expired"
+  if (status === "completed") return "Done"
+  if (status === "failed") return "Failed"
+  if (status === "canceled") return "Canceled"
+  if (status === "waiting_permission") return "Waiting"
+  if (status === "running") return "Running"
+  if (status === "queued") return "Queued"
+  if (status === "pending") return "Pending"
+  return status || "Unknown"
+}
+
+export const agentHistoryOutcomeLabel = (event: AgentChatEvent) => {
+  if (event.type === "message") {
+    if (event.status === "completed") return "Finished by the agent"
+    if (event.status === "failed") return "Stopped with an error"
+    if (event.status === "canceled") return "Stopped before completion"
+    return agentHistoryTypeLabel(event)
+  }
+  if (event.status === "approved") return "Approved and applied"
+  if (event.status === "denied") return "Denied by you"
+  if (event.status === "expired") return "Expired before approval"
+  if (event.status === "canceled") return "Canceled before a decision"
+  return agentHistoryTypeLabel(event)
+}
+
 const agentPreviewValue = (value: unknown) =>
   typeof value === "string" ? value.trim() : ""
 
@@ -3536,11 +3564,12 @@ function AgentActionHistory(props: {
                   {agentHistoryResourceLabel(event)}
                 </p>
                 <Badge variant={agentEventStatusVariant(event.status)}>
-                  {event.status}
+                  {agentEventStatusLabel(event.status)}
                 </Badge>
               </div>
               <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 <span>{agentHistoryTypeLabel(event)}</span>
+                <span>{agentHistoryOutcomeLabel(event)}</span>
                 <Show when={agentEventTimeLabel(event)}>
                   <span>{agentEventTimeLabel(event)}</span>
                 </Show>
