@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from "vitest"
 import {
   AgentChatEventSchema,
   agentChatWebSocketURL,
+  claimAgentChatMessages,
   connectAgentChat,
   decideAgentPermission,
   listAgentChatMessages,
   requestAgentPermission,
   sendAgentMessage,
+  updateAgentChatMessageStatus,
 } from "./agentChat"
 
 vi.mock("@/firebaseConfig", () => ({
@@ -30,9 +32,11 @@ describe("agent chat api", () => {
       clientMessageID: "client-1",
       status: "queued",
       sequence: 7,
+      content: "Queued content",
     })
     expect(message.error).toBe("")
     expect(message.sequence).toBe(7)
+    expect(message.content).toBe("Queued content")
 
     const permission = AgentChatEventSchema.parse({
       type: "permission_request",
@@ -122,6 +126,70 @@ describe("agent chat api", () => {
     expect(decidedPermission?.status).toBe("approved")
     expect(decidedPermission?.payload?.resourceID).toBe("project-sim-1")
     expect(decidedPermission?.payload?.actionType).toBe("project.update")
+    socket.close()
+    vi.unstubAllEnvs()
+  })
+
+  it("claims and updates simulator queue messages in sequence", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const socket = connectAgentChat(
+      "claim-agent",
+      "thread-claim",
+      "token",
+      () => undefined
+    )
+    await Promise.resolve()
+
+    sendAgentMessage(socket, {
+      clientMessageID: "claim-sim-1",
+      content: "First simulator task",
+    })
+    sendAgentMessage(socket, {
+      clientMessageID: "claim-sim-2",
+      content: "Second simulator task",
+    })
+    sendAgentMessage(socket, {
+      clientMessageID: "claim-sim-3",
+      content: "Third simulator task",
+    })
+
+    const claimed = await claimAgentChatMessages({
+      agentId: "claim-agent",
+      threadId: "thread-claim",
+      limit: 2,
+    })
+
+    expect(claimed.items.map((item) => item.clientMessageID)).toEqual([
+      "claim-sim-1",
+      "claim-sim-2",
+    ])
+    expect(claimed.items[0]?.status).toBe("running")
+    expect(claimed.items[0]?.content).toBe("First simulator task")
+
+    const completed = await updateAgentChatMessageStatus({
+      agentId: "claim-agent",
+      threadId: "thread-claim",
+      messageID: claimed.items[0]?.messageID ?? "",
+      status: "completed",
+    })
+    expect(completed.status).toBe("completed")
+
+    const secondClaim = await claimAgentChatMessages({
+      agentId: "claim-agent",
+      threadId: "thread-claim",
+      limit: 10,
+    })
+    expect(secondClaim.items.map((item) => item.clientMessageID)).toEqual([
+      "claim-sim-3",
+    ])
+
+    const history = await listAgentChatMessages("claim-agent", "thread-claim")
+    const statuses = Object.fromEntries(
+      history.items.map((item) => [item.clientMessageID, item.status])
+    )
+    expect(statuses["claim-sim-1"]).toBe("completed")
+    expect(statuses["claim-sim-2"]).toBe("running")
+    expect(statuses["claim-sim-3"]).toBe("running")
     socket.close()
     vi.unstubAllEnvs()
   })

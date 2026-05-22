@@ -35,11 +35,13 @@ import {
 import {
   type AgentChatEvent,
   type AgentChatSocket,
+  claimAgentChatMessages,
   connectAgentChat,
   decideAgentPermission,
   listAgentChatMessages,
   requestAgentPermission,
   sendAgentMessage,
+  updateAgentChatMessageStatus,
 } from "@/api/agentChat"
 import type {
   CollaborationAgent,
@@ -1717,6 +1719,7 @@ function AgentCommandCenter(props: {
   const [events, setEvents] = createSignal<AgentChatEvent[]>([])
   const [draft, setDraft] = createSignal("")
   const [mode, setMode] = createSignal<AgentCommandMode>("work")
+  const [queueActionPending, setQueueActionPending] = createSignal(false)
   const [connectionState, setConnectionState] = createSignal<
     "idle" | "connecting" | "connected" | "error"
   >("idle")
@@ -1730,6 +1733,9 @@ function AgentCommandCenter(props: {
   )
   const queuedMessages = createMemo(() =>
     events().filter((event) => event.type === "message")
+  )
+  const runningMessages = createMemo(() =>
+    queuedMessages().filter((event) => event.status === "running")
   )
   const completedActions = createMemo(() =>
     events().filter(
@@ -1884,6 +1890,42 @@ function AgentCommandCenter(props: {
     )
   }
 
+  const claimNextMessages = async () => {
+    const agent = props.agent
+    if (!agent || queueActionPending()) return
+    setQueueActionPending(true)
+    try {
+      const claimed = await claimAgentChatMessages({
+        agentId: agent.id,
+        threadId: threadId(),
+        limit: 2,
+      })
+      setEvents((current) =>
+        claimed.items.reduce(upsertAgentChatEvent, current)
+      )
+    } finally {
+      setQueueActionPending(false)
+    }
+  }
+
+  const completeFirstRunningMessage = async () => {
+    const agent = props.agent
+    const running = runningMessages()[0]
+    if (!agent || !running?.messageID || queueActionPending()) return
+    setQueueActionPending(true)
+    try {
+      const completed = await updateAgentChatMessageStatus({
+        agentId: agent.id,
+        threadId: threadId(),
+        messageID: running.messageID,
+        status: "completed",
+      })
+      setEvents((current) => upsertAgentChatEvent(current, completed))
+    } finally {
+      setQueueActionPending(false)
+    }
+  }
+
   return (
     <section class="overflow-hidden rounded-md border border-border bg-card shadow-paper">
       <div class="border-b border-border bg-muted/30 px-4 py-3">
@@ -1965,6 +2007,28 @@ function AgentCommandCenter(props: {
                 <Building2 class="h-4 w-4" />
                 Team approval
               </Button>
+              <Button
+                data-testid="agent-command-claim"
+                variant="outline"
+                size="sm"
+                onClick={claimNextMessages}
+                disabled={!props.agent || queueActionPending()}
+              >
+                <RefreshCw class="h-4 w-4" />
+                Claim next
+              </Button>
+              <Button
+                data-testid="agent-command-complete"
+                variant="outline"
+                size="sm"
+                onClick={completeFirstRunningMessage}
+                disabled={
+                  runningMessages().length === 0 || queueActionPending()
+                }
+              >
+                <Check class="h-4 w-4" />
+                Complete
+              </Button>
             </div>
 
             <div
@@ -2024,6 +2088,11 @@ function AgentCommandCenter(props: {
                             <span>{agentEventTimeLabel(event)}</span>
                           </Show>
                         </div>
+                        <Show when={event.content}>
+                          <p class="mt-2 line-clamp-2 text-sm leading-5 text-muted-foreground">
+                            {event.content}
+                          </p>
+                        </Show>
                       </div>
                     )}
                   </For>

@@ -13,6 +13,7 @@ export const AgentChatEventSchema = z.object({
   permissionID: z.string().optional().default(""),
   status: z.string().optional().default(""),
   sequence: z.number().optional().default(0),
+  content: z.string().optional().default(""),
   actionType: z.string().optional().default(""),
   title: z.string().optional().default(""),
   body: z.string().optional().default(""),
@@ -46,6 +47,19 @@ export interface DecideAgentPermissionInput {
   permissionID: string
   decision: "approved" | "denied"
   payload?: Record<string, unknown>
+}
+
+export interface ClaimAgentMessagesInput {
+  agentId: string
+  threadId: string
+  limit?: number
+}
+
+export interface UpdateAgentMessageStatusInput {
+  agentId: string
+  threadId: string
+  messageID: string
+  status: "running" | "waiting_permission" | "completed" | "failed" | "canceled"
 }
 
 export interface AgentChatSocket {
@@ -103,6 +117,55 @@ export function listAgentChatMessages(agentId: string, threadId: string) {
   )
 }
 
+export function claimAgentChatMessages(input: ClaimAgentMessagesInput) {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return Promise.resolve(
+      AgentChatHistorySchema.parse({
+        items: simulatorClaimMessages(
+          input.agentId,
+          input.threadId,
+          input.limit ?? 1
+        ),
+      })
+    )
+  }
+  const params = new URLSearchParams({ thread_id: input.threadId })
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/agents/${encodeURIComponent(input.agentId)}/chat/messages/claim?${params}`,
+    AgentChatHistorySchema,
+    {
+      method: "POST",
+      body: { limit: input.limit ?? 1 },
+    }
+  )
+}
+
+export function updateAgentChatMessageStatus(
+  input: UpdateAgentMessageStatusInput
+) {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return Promise.resolve(
+      simulatorUpdateMessageStatus(
+        input.agentId,
+        input.threadId,
+        input.messageID,
+        input.status
+      )
+    )
+  }
+  const params = new URLSearchParams({ thread_id: input.threadId })
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/agents/${encodeURIComponent(input.agentId)}/chat/messages/${encodeURIComponent(input.messageID)}?${params}`,
+    AgentChatEventSchema,
+    {
+      method: "PATCH",
+      body: { status: input.status },
+    }
+  )
+}
+
 export function sendAgentMessage(
   socket: AgentChatSocket,
   input: EnqueueAgentMessageInput
@@ -155,6 +218,7 @@ const seededSimulatorEvents = AgentChatEventSchema.array().parse([
     messageID: "sim-seed-1",
     status: "queued",
     sequence: 1,
+    content: "Prepare a launch checklist for the active project.",
     payload: {
       source: "simulator",
       summary: "Prepare a launch checklist for the active project.",
@@ -176,6 +240,57 @@ const simulatorEventsFor = (agentId: string, threadId: string) => {
   return [...(simulatorQueues.get(key) ?? [])].sort(
     (left, right) => right.sequence - left.sequence
   )
+}
+
+const simulatorClaimMessages = (
+  agentId: string,
+  threadId: string,
+  limit: number
+) => {
+  const key = simulatorKey(agentId, threadId)
+  if (!simulatorQueues.has(key)) simulatorQueues.set(key, [])
+  const normalizedLimit = Math.min(Math.max(Math.trunc(limit), 1), 25)
+  const claimedIDs = new Set(
+    (simulatorQueues.get(key) ?? [])
+      .filter((item) => item.type === "message" && item.status === "queued")
+      .sort((left, right) => left.sequence - right.sequence)
+      .slice(0, normalizedLimit)
+      .map((item) => item.messageID)
+  )
+  const claimed: AgentChatEvent[] = []
+  simulatorQueues.set(
+    key,
+    (simulatorQueues.get(key) ?? []).map((item) => {
+      if (!claimedIDs.has(item.messageID)) return item
+      const updated = AgentChatEventSchema.parse({ ...item, status: "running" })
+      claimed.push(updated)
+      return updated
+    })
+  )
+  return claimed.sort((left, right) => left.sequence - right.sequence)
+}
+
+const simulatorUpdateMessageStatus = (
+  agentId: string,
+  threadId: string,
+  messageID: string,
+  status: UpdateAgentMessageStatusInput["status"]
+) => {
+  const key = simulatorKey(agentId, threadId)
+  let updated = AgentChatEventSchema.parse({
+    type: "message",
+    messageID,
+    status,
+  })
+  simulatorQueues.set(
+    key,
+    (simulatorQueues.get(key) ?? []).map((item) => {
+      if (item.messageID !== messageID) return item
+      updated = AgentChatEventSchema.parse({ ...item, status })
+      return updated
+    })
+  )
+  return updated
 }
 
 const simulatorActionResult = (
@@ -244,6 +359,7 @@ function connectSimulatorAgentChat(
           clientMessageID: event.clientMessageID,
           status: "queued",
           sequence: simulatorSequence,
+          content: event.content,
           payload: event.metadata,
           createdAt: now,
         })
