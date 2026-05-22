@@ -7,6 +7,7 @@ import {
   agentConfigurationDraftFromAgent,
   agentConfigurationHasChanges,
   agentHasPendingPermissionForAction,
+  agentHasQueuedMessages,
   agentMessageHasPendingPermission,
   filterChoiceGridOptions,
   upsertAgentChatEvent,
@@ -203,6 +204,35 @@ describe("filterChoiceGridOptions", () => {
       { value: "agent-support", label: "Support Coordinator" },
     ])
     expect(filterChoiceGridOptions(options, "missing")).toEqual([])
+  })
+})
+
+describe("agentHasQueuedMessages", () => {
+  it("only enables manual claiming when queued message work exists", () => {
+    const events: AgentChatEvent[] = [
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "message-running",
+        status: "running",
+      }),
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-queued-word",
+        status: "queued",
+      }),
+    ]
+
+    expect(agentHasQueuedMessages(events)).toBe(false)
+    expect(
+      agentHasQueuedMessages([
+        ...events,
+        AgentChatEventSchema.parse({
+          type: "message",
+          messageID: "message-queued",
+          status: "queued",
+        }),
+      ])
+    ).toBe(true)
   })
 })
 

@@ -436,6 +436,9 @@ export const filterChoiceGridOptions = (
   )
 }
 
+export const agentHasQueuedMessages = (events: AgentChatEvent[]) =>
+  events.some((event) => event.type === "message" && event.status === "queued")
+
 const agentEventPayloadRecord = (event: AgentChatEvent) =>
   event.payload && typeof event.payload === "object"
     ? (event.payload as Record<string, unknown>)
@@ -2834,7 +2837,11 @@ function AgentCommandCenter(props: {
                 variant="outline"
                 size="sm"
                 onClick={claimNextMessages}
-                disabled={!props.agent || queueActionPending()}
+                disabled={
+                  !props.agent ||
+                  !agentHasQueuedMessages(queuedMessages()) ||
+                  queueActionPending()
+                }
               >
                 <RefreshCw class="h-4 w-4" />
                 Claim next
