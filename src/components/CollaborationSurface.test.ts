@@ -39,6 +39,8 @@ import {
   agentQueueSummaryActiveTotal,
   agentQueueSummaryLabel,
   agentQueueSummaryWaitingCount,
+  agentResourceCapabilityMissingLabels,
+  agentResourceCapabilityReadinessLabel,
   agentThreadContextFromSocketEvent,
   agentThreadContextLayerLabel,
   agentThreadContextSummary,
@@ -361,6 +363,39 @@ describe("agent configuration helpers", () => {
         agentKind: "assistant",
       })
     ).toBe(true)
+  })
+
+  it("summarizes Main Agent resource approval readiness", () => {
+    expect(
+      agentResourceCapabilityMissingLabels(
+        agent({
+          canCreateProjects: false,
+          canCreateAgents: true,
+          canCreateOrgs: false,
+        })
+      )
+    ).toEqual(["project", "team"])
+    expect(
+      agentResourceCapabilityReadinessLabel(
+        agent({
+          canCreateProjects: true,
+          canCreateAgents: true,
+          canCreateOrgs: true,
+        })
+      )
+    ).toBe("Ready for project, team, and agent approvals")
+    expect(
+      agentResourceCapabilityReadinessLabel(
+        agent({
+          canCreateProjects: true,
+          canCreateAgents: false,
+          canCreateOrgs: true,
+        })
+      )
+    ).toBe("Missing agent approval capability")
+    expect(agentResourceCapabilityReadinessLabel(agent({ id: "helper" }))).toBe(
+      "Resource approvals run through Main Agent"
+    )
   })
 })
 

@@ -620,6 +620,29 @@ export const agentCommandPermissionBlocker = (
   }
 }
 
+export const agentResourceCapabilityMissingLabels = (
+  agent: CollaborationAgent | null
+) => {
+  if (!agent || agent.id !== "main") return []
+  return [
+    !agent.canCreateProjects && "project",
+    !agent.canCreateOrgs && "team",
+    !agent.canCreateAgents && "agent",
+  ].filter((label): label is string => Boolean(label))
+}
+
+export const agentResourceCapabilityReadinessLabel = (
+  agent: CollaborationAgent | null
+) => {
+  if (!agent) return "Select an agent"
+  if (agent.id !== "main") return "Resource approvals run through Main Agent"
+  const missing = agentResourceCapabilityMissingLabels(agent)
+  if (missing.length === 0) {
+    return "Ready for project, team, and agent approvals"
+  }
+  return `Missing ${missing.join(", ")} approval capability`
+}
+
 export const agentCommandThreadID = (
   agent: CollaborationAgent | null | undefined
 ) => agent?.mainThreadID || agent?.id || ""
@@ -2475,8 +2498,12 @@ function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
               <Badge variant="outline">{capabilityCount()} active</Badge>
             </div>
             <p class="mt-1 text-xs leading-5 text-muted-foreground">
-              Capability changes affect which resource approvals Main Agent can
-              request from the command center.
+              {agentResourceCapabilityReadinessLabel({
+                ...props.agent,
+                canCreateProjects: canCreateProjects(),
+                canCreateAgents: canCreateAgents(),
+                canCreateOrgs: canCreateOrgs(),
+              })}
             </p>
           </div>
           <Button
@@ -2685,11 +2712,7 @@ function AgentCommandCenter(props: {
     if (props.agent.id !== "main") {
       return "Resource approvals run through Main Agent. This agent can still queue and process work."
     }
-    const missing = [
-      !props.agent.canCreateProjects && "project",
-      !props.agent.canCreateOrgs && "team",
-      !props.agent.canCreateAgents && "agent",
-    ].filter(Boolean)
+    const missing = agentResourceCapabilityMissingLabels(props.agent)
     if (missing.length === 0) return ""
     return `Main Agent is missing ${missing.join(", ")} approval capability. Enable it in agent configuration before requesting those changes.`
   })
