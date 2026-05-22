@@ -1632,7 +1632,7 @@ function CreateAgentPanel(props: { orgs: Org[] }) {
         </Field>
       </div>
       <div class="mt-4 rounded-md border border-border bg-muted/25 p-3">
-        <div class="grid gap-3 md:grid-cols-[12rem_1fr]">
+        <div class="grid gap-3">
           <Field label="Mode">
             <SegmentedControl
               value={agentKind()}
@@ -1645,7 +1645,7 @@ function CreateAgentPanel(props: { orgs: Org[] }) {
               }
             />
           </Field>
-          <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div class="grid grid-cols-2 gap-2">
             <CapabilityToggle
               label="Projects"
               checked={canCreateProjects()}
@@ -1822,7 +1822,7 @@ function AgentDetail(props: { agent: CollaborationAgent; orgs: Org[] }) {
           />
         </Field>
       </div>
-      <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="mt-3 grid grid-cols-2 gap-2">
         <CapabilityToggle
           label="Projects"
           checked={canCreateProjects()}
