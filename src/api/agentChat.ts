@@ -356,8 +356,23 @@ const simulatorUpdateMessageStatus = (
       return updated
     })
   )
+  if (simulatorMessageStatusIsTerminal(status)) {
+    simulatorQueues.set(
+      key,
+      (simulatorQueues.get(key) ?? []).map((item) =>
+        item.type === "permission_request" &&
+        item.messageID === messageID &&
+        item.status === "pending"
+          ? AgentChatEventSchema.parse({ ...item, status: "canceled" })
+          : item
+      )
+    )
+  }
   return updated
 }
+
+const simulatorMessageStatusIsTerminal = (status: string) =>
+  status === "completed" || status === "failed" || status === "canceled"
 
 const simulatorValidateStatusTransition = (current: string, next: string) => {
   if (current === next) return

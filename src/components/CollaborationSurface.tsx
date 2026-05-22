@@ -285,6 +285,9 @@ const agentChatEventKey = (event: AgentChatEvent) =>
   event.id ||
   `${event.type}:${event.sequence}`
 
+const agentMessageStatusIsTerminal = (status: string) =>
+  status === "completed" || status === "failed" || status === "canceled"
+
 export const upsertAgentChatEvent = (
   events: AgentChatEvent[],
   nextEvent: AgentChatEvent
@@ -310,6 +313,19 @@ export const upsertAgentChatEvent = (
       event.messageID === nextEvent.messageID &&
       ["queued", "running"].includes(event.status)
         ? { ...event, status: "waiting_permission" }
+        : event
+    )
+  }
+  if (
+    nextEvent.type === "message" &&
+    nextEvent.messageID &&
+    agentMessageStatusIsTerminal(nextEvent.status)
+  ) {
+    events = events.map((event) =>
+      event.type === "permission_request" &&
+      event.messageID === nextEvent.messageID &&
+      event.status === "pending"
+        ? { ...event, status: "canceled" }
         : event
     )
   }

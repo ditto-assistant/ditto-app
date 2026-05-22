@@ -802,7 +802,7 @@ describe("agent chat api", () => {
         permissionID: permission?.permissionID ?? "",
         decision: "approved",
       })
-    ).rejects.toThrow('message status "canceled" is terminal')
+    ).rejects.toThrow("permission request is not pending")
 
     const failedHistory = await listAgentChatMessages(
       "main",
@@ -812,12 +812,19 @@ describe("agent chat api", () => {
       failedHistory.items.find(
         (item) => item.permissionID === permission?.permissionID
       )?.status
-    ).toBe("pending")
+    ).toBe("canceled")
     expect(
       failedHistory.items.find(
         (item) => item.clientMessageID === "cancel-before-approval-sim-1"
       )?.status
     ).toBe("canceled")
+
+    const pending = await listPendingAgentPermissions()
+    expect(
+      pending.items.some(
+        (item) => item.permissionID === permission?.permissionID
+      )
+    ).toBe(false)
 
     const projects = await fetchSimulatorDittoAPIOrThrow(
       () => "/api/v5/projects",

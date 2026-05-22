@@ -132,4 +132,41 @@ describe("upsertAgentChatEvent", () => {
       nextEvents.find((event) => event.permissionID === "permission-2")?.status
     ).toBe("approved")
   })
+
+  it("cancels pending linked permissions when messages become terminal", () => {
+    const events: AgentChatEvent[] = [
+      AgentChatEventSchema.parse({
+        type: "permission_request",
+        permissionID: "permission-3",
+        messageID: "message-3",
+        status: "pending",
+      }),
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "message-3",
+        clientMessageID: "client-3",
+        status: "waiting_permission",
+        content: "Cancel this task.",
+      }),
+    ]
+
+    const nextEvents = upsertAgentChatEvent(
+      events,
+      AgentChatEventSchema.parse({
+        type: "message",
+        messageID: "message-3",
+        clientMessageID: "client-3",
+        status: "canceled",
+      })
+    )
+
+    expect(
+      nextEvents.find((event) => event.permissionID === "permission-3")?.status
+    ).toBe("canceled")
+    expect(
+      nextEvents.find(
+        (event) => event.type === "message" && event.messageID === "message-3"
+      )?.status
+    ).toBe("canceled")
+  })
 })
