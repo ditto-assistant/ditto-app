@@ -20,6 +20,7 @@ import {
   agentCommandEventsForThread,
   agentCommandHistoryEvents,
   agentCommandPermissionBlocker,
+  agentCommandPermissionRequestInput,
   agentCommandQueueDisabled,
   agentCommandThreadKey,
   type AgentConfigurationDraft,
@@ -156,6 +157,102 @@ describe("agent command action availability", () => {
         false
       )
     ).toBe(true)
+  })
+})
+
+describe("agentCommandPermissionRequestInput", () => {
+  const actionContext = { agentId: "main", threadId: "main-thread" }
+  const requestedAt = "2026-05-22T16:00:00.000Z"
+
+  it("builds backend-shaped project update payloads with stable resource identifiers", () => {
+    const project = ProjectSchema.parse({
+      id: "project-1",
+      ownerType: "user",
+      title: "Launch Plan",
+      slug: "launch-plan",
+      goals: "Current goals",
+      metadata: { priority: "high" },
+    })
+
+    const input = agentCommandPermissionRequestInput({
+      kind: "project",
+      actionContext,
+      agent: agent({}),
+      project,
+      projects: [project],
+      draft: "",
+      messageContent: "Draft the launch brief",
+      requestedAt,
+    })
+
+    expect(input?.actionType).toBe("project.update")
+    expect(input?.payload).toEqual({
+      resourceType: "project",
+      resourceID: "project-1",
+      title: "Launch Plan",
+      goals: "Agent-approved next step: Draft the launch brief",
+      metadata: {
+        priority: "high",
+        agentRequestedAt: requestedAt,
+        agentRequestedBy: "main",
+        agentRequestedThread: "main-thread",
+      },
+    })
+  })
+
+  it("builds resource revoke payloads against the selected access grant id", () => {
+    const project = ProjectSchema.parse({
+      id: "project-1",
+      ownerType: "user",
+      title: "Launch Plan",
+      slug: "launch-plan",
+    })
+    const acl = ResourceACLSchema.parse({
+      id: "acl-1",
+      resourceType: "project",
+      resourceID: "project-1",
+      subjectType: "agent",
+      role: "runner",
+      status: "active",
+    })
+
+    const input = agentCommandPermissionRequestInput({
+      kind: "resource-revoke",
+      actionContext,
+      agent: agent({}),
+      resourceAcl: acl,
+      projects: [project],
+      draft: "",
+      requestedAt,
+    })
+
+    expect(input?.actionType).toBe("resource.revoke")
+    expect(input?.title).toBe("Unlink Launch Plan")
+    expect(input?.payload).toEqual({
+      aclID: "acl-1",
+      agentID: "main",
+      resourceType: "project",
+      resourceID: "project-1",
+      resourceTitle: "Launch Plan",
+    })
+  })
+
+  it("uses readable draft text for new team creation without dropdown state", () => {
+    const input = agentCommandPermissionRequestInput({
+      kind: "new-org",
+      actionContext,
+      agent: agent({}),
+      projects: [],
+      draft: "Research Operations",
+      requestedAt,
+    })
+
+    expect(input?.actionType).toBe("org.create")
+    expect(input?.payload).toMatchObject({
+      name: "Research Operations",
+      slug: "research-operations",
+      description: "Created after explicit user approval.",
+    })
   })
 })
 

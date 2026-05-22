@@ -191,6 +191,19 @@ type AgentApprovalDecisionPending = {
   permissionID: string
   decision: "approved" | "denied"
 } | null
+type AgentCommandPermissionRequestContext = {
+  kind: AgentPermissionKind
+  actionContext: { agentId: string; threadId: string }
+  agent: CollaborationAgent
+  project?: Project
+  org?: Org
+  resourceAcl?: ResourceACL
+  projects: Project[]
+  draft: string
+  messageID?: string
+  messageContent?: string
+  requestedAt: string
+}
 
 export type AgentConfigurationDraft = {
   title: string
@@ -334,6 +347,163 @@ const subjectLabel = (
 const projectLabel = (acl: ResourceACL, projects: Project[]) =>
   projects.find((project) => project.id === acl.resourceID)?.title ||
   acl.resourceID
+
+export const agentCommandPermissionRequestInput = (
+  context: AgentCommandPermissionRequestContext
+): Omit<RequestAgentPermissionInput, "agentId" | "threadId"> | null => {
+  const {
+    kind,
+    actionContext,
+    agent,
+    project,
+    org,
+    resourceAcl,
+    projects,
+    draft,
+    messageID,
+    messageContent,
+    requestedAt,
+  } = context
+  if (kind === "new-project") {
+    const suffix = Date.now().toString(36)
+    return {
+      messageID,
+      actionType: "project.create",
+      title: "Create agent project",
+      body: "Main Agent wants to create a new project and become its default agent.",
+      payload: {
+        title: "Agent launch plan",
+        slug: `agent-launch-${suffix}`,
+        description: "Created after explicit user approval.",
+        goals: draft.trim() || "Plan the next collaborative milestone.",
+        visibility: "private",
+      },
+    }
+  }
+  if (kind === "new-agent") {
+    const suffix = Date.now().toString(36)
+    return {
+      messageID,
+      actionType: "agent.create",
+      title: "Create helper agent",
+      body: "Main Agent wants to create a focused helper agent for this workspace.",
+      payload: {
+        id: `helper-agent-${suffix}`,
+        title: "Helper agent",
+        description: "Created after explicit user approval.",
+        instructions: draft.trim() || "Coordinate follow-up tasks.",
+        agentKind: "assistant",
+        requiresUserApproval: true,
+      },
+    }
+  }
+  if (kind === "new-org") {
+    const suffix = Date.now().toString(36)
+    const baseName = draft.trim() || "Agent workspace"
+    return {
+      messageID,
+      actionType: "org.create",
+      title: "Create agent team",
+      body: "Main Agent wants to create a team workspace for shared projects and agents.",
+      payload: {
+        name: baseName,
+        slug: slugify(baseName) || `agent-team-${suffix}`,
+        description: "Created after explicit user approval.",
+      },
+    }
+  }
+  if (kind === "resource") {
+    return {
+      messageID,
+      actionType: "resource.grant",
+      title: `Link ${project?.title || "a project"}`,
+      body: "Main Agent wants runner access so it can use this project as a resource.",
+      payload: {
+        agentID: actionContext.agentId,
+        resourceType: "project",
+        resourceID: project?.id ?? "",
+        resourceTitle: project?.title ?? "",
+        role: "runner",
+      },
+    }
+  }
+  if (kind === "resource-revoke") {
+    const resourceTitle = resourceAcl
+      ? projectLabel(resourceAcl, projects)
+      : "a project"
+    return {
+      messageID,
+      actionType: "resource.revoke",
+      title: `Unlink ${resourceTitle}`,
+      body: "Main Agent wants to remove its access to this project resource.",
+      payload: {
+        aclID: resourceAcl?.id ?? "",
+        agentID: actionContext.agentId,
+        resourceType: resourceAcl?.resourceType ?? "project",
+        resourceID: resourceAcl?.resourceID ?? "",
+        resourceTitle,
+      },
+    }
+  }
+  return {
+    messageID,
+    actionType:
+      kind === "project"
+        ? "project.update"
+        : kind === "agent"
+          ? "agent.update"
+          : "org.update",
+    title:
+      kind === "project"
+        ? `Update ${project?.title || "a project"}`
+        : kind === "agent"
+          ? `Update ${agent.title || "an agent"}`
+          : `Update ${org?.name || "a team"}`,
+    body:
+      kind === "project"
+        ? "Main Agent wants to organize project goals and linked resources."
+        : kind === "agent"
+          ? "Main Agent wants to adjust agent instructions and capabilities."
+          : "Main Agent wants to adjust team structure and member access.",
+    payload:
+      kind === "project"
+        ? {
+            resourceType: "project",
+            resourceID: project?.id ?? "",
+            title: project?.title ?? "",
+            goals: messageContent?.trim()
+              ? `Agent-approved next step: ${messageContent.trim()}`
+              : project?.goals ||
+                "Agent-approved project goals and next steps.",
+            metadata: {
+              ...(project?.metadata ?? {}),
+              agentRequestedAt: requestedAt,
+              agentRequestedBy: actionContext.agentId,
+              agentRequestedThread: actionContext.threadId,
+            },
+          }
+        : kind === "agent"
+          ? {
+              resourceType: "agent",
+              agentID: actionContext.agentId,
+              description: "Updated after explicit user approval.",
+              requiresUserApproval: true,
+            }
+          : {
+              resourceType: "org",
+              resourceID: org?.id ?? "",
+              name: org?.name ?? "",
+              description:
+                org?.description || "Updated after explicit agent approval.",
+              metadata: {
+                ...(org?.metadata ?? {}),
+                agentRequestedAt: requestedAt,
+                agentRequestedBy: actionContext.agentId,
+                agentRequestedThread: actionContext.threadId,
+              },
+            },
+  }
+}
 
 const ownerLabel = (project: Project, orgs: Org[]) => {
   if (project.ownerType === "org") {
@@ -2874,164 +3044,30 @@ function AgentCommandCenter(props: {
     const selectedProject = approvalProject()
     const selectedOrg = approvalOrg()
     const selectedResourceAcl = approvalResourceAcl()
-    const submitPermissionRequest = (
-      input: Omit<RequestAgentPermissionInput, "agentId" | "threadId">
-    ) =>
-      runQueueAction(async () => {
-        const response = await requestAgentPermissionRequest({
-          ...input,
-          agentId: actionContext.agentId,
-          threadId: actionContext.threadId,
-        })
-        setEvents((current) =>
-          upsertAgentPermissionRequestResponse(current, response)
-        )
-      }, "Failed to request agent approval")
-    if (kind === "new-project") {
-      const suffix = Date.now().toString(36)
-      void submitPermissionRequest({
-        messageID,
-        actionType: "project.create",
-        title: "Create agent project",
-        body: "Main Agent wants to create a new project and become its default agent.",
-        payload: {
-          title: "Agent launch plan",
-          slug: `agent-launch-${suffix}`,
-          description: "Created after explicit user approval.",
-          goals: draft().trim() || "Plan the next collaborative milestone.",
-          visibility: "private",
-        },
-      })
-      return
-    }
-    if (kind === "new-agent") {
-      const suffix = Date.now().toString(36)
-      void submitPermissionRequest({
-        messageID,
-        actionType: "agent.create",
-        title: "Create helper agent",
-        body: "Main Agent wants to create a focused helper agent for this workspace.",
-        payload: {
-          id: `helper-agent-${suffix}`,
-          title: "Helper agent",
-          description: "Created after explicit user approval.",
-          instructions: draft().trim() || "Coordinate follow-up tasks.",
-          agentKind: "assistant",
-          requiresUserApproval: true,
-        },
-      })
-      return
-    }
-    if (kind === "new-org") {
-      const suffix = Date.now().toString(36)
-      const baseName = draft().trim() || "Agent workspace"
-      void submitPermissionRequest({
-        messageID,
-        actionType: "org.create",
-        title: "Create agent team",
-        body: "Main Agent wants to create a team workspace for shared projects and agents.",
-        payload: {
-          name: baseName,
-          slug: slugify(baseName) || `agent-team-${suffix}`,
-          description: "Created after explicit user approval.",
-        },
-      })
-      return
-    }
-    if (kind === "resource") {
-      void submitPermissionRequest({
-        messageID,
-        actionType: "resource.grant",
-        title: `Link ${selectedProject?.title || "a project"}`,
-        body: "Main Agent wants runner access so it can use this project as a resource.",
-        payload: {
-          agentID: actionContext.agentId,
-          resourceType: "project",
-          resourceID: selectedProject?.id ?? "",
-          resourceTitle: selectedProject?.title ?? "",
-          role: "runner",
-        },
-      })
-      return
-    }
-    if (kind === "resource-revoke") {
-      const resourceTitle = selectedResourceAcl
-        ? projectLabel(selectedResourceAcl, props.projects)
-        : "a project"
-      void submitPermissionRequest({
-        messageID,
-        actionType: "resource.revoke",
-        title: `Unlink ${resourceTitle}`,
-        body: "Main Agent wants to remove its access to this project resource.",
-        payload: {
-          aclID: selectedResourceAcl?.id ?? "",
-          agentID: actionContext.agentId,
-          resourceType: selectedResourceAcl?.resourceType ?? "project",
-          resourceID: selectedResourceAcl?.resourceID ?? "",
-          resourceTitle,
-        },
-      })
-      return
-    }
-    void submitPermissionRequest({
+    const input = agentCommandPermissionRequestInput({
+      kind,
+      actionContext,
+      agent: actionAgent,
+      project: selectedProject,
+      org: selectedOrg,
+      resourceAcl: selectedResourceAcl,
+      projects: props.projects,
+      draft: draft(),
       messageID,
-      actionType:
-        kind === "project"
-          ? "project.update"
-          : kind === "agent"
-            ? "agent.update"
-            : "org.update",
-      title:
-        kind === "project"
-          ? `Update ${selectedProject?.title || "a project"}`
-          : kind === "agent"
-            ? `Update ${actionAgent.title || "an agent"}`
-            : `Update ${selectedOrg?.name || "a team"}`,
-      body:
-        kind === "project"
-          ? "Main Agent wants to organize project goals and linked resources."
-          : kind === "agent"
-            ? "Main Agent wants to adjust agent instructions and capabilities."
-            : "Main Agent wants to adjust team structure and member access.",
-      payload:
-        kind === "project"
-          ? {
-              resourceType: "project",
-              resourceID: selectedProject?.id ?? "",
-              title: selectedProject?.title ?? "",
-              goals: messageContent?.trim()
-                ? `Agent-approved next step: ${messageContent.trim()}`
-                : selectedProject?.goals ||
-                  "Agent-approved project goals and next steps.",
-              metadata: {
-                ...(selectedProject?.metadata ?? {}),
-                agentRequestedAt: new Date().toISOString(),
-                agentRequestedBy: actionContext.agentId,
-                agentRequestedThread: actionContext.threadId,
-              },
-            }
-          : kind === "agent"
-            ? {
-                resourceType: "agent",
-                agentID: actionContext.agentId,
-                description: "Updated after explicit user approval.",
-                requiresUserApproval: true,
-              }
-            : {
-                resourceType: "org",
-                resourceID: selectedOrg?.id ?? "",
-                name: selectedOrg?.name ?? "",
-                description:
-                  selectedOrg?.description ||
-                  "Updated after explicit agent approval.",
-                metadata: {
-                  ...(selectedOrg?.metadata ?? {}),
-                  agentRequestedAt: new Date().toISOString(),
-                  agentRequestedBy: actionContext.agentId,
-                  agentRequestedThread: actionContext.threadId,
-                },
-              },
+      messageContent,
+      requestedAt: new Date().toISOString(),
     })
+    if (!input) return
+    void runQueueAction(async () => {
+      const response = await requestAgentPermissionRequest({
+        ...input,
+        agentId: actionContext.agentId,
+        threadId: actionContext.threadId,
+      })
+      setEvents((current) =>
+        upsertAgentPermissionRequestResponse(current, response)
+      )
+    }, "Failed to request agent approval")
   }
 
   const decide = async (
