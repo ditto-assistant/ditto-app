@@ -3293,22 +3293,28 @@ function AgentCommandCenter(props: {
 
   const decide = async (
     permission: AgentChatEvent,
-    decision: "approved" | "denied"
+    decision: "approved" | "denied",
+    options?: { alternateInstruction?: string }
   ) => {
     if (!permission.permissionID || queueActionPending()) return
     const actionAgent = props.agent
     const actionContext = agentCommandActionContext(actionAgent)
     if (!actionContext) return
+    const alternate = options?.alternateInstruction?.trim() ?? ""
     setQueueActionPending(true)
     setPendingApprovalDecision({
       permissionID: permission.permissionID,
       decision,
     })
     try {
+      const decisionPayload: Record<string, unknown> = {
+        decidedFrom: "collaboration-command-center",
+      }
+      if (alternate) decisionPayload.alternateInstruction = alternate
       const response = await decideAgentPermissionRequest({
         permissionID: permission.permissionID,
         decision,
-        payload: { decidedFrom: "collaboration-command-center" },
+        payload: decisionPayload,
         agentId: actionContext.agentId,
         threadId: actionContext.threadId,
       })
@@ -3318,10 +3324,36 @@ function AgentCommandCenter(props: {
       if (response.status === "approved") {
         await invalidateAfterAgentDecision(response)
       }
+      if (decision === "denied" && alternate) {
+        const followUpID = `ui-alt-${Date.now()}`
+        const queued = await enqueueAgentChatMessage(
+          actionContext.agentId,
+          actionContext.threadId,
+          {
+            clientMessageID: followUpID,
+            content: alternate,
+            metadata: {
+              source: "collaboration-command-center",
+              agentId: actionContext.agentId,
+              threadId: actionContext.threadId,
+              alternateInstruction: true,
+              priorPermissionID: permission.permissionID,
+              priorActionType: permission.actionType,
+            },
+          }
+        )
+        setEvents((current) => upsertAgentChatEvent(current, queued))
+      }
       await invalidateAgentQueueSummaries(actionContext.agentId)
       await refreshThreadContext(actionAgent, actionContext.threadId)
       setLastSocketError("")
-      toast.success(response.status === "approved" ? "Approved" : "Denied")
+      const toastLabel =
+        decision === "approved"
+          ? "Approved"
+          : alternate
+            ? "Sent alternate instruction"
+            : "Denied"
+      toast.success(toastLabel)
       setPendingApprovalDecision(null)
       setQueueActionPending(false)
     } catch (error) {
@@ -4138,6 +4170,11 @@ function AgentCommandCenter(props: {
                   pendingDecision={pendingApprovalDecision()}
                   onApprove={() => decide(permission, "approved")}
                   onDeny={() => decide(permission, "denied")}
+                  onAlternate={(instruction) =>
+                    decide(permission, "denied", {
+                      alternateInstruction: instruction,
+                    })
+                  }
                 />
               )}
             </For>
@@ -4164,6 +4201,7 @@ function AgentPendingApprovals(props: {
   pendingDecision: AgentApprovalDecisionPending
   onApprove: (permission: AgentChatEvent) => void
   onDeny: (permission: AgentChatEvent) => void
+  onAlternate?: (permission: AgentChatEvent, instruction: string) => void
 }) {
   return (
     <For
@@ -4184,6 +4222,11 @@ function AgentPendingApprovals(props: {
           pendingDecision={props.pendingDecision}
           onApprove={() => props.onApprove(permission)}
           onDeny={() => props.onDeny(permission)}
+          onAlternate={
+            props.onAlternate
+              ? (instruction) => props.onAlternate?.(permission, instruction)
+              : undefined
+          }
         />
       )}
     </For>
@@ -4224,6 +4267,7 @@ function AgentApprovalCard(props: {
   pendingDecision: AgentApprovalDecisionPending
   onApprove: () => void
   onDeny: () => void
+  onAlternate?: (instruction: string) => void
 }) {
   const previewItems = createMemo(() =>
     agentPermissionPreviewItems(props.permission)
@@ -4231,6 +4275,15 @@ function AgentApprovalCard(props: {
   const actionsDisabled = createMemo(() =>
     agentApprovalActionsDisabled(props.permission, props.actionPending)
   )
+  const [alternateOpen, setAlternateOpen] = createSignal(false)
+  const [alternateText, setAlternateText] = createSignal("")
+  const submitAlternate = () => {
+    const text = alternateText().trim()
+    if (!text || !props.onAlternate) return
+    props.onAlternate(text)
+    setAlternateOpen(false)
+    setAlternateText("")
+  }
   return (
     <div class="rounded-md border border-primary/25 bg-primary/5 p-3">
       <div class="flex items-start justify-between gap-3">
@@ -4350,6 +4403,73 @@ function AgentApprovalCard(props: {
           )}
         </Button>
       </div>
+      <Show when={props.onAlternate}>
+        <div class="mt-2">
+          <Show
+            when={alternateOpen()}
+            fallback={
+              <Button
+                data-testid="agent-permission-alternate-open"
+                variant="ghost"
+                size="sm"
+                class="w-full justify-center text-xs"
+                onClick={() => setAlternateOpen(true)}
+                disabled={actionsDisabled()}
+              >
+                Tell Ditto to do something different
+              </Button>
+            }
+          >
+            <div
+              data-testid="agent-permission-alternate-form"
+              class="rounded-md border border-border bg-background/80 p-2.5 space-y-2"
+            >
+              <textarea
+                data-testid="agent-permission-alternate-input"
+                value={alternateText()}
+                onInput={(e) =>
+                  setAlternateText(
+                    (e.currentTarget as HTMLTextAreaElement).value
+                  )
+                }
+                placeholder="Tell Ditto what to do instead — e.g. archive it instead of deleting"
+                rows={3}
+                class="w-full resize-none rounded-md border border-input bg-background px-2 py-1.5 text-xs leading-5 text-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
+                disabled={actionsDisabled()}
+              />
+              <div class="flex gap-2">
+                <Button
+                  data-testid="agent-permission-alternate-submit"
+                  size="sm"
+                  class="flex-1"
+                  onClick={submitAlternate}
+                  disabled={
+                    actionsDisabled() || alternateText().trim().length === 0
+                  }
+                >
+                  Send instead
+                </Button>
+                <Button
+                  data-testid="agent-permission-alternate-cancel"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setAlternateOpen(false)
+                    setAlternateText("")
+                  }}
+                  disabled={actionsDisabled()}
+                >
+                  Cancel
+                </Button>
+              </div>
+              <p class="text-[11px] leading-4 text-muted-foreground">
+                Denies the original action and queues your instruction so the
+                agent can continue.
+              </p>
+            </div>
+          </Show>
+        </div>
+      </Show>
     </div>
   )
 }

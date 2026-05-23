@@ -386,7 +386,7 @@ describe("agent chat api", () => {
 
     expect(decision.status).toBe("approved")
     expect(decision.message?.messageID).toBe(queued.messageID)
-    expect(decision.message?.status).toBe("running")
+    expect(decision.message?.status).toBe("queued")
     expect(decision.payload?.resourceType).toBe("project")
     expect(decision.payload?.actionType).toBe("project.create")
     expect(
@@ -396,7 +396,7 @@ describe("agent chat api", () => {
     ).toBe(true)
     expect(
       history.items.find((item) => item.messageID === queued.messageID)?.status
-    ).toBe("running")
+    ).toBe("queued")
     expect(pending.items).toHaveLength(0)
     vi.unstubAllEnvs()
   })
@@ -451,6 +451,66 @@ describe("agent chat api", () => {
       )
     ).toBe(false)
     expect(pending.items).toHaveLength(0)
+    vi.unstubAllEnvs()
+  })
+
+  it("records alternateInstruction in the denied decision payload and enqueues a follow-up user message", async () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+
+    const queued = await enqueueAgentChatMessage("main", "thread-alt-instr", {
+      clientMessageID: "client-alt-1",
+      content: "Delete the Atlas project.",
+    })
+    const permission = await requestAgentPermissionRequest({
+      agentId: "main",
+      threadId: "thread-alt-instr",
+      messageID: queued.messageID,
+      actionType: "project.delete",
+      title: "Delete project Atlas",
+      payload: { projectID: "atlas-project-id" },
+    })
+
+    // User clicks "Tell Ditto to do something different" — frontend sends a
+    // denied decision with alternateInstruction in the payload, then enqueues
+    // the alternate instruction as a new user message so the agent picks it up.
+    const decision = await decideAgentPermissionRequest({
+      permissionID: permission.permissionID,
+      agentId: "main",
+      threadId: "thread-alt-instr",
+      decision: "denied",
+      payload: {
+        decidedFrom: "collaboration-command-center",
+        alternateInstruction: "Archive it instead — keep the data around.",
+      },
+    })
+    const followUp = await enqueueAgentChatMessage("main", "thread-alt-instr", {
+      clientMessageID: "client-alt-followup",
+      content: "Archive it instead — keep the data around.",
+      metadata: {
+        source: "collaboration-command-center",
+        alternateInstruction: true,
+        priorPermissionID: permission.permissionID,
+        priorActionType: "project.delete",
+      },
+    })
+    const history = await listAgentChatMessages("main", "thread-alt-instr")
+
+    expect(decision.status).toBe("denied")
+    expect(decision.payload?.alternateInstruction).toBe(
+      "Archive it instead — keep the data around."
+    )
+    expect(decision.message?.status).toBe("canceled")
+    expect(followUp.status).toBe("queued")
+    expect(followUp.content).toBe("Archive it instead — keep the data around.")
+    expect(followUp.role).toBe("user")
+    expect(
+      history.items.some(
+        (item) => item.clientMessageID === "client-alt-followup"
+      )
+    ).toBe(true)
+    expect(
+      history.items.find((item) => item.messageID === queued.messageID)?.status
+    ).toBe("canceled")
     vi.unstubAllEnvs()
   })
 
@@ -890,8 +950,8 @@ describe("agent chat api", () => {
     expect(approvedSummaries.items[0]).toMatchObject({
       agentID: "summary-approve-agent",
       threadID: "summary-approve-thread",
-      queuedCount: 0,
-      runningCount: 1,
+      queuedCount: 1,
+      runningCount: 0,
       waitingCount: 0,
       pendingPermissionCount: 0,
     })
@@ -1223,10 +1283,10 @@ describe("agent chat api", () => {
       (item) =>
         item.type === "message" &&
         item.messageID === claimed.items[0]?.messageID &&
-        item.status === "running"
+        item.status === "queued"
     )
     expect(decisionEvent?.status).toBe("approved")
-    expect(resumedEvent?.status).toBe("running")
+    expect(resumedEvent?.status).toBe("queued")
     const resumedHistory = await listAgentChatMessages(
       "wait-agent",
       "thread-wait"
@@ -1234,7 +1294,7 @@ describe("agent chat api", () => {
     const resumedMessage = resumedHistory.items.find(
       (item) => item.clientMessageID === "wait-sim-1"
     )
-    expect(resumedMessage?.status).toBe("running")
+    expect(resumedMessage?.status).toBe("queued")
     socket.close()
     vi.unstubAllEnvs()
   })

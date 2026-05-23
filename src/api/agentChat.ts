@@ -1135,6 +1135,7 @@ const simulatorValidateStatusTransition = (current: string, next: string) => {
   }
   if (current === "waiting_permission") {
     if (
+      next === "queued" ||
       next === "running" ||
       next === "completed" ||
       next === "failed" ||
@@ -1511,7 +1512,7 @@ function simulatorDecidePermissionResult(
     }
     simulatorValidateStatusTransition(
       linkedMessage.status,
-      input.decision === "denied" ? "canceled" : "running"
+      input.decision === "denied" ? "canceled" : "queued"
     )
   }
   const payload =
@@ -1545,8 +1546,7 @@ function simulatorDecidePermissionResult(
           item.messageID === matchedPermission.messageID &&
           item.status === "waiting_permission"
         ) {
-          const nextStatus =
-            input.decision === "denied" ? "canceled" : "running"
+          const nextStatus = input.decision === "denied" ? "canceled" : "queued"
           resumedMessage = AgentChatEventSchema.parse({
             ...item,
             status: nextStatus,
