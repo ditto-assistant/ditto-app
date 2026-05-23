@@ -7,6 +7,7 @@ import {
   FileText,
   Image,
   KeyRound,
+  ListPlus,
   Loader2,
   Mic,
   Paperclip,
@@ -29,6 +30,11 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
+import {
+  type AgentChatQueueSummaryList,
+  enqueueAgentChatMessage,
+  listAgentChatMessages,
+} from "@/api/agentChat"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   type ArtifactPresentedEventData,
@@ -51,12 +57,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Textarea } from "@/components/ui/textarea"
 import {
   Tooltip,
@@ -285,6 +285,10 @@ export default function SendMessage(props: SendMessageProps) {
   const [documents, setDocuments] = createSignal<File[]>([])
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
+  const [isQueueingMessage, setIsQueueingMessage] = createSignal(false)
+  const [queuedFollowupCounts, setQueuedFollowupCounts] = createStore<
+    Record<string, number>
+  >({})
   // Store for upload progress - wrapped in { value: T | null } since stores can't be null at top level
   const [uploadProgressStore, setUploadProgressStore] = createStore<{
     value: UploadProgressState | null
@@ -395,8 +399,9 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    streamingAssistant,
   } = useConversationHistory()
-  const { activeThreadId, setActiveThreadId } = useThreads()
+  const { activeAgentId, activeThreadId, setActiveThreadId } = useThreads()
   const { viewArtifact } = useArtifactViewer()
   const {
     message,
@@ -409,12 +414,169 @@ export default function SendMessage(props: SendMessageProps) {
     beforeSubmit,
     appendToMessage,
   } = useComposeContext()
+  const { user: authUser, isLoading: isAuthLoading } = useAuth()
+  const [localStreamSessions, setLocalStreamSessions] = createStore<
+    Record<string, boolean | undefined>
+  >({})
+  const sessionKey = (threadId?: string | null) => threadId ?? "main"
+  const activeSessionKey = createMemo(() => sessionKey(activeThreadId()))
+  const isLocalThreadStreamActive = () =>
+    localStreamSessions[activeSessionKey()] === true
+  const isAnyLocalThreadStreamActive = () =>
+    Object.values(localStreamSessions).some(Boolean)
+  const setLocalThreadStreamActive = (
+    threadId: string | null | undefined,
+    active: boolean
+  ) => setLocalStreamSessions(sessionKey(threadId), active ? true : undefined)
+  const isCurrentThreadStreaming = () => {
+    if (typeof streamingAssistant === "function" && streamingAssistant()) {
+      return true
+    }
+    if (isLocalThreadStreamActive()) return true
+    if (activeThreadId() !== null) return false
+    if (isAnyLocalThreadStreamActive()) return false
+    return isWaitingForResponse()
+  }
+  const activeQueueKey = createMemo(() => {
+    const threadId = activeThreadId() ?? "main"
+    const agentId = activeAgentId() ?? activeThreadId() ?? "main"
+    return `${agentId}:${threadId}`
+  })
+  const activeQueueIdentity = createMemo(() => {
+    const threadId = activeThreadId() ?? "main"
+    const agentId = activeAgentId() ?? activeThreadId() ?? "main"
+    return { agentId, threadId }
+  })
+  const clearOptimisticQueuedFollowups = (agentId: string, threadId: string) =>
+    setQueuedFollowupCounts(`${agentId}:${threadId}`, 0)
+  const invalidateAgentChatQueueState = (agentId: string, threadId: string) => {
+    void queryClient.invalidateQueries({
+      queryKey: ["agent-chat-messages", agentId, threadId],
+    })
+    void queryClient.invalidateQueries({
+      queryKey: ["agent-chat-queue-summary"],
+    })
+  }
+  const updateAgentChatQueueSummaryCache = (
+    agentId: string,
+    threadId: string,
+    delta: {
+      queued?: number
+      running?: number
+      waiting?: number
+      approvals?: number
+    }
+  ) => {
+    const updateList = (list: AgentChatQueueSummaryList | undefined) => {
+      const now = new Date().toISOString()
+      const currentItems = list?.items ?? []
+      const existing = currentItems.find(
+        (item) => item.agentID === agentId && item.threadID === threadId
+      )
+      const next = {
+        agentID: agentId,
+        agentTitle: existing?.agentTitle || agentId,
+        threadID: threadId,
+        queuedCount: Math.max(
+          0,
+          (existing?.queuedCount ?? 0) + (delta.queued ?? 0)
+        ),
+        runningCount: Math.max(
+          0,
+          (existing?.runningCount ?? 0) + (delta.running ?? 0)
+        ),
+        waitingCount: Math.max(
+          0,
+          (existing?.waitingCount ?? 0) + (delta.waiting ?? 0)
+        ),
+        pendingPermissionCount: Math.max(
+          0,
+          (existing?.pendingPermissionCount ?? 0) + (delta.approvals ?? 0)
+        ),
+        lastActivityAt: now,
+      }
+      const activeTotal =
+        next.queuedCount +
+        next.runningCount +
+        next.waitingCount +
+        next.pendingPermissionCount
+      const items = existing
+        ? currentItems.map((item) =>
+            item.agentID === agentId && item.threadID === threadId ? next : item
+          )
+        : [...currentItems, next]
+      return {
+        items: items
+          .filter(
+            (item) =>
+              item.agentID !== agentId ||
+              item.threadID !== threadId ||
+              activeTotal > 0
+          )
+          .sort((left, right) =>
+            right.lastActivityAt.localeCompare(left.lastActivityAt)
+          ),
+      }
+    }
+    queryClient.setQueryData<AgentChatQueueSummaryList>(
+      ["agent-chat-queue-summary"],
+      updateList
+    )
+    queryClient.setQueryData<AgentChatQueueSummaryList>(
+      ["agent-chat-queue-summary", agentId],
+      updateList
+    )
+  }
+  const agentChatMessagesQuery = useQuery(() => {
+    const identity = activeQueueIdentity()
+    return {
+      queryKey: ["agent-chat-messages", identity.agentId, identity.threadId],
+      queryFn: () => listAgentChatMessages(identity.agentId, identity.threadId),
+      enabled: !!authUser()?.uid,
+      staleTime: 5000,
+      refetchInterval: isCurrentThreadStreaming() ? 4000 : false,
+    }
+  })
+  const durableQueuedFollowupCount = () =>
+    agentChatMessagesQuery.data?.items.filter(
+      (item) => item.status === "queued"
+    ).length ?? 0
+  const durableRunningFollowupCount = () =>
+    agentChatMessagesQuery.data?.items.filter(
+      (item) => item.status === "running"
+    ).length ?? 0
+  const durableWaitingFollowupCount = () =>
+    agentChatMessagesQuery.data?.items.filter(
+      (item) => item.status === "waiting_permission"
+    ).length ?? 0
+  const queuedFollowupCount = () =>
+    Math.max(
+      durableQueuedFollowupCount(),
+      queuedFollowupCounts[activeQueueKey()] ?? 0
+    )
+  const activeAgentQueueStatusText = () => {
+    const parts = [
+      queuedFollowupCount() > 0 && `${queuedFollowupCount()} queued`,
+      durableRunningFollowupCount() > 0 &&
+        `${durableRunningFollowupCount()} running`,
+      durableWaitingFollowupCount() > 0 &&
+        `${durableWaitingFollowupCount()} waiting for approval`,
+    ].filter(Boolean)
+    if (parts.length === 0) return ""
+    return `${parts.join(" · ")} for this agent`
+  }
+
+  createEffect(() => {
+    const identity = activeQueueIdentity()
+    if (isCurrentThreadStreaming()) return
+    clearOptimisticQueuedFollowups(identity.agentId, identity.threadId)
+  })
+
   const modal = useModal()
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
     requestSettings()
   }
-  const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
   const { gate, isSimulator } = useSimulatorGate()
@@ -520,17 +682,15 @@ export default function SendMessage(props: SendMessageProps) {
     viewArtifact(artifactId)
   }
 
-  // Track if THIS device has an active SSE stream
-  // Different from isWaitingForResponse which is UI state (loading indicator)
-  // Query polling should continue when !isLocalStreamActive (other device may be streaming)
-  const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
+  // Track local SSE streams by thread so one active response does not lock the
+  // composer or polling state for every other agent thread.
   // Check stream status using query with placeholder data (non-blocking)
   // Only disabled when THIS device is streaming (has SSE connection)
   // Other devices need to keep polling to detect stream completion
   const streamStatusQuery = useQuery(() => ({
-    queryKey: ["stream-status", authUser()?.uid],
-    queryFn: () => getStreamStatus(authUser()!.uid),
-    enabled: !!authUser()?.uid && !isLocalStreamActive(),
+    queryKey: ["stream-status", authUser()?.uid, activeThreadId() ?? "main"],
+    queryFn: () => getStreamStatus(authUser()!.uid, activeThreadId()),
+    enabled: !!authUser()?.uid && !isLocalThreadStreamActive(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
     refetchInterval: 4000, // Poll for cross-device stream detection
     refetchIntervalInBackground: false, // Don't poll when tab is hidden
@@ -548,7 +708,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (streamStatusQuery.isPlaceholderData) return
         if (isArtifactAssistantStreamActive()) return
         // Detect active stream (started on this or another device)
-        if (status.isStreaming && !isWaitingForResponse()) {
+        if (status.isStreaming && !isCurrentThreadStreaming()) {
           setIsWaitingForResponse(true)
         }
         // Reset state when stream completes (for streams detected via polling)
@@ -556,14 +716,15 @@ export default function SendMessage(props: SendMessageProps) {
         // which is fine - idempotent state reset
         if (
           !status.isStreaming &&
-          isWaitingForResponse() &&
-          !isLocalStreamActive()
+          isCurrentThreadStreaming() &&
+          !isLocalThreadStreamActive()
         ) {
+          const identity = activeQueueIdentity()
           setIsWaitingForResponse(false)
-          // No invalidateQueries here — the message is already in cache via
-          // finalizeOptimisticMessage. A full refetch replaces all Memory
-          // object references, causing SolidJS For to recreate the entire
-          // DOM list and reset scrollTop to 0.
+          clearOptimisticQueuedFollowups(identity.agentId, identity.threadId)
+          invalidateAgentChatQueueState(identity.agentId, identity.threadId)
+          // Keep the durable queue badges live without refetching the
+          // conversation message list, which would reset scrollTop.
         }
       },
       { defer: true } // Don't run on initial mount before query fetches
@@ -572,9 +733,15 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleStopGeneration = () => {
     if (isArtifactAssistantStreamActive()) return
-    if (isWaitingForResponse()) {
-      cancelPrompt()
-      const restoredData = rollbackOptimisticMessage()
+    if (isCurrentThreadStreaming()) {
+      const threadId = activeThreadId()
+      cancelPrompt(threadId)
+      setLocalThreadStreamActive(threadId, false)
+      const targetAgentId = activeAgentId() ?? threadId ?? "main"
+      const targetThreadId = threadId ?? "main"
+      clearOptimisticQueuedFollowups(targetAgentId, targetThreadId)
+      invalidateAgentChatQueueState(targetAgentId, targetThreadId)
+      const restoredData = rollbackOptimisticMessage(threadId)
       if (restoredData) {
         setMessage(restoredData.messageText)
         setImages(restoredData.images)
@@ -584,7 +751,6 @@ export default function SendMessage(props: SendMessageProps) {
       } else {
         toast.info("Response generation stopped")
       }
-      setIsLocalStreamActive(false)
       setIsWaitingForResponse(false)
       if (!user.isLoading) {
         user.refetch()
@@ -762,9 +928,125 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const queueFollowupMessage = async () => {
+    if (isQueueingMessage()) return
+    const text = message().trim()
+    if (!text) return
+    if (images().length > 0 || documents().length > 0 || audios().length > 0) {
+      toast.error("Send attachments after the current response finishes")
+      return
+    }
+    const userID = authUser()?.uid
+    if (!userID) {
+      toast.error("Please log in to send a message")
+      return
+    }
+    const targetThreadId = activeThreadId() ?? "main"
+    const targetAgentId = activeAgentId() ?? activeThreadId() ?? "main"
+    setIsQueueingMessage(true)
+    try {
+      await enqueueAgentChatMessage(targetAgentId, targetThreadId, {
+        clientMessageID: `composer-${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2)}`,
+        content: text,
+        metadata: {
+          source: "chat-composer-followup",
+          queuedWhileStreaming: true,
+          threadId: targetThreadId,
+          agentId: targetAgentId,
+        },
+      })
+      setMessage("")
+      setQueuedFollowupCounts(
+        `${targetAgentId}:${targetThreadId}`,
+        (count = 0) => count + 1
+      )
+      updateAgentChatQueueSummaryCache(targetAgentId, targetThreadId, {
+        queued: 1,
+      })
+      invalidateAgentChatQueueState(targetAgentId, targetThreadId)
+      toast.success("Queued for this agent")
+    } catch (error) {
+      console.error("Failed to queue follow-up message:", error)
+      toast.error("Failed to queue message")
+    } finally {
+      setIsQueueingMessage(false)
+    }
+  }
+
+  const runPromptInput = (
+    input: PromptV2Content[],
+    targetThreadId: string | null,
+    targetAgentId: string | null | undefined
+  ) =>
+    prompt({
+      input,
+      sessionId: targetThreadId,
+      agentId: targetAgentId,
+      textCallback:
+        targetThreadId === null
+          ? updateOptimisticResponse
+          : (chunk) => updateOptimisticResponse(chunk, targetThreadId),
+      onPairID: (id) => {
+        if (targetThreadId === null) finalizeOptimisticMessage(id)
+        else finalizeOptimisticMessage(id, targetThreadId)
+      },
+      onImagePartial: (toolCallId, index, b64) => {
+        if (targetThreadId === null) setImagePartial(toolCallId, index, b64)
+        else setImagePartial(toolCallId, index, b64, targetThreadId)
+      },
+      onImageCompleted: (toolCallId, url, title) => {
+        if (targetThreadId === null) setImageCompleted(toolCallId, url, title)
+        else setImageCompleted(toolCallId, url, title, {}, targetThreadId)
+      },
+      onToolCalls:
+        targetThreadId === null
+          ? addToolCalls
+          : (toolCalls) => addToolCalls(toolCalls, targetThreadId),
+      onToolCallProgress: (toolCallData) => {
+        if (toolCallData.type === "image_preview") {
+          const tcId = String(toolCallData.id || "")
+          const index = Number(toolCallData.index ?? 0)
+          const b64 = String(toolCallData.b64 || "")
+          if (!Number.isNaN(index) && b64) {
+            if (targetThreadId === null) setImagePartial(tcId, index, b64)
+            else setImagePartial(tcId, index, b64, targetThreadId)
+          }
+          return
+        }
+        if (targetThreadId === null) addToolCallProgress(toolCallData)
+        else addToolCallProgress(toolCallData, targetThreadId)
+      },
+      onToolCallCompleted: (id, name) => {
+        if (targetThreadId === null) addToolCallCompleted(id, name)
+        else addToolCallCompleted(id, name, targetThreadId)
+      },
+      onToolResult: (toolResult) => {
+        if (targetThreadId === null) addToolResult(toolResult)
+        else addToolResult(toolResult, targetThreadId)
+      },
+      onArtifactPresented: handleArtifactPresented,
+      onReasoningContent: (content) => {
+        if (targetThreadId === null) addReasoningContent(content)
+        else addReasoningContent(content, targetThreadId)
+      },
+      onReasoningComplete: () => {
+        if (targetThreadId === null) setReasoningComplete()
+        else setReasoningComplete(targetThreadId)
+      },
+      onSeedMemories: (seedMemories) => {
+        if (targetThreadId === null) addSeedMemories(seedMemories)
+        else addSeedMemories(seedMemories, targetThreadId)
+      },
+    })
+
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
-    if (isWaitingForResponse()) return
+    if (isCurrentThreadStreaming()) {
+      await queueFollowupMessage()
+      return
+    }
     if (
       message() === "" &&
       images().length === 0 &&
@@ -782,16 +1064,17 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     setIsWaitingForResponse(true)
-    setIsLocalStreamActive(true)
     blurTextareaOnMobile()
     const messageText = message()
     const pendingThreadId = beforeSubmit()
     const targetThreadId =
       pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+    const targetAgentId = activeAgentId() ?? targetThreadId ?? "main"
     const shouldActivateTargetThread = targetThreadId !== activeThreadId()
+    setLocalThreadStreamActive(targetThreadId, true)
 
     const restoreInputAfterError = (): "full" | "text" | "none" => {
-      const restoredData = rollbackOptimisticMessage()
+      const restoredData = rollbackOptimisticMessage(targetThreadId)
       if (restoredData) {
         setMessage(restoredData.messageText)
         setImages(restoredData.images)
@@ -810,12 +1093,14 @@ export default function SendMessage(props: SendMessageProps) {
 
     // Store rollback data IMMEDIATELY (before any async ops like upload)
     // This enables rollback even if user stops during upload phase
-    setRollbackData({
+    const rollbackData = {
       messageText,
       images: [...images()],
       documents: [...documents()],
       audios: [...audios()],
-    })
+    }
+    if (targetThreadId === null) setRollbackData(rollbackData)
+    else setRollbackData(rollbackData, targetThreadId)
 
     try {
       const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
@@ -902,55 +1187,16 @@ export default function SendMessage(props: SendMessageProps) {
         }))
       )
 
-      await prompt({
-        input,
-        sessionId: targetThreadId,
-        textCallback: updateOptimisticResponse,
-        onPairID: (id) => {
-          finalizeOptimisticMessage(id)
-        },
-        onImagePartial: setImagePartial,
-        onImageCompleted: (toolCallId, url, title) => {
-          setImageCompleted(toolCallId, url, title)
-        },
-        onToolCalls: addToolCalls,
-        onToolCallProgress: (toolCallData) => {
-          // Handle image previews from tool call progress
-          if (toolCallData.type === "image_preview") {
-            const tcId = String(toolCallData.id || "")
-            const index = Number(toolCallData.index ?? 0)
-            const b64 = String(toolCallData.b64 || "")
-            if (!Number.isNaN(index) && b64) {
-              setImagePartial(tcId, index, b64)
-            }
-          } else {
-            // Handle regular tool call argument streaming
-            addToolCallProgress(toolCallData)
-          }
-        },
-        onToolCallCompleted: (id, name) => {
-          addToolCallCompleted(id, name)
-        },
-        onToolResult: (toolResult) => {
-          addToolResult(toolResult)
-        },
-        onArtifactPresented: handleArtifactPresented,
-        onReasoningContent: (content) => {
-          addReasoningContent(content)
-        },
-        onReasoningComplete: () => {
-          setReasoningComplete()
-        },
-        onSeedMemories: (seedMemories) => {
-          addSeedMemories(seedMemories)
-        },
-      })
+      await runPromptInput(input, targetThreadId, targetAgentId)
 
       // Immediately reset waiting state when prompt completes
-      setIsLocalStreamActive(false)
+      setLocalThreadStreamActive(targetThreadId, false)
       setIsWaitingForResponse(false)
+      clearOptimisticQueuedFollowups(targetAgentId, targetThreadId ?? "main")
+      invalidateAgentChatQueueState(targetAgentId, targetThreadId ?? "main")
       scheduleTextareaFocus()
-      setRollbackData(null)
+      if (targetThreadId === null) setRollbackData(null)
+      else setRollbackData(null, targetThreadId)
 
       // Refetch user to update balance display after token spend
       if (!user.isLoading) {
@@ -970,8 +1216,10 @@ export default function SendMessage(props: SendMessageProps) {
         })
         setPaymentError(true)
         restoreInputAfterError()
-        setIsLocalStreamActive(false)
+        setLocalThreadStreamActive(targetThreadId, false)
         setIsWaitingForResponse(false)
+        clearOptimisticQueuedFollowups(targetAgentId, targetThreadId ?? "main")
+        invalidateAgentChatQueueState(targetAgentId, targetThreadId ?? "main")
         if (!user.isLoading) {
           user.refetch()
         }
@@ -1025,8 +1273,10 @@ export default function SendMessage(props: SendMessageProps) {
 
         // Rollback optimistic message and restore the user's input
         restoreInputAfterError()
-        setIsLocalStreamActive(false)
+        setLocalThreadStreamActive(targetThreadId, false)
         setIsWaitingForResponse(false)
+        clearOptimisticQueuedFollowups(targetAgentId, targetThreadId ?? "main")
+        invalidateAgentChatQueueState(targetAgentId, targetThreadId ?? "main")
         if (!user.isLoading) {
           user.refetch()
         }
@@ -1250,7 +1500,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
-    if (isUploading() || isWaitingForResponse()) return
+    if (isUploading() || isCurrentThreadStreaming()) return
     const pastedText = event.clipboardData?.getData("text/plain") ?? ""
     if (!pastedText.trim()) return
     const nextLength = nextTextareaValueLength(
@@ -1284,7 +1534,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
-    if (!isUploading() && !isWaitingForResponse()) {
+    if (!isUploading() && !isCurrentThreadStreaming()) {
       setIsDragOver(true)
     }
   }
@@ -1297,7 +1547,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
-    if (!isUploading() && !isWaitingForResponse()) {
+    if (!isUploading() && !isCurrentThreadStreaming()) {
       setIsDragOver(true)
     }
   }
@@ -1319,7 +1569,7 @@ export default function SendMessage(props: SendMessageProps) {
     event.stopPropagation()
     setIsDragOver(false)
 
-    if (isUploading() || isWaitingForResponse()) {
+    if (isUploading() || isCurrentThreadStreaming()) {
       toast.error("Please wait for the current operation to complete")
       return
     }
@@ -1655,8 +1905,8 @@ export default function SendMessage(props: SendMessageProps) {
                   value={message()}
                   onInput={handleTextareaChange}
                   placeholder={
-                    isWaitingForResponse()
-                      ? "Ditto is typing..."
+                    isCurrentThreadStreaming()
+                      ? "Queue a follow-up for this agent..."
                       : "Message Ditto"
                   }
                   disabled={isUploading()}
@@ -1666,13 +1916,24 @@ export default function SendMessage(props: SendMessageProps) {
                       effectiveTheme() === "light" ? "var(--card)" : undefined,
                     opacity: isUploading()
                       ? 0.6
-                      : isWaitingForResponse()
+                      : isCurrentThreadStreaming()
                         ? 0.85
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
                   }}
                 />
               </div>
+
+              <Show when={activeAgentQueueStatusText()}>
+                <div
+                  class="mb-2 flex items-center gap-1.5 px-1 text-xs text-muted-foreground"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <ListPlus class="h-3.5 w-3.5 text-primary" />
+                  <span>{activeAgentQueueStatusText()}</span>
+                </div>
+              </Show>
 
               <Show
                 when={!isVoiceRecording()}
@@ -1692,8 +1953,7 @@ export default function SendMessage(props: SendMessageProps) {
                     data-testid="composer-leading-actions"
                     class="flex min-w-0 flex-1 items-center gap-1.5"
                   >
-                    {/* Dedicated camera button on mobile */}
-                    <Show when={isMobile && hasCamera()}>
+                    <Show when={hasCamera()}>
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button
@@ -1722,69 +1982,60 @@ export default function SendMessage(props: SendMessageProps) {
                       </Tooltip>
                     </Show>
 
-                    {/* Media dropdown menu */}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
                         <Button
                           variant="ghost"
                           size="icon"
-                          disabled={isUploading()}
-                          aria-label="Add media"
+                          onClick={handleGalleryClick}
+                          disabled={!!imageInputDisabledReason()}
+                          aria-label="Attach photo"
                           class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
                         >
-                          <Paperclip class="h-5 w-5" />
+                          <Image class="h-5 w-5" />
                         </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start">
-                        {/* Camera stays in dropdown on desktop only */}
-                        <Show when={!isMobile && hasCamera()}>
-                          <DropdownMenuItem
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              if (rejectUnsupportedImageInput()) return
-                              track("media", {
-                                action: "view",
-                                context: "camera",
-                              })
-                              props.onCameraOpen()
-                            }}
-                            disabled={!!imageInputDisabledReason()}
-                            onPointerDown={vibrateLight}
-                            class="h-12"
-                          >
-                            <Camera class="mr-2 h-4 w-4" />
-                            <span>Camera</span>
-                          </DropdownMenuItem>
-                        </Show>
-                        <DropdownMenuItem
-                          onClick={handleGalleryClick}
-                          disabled={!!imageInputDisabledReason()}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <Image class="mr-2 h-4 w-4" />
-                          <span>Photo</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {imageInputDisabledReason() || "Photo"}
+                      </TooltipContent>
+                    </Tooltip>
+
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           onClick={handleDocumentClick}
+                          disabled={isUploading()}
+                          aria-label="Attach document"
+                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
-                          class="h-12"
                         >
-                          <FileText class="mr-2 h-4 w-4" />
-                          <span>Document</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
+                          <FileText class="h-5 w-5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Document</TooltipContent>
+                    </Tooltip>
+
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           onClick={handleAudioClick}
                           disabled={!!audioInputDisabledReason()}
+                          aria-label="Attach audio"
+                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
-                          class="h-12"
                         >
-                          <AudioLines class="mr-2 h-4 w-4" />
-                          <span>Audio</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                          <AudioLines class="h-5 w-5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>
+                        {audioInputDisabledReason() || "Audio"}
+                      </TooltipContent>
+                    </Tooltip>
 
                     {/* Model switch button */}
                     <div
@@ -1889,7 +2140,7 @@ export default function SendMessage(props: SendMessageProps) {
                             if (isSimulator) return gate()
                             liveMode.startLiveMode()
                           }}
-                          disabled={isUploading() || isWaitingForResponse()}
+                          disabled={isUploading() || isCurrentThreadStreaming()}
                           aria-label="Live mode"
                           class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
@@ -1900,7 +2151,7 @@ export default function SendMessage(props: SendMessageProps) {
                       <TooltipContent>
                         {isUploading()
                           ? "Uploading files..."
-                          : isWaitingForResponse()
+                          : isCurrentThreadStreaming()
                             ? "Waiting for response..."
                             : "Live mode"}
                       </TooltipContent>
@@ -1937,7 +2188,7 @@ export default function SendMessage(props: SendMessageProps) {
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Show
-                          when={isWaitingForResponse()}
+                          when={isCurrentThreadStreaming()}
                           fallback={
                             <Button
                               variant="ghost"
@@ -1962,16 +2213,45 @@ export default function SendMessage(props: SendMessageProps) {
                             </Button>
                           }
                         >
-                          <Button
-                            variant="destructive"
-                            size="icon"
-                            onClick={handleStopGeneration}
-                            aria-label="Stop generation"
-                            class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Square class="h-5 w-5" />
-                          </Button>
+                          <div class="flex items-center gap-1.5">
+                            <Show when={message().trim().length > 0}>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => queueFollowupMessage()}
+                                disabled={
+                                  showSalesPitch() ||
+                                  isUploading() ||
+                                  isAuthLoading() ||
+                                  isQueueingMessage()
+                                }
+                                aria-label={
+                                  isQueueingMessage()
+                                    ? "Queueing message..."
+                                    : "Queue message"
+                                }
+                                class="h-10 w-10 rounded-full bg-card ring-1 ring-primary/40 shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                onPointerDown={handleSendPointerDown}
+                              >
+                                <Show
+                                  when={isQueueingMessage()}
+                                  fallback={<ListPlus class="h-5 w-5" />}
+                                >
+                                  <Loader2 class="h-5 w-5 animate-spin" />
+                                </Show>
+                              </Button>
+                            </Show>
+                            <Button
+                              variant="destructive"
+                              size="icon"
+                              onClick={handleStopGeneration}
+                              aria-label="Stop generation"
+                              class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
+                              onPointerDown={vibrateLight}
+                            >
+                              <Square class="h-5 w-5" />
+                            </Button>
+                          </div>
                         </Show>
                       </TooltipTrigger>
                       <TooltipContent>
@@ -1981,7 +2261,13 @@ export default function SendMessage(props: SendMessageProps) {
                           </Match>
                           <Match when={isAuthLoading()}>Signing in...</Match>
                           <Match when={isUploading()}>Uploading files...</Match>
-                          <Match when={isWaitingForResponse()}>
+                          <Match when={isQueueingMessage()}>
+                            Queueing message...
+                          </Match>
+                          <Match when={isCurrentThreadStreaming() && message()}>
+                            Queue message
+                          </Match>
+                          <Match when={isCurrentThreadStreaming()}>
                             Stop generation
                           </Match>
                         </Switch>

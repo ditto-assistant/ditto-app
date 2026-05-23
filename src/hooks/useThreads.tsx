@@ -22,9 +22,10 @@ type SessionList = z.infer<typeof SessionListSchema>
 
 interface ThreadContextType {
   activeThreadId: Accessor<string | null>
+  activeAgentId: Accessor<string | null>
   setActiveThreadId: (
     id: string | null,
-    options?: { invalidateConversations?: boolean }
+    options?: { invalidateConversations?: boolean; agentId?: string | null }
   ) => void
   editingSession: Accessor<Session | null>
   setEditingSession: (session: Session | null) => void
@@ -51,6 +52,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   const [activeThreadId, setActiveThreadIdSignal] = createSignal<string | null>(
     null
   )
+  const [activeAgentId, setActiveAgentIdSignal] = createSignal<string | null>(
+    null
+  )
   const [editingSession, setEditingSession] = createSignal<Session | null>(null)
   const queryClient = useQueryClient()
   const { user } = useAuth()
@@ -65,9 +69,10 @@ export function ThreadProvider(props: { children: JSX.Element }) {
 
   const setActiveThreadId = (
     id: string | null,
-    options: { invalidateConversations?: boolean } = {}
+    options: { invalidateConversations?: boolean; agentId?: string | null } = {}
   ) => {
     setActiveThreadIdSignal(id)
+    setActiveAgentIdSignal(options.agentId ?? null)
     if (options.invalidateConversations === false) return
     // Invalidate conversation cache so it reloads with new session filter
     const uid = user()?.uid
@@ -140,6 +145,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     )
     if (activeThreadId() === sessionId) {
       setActiveThreadIdSignal(null) // back to main thread
+      setActiveAgentIdSignal(null)
     }
     queryClient.invalidateQueries({ queryKey: ["sessions"] })
     queryClient.invalidateQueries({ queryKey: ["conversations", uid] })
@@ -149,6 +155,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     <ThreadContext.Provider
       value={{
         activeThreadId,
+        activeAgentId,
         setActiveThreadId,
         editingSession,
         setEditingSession,

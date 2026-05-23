@@ -26,6 +26,7 @@ import {
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
+import CollaborationSurface from "@/components/CollaborationSurface"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
@@ -242,6 +243,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // Main surfaces are first-class views, not side effects of the chat feed.
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
   const showFiles = createMemo(() => mainSurface() === "files")
+  const showProjects = createMemo(() => mainSurface() === "projects")
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showSubject = createMemo(() => mainSurface() === "subject")
 
@@ -351,6 +353,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             initialWorkspaceId={activeThreadId()}
             sessions={sessions()}
           />
+        </Match>
+
+        <Match when={showProjects()}>
+          <CollaborationSurface />
         </Match>
 
         <Match when={showSettings()}>

@@ -65,6 +65,14 @@ const mockAddToolResult = vi.fn()
 const mockAddReasoningContent = vi.fn()
 const mockSetReasoningComplete = vi.fn()
 const mockAddSeedMemories = vi.fn()
+const mockStreamingAssistantState = {
+  pendingMessageId: "streaming-message",
+  output: [],
+  streamingArgs: () => new Map(),
+}
+let mockStreamingAssistant:
+  | (() => typeof mockStreamingAssistantState | null)
+  | undefined
 
 const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
@@ -118,6 +126,7 @@ const mockModalCreateOpenHandler = vi.fn(() => vi.fn())
 const mockIsReadAloudSupported = createSignal(false)
 const mockCurrentPairId = createSignal<string | null>(null)
 const mockActiveThreadId = createSignal<string | null>(null)
+const mockActiveAgentId = createSignal<string | null>("main")
 const mockSetActiveThreadId = vi.fn((id: string | null) =>
   mockActiveThreadId[1](id)
 )
@@ -130,6 +139,56 @@ const mockDispatchMemoryUpdated = vi.fn()
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
+const mockEnqueueAgentChatMessage = vi.fn(async () => ({
+  type: "message",
+  status: "queued",
+  messageID: "queued-message-1",
+}))
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock queue rows vary by test
+const mockClaimAgentChatMessages = vi.fn(
+  async (_input?: {
+    agentId: string
+    threadId: string
+    limit?: number
+  }): Promise<any> => ({
+    items: [],
+  })
+)
+const mockUpdateAgentChatMessageStatus = vi.fn(async () => ({
+  type: "message",
+  status: "completed",
+  messageID: "queued-message-1",
+}))
+const mockAgentChatHistoryByKey = new Map<
+  string,
+  {
+    items: Array<{
+      type: string
+      status?: string
+      messageID?: string
+      content?: string
+    }>
+  }
+>()
+const mockAgentChatQueueSummaryByKey = new Map<
+  string,
+  {
+    items: Array<{
+      agentID: string
+      agentTitle?: string
+      threadID: string
+      queuedCount: number
+      runningCount: number
+      waitingCount: number
+      pendingPermissionCount: number
+      lastActivityAt: string
+    }>
+  }
+>()
+const mockListAgentChatMessages = vi.fn(
+  async (agentId: string, threadId: string) =>
+    mockAgentChatHistoryByKey.get(`${agentId}:${threadId}`) ?? { items: [] }
+)
 const mockQueryClient = {
   invalidateQueries: vi.fn(),
   setQueryData: vi.fn(),
@@ -208,6 +267,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     addReasoningContent: mockAddReasoningContent,
     setReasoningComplete: mockSetReasoningComplete,
     addSeedMemories: mockAddSeedMemories,
+    streamingAssistant: mockStreamingAssistant,
   }),
 }))
 
@@ -318,6 +378,21 @@ vi.mock("@/api/LLM", () => ({
     mockGetStreamStatus(...args),
 }))
 
+vi.mock("@/api/agentChat", () => ({
+  claimAgentChatMessages: (
+    ...args: Parameters<typeof mockClaimAgentChatMessages>
+  ) => mockClaimAgentChatMessages(...args),
+  enqueueAgentChatMessage: (
+    ...args: Parameters<typeof mockEnqueueAgentChatMessage>
+  ) => mockEnqueueAgentChatMessage(...args),
+  listAgentChatMessages: (
+    ...args: Parameters<typeof mockListAgentChatMessages>
+  ) => mockListAgentChatMessages(...args),
+  updateAgentChatMessageStatus: (
+    ...args: Parameters<typeof mockUpdateAgentChatMessageStatus>
+  ) => mockUpdateAgentChatMessageStatus(...args),
+}))
+
 vi.mock("@/api/userContent", () => ({
   uploadImage: (...args: Parameters<typeof mockUploadImage>) =>
     mockUploadImage(...args),
@@ -375,6 +450,7 @@ vi.mock(import("@/types/errors"), async (importOriginal) => {
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
+    activeAgentId: mockActiveAgentId[0],
     activeThreadId: mockActiveThreadId[0],
     setActiveThreadId: mockSetActiveThreadId,
   }),
@@ -420,11 +496,30 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
 // Mock @tanstack/solid-query — useQuery is called for stream status polling
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => mockQueryClient,
-  useQuery: () => ({
-    data: { isStreaming: false },
-    isLoading: false,
-    isPlaceholderData: true,
-  }),
+  useQuery: (
+    optionsAccessor: () => {
+      queryKey: unknown[]
+    }
+  ) => {
+    const readOptions = () => optionsAccessor()
+    return {
+      get data() {
+        const queryKey = readOptions().queryKey
+        if (queryKey[0] === "agent-chat-messages") {
+          const agentId = String(queryKey[1] ?? "main")
+          const threadId = String(queryKey[2] ?? "main")
+          return (
+            mockAgentChatHistoryByKey.get(`${agentId}:${threadId}`) ?? {
+              items: [],
+            }
+          )
+        }
+        return { isStreaming: false }
+      },
+      isLoading: false,
+      isPlaceholderData: true,
+    }
+  },
 }))
 
 // Mock UI components to keep renders lightweight
@@ -553,6 +648,7 @@ vi.mock("lucide-solid", () => ({
   FileText: () => <span data-testid="icon-filetext" />,
   Image: () => <span data-testid="icon-image" />,
   KeyRound: () => <span data-testid="icon-key" />,
+  ListPlus: () => <span data-testid="icon-list-plus" />,
   Loader2: () => <span data-testid="icon-loader" />,
   Mic: () => <span data-testid="icon-mic" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
@@ -624,10 +720,33 @@ function renderSendMessage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockQueryClient.setQueryData.mockImplementation(
+    (
+      queryKey: unknown[],
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test mock mirrors multiple query cache shapes
+      updater: (current: any) => any
+    ) => {
+      if (queryKey[0] === "agent-chat-messages") {
+        const key = `${String(queryKey[1] ?? "main")}:${String(
+          queryKey[2] ?? "main"
+        )}`
+        const next = updater(mockAgentChatHistoryByKey.get(key))
+        if (next) mockAgentChatHistoryByKey.set(key, next)
+        return
+      }
+      if (queryKey[0] === "agent-chat-queue-summary") {
+        const key =
+          queryKey.length === 1 ? "all" : `agent:${String(queryKey[1])}`
+        const next = updater(mockAgentChatQueueSummaryByKey.get(key))
+        if (next) mockAgentChatQueueSummaryByKey.set(key, next)
+      }
+    }
+  )
 
   // Reset signals to defaults
   mockMessage[1]("")
   mockIsWaitingForResponse[1](false)
+  mockStreamingAssistant = undefined
   mockIsOpen[1](false)
   mockAuthUser[1]({ uid: "test-user-123" })
   mockIsAuthLoading[1](false)
@@ -635,6 +754,7 @@ beforeEach(() => {
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
+  mockActiveAgentId[1]("main")
   mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
   mockModelPreferencesIsLoading = false
   mockModelPreferencesIsError = false
@@ -662,6 +782,19 @@ beforeEach(() => {
   mockRollbackOptimisticMessage.mockReturnValue(null)
   mockBeforeSubmit.mockReturnValue(undefined)
   mockPrompt.mockResolvedValue("response")
+  mockEnqueueAgentChatMessage.mockResolvedValue({
+    type: "message",
+    status: "queued",
+    messageID: "queued-message-1",
+  })
+  mockClaimAgentChatMessages.mockResolvedValue({ items: [] })
+  mockUpdateAgentChatMessageStatus.mockResolvedValue({
+    type: "message",
+    status: "completed",
+    messageID: "queued-message-1",
+  })
+  mockAgentChatHistoryByKey.clear()
+  mockAgentChatQueueSummaryByKey.clear()
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
     downloadURL: `https://example.com/${file.name}`,
@@ -698,6 +831,17 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
+    it("makes follow-up queueing explicit while the current thread streams", () => {
+      mockIsWaitingForResponse[1](true)
+
+      renderSendMessage()
+
+      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+        "placeholder",
+        "Queue a follow-up for this agent..."
+      )
+    })
+
     it("renders the send button", () => {
       renderSendMessage()
       const sendBtn = screen.getByLabelText("Send message")
@@ -710,10 +854,11 @@ describe("SendMessage", () => {
       expect(voiceBtn).toBeInTheDocument()
     })
 
-    it("renders the add media button", () => {
+    it("renders direct media attachment buttons", () => {
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
-      expect(mediaBtn).toBeInTheDocument()
+      expect(screen.getByLabelText("Attach photo")).toBeInTheDocument()
+      expect(screen.getByLabelText("Attach document")).toBeInTheDocument()
+      expect(screen.getByLabelText("Attach audio")).toBeInTheDocument()
     })
 
     it("renders the switch model button", () => {
@@ -744,7 +889,13 @@ describe("SendMessage", () => {
         screen.getByLabelText("Open camera")
       )
       expect(leadingActions).toContainElement(
-        screen.getByLabelText("Add media")
+        screen.getByLabelText("Attach photo")
+      )
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Attach document")
+      )
+      expect(leadingActions).toContainElement(
+        screen.getByLabelText("Attach audio")
       )
       expect(leadingActions).toContainElement(
         screen.getByLabelText("Switch model: Claude Sonnet 4")
@@ -861,11 +1012,14 @@ describe("SendMessage", () => {
   // Placeholder States
   // --------------------------------------------------------------------------
   describe("placeholder states", () => {
-    it("shows 'Ditto is typing...' when waiting for response", () => {
+    it("shows follow-up queueing copy when waiting for response", () => {
       mockIsWaitingForResponse[1](true)
       renderSendMessage()
       const textarea = screen.getByTestId("message-textarea")
-      expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
+      expect(textarea).toHaveAttribute(
+        "placeholder",
+        "Queue a follow-up for this agent..."
+      )
     })
 
     it("keeps the composer prompt visible when auth is loading", () => {
@@ -886,30 +1040,23 @@ describe("SendMessage", () => {
   // Camera Button Visibility
   // --------------------------------------------------------------------------
   describe("camera button", () => {
-    it("does not show camera option in dropdown when no camera available", () => {
+    it("hides camera action when no camera is available", () => {
       mockCameraHasCamera[1](false)
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
-      fireEvent.click(mediaBtn)
-      expect(screen.queryByText("Camera")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
     })
 
-    it("shows camera option in dropdown when camera is available", () => {
+    it("shows camera action when camera is available", () => {
       mockCameraHasCamera[1](true)
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
-      fireEvent.click(mediaBtn)
-      expect(screen.getByText("Camera")).toBeInTheDocument()
+      expect(screen.getByLabelText("Open camera")).toBeInTheDocument()
     })
 
-    it("calls onCameraOpen and tracks event when camera option is clicked", () => {
+    it("calls onCameraOpen and tracks event when camera action is clicked", () => {
       mockCameraHasCamera[1](true)
       const { onCameraOpen } = renderSendMessage()
 
-      const mediaBtn = screen.getByLabelText("Add media")
-      fireEvent.click(mediaBtn)
-      const cameraItem = screen.getByText("Camera")
-      fireEvent.click(cameraItem)
+      fireEvent.click(screen.getByLabelText("Open camera"))
 
       expect(onCameraOpen).toHaveBeenCalled()
       expect(mockTrack).toHaveBeenCalledWith("media", {
@@ -1082,6 +1229,75 @@ describe("SendMessage", () => {
 
       // 7. Clears rollback data after successful completion
       expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+    })
+
+    it("leaves queued follow-ups for the server after the active prompt completes", async () => {
+      mockMessage[1]("First message")
+      mockActiveThreadId[1]("thread-drain")
+      mockActiveAgentId[1]("agent-drain")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+
+      expect(mockClaimAgentChatMessages).not.toHaveBeenCalled()
+      expect(mockUpdateAgentChatMessageStatus).not.toHaveBeenCalled()
+    })
+
+    it("shows durable queued follow-ups without auto-draining them", async () => {
+      mockActiveThreadId[1]("thread-resume")
+      mockActiveAgentId[1]("agent-resume")
+      mockAgentChatHistoryByKey.set("agent-resume:thread-resume", {
+        items: [
+          {
+            type: "message",
+            status: "queued",
+            messageID: "queued-resume",
+            content: "Resume queued work",
+          },
+        ],
+      })
+
+      renderSendMessage()
+
+      expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mockClaimAgentChatMessages).not.toHaveBeenCalled()
+      expect(mockUpdateAgentChatMessageStatus).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("does not auto-drain durable queued follow-ups while approval is waiting", async () => {
+      mockActiveThreadId[1]("thread-waiting")
+      mockActiveAgentId[1]("agent-waiting")
+      mockAgentChatHistoryByKey.set("agent-waiting:thread-waiting", {
+        items: [
+          {
+            type: "message",
+            status: "queued",
+            messageID: "queued-waiting",
+            content: "Queued behind approval",
+          },
+          {
+            type: "message",
+            status: "waiting_permission",
+            messageID: "approval-waiting",
+            content: "Needs approval",
+          },
+        ],
+      })
+
+      renderSendMessage()
+
+      expect(
+        screen.getByText("1 queued · 1 waiting for approval for this agent")
+      ).toBeInTheDocument()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mockClaimAgentChatMessages).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
     })
 
     it("returns focus to the composer after sending on desktop", async () => {
@@ -1461,6 +1677,276 @@ describe("SendMessage", () => {
       fireEvent.click(stopBtn)
 
       expect(mockUserRefetch).toHaveBeenCalled()
+    })
+
+    it("queues a follow-up message while the current thread is streaming", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockStreamingAssistant = () => mockStreamingAssistantState
+      mockMessage[1]("queue this next")
+      mockActiveThreadId[1]("thread-1")
+      mockActiveAgentId[1]("agent-1")
+      renderSendMessage()
+
+      const queueBtn = screen.getByLabelText("Queue message")
+      fireEvent.click(queueBtn)
+
+      await vi.waitFor(() => {
+        expect(mockEnqueueAgentChatMessage).toHaveBeenCalledWith(
+          "agent-1",
+          "thread-1",
+          {
+            clientMessageID: expect.stringMatching(/^composer-/),
+            content: "queue this next",
+            metadata: expect.objectContaining({
+              source: "chat-composer-followup",
+              queuedWhileStreaming: true,
+              threadId: "thread-1",
+              agentId: "agent-1",
+            }),
+          }
+        )
+      })
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockSetMessage).toHaveBeenCalledWith("")
+      expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["agent-chat-messages", "agent-1", "thread-1"],
+      })
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["agent-chat-queue-summary"],
+      })
+    })
+
+    it("scopes queued follow-up counts to the active agent thread", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockStreamingAssistant = () => mockStreamingAssistantState
+      mockMessage[1]("queue this in thread one")
+      mockActiveThreadId[1]("thread-1")
+      mockActiveAgentId[1]("agent-1")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await vi.waitFor(() => {
+        expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+      })
+
+      mockActiveThreadId[1]("thread-2")
+      mockActiveAgentId[1]("agent-2")
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByText("1 queued for this agent")
+        ).not.toBeInTheDocument()
+      })
+
+      mockMessage[1]("queue this in thread two")
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await vi.waitFor(() => {
+        expect(mockEnqueueAgentChatMessage).toHaveBeenLastCalledWith(
+          "agent-2",
+          "thread-2",
+          expect.objectContaining({
+            content: "queue this in thread two",
+          })
+        )
+      })
+      expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+
+      mockActiveThreadId[1]("thread-1")
+      mockActiveAgentId[1]("agent-1")
+
+      await vi.waitFor(() => {
+        expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+      })
+    })
+
+    it("shows durable queued follow-ups from agent chat history", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockActiveThreadId[1]("thread-durable")
+      mockActiveAgentId[1]("agent-durable")
+      mockAgentChatHistoryByKey.set("agent-durable:thread-durable", {
+        items: [
+          {
+            type: "message",
+            status: "queued",
+            messageID: "queued-message-1",
+            content: "already queued",
+          },
+          {
+            type: "message",
+            status: "completed",
+            messageID: "completed-message-1",
+            content: "already done",
+          },
+          {
+            type: "message",
+            status: "queued",
+            messageID: "queued-message-2",
+            content: "also queued",
+          },
+        ],
+      })
+
+      renderSendMessage()
+
+      expect(screen.getByText("2 queued for this agent")).toBeInTheDocument()
+
+      mockActiveThreadId[1]("thread-empty")
+      mockActiveAgentId[1]("agent-durable")
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByText("2 queued for this agent")
+        ).not.toBeInTheDocument()
+      })
+    })
+
+    it("shows running and approval-waiting work in the composer queue status", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockActiveThreadId[1]("thread-active")
+      mockActiveAgentId[1]("agent-active")
+      mockAgentChatHistoryByKey.set("agent-active:thread-active", {
+        items: [
+          {
+            type: "message",
+            status: "queued",
+            messageID: "queued-message-1",
+            content: "next task",
+          },
+          {
+            type: "message",
+            status: "running",
+            messageID: "running-message-1",
+            content: "in progress",
+          },
+          {
+            type: "message",
+            status: "waiting_permission",
+            messageID: "waiting-message-1",
+            content: "needs approval",
+          },
+        ],
+      })
+
+      renderSendMessage()
+
+      expect(
+        screen.getByText(
+          "1 queued · 1 running · 1 waiting for approval for this agent"
+        )
+      ).toBeInTheDocument()
+    })
+
+    it("clears optimistic queued follow-up counts when generation stops", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockStreamingAssistant = () => mockStreamingAssistantState
+      mockMessage[1]("queue while active")
+      mockActiveThreadId[1]("thread-drain")
+      mockActiveAgentId[1]("agent-drain")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await vi.waitFor(() => {
+        expect(screen.getByText("1 queued for this agent")).toBeInTheDocument()
+      })
+
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByText("1 queued for this agent")
+        ).not.toBeInTheDocument()
+      })
+    })
+
+    it("queues on Enter while streaming instead of starting another SSE prompt", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockMessage[1]("queue from keyboard")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      await vi.waitFor(() => {
+        expect(mockEnqueueAgentChatMessage).toHaveBeenCalled()
+      })
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("sends normally from another agent thread while a different thread is waiting", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockActiveThreadId[1]("thread-two")
+      mockMessage[1]("send from another thread")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sessionId: "thread-two",
+            input: [
+              {
+                type: "text",
+                content: "send from another thread",
+              },
+            ],
+          })
+        )
+      })
+      expect(mockEnqueueAgentChatMessage).not.toHaveBeenCalled()
+    })
+
+    it("sends normally from the main thread while another thread streams locally", async () => {
+      let resolvePrompt: (() => void) | undefined
+      mockGetStreamStatus.mockImplementation(async () => new Promise(() => {}))
+      mockPrompt.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePrompt = () => resolve("response")
+          })
+      )
+      mockActiveThreadId[1]("thread-two")
+      mockActiveAgentId[1]("agent-two")
+      mockMessage[1]("start background work")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sessionId: "thread-two",
+            agentId: "agent-two",
+          })
+        )
+      })
+
+      mockPrompt.mockClear()
+      mockActiveThreadId[1](null)
+      mockActiveAgentId[1]("main")
+      mockMessage[1]("send from main")
+
+      await vi.waitFor(() => {
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sessionId: null,
+            agentId: "main",
+            input: [{ type: "text", content: "send from main" }],
+          })
+        )
+      })
+      expect(mockEnqueueAgentChatMessage).not.toHaveBeenCalled()
+      resolvePrompt?.()
     })
   })
 

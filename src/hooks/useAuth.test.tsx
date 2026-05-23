@@ -21,9 +21,29 @@ function SignOutButton() {
   return <button onClick={() => void auth.signOut()}>Sign out</button>
 }
 
+const installLocalStorageMock = () => {
+  const storage = new Map<string, string>()
+  vi.stubGlobal("localStorage", {
+    get length() {
+      return storage.size
+    },
+    key: vi.fn((index: number) => Array.from(storage.keys())[index] ?? null),
+    getItem: vi.fn((key: string) => storage.get(key) ?? null),
+    setItem: vi.fn((key: string, value: string) => {
+      storage.set(key, value)
+    }),
+    removeItem: vi.fn((key: string) => {
+      storage.delete(key)
+    }),
+    clear: vi.fn(() => {
+      storage.clear()
+    }),
+  })
+}
+
 describe("AuthProvider signOut", () => {
   beforeEach(() => {
-    localStorage.clear()
+    installLocalStorageMock()
     vi.clearAllMocks()
   })
 

@@ -1,6 +1,11 @@
+import { useQuery } from "@tanstack/solid-query"
 import { Bot, Home, LoaderCircle, Plus } from "lucide-solid"
 import { createMemo, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import {
+  AgentChatQueueSummary,
+  listAgentChatQueueSummaries,
+} from "@/api/agentChat"
 import { Session } from "@/api/sessions"
 import { ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
@@ -10,7 +15,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
@@ -30,6 +34,40 @@ interface ThreadSidebarContentProps {
   persistent?: boolean
 }
 
+const activeQueueTotal = (summary: AgentChatQueueSummary | undefined) =>
+  summary
+    ? summary.queuedCount +
+      summary.runningCount +
+      summary.waitingCount +
+      summary.pendingPermissionCount
+    : 0
+
+const sessionQueueKey = (session: Session) => session.agentID || session.id
+
+function sortSessionsByActiveQueue(
+  sessions: Session[],
+  summaries: Map<string, AgentChatQueueSummary>
+) {
+  return sessions
+    .map((session, index) => ({ session, index }))
+    .sort((left, right) => {
+      const leftSummary = summaries.get(sessionQueueKey(left.session))
+      const rightSummary = summaries.get(sessionQueueKey(right.session))
+      const leftTotal = activeQueueTotal(leftSummary)
+      const rightTotal = activeQueueTotal(rightSummary)
+      if (leftTotal > 0 || rightTotal > 0) {
+        if (leftTotal === 0) return 1
+        if (rightTotal === 0) return -1
+        const activityOrder = (
+          rightSummary?.lastActivityAt ?? ""
+        ).localeCompare(leftSummary?.lastActivityAt ?? "")
+        if (activityOrder !== 0) return activityOrder
+      }
+      return left.index - right.index
+    })
+    .map((item) => item.session)
+}
+
 export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const {
     activeThreadId,
@@ -41,15 +79,18 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     isFetching,
     deleteThread,
   } = useThreads()
-  const { streamingAssistant } = useConversationHistory()
   const { showConfirmationDialog } = useConfirmationDialog()
   const modal = useModal()
-  const navigationLocked = createMemo(() => !!streamingAssistant())
   const chatSurfaceIsSelected = createMemo(() => mainSurface() === "chat")
-  const newAgentTitle = () =>
-    navigationLocked() ? "Wait for the current response to finish" : "New agent"
-  const isSwitchDisabled = (sessionId: string | null) =>
-    navigationLocked() && activeThreadId() !== sessionId
+  const navigationLocked = () => false
+  const newAgentTitle = () => "New agent"
+  const isSwitchDisabled = (_sessionId: string | null) => false
+  const agentQueueSummariesQuery = useQuery(() => ({
+    queryKey: ["agent-chat-queue-summary"],
+    queryFn: () => listAgentChatQueueSummaries(),
+    staleTime: 5000,
+    refetchInterval: 5000,
+  }))
 
   const filteredSessions = createMemo(() => {
     const filter = props.searchFilter?.toLowerCase().trim()
@@ -57,14 +98,45 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     return sessions().filter((s) => s.title.toLowerCase().includes(filter))
   })
 
+  const agentQueueSummariesByAgent = createMemo(() => {
+    const byAgent = new Map<string, AgentChatQueueSummary>()
+    for (const item of agentQueueSummariesQuery.data?.items ?? []) {
+      const existing = byAgent.get(item.agentID)
+      if (!existing) {
+        byAgent.set(item.agentID, item)
+        continue
+      }
+      byAgent.set(item.agentID, {
+        ...existing,
+        queuedCount: existing.queuedCount + item.queuedCount,
+        runningCount: existing.runningCount + item.runningCount,
+        waitingCount: existing.waitingCount + item.waitingCount,
+        pendingPermissionCount:
+          existing.pendingPermissionCount + item.pendingPermissionCount,
+        lastActivityAt:
+          existing.lastActivityAt.localeCompare(item.lastActivityAt) >= 0
+            ? existing.lastActivityAt
+            : item.lastActivityAt,
+      })
+    }
+    return byAgent
+  })
   // Split the (already filtered + sorted) list into chat vs external so we can
   // render external agents in their own section at the bottom of the sidebar.
   const chatSessions = createMemo(() =>
-    filteredSessions().filter((s) => s.type !== "external")
+    sortSessionsByActiveQueue(
+      filteredSessions().filter((s) => s.type !== "external"),
+      agentQueueSummariesByAgent()
+    )
   )
   const externalSessions = createMemo(() =>
-    filteredSessions().filter((s) => s.type === "external")
+    sortSessionsByActiveQueue(
+      filteredSessions().filter((s) => s.type === "external"),
+      agentQueueSummariesByAgent()
+    )
   )
+  const agentQueueSummaryForSession = (session: Session) =>
+    agentQueueSummariesByAgent().get(session.agentID || session.id)
 
   const focusMenuTrigger = () => {
     document
@@ -73,7 +145,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   }
 
   const handleNewThread = () => {
-    if (navigationLocked()) return
     track("threads", { action: "open_create", entry: "sidebar" })
     setEditingSession(null)
     focusMenuTrigger()
@@ -88,12 +159,17 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
       context: sessionId ? "named" : "main",
       entry: "sidebar",
     })
+    const session = sessionId
+      ? sessions().find((item) => item.id === sessionId)
+      : undefined
     if (sessionId) {
       setMainSurface("chat")
     } else {
       requestMainAgent()
     }
-    setActiveThreadId(sessionId)
+    setActiveThreadId(sessionId, {
+      agentId: session?.agentID || sessionId,
+    })
     if (!props.persistent) props.onClose?.()
   }
 
@@ -238,6 +314,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                 }
                 compact={props.compact}
                 disabled={isSwitchDisabled(session.id)}
+                queueSummary={agentQueueSummaryForSession(session)}
                 onSwitch={() => handleSwitch(session.id)}
                 onEdit={() => handleEdit(session)}
                 onDelete={() => handleDelete(session)}

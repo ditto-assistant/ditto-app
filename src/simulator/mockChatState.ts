@@ -52,6 +52,9 @@ const slowImage = (name: string, variant: string) =>
 export const simulatorSessions: Session[] = [
   {
     id: "main",
+    agentID: "main",
+    ownerType: "user",
+    ownerOrgID: "",
     type: "chat",
     title: "Founder Ops",
     status: "active",
@@ -61,6 +64,9 @@ export const simulatorSessions: Session[] = [
   },
   {
     id: "sim-images-gallery",
+    agentID: "sim-images-gallery",
+    ownerType: "user",
+    ownerOrgID: "",
     type: "chat",
     title: "Image Gallery QA",
     status: "active",
@@ -70,6 +76,9 @@ export const simulatorSessions: Session[] = [
   },
   {
     id: "sim-history-long",
+    agentID: "sim-history-long",
+    ownerType: "user",
+    ownerOrgID: "",
     type: "chat",
     title: "Launch",
     status: "active",
@@ -266,8 +275,12 @@ export const createSimulatorSession = (params: {
   thoughtTrainItems?: unknown[]
 }) => {
   const now = new Date().toISOString()
+  const id = `sim-thread-${Date.now()}`
   const session: Session = {
-    id: `sim-thread-${Date.now()}`,
+    id,
+    agentID: id,
+    ownerType: "user",
+    ownerOrgID: "",
     type: "chat",
     title: params.title || "Untitled Agent",
     status: "active",

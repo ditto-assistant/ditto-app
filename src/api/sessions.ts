@@ -13,6 +13,9 @@ const SessionTypeSchema = z
 
 const SessionSchema = z.object({
   id: z.string(),
+  agentID: z.string().optional().default(""),
+  ownerType: z.string().optional().default("user"),
+  ownerOrgID: z.string().optional().default(""),
   type: SessionTypeSchema,
   title: z.string(),
   status: z.string(),

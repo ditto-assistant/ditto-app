@@ -1,5 +1,6 @@
 import { Bot, Pencil, Plug2, Trash2 } from "lucide-solid"
-import { Show } from "solid-js"
+import { createMemo, Show } from "solid-js"
+import type { AgentChatQueueSummary } from "@/api/agentChat"
 import { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
 import {
@@ -16,12 +17,71 @@ interface ThreadItemProps {
   variant?: "chat" | "external"
   compact?: boolean
   disabled?: boolean
+  queueSummary?: AgentChatQueueSummary
   onSwitch: () => void
   onEdit: () => void
   onDelete: () => void
 }
 
+export const compactQueueBadgeLabel = (total: number) =>
+  total > 9 ? "9+" : String(total)
+
+interface ThreadQueueCounts {
+  queued: number
+  running: number
+  waiting: number
+  approvals: number
+  total: number
+}
+
+export const threadQueueBadgeText = (summary: ThreadQueueCounts) => {
+  if (summary.total > 1) return compactQueueBadgeLabel(summary.total)
+  if (summary.waiting > 0) return "waiting"
+  if (summary.approvals > 0) return "approval"
+  if (summary.running > 0) return "running"
+  if (summary.queued > 0) return String(summary.queued)
+  return ""
+}
+
 export function ThreadItem(props: ThreadItemProps) {
+  const queueSummary = createMemo(() => {
+    const summary = props.queueSummary
+    const queued = summary?.queuedCount ?? 0
+    const running = summary?.runningCount ?? 0
+    const waiting = summary?.waitingCount ?? 0
+    const approvals = summary?.pendingPermissionCount ?? 0
+    return {
+      queued,
+      running,
+      waiting,
+      approvals,
+      total: queued + running + waiting + approvals,
+    }
+  })
+  const queueLabel = createMemo(() => {
+    const summary = queueSummary()
+    if (summary.waiting > 0 || summary.approvals > 0) {
+      const parts = []
+      if (summary.waiting > 0) parts.push(`${summary.waiting} paused`)
+      if (summary.approvals > 0) {
+        parts.push(
+          `${summary.approvals} ${
+            summary.approvals === 1 ? "approval" : "approvals"
+          }`
+        )
+      }
+      if (summary.running > 0) parts.push(`${summary.running} running`)
+      if (summary.queued > 0) parts.push(`${summary.queued} queued`)
+      return parts.join(" / ")
+    }
+    if (summary.running > 0 && summary.queued > 0) {
+      return `${summary.running} running, ${summary.queued} queued`
+    }
+    if (summary.running > 0) return `${summary.running} running`
+    if (summary.queued > 0) return `${summary.queued} queued`
+    return ""
+  })
+
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
     const now = new Date()
@@ -83,18 +143,47 @@ export function ThreadItem(props: ThreadItemProps) {
           )}
         />
       </Show>
+      <Show when={props.compact && queueSummary().total > 0}>
+        <span
+          class="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-background bg-primary px-1 text-[9px] font-semibold leading-none text-primary-foreground shadow-sm"
+          aria-label={queueLabel()}
+          title={queueLabel()}
+        >
+          {compactQueueBadgeLabel(queueSummary().total)}
+        </span>
+      </Show>
       <Show when={!props.compact}>
         <div class="flex-1 min-w-0">
-          <div
-            class={cn(
-              "text-sm truncate",
-              props.isActive && "font-medium text-foreground"
-            )}
-          >
-            {props.session.title || "Untitled Agent"}
+          <div class="flex min-w-0 items-center gap-2">
+            <div
+              class={cn(
+                "min-w-0 truncate text-sm",
+                props.isActive && "font-medium text-foreground"
+              )}
+            >
+              {props.session.title || "Untitled Agent"}
+            </div>
+            <Show when={queueSummary().total > 0}>
+              <span
+                class={cn(
+                  "shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-medium leading-none",
+                  queueSummary().waiting > 0
+                    ? "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    : queueSummary().approvals > 0
+                      ? "border-primary/30 bg-primary/10 text-primary"
+                      : queueSummary().running > 0
+                        ? "border-primary/30 bg-primary/10 text-primary"
+                        : "border-border bg-muted text-muted-foreground"
+                )}
+                aria-label={queueLabel()}
+                title={queueLabel()}
+              >
+                {threadQueueBadgeText(queueSummary())}
+              </span>
+            </Show>
           </div>
           <div class="text-xs text-muted-foreground">
-            {formatDate(props.session.updatedAt)}
+            {queueLabel() || formatDate(props.session.updatedAt)}
           </div>
         </div>
       </Show>
@@ -138,7 +227,12 @@ export function ThreadItem(props: ThreadItemProps) {
       <Tooltip placement="right">
         <TooltipTrigger asChild>{renderItem()}</TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
-          {props.session.title || "Untitled Agent"}
+          <div class="grid gap-0.5">
+            <span>{props.session.title || "Untitled Agent"}</span>
+            <Show when={queueLabel()}>
+              <span class="text-xs text-muted-foreground">{queueLabel()}</span>
+            </Show>
+          </div>
         </TooltipContent>
       </Tooltip>
     </Show>

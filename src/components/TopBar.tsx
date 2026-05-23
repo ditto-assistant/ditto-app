@@ -43,7 +43,6 @@ import {
   requestArtifactWorkspaceMode,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   filesSurfaceSelection,
@@ -64,7 +63,6 @@ const TopBar: Component = () => {
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const { setMobileDrawerOpen } = useSettingsSidebar()
   const modal = useModal()
-  const { streamingAssistant } = useConversationHistory()
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
     useThreads()
   const [searchOpen, setSearchOpen] = createSignal(false)
@@ -84,8 +82,8 @@ const TopBar: Component = () => {
       sessions().find((session) => session.id === threadId)?.title || "Agent"
     )
   }
-  const navigationLocked = createMemo(() => !!streamingAssistant())
-  const streamLockReason = "Wait for the current response to finish"
+  const navigationLocked = createMemo(() => false)
+  const streamLockReason = ""
 
   const handleBackToMain = () => {
     if (navigationLocked() && activeThreadId() !== null) return

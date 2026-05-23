@@ -21,7 +21,6 @@ export default function ComposeModal() {
     message,
     setMessage,
     handleSubmit,
-    isWaitingForResponse,
     isOpen,
     setIsOpen,
     closeComposeModal,
@@ -110,7 +109,7 @@ export default function ComposeModal() {
               variant="default"
               size="default"
               class={cn("flex items-center gap-2", "h-10 px-6")}
-              disabled={isWaitingForResponse() || !message().trim()}
+              disabled={!message().trim()}
             >
               <PlaneTakeoff class="h-5 w-5" />
               <span>Send</span>

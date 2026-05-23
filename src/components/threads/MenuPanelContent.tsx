@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   Briefcase,
+  FolderKanban,
   LucideIcon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -9,7 +10,7 @@ import {
   SquarePen,
   X,
 } from "lucide-solid"
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import { createSignal, For, Match, Show, Switch } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
 import {
@@ -22,11 +23,11 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
   requestFiles,
   requestNewChat,
+  requestProjects,
   requestSettings,
   returnFromSettings,
   setSettingsSurfaceTab,
@@ -62,17 +63,15 @@ const { modKey } = getPlatformInfo()
  * the mobile ThreadDrawer and the desktop left sidebar.
  */
 export function MenuPanelContent(props: MenuPanelContentProps) {
-  const { streamingAssistant } = useConversationHistory()
   const { setActiveThreadId } = useThreads()
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchAnchorRef, setQuickSearchAnchorRef] = createSignal<
     HTMLElement | undefined
   >(undefined)
   let quickSearchButtonRef: HTMLButtonElement | undefined
-  const navigationLocked = createMemo(() => !!streamingAssistant())
-  const isSurfaceSwitchDisabled = (surface: ReturnType<typeof mainSurface>) =>
-    navigationLocked() && mainSurface() !== surface
-  const streamLockReason = "Wait for the current response to finish"
+  const isSurfaceSwitchDisabled = (_surface: ReturnType<typeof mainSurface>) =>
+    false
+  const streamLockReason = ""
 
   const handleSettings = () => {
     if (isSurfaceSwitchDisabled("settings")) return
@@ -115,6 +114,15 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
+  const openProjects = () => {
+    if (isSurfaceSwitchDisabled("projects")) return
+    track("projects", { action: "view", entry: "sidebar_nav" })
+    setActiveThreadId(null, { invalidateConversations: false })
+    setRightSidebarOpen(false)
+    requestProjects()
+    if (!props.persistent) props.onClose()
+  }
+
   const primaryActions = (): SidebarAction[] => [
     {
       label: "New chat",
@@ -130,6 +138,14 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       onClick: openArtifacts,
       selected: mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
+      disabledReason: streamLockReason,
+    },
+    {
+      label: "Projects",
+      icon: FolderKanban,
+      onClick: openProjects,
+      selected: mainSurface() === "projects",
+      disabled: isSurfaceSwitchDisabled("projects"),
       disabledReason: streamLockReason,
     },
   ]
