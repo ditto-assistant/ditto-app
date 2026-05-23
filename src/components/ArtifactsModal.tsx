@@ -2325,7 +2325,7 @@ const ArtifactFloatingAssistant: Component<{
           )}
         </Show>
         <Show when={props.isBusy && !props.pending}>
-          <div class="mb-2 max-w-sm">
+          <div class="mx-auto mb-2 w-full max-w-md">
             <MessagePartsRenderer
               parts={props.streamingParts}
               keyPrefix="artifact-assistant-working"
