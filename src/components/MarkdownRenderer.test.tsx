@@ -45,6 +45,33 @@ describe("MarkdownRenderer link text formatting", () => {
     )
   })
 
+  it("renders escaped safe styled HTML in markdown artifacts", () => {
+    const source =
+      "&lt;div style=&quot;color: #f0d020; font-style: italic;&quot;&gt;Legacy glow&lt;/div&gt;"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    const styledBlock = screen.getByText("Legacy glow")
+    expect(styledBlock.tagName).toBe("DIV")
+    expect(styledBlock).toHaveClass("markdown-html-block")
+    expect(styledBlock).toHaveStyle({
+      color: "#f0d020",
+      "font-style": "italic",
+    })
+  })
+
+  it("strips unsafe attributes and unsupported styles from styled HTML", () => {
+    const source =
+      "&lt;span onclick=&quot;alert(1)&quot; style=&quot;background: linear-gradient(red, blue); color: transparent; font-weight: bold;&quot;&gt;Styled text&lt;/span&gt;"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    const styledText = screen.getByText("Styled text")
+    expect(styledText).toHaveClass("markdown-html-inline")
+    expect(styledText).not.toHaveAttribute("onclick")
+    expect(styledText.getAttribute("style")).toBe("font-weight: bold")
+  })
+
   it("renders bold and italic markup inside custom memory links", () => {
     render(() => (
       <MarkdownRenderer>
