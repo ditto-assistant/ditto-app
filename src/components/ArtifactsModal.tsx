@@ -438,6 +438,11 @@ const isImageEditVersionArtifact = (artifact: AgentArtifact) =>
   metadataString(artifact, "operation") === "edit_image" &&
   !!imageEditSourceArtifactID(artifact)
 
+export const shouldIncludeArtifactInSavedList = (
+  artifact: AgentArtifact,
+  selectedArtifactID: string | null
+) => !isImageEditVersionArtifact(artifact) || artifact.id === selectedArtifactID
+
 export const nextImageEditVersionsForSelection = (
   versions: AgentArtifact[],
   selectedArtifactID: string | null,
@@ -3161,11 +3166,12 @@ export const ArtifactsWorkspace: Component<{
 
   const filteredItems = createMemo<SavedItem[]>(() => {
     const query = searchQuery().trim().toLowerCase()
+    const selectedKey = selectedArtifactId()
     const items: SavedItem[] = []
 
     for (const artifact of loadedArtifacts()) {
       if (!artifactMatchesFilter(artifact)) continue
-      if (isImageEditVersionArtifact(artifact)) continue
+      if (!shouldIncludeArtifactInSavedList(artifact, selectedKey)) continue
       const bookmarkPreview = isBookmarkArtifact(artifact)
         ? getBookmarkPreview(artifact)
         : ""

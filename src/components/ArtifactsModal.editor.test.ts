@@ -4,6 +4,7 @@ import {
   editableElementToMarkdown,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
+  shouldIncludeArtifactInSavedList,
 } from "./ArtifactsModal"
 
 const artifact = (
@@ -74,6 +75,30 @@ describe("nextImageEditVersionsForSelection", () => {
     expect(
       nextImageEditVersionsForSelection(versions, "document", document)
     ).toEqual([])
+  })
+})
+
+describe("shouldIncludeArtifactInSavedList", () => {
+  it("keeps the selected image edit version visible to the saved list", () => {
+    const edited = artifact("edited", {
+      metadata: { operation: "edit_image", sourceArtifactID: "original" },
+    })
+
+    expect(shouldIncludeArtifactInSavedList(edited, "edited")).toBe(true)
+  })
+
+  it("hides unselected image edit versions from the saved list", () => {
+    const edited = artifact("edited", {
+      metadata: { operation: "edit_image", sourceArtifactID: "original" },
+    })
+
+    expect(shouldIncludeArtifactInSavedList(edited, "original")).toBe(false)
+  })
+
+  it("keeps source image artifacts visible in the saved list", () => {
+    expect(shouldIncludeArtifactInSavedList(artifact("original"), null)).toBe(
+      true
+    )
   })
 })
 
