@@ -459,7 +459,7 @@ const FilesSurface: Component<{
         <div class="main-surface-title flex items-center gap-2.5 min-w-0">
           <Briefcase class="h-4 w-4 shrink-0 text-primary" />
           <div class="min-w-0 shrink-0">
-            <h1 class="truncate font-serif text-lg font-bold leading-tight text-foreground">
+            <h1 class="truncate text-base font-semibold leading-tight text-foreground">
               Files
             </h1>
           </div>
