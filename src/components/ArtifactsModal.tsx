@@ -3726,7 +3726,7 @@ ${instruction}`
 
 If the user is asking a question, brainstorming, asking what you would change, or clarifying intent, answer conversationally and do not call tools.
 
-When the user asks you to actually change the image or approves a direction, call the edit_image tool with image_source="artifact", artifact_id set exactly to the current artifact ID, prompt set to the user's requested edit, and a short title for the edited image.
+When the user asks you to actually change the image or approves a direction, call the edit_image tool with artifact_id set exactly to the current artifact ID, agent_id set exactly to the current artifact agent ID, artifact_uri set exactly to the current artifact URI, image_url set to the current image URL, prompt set to the user's requested edit, and a short title for the edited image.
 
 After the edited image is created, present the new image artifact so the artifact viewer can update to the edited result. If tools are unavailable, explain briefly that image editing is not available yet.
 
@@ -3735,6 +3735,7 @@ ${JSON.stringify(
   {
     artifactId: artifact.id,
     agentId: artifact.agentId || agentId(),
+    artifactURI: `ditto://artifact/${artifact.agentId || agentId()}/${artifact.id}`,
     title: artifact.title,
     path: artifact.path,
     contentType: artifact.contentType,
@@ -4001,7 +4002,7 @@ ${instruction}`
           },
           ...attachments,
         ],
-        sessionId: agentId(),
+        sessionId: artifact.agentId || agentId(),
         source: "artifact_image_edit",
         inputSummary: [
           {
