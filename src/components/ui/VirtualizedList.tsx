@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createMemo, createSignal, For, onCleanup, onMount } from "solid-js"
 import type { JSX } from "solid-js"
 
 interface VirtualizedListProps<T> {
@@ -17,17 +17,21 @@ interface VirtualizedListProps<T> {
  */
 export function VirtualizedList<T>(props: VirtualizedListProps<T>) {
   const overscan = () => props.overscan ?? 5
-  let containerRef: HTMLDivElement | undefined
+  const [containerRef, setContainerRef] = createSignal<HTMLDivElement>()
   const [scrollTop, setScrollTop] = createSignal(0)
   const [containerHeight, setContainerHeight] = createSignal(0)
 
   const totalHeight = createMemo(() => props.items.length * props.itemHeight)
 
   const visibleRange = createMemo(() => {
-    const startIndex = Math.max(0, Math.floor(scrollTop() / props.itemHeight) - overscan())
+    const startIndex = Math.max(
+      0,
+      Math.floor(scrollTop() / props.itemHeight) - overscan()
+    )
     const endIndex = Math.min(
       props.items.length - 1,
-      Math.ceil((scrollTop() + containerHeight()) / props.itemHeight) + overscan()
+      Math.ceil((scrollTop() + containerHeight()) / props.itemHeight) +
+        overscan()
     )
     return { startIndex, endIndex }
   })
@@ -49,26 +53,28 @@ export function VirtualizedList<T>(props: VirtualizedListProps<T>) {
   }
 
   onMount(() => {
-    if (containerRef) {
-      setContainerHeight(containerRef.clientHeight)
-      
-      // Update container height on resize
-      const resizeObserver = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          setContainerHeight(entry.contentRect.height)
-        }
-      })
-      resizeObserver.observe(containerRef)
-      
-      onCleanup(() => {
-        resizeObserver.disconnect()
-      })
-    }
+    const container = containerRef()
+    if (!container) return
+
+    setContainerHeight(container.clientHeight)
+
+    if (typeof ResizeObserver === "undefined") return
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setContainerHeight(entry.contentRect.height)
+      }
+    })
+    resizeObserver.observe(container)
+
+    onCleanup(() => {
+      resizeObserver.disconnect()
+    })
   })
 
   return (
     <div
-      ref={containerRef}
+      ref={setContainerRef}
       class={props.class}
       style={{
         overflow: "auto",

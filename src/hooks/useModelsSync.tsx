@@ -2,17 +2,22 @@ import { useQuery } from "@tanstack/solid-query"
 import { getPromptModels } from "@/api/services"
 import type { LLMModel } from "@/api/services"
 import type { PaginatedLLMModels } from "@/api/schemas/model"
+import type { FilterValues } from "@/hooks/useAllServices"
 import { createMemo, createSignal } from "solid-js"
 
-export interface SyncModelFilters {
-  search?: string
-  pricing?: string | null
-  zdrOnly?: boolean
-  minContextLength?: string | null
-  inputModality?: string | null
-  releaseSort?: string | null
-  vendor?: string | null
-  capability?: string | null
+const DEFAULT_FILTERS: FilterValues = {
+  search: "",
+  speed: null,
+  pricing: null,
+  imageSupport: false,
+  audioSupport: false,
+  zdrOnly: false,
+  minContextLength: null,
+  inputModality: null,
+  releaseSort: "release_desc",
+  vendor: null,
+  modelFamily: null,
+  capability: null,
 }
 
 const ALL_MODELS_PAGE_SIZE = 100
@@ -23,10 +28,10 @@ const REFETCH_INTERVAL_MS = 15 * 60 * 1000 // 15 minutes
  * Refetches every 15 minutes when the user is active.
  */
 export function useModelsSync() {
-  const [filters, setFilters] = createSignal<SyncModelFilters>({})
+  const [filters, setFilters] = createSignal<FilterValues>(DEFAULT_FILTERS)
 
   // Fetch all models with simple pagination
-  const query = useQuery<PaginatedLLMModels, Error>(() => ({
+  const query = useQuery(() => ({
     queryKey: ["models", "sync", "all"],
     queryFn: async () => {
       const allModels: LLMModel[] = []
@@ -41,8 +46,8 @@ export function useModelsSync() {
         })
         if (result.err) throw result.err
 
-        allModels.push(...result.ok.items)
-        hasMore = !!result.ok.nextPage
+        allModels.push(...(result.ok.items ?? []))
+        hasMore = result.ok.nextPage > 0
         page++
 
         // Safety limit to prevent infinite loops
@@ -52,10 +57,10 @@ export function useModelsSync() {
       return {
         items: allModels,
         page: 1,
-        nextPage: undefined,
-        prevPage: undefined,
+        nextPage: 0,
+        prevPage: 0,
         pageSize: allModels.length,
-      }
+      } satisfies PaginatedLLMModels
     },
     staleTime: REFETCH_INTERVAL_MS,
     refetchInterval: REFETCH_INTERVAL_MS,
@@ -75,7 +80,9 @@ export function useModelsSync() {
         const searchLower = activeFilters.search.toLowerCase()
         const nameMatch = model.name.toLowerCase().includes(searchLower)
         const providerMatch = model.provider.toLowerCase().includes(searchLower)
-        const familyMatch = model.modelFamilyDisplayName?.toLowerCase().includes(searchLower)
+        const familyMatch = model.modelFamilyDisplayName
+          ?.toLowerCase()
+          .includes(searchLower)
         if (!nameMatch && !providerMatch && !familyMatch) return false
       }
 
@@ -126,7 +133,9 @@ export function useModelsSync() {
 
       // Vendor filter
       if (activeFilters.vendor) {
-        if (model.provider.toLowerCase() !== activeFilters.vendor.toLowerCase()) {
+        if (
+          model.provider.toLowerCase() !== activeFilters.vendor.toLowerCase()
+        ) {
           return false
         }
       }
@@ -167,7 +176,7 @@ export function useModelsSync() {
   // Sort models by release date
   const sortedModels = createMemo(() => {
     const models = filteredModels()
-    const sortOrder = filters().releaseSort || "release_desc"
+    const sortOrder = filters().releaseSort
     const direction = sortOrder === "release_asc" ? 1 : -1
 
     return [...models].sort((a, b) => {
@@ -177,7 +186,7 @@ export function useModelsSync() {
       if (aTs == null) return 1
       if (bTs == null) return -1
       if (aTs === bTs) return 0
-      return aTs < bTs ? direction : -direction
+      return aTs < bTs ? -direction : direction
     })
   })
 
@@ -185,16 +194,16 @@ export function useModelsSync() {
     // Data
     allModels: () => query.data?.items ?? [],
     filteredModels: sortedModels,
-    
+
     // Loading states
     isLoading: () => query.isLoading,
     isError: () => query.isError,
     error: () => query.error,
-    
+
     // Refetch
     refetch: () => query.refetch(),
     isRefetching: () => query.isRefetching,
-    
+
     // Filters
     filters,
     setFilters,

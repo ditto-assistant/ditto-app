@@ -7,6 +7,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import type { LLMModel } from "@/api/services"
+import type { FilterValues } from "@/hooks/useAllServices"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { cn } from "@/lib/utils"
 import { ModelFilters } from "./ModelFilters"
@@ -48,7 +50,7 @@ export const ModelPreferencesModal: Component = () => {
   // Extract filter options from all models
   const filterOptions = createMemo(() => {
     const models = allModels()
-    
+
     // Provider options
     const providers = Array.from(
       new Set(models.map((model) => model.provider))
@@ -60,52 +62,53 @@ export const ModelPreferencesModal: Component = () => {
 
     // Capability options
     const capabilities = [
-      { 
-        id: "free", 
-        label: "Free", 
-        count: models.filter(isFreeModel).length 
+      {
+        id: "free",
+        label: "Free",
+        count: models.filter(isFreeModel).length,
       },
-      { 
-        id: "recommended", 
-        label: "Ditto picks", 
-        count: models.filter((m) => m.recommended === true).length 
+      {
+        id: "recommended",
+        label: "Ditto picks",
+        count: models.filter((m) => m.recommended === true).length,
       },
-      { 
-        id: "image", 
-        label: "Image input", 
-        count: models.filter((m) => m.attachableImageCount > 0).length 
+      {
+        id: "image",
+        label: "Image input",
+        count: models.filter((m) => m.attachableImageCount > 0).length,
       },
-      { 
-        id: "audio", 
-        label: "Audio input", 
-        count: models.filter((m) => (m.attachableAudioFiles ?? 0) > 0).length 
+      {
+        id: "audio",
+        label: "Audio input",
+        count: models.filter((m) => (m.attachableAudioFiles ?? 0) > 0).length,
       },
-      { 
-        id: "reasoning", 
-        label: "Reasoning", 
-        count: models.filter((m) => (m.maxReasoningLevel ?? 0) > 0).length 
+      {
+        id: "reasoning",
+        label: "Reasoning",
+        count: models.filter((m) => (m.maxReasoningLevel ?? 0) > 0).length,
       },
-      { 
-        id: "zero_data_retention", 
-        label: "Zero data retention", 
-        count: models.filter((m) => m.zeroDataRetentionSupported === true).length 
+      {
+        id: "zero_data_retention",
+        label: "Zero data retention",
+        count: models.filter((m) => m.zeroDataRetentionSupported === true)
+          .length,
       },
-    ].filter(option => option.count > 0)
+    ].filter((option) => option.count > 0)
 
     // Input modality options
     const inputModalities = [
       { id: "text", label: "Text", count: models.length },
-      { 
-        id: "image", 
-        label: "Image", 
-        count: models.filter((m) => m.attachableImageCount > 0).length 
+      {
+        id: "image",
+        label: "Image",
+        count: models.filter((m) => m.attachableImageCount > 0).length,
       },
-      { 
-        id: "audio", 
-        label: "Audio", 
-        count: models.filter((m) => (m.attachableAudioFiles ?? 0) > 0).length 
+      {
+        id: "audio",
+        label: "Audio",
+        count: models.filter((m) => (m.attachableAudioFiles ?? 0) > 0).length,
       },
-    ].filter(option => option.count > 0)
+    ].filter((option) => option.count > 0)
 
     return {
       providers,
@@ -238,7 +241,8 @@ export const ModelPreferencesModal: Component = () => {
                   >
                     <CircleAlert class="h-6 w-6 text-muted-foreground" />
                     <p class="text-sm text-muted-foreground">
-                      {error()?.message || "Couldn't load models. Check your connection and try again."}
+                      {error()?.message ||
+                        "Couldn't load models. Check your connection and try again."}
                     </p>
                     <Button
                       variant="outline"
@@ -262,14 +266,18 @@ export const ModelPreferencesModal: Component = () => {
                   onResetFilters={() =>
                     setFilters({
                       search: "",
+                      speed: null,
                       pricing: null,
+                      imageSupport: false,
+                      audioSupport: false,
                       zdrOnly: false,
                       minContextLength: null,
                       inputModality: null,
                       releaseSort: "release_desc",
                       vendor: null,
+                      modelFamily: null,
                       capability: null,
-                    })
+                    } satisfies FilterValues)
                   }
                 />
               </Show>
@@ -286,7 +294,7 @@ export const ModelPreferencesModal: Component = () => {
   )
 }
 
-function isFreeModel(model: any) {
+function isFreeModel(model: LLMModel) {
   return (
     model.costPerMillionInputTokens === 0 &&
     model.costPerMillionOutputTokens === 0

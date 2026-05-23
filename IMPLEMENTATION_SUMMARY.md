@@ -1,11 +1,13 @@
 # Models List Refactor to Sync Engine - Implementation Summary
 
 ## Overview
+
 This implementation refactors the models list functionality to use a client-side sync engine approach, reducing API complexity and improving performance.
 
 ## Files Created/Modified
 
 ### 1. Core Sync Engine
+
 - **src/hooks/useModelsSync.tsx** (202 lines)
   - Fetches all models with simple pagination
   - Provides client-side filtering (search, pricing, ZDR, context length, etc.)
@@ -17,6 +19,7 @@ This implementation refactors the models list functionality to use a client-side
   - Tests pagination, filtering, sorting, and refetch behavior
 
 ### 2. Virtualized List Component
+
 - **src/components/ui/VirtualizedList.tsx** (105 lines)
   - Renders only visible items for performance
   - Configurable overscan buffer
@@ -26,6 +29,7 @@ This implementation refactors the models list functionality to use a client-side
   - Tests for rendering, empty states, scroll events, and custom classes
 
 ### 3. Updated Components
+
 - **src/components/model-preferences/ModelPreferencesModal.tsx** (325 lines)
   - Updated to use `useModelsSync` hook
   - Client-side search and filtering
@@ -42,6 +46,7 @@ This implementation refactors the models list functionality to use a client-side
 ## Key Features Implemented
 
 ### ✅ Client-Side Model Filtering
+
 - Search by name/description
 - Filter by pricing (free/paid)
 - Filter by ZDR (Zero Data Retention) support
@@ -52,21 +57,25 @@ This implementation refactors the models list functionality to use a client-side
 - Sort by release date (asc/desc)
 
 ### ✅ Preloading for Performance
+
 - All models fetched on component mount
 - Instant tab switching (no loading states)
 - Snappier search experience
 
 ### ✅ Auto-Refetch
+
 - Refetches every 15 minutes (configurable)
 - Only when user is active
 - Background refresh without UI interruption
 
 ### ✅ Virtualized Scrolling
+
 - Only renders visible items
 - Configurable overscan buffer
 - Smooth scrolling for large model lists
 
 ### ✅ Simplified API
+
 - Basic pagination (offset/limit)
 - No complex query parameters
 - Reduced API surface complexity
@@ -82,6 +91,7 @@ This implementation refactors the models list functionality to use a client-side
 ## Testing
 
 Run tests with:
+
 ```bash
 npm test
 # or
@@ -93,6 +103,7 @@ yarn test
 ## Migration Notes
 
 The implementation maintains backward compatibility:
+
 - Existing API endpoints remain unchanged
 - New sync engine is opt-in via the `useModelsSync` hook
 - Components can gradually migrate to the new approach
@@ -100,18 +111,22 @@ The implementation maintains backward compatibility:
 ## Configuration
 
 ### Refetch Interval
+
 Default: 15 minutes (900,000ms)
 For testing: 5 minutes (300,000ms)
 
 Modify in `useModelsSync.tsx`:
+
 ```typescript
 const REFETCH_INTERVAL_MS = 15 * 60 * 1000 // 15 minutes
 ```
 
 ### Pagination Page Size
+
 Default: 100 models per page
 
 Modify in `useModelsSync.tsx`:
+
 ```typescript
 const ALL_MODELS_PAGE_SIZE = 100
 ```
