@@ -1,8 +1,8 @@
 import { createMemo } from "solid-js"
 import {
+  AgentJobEventsResponseSchema,
   type AgentJobListResponse,
   AgentJobListResponseSchema,
-  AgentJobEventsResponseSchema,
   AgentJobSchema,
   type AgentJobStatus,
   cancelAgentJob,

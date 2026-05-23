@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, on, onMount, Show } from "solid-js"
+import { createEffect, createMemo, For, on, Show } from "solid-js"
 import { cn } from "@/lib/utils"
 import type { AgentJobEvent } from "@/api/agentJobs"
 
@@ -61,6 +61,7 @@ function summarizePayload(
 }
 
 export function AgentEventLog(props: AgentEventLogProps) {
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
 
   const events = createMemo(() => props.events)
