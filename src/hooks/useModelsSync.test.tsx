@@ -1,84 +1,53 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import type { LLMModel, PromptModelsParams } from "@/api/services"
-import { getPromptModels } from "@/api/services"
+import type { OpenRouterModel } from "@/api/openRouterModels"
+import { fetchOpenRouterModelsPage } from "@/api/openRouterModelsSync"
 import { useModelsSync } from "./useModelsSync"
 
-vi.mock("@/api/services", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/api/services")>()
-  return {
-    ...actual,
-    getPromptModels: vi.fn(),
-  }
-})
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "test-user" }),
+  }),
+}))
 
-const mockGetPromptModels = vi.mocked(getPromptModels)
+vi.mock("@/api/openRouterModelsSync", () => ({
+  fetchOpenRouterModelsPage: vi.fn(),
+}))
 
-const mockModels: LLMModel[] = [
+const mockFetchOpenRouterModelsPage = vi.mocked(fetchOpenRouterModelsPage)
+
+const emptyFilterOptions = {
+  providers: [],
+  inputModalities: [],
+  supportedParameters: [],
+  flags: [],
+}
+
+const openRouterFixtures: OpenRouterModel[] = [
   {
-    name: "gpt-4",
-    displayName: "GPT-4",
-    description: "GPT-4",
-    version: "1",
-    provider: "OpenAI",
-    modelFamily: "gpt-4",
-    modelFamilyDisplayName: "GPT-4",
-    modelFlavor: "default",
-    speedLevel: 3,
-    intelligenceLevel: 4,
-    creativityLevel: 3,
-    staminaLevel: 3,
-    characterClass: "mage",
-    personality: "helpful",
-    specialAbility: "reasoning",
-    strengths: "general",
-    weaknesses: "cost",
-    avatarStyle: "default",
-    minimumTier: 0,
-    supportsTools: true,
-    isDateTagged: false,
-    attachableImageCount: 0,
-    costPerMillionInputTokens: 0,
-    costPerMillionOutputTokens: 0,
-    zeroDataRetentionSupported: true,
-    attachableAudioFiles: 0,
-    maxReasoningLevel: 0,
+    id: "openai/gpt-4",
+    name: "GPT-4",
+    pricing: { prompt: "0", completion: "0" },
+    free: true,
     recommended: true,
+    created: 1_678_761_600_000,
     contextLength: 8192,
-    releaseTimestamp: 1_678_761_600_000,
+    inputModalities: ["text"],
+    outputModalities: ["text"],
+    supportedParameters: [],
   },
   {
-    name: "claude-3",
-    displayName: "Claude 3",
-    description: "Claude 3",
-    version: "1",
-    provider: "Anthropic",
-    modelFamily: "claude-3",
-    modelFamilyDisplayName: "Claude 3",
-    modelFlavor: "default",
-    speedLevel: 3,
-    intelligenceLevel: 4,
-    creativityLevel: 3,
-    staminaLevel: 3,
-    characterClass: "mage",
-    personality: "helpful",
-    specialAbility: "reasoning",
-    strengths: "general",
-    weaknesses: "cost",
-    avatarStyle: "default",
-    minimumTier: 0,
-    supportsTools: true,
-    isDateTagged: false,
-    attachableImageCount: 1,
-    costPerMillionInputTokens: 15,
-    costPerMillionOutputTokens: 75,
-    zeroDataRetentionSupported: false,
-    attachableAudioFiles: 0,
-    maxReasoningLevel: 2,
+    id: "anthropic/claude-3",
+    name: "Claude 3",
+    pricing: { prompt: "0.000015", completion: "0.000075" },
+    free: false,
     recommended: false,
+    created: 1_709_529_600_000,
     contextLength: 200000,
-    releaseTimestamp: 1_709_529_600_000,
+    inputModalities: ["text", "image"],
+    outputModalities: ["text"],
+    supportedParameters: ["reasoning"],
   },
 ]
 
@@ -91,7 +60,7 @@ describe("useModelsSync", () => {
         queries: { retry: false },
       },
     })
-    mockGetPromptModels.mockReset()
+    mockFetchOpenRouterModelsPage.mockReset()
   })
 
   afterEach(() => {
@@ -116,42 +85,39 @@ describe("useModelsSync", () => {
     return () => sync
   }
 
-  it("should fetch all models with pagination", async () => {
-    mockGetPromptModels.mockImplementation(
-      async (params?: PromptModelsParams) => {
-        const page = params?.page ?? 1
-        if (page === 1) {
-          return {
-            ok: {
-              items: [mockModels[0]],
-              nextPage: 2,
-              page: 1,
-              pageSize: 100,
-            },
-          }
-        }
-
-        if (page === 2) {
-          return {
-            ok: {
-              items: [mockModels[1]],
-              nextPage: 0,
-              page: 2,
-              pageSize: 100,
-            },
-          }
-        }
-
+  it("should fetch all OpenRouter models with pagination", async () => {
+    mockFetchOpenRouterModelsPage.mockImplementation(async ({ page }) => {
+      if (page === 1) {
         return {
-          ok: {
-            items: [],
-            nextPage: 0,
-            page,
-            pageSize: 100,
-          },
+          models: [openRouterFixtures[0]],
+          recommendedModelIds: [],
+          filterOptions: emptyFilterOptions,
+          page: 1,
+          nextPage: 2,
+          pageSize: 100,
         }
       }
-    )
+
+      if (page === 2) {
+        return {
+          models: [openRouterFixtures[1]],
+          recommendedModelIds: [],
+          filterOptions: emptyFilterOptions,
+          page: 2,
+          nextPage: 0,
+          pageSize: 100,
+        }
+      }
+
+      return {
+        models: [],
+        recommendedModelIds: [],
+        filterOptions: emptyFilterOptions,
+        page,
+        nextPage: 0,
+        pageSize: 100,
+      }
+    })
 
     const sync = renderModelsSync()
 
@@ -160,17 +126,20 @@ describe("useModelsSync", () => {
     })
 
     expect(sync().allModels()).toHaveLength(2)
-    expect(mockGetPromptModels).toHaveBeenCalledTimes(2)
+    expect(mockFetchOpenRouterModelsPage).toHaveBeenCalledTimes(2)
+    expect(mockFetchOpenRouterModelsPage).toHaveBeenCalledWith(
+      expect.objectContaining({ includeLegacy: true })
+    )
   })
 
   it("should filter models by search term", async () => {
-    mockGetPromptModels.mockResolvedValue({
-      ok: {
-        items: mockModels,
-        nextPage: 0,
-        page: 1,
-        pageSize: 100,
-      },
+    mockFetchOpenRouterModelsPage.mockResolvedValue({
+      models: openRouterFixtures,
+      recommendedModelIds: [],
+      filterOptions: emptyFilterOptions,
+      page: 1,
+      nextPage: 0,
+      pageSize: 100,
     })
 
     const sync = renderModelsSync()
@@ -182,17 +151,17 @@ describe("useModelsSync", () => {
     sync().setFilters({ ...sync().filters(), search: "gpt" })
 
     expect(sync().filteredModels()).toHaveLength(1)
-    expect(sync().filteredModels()[0].name).toBe("gpt-4")
+    expect(sync().filteredModels()[0].name).toBe("openai/gpt-4")
   })
 
   it("should filter models by pricing", async () => {
-    mockGetPromptModels.mockResolvedValue({
-      ok: {
-        items: mockModels,
-        nextPage: 0,
-        page: 1,
-        pageSize: 100,
-      },
+    mockFetchOpenRouterModelsPage.mockResolvedValue({
+      models: openRouterFixtures,
+      recommendedModelIds: [],
+      filterOptions: emptyFilterOptions,
+      page: 1,
+      nextPage: 0,
+      pageSize: 100,
     })
 
     const sync = renderModelsSync()
@@ -204,22 +173,22 @@ describe("useModelsSync", () => {
     sync().setFilters({ ...sync().filters(), pricing: "free" })
 
     expect(sync().filteredModels()).toHaveLength(1)
-    expect(sync().filteredModels()[0].name).toBe("gpt-4")
+    expect(sync().filteredModels()[0].name).toBe("openai/gpt-4")
 
     sync().setFilters({ ...sync().filters(), pricing: "paid" })
 
     expect(sync().filteredModels()).toHaveLength(1)
-    expect(sync().filteredModels()[0].name).toBe("claude-3")
+    expect(sync().filteredModels()[0].name).toBe("anthropic/claude-3")
   })
 
   it("should filter models by capabilities", async () => {
-    mockGetPromptModels.mockResolvedValue({
-      ok: {
-        items: mockModels,
-        nextPage: 0,
-        page: 1,
-        pageSize: 100,
-      },
+    mockFetchOpenRouterModelsPage.mockResolvedValue({
+      models: openRouterFixtures,
+      recommendedModelIds: [],
+      filterOptions: emptyFilterOptions,
+      page: 1,
+      nextPage: 0,
+      pageSize: 100,
     })
 
     const sync = renderModelsSync()
@@ -231,17 +200,17 @@ describe("useModelsSync", () => {
     sync().setFilters({ ...sync().filters(), capability: "image" })
 
     expect(sync().filteredModels()).toHaveLength(1)
-    expect(sync().filteredModels()[0].name).toBe("claude-3")
+    expect(sync().filteredModels()[0].name).toBe("anthropic/claude-3")
   })
 
   it("should sort models by release date", async () => {
-    mockGetPromptModels.mockResolvedValue({
-      ok: {
-        items: mockModels,
-        nextPage: 0,
-        page: 1,
-        pageSize: 100,
-      },
+    mockFetchOpenRouterModelsPage.mockResolvedValue({
+      models: openRouterFixtures,
+      recommendedModelIds: [],
+      filterOptions: emptyFilterOptions,
+      page: 1,
+      nextPage: 0,
+      pageSize: 100,
     })
 
     const sync = renderModelsSync()
@@ -250,12 +219,12 @@ describe("useModelsSync", () => {
       expect(sync().allModels()).toHaveLength(2)
     })
 
-    expect(sync().filteredModels()[0].name).toBe("claude-3")
-    expect(sync().filteredModels()[1].name).toBe("gpt-4")
+    expect(sync().filteredModels()[0].name).toBe("anthropic/claude-3")
+    expect(sync().filteredModels()[1].name).toBe("openai/gpt-4")
 
     sync().setFilters({ ...sync().filters(), releaseSort: "release_asc" })
 
-    expect(sync().filteredModels()[0].name).toBe("gpt-4")
-    expect(sync().filteredModels()[1].name).toBe("claude-3")
+    expect(sync().filteredModels()[0].name).toBe("openai/gpt-4")
+    expect(sync().filteredModels()[1].name).toBe("anthropic/claude-3")
   })
 })
