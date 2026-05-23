@@ -438,6 +438,19 @@ const isImageEditVersionArtifact = (artifact: AgentArtifact) =>
   metadataString(artifact, "operation") === "edit_image" &&
   !!imageEditSourceArtifactID(artifact)
 
+export const nextImageEditVersionsForSelection = (
+  versions: AgentArtifact[],
+  selectedArtifactID: string | null,
+  artifact: AgentArtifact | null
+) => {
+  if (!selectedArtifactID) return []
+  if (!artifact) return versions
+  if (!isImageArtifact(artifact)) return []
+  return versions.some((version) => version.id === artifact.id)
+    ? versions
+    : [artifact]
+}
+
 const getBookmarkTitle = (artifact: AgentArtifact) =>
   truncateText(
     metadataString(artifact, "userMessage") ||
@@ -2625,21 +2638,8 @@ export const ArtifactsWorkspace: Component<{
     on(
       () => [selectedArtifactId(), selectedArtifact()] as const,
       ([selectedId, artifact]) => {
-        if (!selectedId) {
-          setImageEditVersions([])
-          return
-        }
-        // The selected artifact can briefly be unresolved while queries refetch.
-        // Preserve image version history until the selection resolves.
-        if (!artifact) return
-        if (!isImageArtifact(artifact)) {
-          setImageEditVersions([])
-          return
-        }
         setImageEditVersions((versions) =>
-          versions.some((version) => version.id === artifact.id)
-            ? versions
-            : [artifact]
+          nextImageEditVersionsForSelection(versions, selectedId, artifact)
         )
       }
     )
