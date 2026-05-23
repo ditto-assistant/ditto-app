@@ -6435,23 +6435,8 @@ const ArtifactBody: Component<{
       </Match>
       <Match when={isImageArtifact(props.artifact) && previewURL()}>
         <div class="flex h-full min-h-0 flex-col bg-background">
-          <div class="min-h-0 flex-1 overflow-auto">
-            <button
-              type="button"
-              class="mx-auto flex min-h-full w-full items-center justify-center bg-background p-0"
-              onClick={() => handleImageClick(openURL() || previewURL())}
-              aria-label="Open image viewer"
-            >
-              <img
-                src={previewURL()}
-                alt={filename()}
-                class="max-h-[calc(100dvh-8.5rem)] w-auto max-w-full rounded object-contain md:max-h-[calc(100dvh-12rem)]"
-                loading="lazy"
-              />
-            </button>
-          </div>
           <Show when={(props.imageVersions?.length ?? 0) > 1}>
-            <div class="shrink-0 border-t border-border/60 bg-background px-3 py-2">
+            <div class="shrink-0 border-b border-border/60 bg-background px-3 py-2">
               <div class="flex items-center gap-2 overflow-x-auto">
                 <span class="shrink-0 text-xs font-medium text-muted-foreground">
                   Versions
@@ -6496,6 +6481,21 @@ const ArtifactBody: Component<{
               </div>
             </div>
           </Show>
+          <div class="min-h-0 flex-1 overflow-auto">
+            <button
+              type="button"
+              class="mx-auto flex min-h-full w-full items-center justify-center bg-background p-0"
+              onClick={() => handleImageClick(openURL() || previewURL())}
+              aria-label="Open image viewer"
+            >
+              <img
+                src={previewURL()}
+                alt={filename()}
+                class="max-h-[calc(100dvh-8.5rem)] w-auto max-w-full rounded object-contain md:max-h-[calc(100dvh-12rem)]"
+                loading="lazy"
+              />
+            </button>
+          </div>
         </div>
       </Match>
       <Match when={isPdfArtifact(props.artifact) && openURL()}>
