@@ -2623,10 +2623,16 @@ export const ArtifactsWorkspace: Component<{
   })
   createEffect(
     on(
-      () => selectedArtifact()?.id ?? "",
-      () => {
-        const artifact = selectedArtifact()
-        if (!artifact || !isImageArtifact(artifact)) {
+      () => [selectedArtifactId(), selectedArtifact()] as const,
+      ([selectedId, artifact]) => {
+        if (!selectedId) {
+          setImageEditVersions([])
+          return
+        }
+        // The selected artifact can briefly be unresolved while queries refetch.
+        // Preserve image version history until the selection resolves.
+        if (!artifact) return
+        if (!isImageArtifact(artifact)) {
           setImageEditVersions([])
           return
         }
