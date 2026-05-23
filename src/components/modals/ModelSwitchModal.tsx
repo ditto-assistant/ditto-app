@@ -1,6 +1,5 @@
 import {
   Check,
-  ChevronDown,
   CircleAlert,
   KeyRound,
   Loader2,
@@ -100,9 +99,6 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     hasNextPromptModels,
     isFetchingNextPromptModels,
     fetchNextPromptModels,
-    legacyModelsVisible,
-    showLegacyModels,
-    releaseWindowMonths,
   } = useAllServices()
   const modelPrefs = useModelPreferences()
   const modelCuration = useModelCuration()
@@ -114,6 +110,23 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { isMobile } = getPlatformInfo()
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   let contentRef: HTMLDivElement | undefined
+  let listScrollRef: HTMLDivElement | undefined
+  // Guard: only re-fire the autoscroll trigger once the list has actually
+  // grown. Without this, sitting at the bottom while pages stream in keeps
+  // tripping the distance-from-bottom check and the picker races through
+  // every remaining page.
+  let lastTriggeredHeight = 0
+  const handleListScroll = () => {
+    const el = listScrollRef
+    if (!el) return
+    if (!hasNextPromptModels() || isFetchingNextPromptModels()) return
+    if (el.scrollHeight <= lastTriggeredHeight) return
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+    if (distanceFromBottom < 240) {
+      lastTriggeredHeight = el.scrollHeight
+      fetchNextPromptModels()
+    }
+  }
 
   const [detailModel, setDetailModel] = createSignal<LLMModel | null>(null)
   const [detailReturnFocusTo, setDetailReturnFocusTo] =
@@ -201,12 +214,16 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
     const sections: Array<{ title: string; families: ModelFamily[] }> = []
     const listedModelIds = new Set<string>()
-    const appendSection = (title: string, sectionModels: LLMModel[]) => {
+    const appendSection = (
+      title: string,
+      sectionModels: LLMModel[],
+      sortFn: (models: LLMModel[]) => ModelFamily[] = sortedFamiliesForModels
+    ) => {
       const unlistedModels = sectionModels.filter(
         (model) => !listedModelIds.has(model.name)
       )
       for (const model of unlistedModels) listedModelIds.add(model.name)
-      const families = sortedFamiliesForModels(unlistedModels)
+      const families = sortFn(unlistedModels)
       if (families.length > 0) sections.push({ title, families })
     }
 
@@ -214,10 +231,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     appendSection("Favorites", favorites)
     appendSection("Ditto Picks", dittoPicks)
     appendSection(
-      legacyModelsVisible()
-        ? "Older Models"
-        : `Recent Models (${releaseWindowMonths()} months)`,
-      models.filter((model) => !listedModelIds.has(model.name))
+      "Latest Models",
+      models.filter((model) => !listedModelIds.has(model.name)),
+      sortedFamiliesByReleaseDate
     )
 
     return sections
@@ -361,7 +377,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             </div>
           </div>
 
-          <div class="flex-1 overflow-y-auto overscroll-contain">
+          <div
+            ref={(el) => (listScrollRef = el)}
+            onScroll={handleListScroll}
+            class="flex-1 overflow-y-auto overscroll-contain"
+          >
             <Show
               when={!isLoadingPromptModels()}
               fallback={
@@ -472,65 +492,15 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         </section>
                       )}
                     </For>
-                    <Show
-                      when={legacyModelsVisible()}
-                      fallback={
-                        <Show
-                          when={hasNextPromptModels()}
-                          fallback={
-                            <button
-                              type="button"
-                              class="mx-1 mt-1 flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent/40 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                              onClick={() => showLegacyModels()}
-                            >
-                              <ChevronDown class="h-4 w-4" />
-                              Show older models
-                            </button>
-                          }
-                        >
-                          <button
-                            type="button"
-                            disabled={isFetchingNextPromptModels()}
-                            class="mx-1 mt-1 flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent/40 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
-                            onClick={() => fetchNextPromptModels()}
-                          >
-                            <Show
-                              when={isFetchingNextPromptModels()}
-                              fallback={
-                                <>
-                                  <ChevronDown class="h-4 w-4" />
-                                  Load more recent models
-                                </>
-                              }
-                            >
-                              <Loader2 class="h-4 w-4 animate-spin" />
-                              Loading
-                            </Show>
-                          </button>
-                        </Show>
-                      }
-                    >
-                      <Show when={hasNextPromptModels()}>
-                        <button
-                          type="button"
-                          disabled={isFetchingNextPromptModels()}
-                          class="mx-1 mt-1 flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-accent/40 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
-                          onClick={() => fetchNextPromptModels()}
-                        >
-                          <Show
-                            when={isFetchingNextPromptModels()}
-                            fallback={
-                              <>
-                                <ChevronDown class="h-4 w-4" />
-                                Load more older models
-                              </>
-                            }
-                          >
-                            <Loader2 class="h-4 w-4 animate-spin" />
-                            Loading
-                          </Show>
-                        </button>
-                      </Show>
+                    <Show when={isFetchingNextPromptModels()}>
+                      <div
+                        class="mx-1 mt-1 flex items-center justify-center gap-2 px-3 py-2 text-sm text-muted-foreground"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                        <span>Loading more models</span>
+                      </div>
                     </Show>
                   </div>
                   <Show when={hasLockedModels()}>
@@ -610,6 +580,25 @@ function modelListedInStarOrPickLists(
 
 function sortedFamiliesForModels(models: LLMModel[]) {
   return groupIntoFamilies(models).sort((a, b) => {
+    const aP = PROVIDER_ORDER.indexOf(a.provider)
+    const bP = PROVIDER_ORDER.indexOf(b.provider)
+    if (aP !== bP) {
+      return (
+        (aP === -1 ? PROVIDER_ORDER.length : aP) -
+        (bP === -1 ? PROVIDER_ORDER.length : bP)
+      )
+    }
+    const aMax = Math.max(...a.flavors.map((f) => f.intelligenceLevel))
+    const bMax = Math.max(...b.flavors.map((f) => f.intelligenceLevel))
+    return bMax - aMax
+  })
+}
+
+function sortedFamiliesByReleaseDate(models: LLMModel[]) {
+  return groupIntoFamilies(models).sort((a, b) => {
+    const aTs = Math.max(...a.flavors.map((f) => f.releaseTimestamp ?? 0))
+    const bTs = Math.max(...b.flavors.map((f) => f.releaseTimestamp ?? 0))
+    if (aTs !== bTs) return bTs - aTs
     const aP = PROVIDER_ORDER.indexOf(a.provider)
     const bP = PROVIDER_ORDER.indexOf(b.provider)
     if (aP !== bP) {

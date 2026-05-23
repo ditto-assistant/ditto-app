@@ -3,7 +3,7 @@ import { markdownToPdfBlob } from "./artifactDownloads"
 
 describe("markdownToPdfBlob", () => {
   it("writes a valid page tree with page kids as an array", async () => {
-    const blob = markdownToPdfBlob(
+    const blob = await markdownToPdfBlob(
       "# Export Test\n\nThis content should render in a downloaded PDF.",
       "Artifact Export"
     )
@@ -20,12 +20,48 @@ describe("markdownToPdfBlob", () => {
   })
 
   it("renders Markdown thematic breaks as PDF rules instead of text", async () => {
-    const blob = markdownToPdfBlob("Alpha\n\n---\n\nBeta", "Rule Export")
+    const blob = await markdownToPdfBlob("Alpha\n\n---\n\nBeta", "Rule Export")
     const pdf = await blob.text()
 
     expect(pdf).toContain("(Alpha)")
     expect(pdf).toContain("(Beta)")
     expect(pdf).not.toContain("(---)")
     expect(pdf).toContain("54.0 684.0 m 558.0 684.0 l S")
+  })
+
+  it("renders Markdown image lines as inline PDF images", async () => {
+    const blob = await markdownToPdfBlob(
+      "Intro\n\n![Launch sketch](https://example.com/launch.jpg)\n\nOutro",
+      "Image Export",
+      {
+        loadImage: async () => ({
+          dataHex: "FFD8FFD9",
+          width: 640,
+          height: 320,
+        }),
+      }
+    )
+    const pdf = await blob.text()
+
+    expect(pdf).toContain("(Intro)")
+    expect(pdf).toContain("(Outro)")
+    expect(pdf).toContain("/Subtype /Image")
+    expect(pdf).toContain("/XObject << /Im1 6 0 R >>")
+    expect(pdf).toContain("/Im1 Do")
+    expect(pdf).not.toContain("(Launch sketch)")
+  })
+
+  it("falls back to image alt text when an image cannot be loaded", async () => {
+    const blob = await markdownToPdfBlob(
+      "![Missing diagram](https://example.com/missing.png)",
+      "Fallback Export",
+      {
+        loadImage: async () => null,
+      }
+    )
+    const pdf = await blob.text()
+
+    expect(pdf).toContain("(Missing diagram)")
+    expect(pdf).not.toContain("/Subtype /Image")
   })
 })

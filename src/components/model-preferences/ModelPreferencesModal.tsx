@@ -27,13 +27,10 @@ export const ModelPreferencesModal: Component = () => {
     hasNextPromptModels,
     isFetchingNextPromptModels,
     fetchNextPromptModels,
-    legacyModelsVisible,
-    showLegacyModels,
     promptFilters,
     setPromptFilters,
     filterOptions,
-    releaseWindowMonths,
-  } = useAllServices()
+  } = useAllServices({ openRouterOnly: true })
 
   return (
     <div class="bg-background text-foreground w-full h-full flex flex-col overflow-hidden">
@@ -122,12 +119,6 @@ export const ModelPreferencesModal: Component = () => {
                   </Tooltip>
                 </div>
               </div>
-
-              <Show when={!legacyModelsVisible()}>
-                <div class="text-xs text-muted-foreground">
-                  Showing models from the last {releaseWindowMonths()} months.
-                </div>
-              </Show>
             </div>
           </div>
 
@@ -186,8 +177,6 @@ export const ModelPreferencesModal: Component = () => {
                   hasMore={hasNextPromptModels()}
                   isFetchingMore={isFetchingNextPromptModels()}
                   onLoadMore={fetchNextPromptModels}
-                  legacyModelsVisible={legacyModelsVisible()}
-                  onShowLegacyModels={showLegacyModels}
                   onResetFilters={() =>
                     setPromptFilters({
                       search: "",

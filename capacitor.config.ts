@@ -7,7 +7,7 @@ import type { CapacitorConfig } from "@capacitor/cli"
 const isIOSSync = process.argv.some((a) => a.toLowerCase() === "ios")
 
 const config: CapacitorConfig = {
-  appId: "ai.heyditto.assistant",
+  appId: "ai.omniaura.ditto",
   appName: "Ditto",
   webDir: "build",
   server: {

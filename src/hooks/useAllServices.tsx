@@ -5,6 +5,14 @@ import { openRouterModelToLLMModel } from "@/lib/openrouter-models"
 import { useOpenRouterModelsInfinite } from "./useOpenRouterModels"
 import { usePromptModelsInfinite } from "./useModelsV4"
 
+// Always include legacy/older models in the paginated stream. The previous
+// "Show older models" toggle gated the bottom of the list and got in the way
+// of autoscroll — once the user reaches the end of "recent" models the
+// stream would stop, hide the spinner, and force a click to keep going.
+// Pagination is already lazy, so surfacing the full catalog up front costs
+// nothing.
+const INCLUDE_LEGACY = (): boolean => true
+
 /**
  * Interface for filter values
  */
@@ -61,9 +69,6 @@ interface AllServicesData {
   hasNextPromptModels: Accessor<boolean>
   isFetchingNextPromptModels: Accessor<boolean>
   fetchNextPromptModels: () => void
-  legacyModelsVisible: Accessor<boolean>
-  showLegacyModels: () => void
-  releaseWindowMonths: Accessor<number>
 
   // Filter handling (Signal accessors and setters)
   promptFilters: Accessor<FilterValues>
@@ -84,8 +89,20 @@ const CAPABILITY_ORDER = [
  * Hook that fetches loaded model pages and provides pre-processed data with
  * filtering, grouping and other data manipulations.
  */
-export function useAllServices(): AllServicesData {
-  const [legacyModelsVisible, setLegacyModelsVisible] = createSignal(false)
+export interface UseAllServicesOptions {
+  /**
+   * When true, skip the prompt catalog and surface only OpenRouter models in
+   * `promptModels` / `filteredPromptModels`. Use for surfaces like the
+   * Settings → Models browser where the user wants to see the universe of
+   * available models sorted by release date — not the curated catalog union.
+   *
+   * The OpenRouter response is the source of truth for ordering, so the
+   * newest model is always at the top.
+   */
+  openRouterOnly?: boolean
+}
+
+export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   const [promptFilters, setPromptFilters] = createSignal<FilterValues>({
     search: "",
     speed: null,
@@ -100,16 +117,17 @@ export function useAllServices(): AllServicesData {
     modelFamily: null,
     capability: null,
   })
-  const modelsQuery = usePromptModelsInfinite(
-    50,
-    legacyModelsVisible,
-    promptFilters
-  )
+  const modelsQuery = usePromptModelsInfinite(50, INCLUDE_LEGACY, promptFilters)
   const openRouterModelsQuery = useOpenRouterModelsInfinite(
     50,
-    legacyModelsVisible,
+    INCLUDE_LEGACY,
     promptFilters
   )
+  // In openRouterOnly mode the catalog query is still fetched (other surfaces
+  // read it) but its data is invisible here. Without scoping the autoscroll
+  // triggers to the visible query, the scroll handler would keep firing
+  // invisible catalog fetches and the loader would never settle.
+  const onlyOpenRouter = opts?.openRouterOnly === true
   // Only true while genuinely fetching — `!data` would stay true after a
   // failed fetch and trap the UI in a perpetual spinner.
   const isLoadingPromptModels = createMemo(
@@ -129,47 +147,51 @@ export function useAllServices(): AllServicesData {
     openRouterModelsQuery.refetch()
   }
 
-  const hasNextPromptModels = createMemo(
-    () => !!modelsQuery.hasNextPage || !!openRouterModelsQuery.hasNextPage
-  )
+  const hasNextPromptModels = createMemo(() => {
+    if (onlyOpenRouter) return !!openRouterModelsQuery.hasNextPage
+    return !!modelsQuery.hasNextPage || !!openRouterModelsQuery.hasNextPage
+  })
 
-  const isFetchingNextPromptModels = createMemo(
-    () =>
+  const isFetchingNextPromptModels = createMemo(() => {
+    if (onlyOpenRouter) return openRouterModelsQuery.isFetchingNextPage
+    return (
       modelsQuery.isFetchingNextPage || openRouterModelsQuery.isFetchingNextPage
-  )
+    )
+  })
 
   const fetchNextPromptModels = () => {
+    if (onlyOpenRouter) {
+      if (openRouterModelsQuery.hasNextPage) {
+        void openRouterModelsQuery.fetchNextPage()
+      }
+      return
+    }
     if (modelsQuery.hasNextPage) void modelsQuery.fetchNextPage()
     if (openRouterModelsQuery.hasNextPage) {
       void openRouterModelsQuery.fetchNextPage()
     }
   }
 
-  const showLegacyModels = () => {
-    setLegacyModelsVisible(true)
-  }
-
-  const releaseWindowMonths = createMemo(() => {
-    const catalogWindow = modelsQuery.data?.pages.find(
-      (page) => page.releaseWindowMonths
-    )?.releaseWindowMonths
-    const openRouterWindow = openRouterModelsQuery.data?.pages.find(
-      (page) => page.releaseWindowMonths
-    )?.releaseWindowMonths
-    return catalogWindow ?? openRouterWindow ?? 12
-  })
-
   // Flatten all families into a flat model list
   const allPromptModels = createMemo(() => {
-    const catalogModels = !modelsQuery.data
-      ? []
-      : modelsQuery.data.pages.flatMap((page) => page.items ?? [])
     const openRouterModels = !openRouterModelsQuery.data
       ? []
       : openRouterModelsQuery.data.pages
           .flatMap((page) => page.models)
           .map(openRouterModelToLLMModel)
-    return mergePromptModels(catalogModels, openRouterModels)
+    // OpenRouter-only mode: surface the OpenRouter universe verbatim, in the
+    // order the backend returned it (already sorted by `releaseSort`). The
+    // catalog query still runs in the background — it's used by other
+    // consumers like the quick model picker — but we don't merge it here.
+    if (opts?.openRouterOnly) return openRouterModels
+    const catalogModels = !modelsQuery.data
+      ? []
+      : modelsQuery.data.pages.flatMap((page) => page.items ?? [])
+    return mergePromptModels(
+      catalogModels,
+      openRouterModels,
+      promptFilters().releaseSort
+    )
   })
 
   // Group prompt models by family — derived from API's pre-grouped response
@@ -231,9 +253,6 @@ export function useAllServices(): AllServicesData {
     hasNextPromptModels,
     isFetchingNextPromptModels,
     fetchNextPromptModels,
-    legacyModelsVisible,
-    showLegacyModels,
-    releaseWindowMonths,
     promptFilters,
     setPromptFilters,
   }
@@ -241,7 +260,8 @@ export function useAllServices(): AllServicesData {
 
 function mergePromptModels(
   catalogModels: LLMModel[],
-  openRouterModels: LLMModel[]
+  openRouterModels: LLMModel[],
+  releaseSort: "release_desc" | "release_asc" = "release_desc"
 ) {
   const openRouterById = new Map<string, LLMModel>()
   for (const model of openRouterModels) {
@@ -277,7 +297,25 @@ function mergePromptModels(
     return !existing.has(model.name) && !existing.has(openRouterName)
   })
 
-  return [...enrichedCatalogModels, ...customModels]
+  // Interleave catalog and OpenRouter-only models by release timestamp so the
+  // user's selected "Newest"/"Oldest" sort applies across both sources.
+  // Without this, OpenRouter-only customs were always appended after the full
+  // catalog and a genuinely newer model (e.g. a same-day release that hasn't
+  // been added to our curated catalog yet) would sink below older catalog
+  // entries. Stable sort preserves the per-source backend tiebreakers when
+  // timestamps tie. Models without a timestamp drop to the bottom.
+  const merged = [...enrichedCatalogModels, ...customModels]
+  const direction = releaseSort === "release_asc" ? 1 : -1
+  merged.sort((a, b) => {
+    const aTs = a.releaseTimestamp
+    const bTs = b.releaseTimestamp
+    if (aTs == null && bTs == null) return 0
+    if (aTs == null) return 1
+    if (bTs == null) return -1
+    if (aTs === bTs) return 0
+    return aTs < bTs ? direction : -direction
+  })
+  return merged
 }
 
 function optionsFromModels(

@@ -1,4 +1,4 @@
-package ai.heyditto.assistant;
+package ai.omniaura.ditto;
 
 import static org.junit.Assert.*;
 
@@ -21,6 +21,6 @@ public class ExampleInstrumentedTest {
         // Context of the app under test.
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
-        assertEquals("ai.heyditto.assistant", appContext.getPackageName());
+        assertEquals("ai.omniaura.ditto", appContext.getPackageName());
     }
 }

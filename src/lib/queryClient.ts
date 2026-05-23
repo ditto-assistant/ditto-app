@@ -188,7 +188,12 @@ export const persister = createAsyncStoragePersister({
 
 export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   persister,
-  maxAge: FIFTEEN_MINUTES_MS,
+  // Match the in-memory staleTime so persisted queries don't outlive what we
+  // consider fresh. Previously this was 15 minutes, which let stale model
+  // catalogs and other data survive across page loads for up to 3x the
+  // in-session staleTime — confusing when backend data (e.g. Ditto Picks)
+  // changes.
+  maxAge: FIVE_MINUTES_MS,
   buster: CACHE_BUSTER,
 }
 
