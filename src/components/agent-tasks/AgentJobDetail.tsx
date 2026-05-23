@@ -9,8 +9,10 @@ import {
 } from "lucide-solid"
 import { createSignal, Show } from "solid-js"
 import type { AgentJob } from "@/api/agentJobs"
+import { useAgentJobEvents } from "@/hooks/useAgentJobs"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
+import { AgentEventLog } from "./AgentEventLog"
 
 interface AgentJobDetailProps {
   job: AgentJob
@@ -36,6 +38,8 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
 
+  const eventsQuery = useAgentJobEvents(() => props.job.id, isRunning)
+
   const handleCancel = async () => {
     if (acting()) return
     setActing(true)
@@ -58,7 +62,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   }
 
   return (
-    <div class="flex flex-col gap-4 p-4">
+    <div class="flex flex-col gap-4 overflow-y-auto p-4">
       {/* Header */}
       <div class="flex items-center gap-3">
         <button
@@ -110,6 +114,12 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           </Show>
         </div>
       </Show>
+
+      {/* Event Log */}
+      <AgentEventLog
+        events={eventsQuery.data?.events ?? []}
+        isRunning={isRunning()}
+      />
 
       {/* Prompt */}
       <CollapsibleSection title="Prompt" defaultExpanded>

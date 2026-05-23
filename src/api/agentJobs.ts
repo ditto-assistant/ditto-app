@@ -51,6 +51,22 @@ export const AgentJobListResponseSchema = z.object({
 })
 export type AgentJobListResponse = z.infer<typeof AgentJobListResponseSchema>
 
+export const AgentJobEventSchema = z.object({
+  id: z.number(),
+  jobId: z.string(),
+  eventType: z.string(),
+  payload: z.record(z.unknown()),
+  createdAt: z.string(),
+})
+export type AgentJobEvent = z.infer<typeof AgentJobEventSchema>
+
+export const AgentJobEventsResponseSchema = z.object({
+  events: z
+    .array(AgentJobEventSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
 // --- API Functions ---
 
 export async function listAgentJobs(
@@ -96,4 +112,19 @@ export async function cancelAgentJob(
     z.object({ status: z.string() }),
     { method: "POST" }
   )
+}
+
+export async function listAgentJobEvents(
+  userId: string,
+  jobId: string,
+  since?: number
+): Promise<AgentJobEvent[]> {
+  const params = new URLSearchParams()
+  if (since !== undefined) params.set("since", String(since))
+  const qs = params.toString()
+  const res = await fetchDittoAPIOrThrow(
+    `/api/v2/users/${userId}/agent/jobs/${jobId}/events${qs ? `?${qs}` : ""}`,
+    AgentJobEventsResponseSchema
+  )
+  return res.events
 }

@@ -2,6 +2,7 @@ import { createMemo } from "solid-js"
 import {
   type AgentJobListResponse,
   AgentJobListResponseSchema,
+  AgentJobEventsResponseSchema,
   AgentJobSchema,
   type AgentJobStatus,
   cancelAgentJob,
@@ -51,6 +52,21 @@ export function useRunningJobCount() {
   const count = createMemo(() => query.data?.total ?? 0)
   const hasAnyJobs = createMemo(() => (query.data?.total ?? 0) > 0)
   return { count, hasAnyJobs, isLoading: () => query.isPending }
+}
+
+/** Fetch events for an agent job, polling while the job is running. */
+export function useAgentJobEvents(
+  jobId: () => string | undefined,
+  isRunning: () => boolean
+) {
+  return useDittoQuery({
+    queryKey: ["agent-job-events", jobId() ?? ""],
+    url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}/events`,
+    schema: AgentJobEventsResponseSchema,
+    enabled: () => !!jobId(),
+    refetchInterval: isRunning() ? 3_000 : false,
+    staleTime: 1_000,
+  })
 }
 
 function invalidateAgentJobQueries() {
