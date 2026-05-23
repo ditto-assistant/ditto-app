@@ -1,5 +1,5 @@
 import { CircleAlert, LayoutGrid, List, RefreshCw, Search } from "lucide-solid"
-import { Component, createSignal, Show } from "solid-js"
+import { Component, createMemo, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -7,7 +7,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { useAllServices } from "@/hooks/useAllServices"
+import { useModelsSync } from "@/hooks/useModelsSync"
 import { cn } from "@/lib/utils"
 import { ModelFilters } from "./ModelFilters"
 import { ModelList } from "./ModelList"
@@ -17,20 +17,102 @@ import { SelectedModel } from "./SelectedModel"
 export const ModelPreferencesModal: Component = () => {
   const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
 
-  // Get all models data with filtering, grouping, etc.
+  // Use sync engine for client-side filtering and preloading
   const {
-    groupedPromptModels,
-    filteredPromptModels,
-    isLoadingPromptModels,
-    isErrorPromptModels,
-    refetchPromptModels,
-    hasNextPromptModels,
-    isFetchingNextPromptModels,
-    fetchNextPromptModels,
-    promptFilters,
-    setPromptFilters,
-    filterOptions,
-  } = useAllServices({ openRouterOnly: true })
+    allModels,
+    filteredModels,
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isRefetching,
+    filters,
+    setFilters,
+  } = useModelsSync()
+
+  // Group models by family for the grid view
+  const groupedModels = createMemo(() => {
+    const models = filteredModels()
+    if (models.length === 0) return {}
+
+    return models.reduce<Record<string, (typeof models)[0][]>>((acc, model) => {
+      const key = model.modelFamilyDisplayName || model.provider
+      if (!acc[key]) {
+        acc[key] = []
+      }
+      acc[key].push(model)
+      return acc
+    }, {})
+  })
+
+  // Extract filter options from all models
+  const filterOptions = createMemo(() => {
+    const models = allModels()
+    
+    // Provider options
+    const providers = Array.from(
+      new Set(models.map((model) => model.provider))
+    ).map((provider) => ({
+      id: provider.toLowerCase(),
+      label: providerLabel(provider),
+      count: models.filter((m) => m.provider === provider).length,
+    }))
+
+    // Capability options
+    const capabilities = [
+      { 
+        id: "free", 
+        label: "Free", 
+        count: models.filter(isFreeModel).length 
+      },
+      { 
+        id: "recommended", 
+        label: "Ditto picks", 
+        count: models.filter((m) => m.recommended === true).length 
+      },
+      { 
+        id: "image", 
+        label: "Image input", 
+        count: models.filter((m) => m.attachableImageCount > 0).length 
+      },
+      { 
+        id: "audio", 
+        label: "Audio input", 
+        count: models.filter((m) => (m.attachableAudioFiles ?? 0) > 0).length 
+      },
+      { 
+        id: "reasoning", 
+        label: "Reasoning", 
+        count: models.filter((m) => (m.maxReasoningLevel ?? 0) > 0).length 
+      },
+      { 
+        id: "zero_data_retention", 
+        label: "Zero data retention", 
+        count: models.filter((m) => m.zeroDataRetentionSupported === true).length 
+      },
+    ].filter(option => option.count > 0)
+
+    // Input modality options
+    const inputModalities = [
+      { id: "text", label: "Text", count: models.length },
+      { 
+        id: "image", 
+        label: "Image", 
+        count: models.filter((m) => m.attachableImageCount > 0).length 
+      },
+      { 
+        id: "audio", 
+        label: "Audio", 
+        count: models.filter((m) => (m.attachableAudioFiles ?? 0) > 0).length 
+      },
+    ].filter(option => option.count > 0)
+
+    return {
+      providers,
+      capabilities,
+      inputModalities,
+    }
+  })
 
   return (
     <div class="bg-background text-foreground w-full h-full flex flex-col overflow-hidden">
@@ -44,10 +126,10 @@ export const ModelPreferencesModal: Component = () => {
           )}
         >
           <ModelFilters
-            activeFilters={promptFilters()}
-            setActiveFilters={setPromptFilters}
+            activeFilters={filters()}
+            setActiveFilters={setFilters}
             filterType="prompt"
-            groupedModels={groupedPromptModels()}
+            groupedModels={groupedModels()}
             filterOptions={filterOptions()}
             orientation="vertical"
           />
@@ -61,10 +143,10 @@ export const ModelPreferencesModal: Component = () => {
                 <div class="relative w-full max-w-xl">
                   <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
-                    value={promptFilters().search}
+                    value={filters().search || ""}
                     onInput={(event) =>
-                      setPromptFilters({
-                        ...promptFilters(),
+                      setFilters({
+                        ...filters(),
                         search: event.currentTarget.value,
                       })
                     }
@@ -125,10 +207,10 @@ export const ModelPreferencesModal: Component = () => {
           {/* Mobile Filters (Horizontal Scroll) */}
           <div class="md:hidden border-b bg-background sticky top-0 z-20">
             <ModelFilters
-              activeFilters={promptFilters()}
-              setActiveFilters={setPromptFilters}
+              activeFilters={filters()}
+              setActiveFilters={setFilters}
               filterType="prompt"
-              groupedModels={groupedPromptModels()}
+              groupedModels={groupedModels()}
               filterOptions={filterOptions()}
               orientation="horizontal"
             />
@@ -137,7 +219,7 @@ export const ModelPreferencesModal: Component = () => {
           {/* Scrollable Grid */}
           <div class="flex-1 min-h-0 relative">
             <Show
-              when={!isLoadingPromptModels()}
+              when={!isLoading()}
               fallback={
                 <div class="flex items-center justify-center h-full">
                   <div
@@ -148,7 +230,7 @@ export const ModelPreferencesModal: Component = () => {
               }
             >
               <Show
-                when={!isErrorPromptModels()}
+                when={!isError()}
                 fallback={
                   <div
                     class="flex flex-col items-center justify-center gap-3 h-full px-6 text-center"
@@ -156,12 +238,12 @@ export const ModelPreferencesModal: Component = () => {
                   >
                     <CircleAlert class="h-6 w-6 text-muted-foreground" />
                     <p class="text-sm text-muted-foreground">
-                      Couldn't load models. Check your connection and try again.
+                      {error()?.message || "Couldn't load models. Check your connection and try again."}
                     </p>
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => refetchPromptModels()}
+                      onClick={() => refetch()}
                     >
                       <RefreshCw class="h-3.5 w-3.5 mr-1.5" />
                       Retry
@@ -170,26 +252,22 @@ export const ModelPreferencesModal: Component = () => {
                 }
               >
                 <ModelList
-                  models={filteredPromptModels()}
+                  models={filteredModels()}
                   activeTab="main"
-                  groupedModels={groupedPromptModels()}
+                  groupedModels={groupedModels()}
                   viewMode={viewMode()}
-                  hasMore={hasNextPromptModels()}
-                  isFetchingMore={isFetchingNextPromptModels()}
-                  onLoadMore={fetchNextPromptModels}
+                  hasMore={false}
+                  isFetchingMore={isRefetching()}
+                  onLoadMore={() => {}}
                   onResetFilters={() =>
-                    setPromptFilters({
+                    setFilters({
                       search: "",
-                      speed: null,
                       pricing: null,
-                      imageSupport: false,
-                      audioSupport: false,
                       zdrOnly: false,
                       minContextLength: null,
                       inputModality: null,
                       releaseSort: "release_desc",
                       vendor: null,
-                      modelFamily: null,
                       capability: null,
                     })
                   }
@@ -206,6 +284,41 @@ export const ModelPreferencesModal: Component = () => {
       </div>
     </div>
   )
+}
+
+function isFreeModel(model: any) {
+  return (
+    model.costPerMillionInputTokens === 0 &&
+    model.costPerMillionOutputTokens === 0
+  )
+}
+
+function providerLabel(provider: string) {
+  switch (provider.toLowerCase()) {
+    case "openai":
+      return "OpenAI"
+    case "anthropic":
+      return "Anthropic"
+    case "google":
+      return "Google"
+    case "xai":
+      return "xAI"
+    case "mistral":
+    case "mistralai":
+      return "Mistral"
+    case "moonshotai":
+      return "Moonshot"
+    case "deepseek":
+      return "DeepSeek"
+    case "qwen":
+      return "Qwen"
+    case "nvidia":
+      return "NVIDIA"
+    case "meta":
+      return "Meta"
+    default:
+      return provider
+  }
 }
 
 /** @public - Used by Settings modal Models tab */

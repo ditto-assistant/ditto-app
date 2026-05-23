@@ -2,6 +2,7 @@ import { Loader2, SearchX } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
+import { VirtualizedList } from "@/components/ui/VirtualizedList"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   useModelCuration,
@@ -170,10 +171,14 @@ export const ModelList = (props: ModelListProps) => {
             <Show
               when={viewMode() === "grid"}
               fallback={
-                /* List View fallback — still shows individual models */
-                <div class="flex flex-col pb-8">
-                  <For each={sortedModels()}>
-                    {(item) => (
+                /* List View with virtualization for optimized scrolling */
+                <div class="flex flex-col pb-8 h-full">
+                  <VirtualizedList
+                    items={sortedModels()}
+                    itemHeight={72}
+                    overscan={10}
+                    class="flex-1 overflow-y-auto"
+                    renderItem={(item) => (
                       <ModelRow
                         model={item}
                         isSelected={isModelSelected(item)}
@@ -200,7 +205,7 @@ export const ModelList = (props: ModelListProps) => {
                         redirectToSubscription={redirectToAPIKeysTab}
                       />
                     )}
-                  </For>
+                  />
                   <ModelListFooter isFetchingMore={props.isFetchingMore} />
                 </div>
               }
