@@ -67,7 +67,7 @@ describe("apiBase", () => {
 
   it("uses staging as the built development default but preserves local vite dev server default", () => {
     expect(getDefaultAPIBaseURL("development", false)).toBe(
-      "https://staging-api.heyditto.ai"
+      "https://staging-api-4.heyditto.ai"
     )
     expect(getDefaultAPIBaseURL("development", true)).toBe(
       "http://localhost:3400"

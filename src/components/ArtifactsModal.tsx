@@ -3517,12 +3517,25 @@ export const ArtifactsWorkspace: Component<{
     })
   }
 
-  const handleDownloadPdf = (artifact: AgentArtifact) => {
-    downloadBlob(
-      markdownToPdfBlob(draftContent(), artifact.title || artifact.path),
-      filenameWithExtension(artifactDownloadName(artifact), "pdf")
-    )
-    track("artifacts", { action: "download_pdf", type: artifact.artifactType })
+  const handleDownloadPdf = async (artifact: AgentArtifact) => {
+    try {
+      const blob = await markdownToPdfBlob(
+        draftContent(),
+        artifact.title || artifact.path,
+        { resolveImageURL: loadArtifactImageURL }
+      )
+      downloadBlob(
+        blob,
+        filenameWithExtension(artifactDownloadName(artifact), "pdf")
+      )
+      track("artifacts", {
+        action: "download_pdf",
+        type: artifact.artifactType,
+      })
+    } catch (error) {
+      console.error("Failed to download artifact PDF:", error)
+      toast.error("Failed to download PDF")
+    }
   }
 
   const handleSave = async (options?: {
@@ -5026,7 +5039,7 @@ ${instruction}`
                                   type="button"
                                   class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
                                   onClick={() => {
-                                    handleDownloadPdf(artifact)
+                                    void handleDownloadPdf(artifact)
                                     setDownloadMenuArtifactId(null)
                                   }}
                                 >
@@ -5154,7 +5167,7 @@ ${instruction}`
                                 type="button"
                                 class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
                                 onClick={() => {
-                                  handleDownloadPdf(artifact)
+                                  void handleDownloadPdf(artifact)
                                   setDownloadMenuArtifactId(null)
                                 }}
                               >

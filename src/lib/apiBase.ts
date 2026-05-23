@@ -105,7 +105,9 @@ export const STAGING_API_BASE_OPTIONS = DEV_API_BASE_OPTIONS.filter((option) =>
 
 const MODE = import.meta.env.MODE
 const IS_VITE_DEV_SERVER = import.meta.env.DEV
-const DEFAULT_STAGING_API_BASE_URL = DEV_API_BASE_OPTIONS[0].url
+const DEFAULT_STAGING_API_BASE_URL =
+  DEV_API_BASE_OPTIONS.find((option) => option.id === "staging-4")?.url ??
+  DEV_API_BASE_OPTIONS[0].url
 let queryConfiguredDevAPIBaseURL: string | null = null
 
 const API_BASE_ALIASES = new Map<string, string>(
