@@ -57,9 +57,9 @@ export function CollapsibleText(props: CollapsibleTextProps) {
 
   return (
     <div class={props.class}>
-      <p class="whitespace-pre-wrap text-[13px] leading-relaxed text-foreground/85">
+      <pre class="max-h-[400px] overflow-y-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed text-foreground/85">
         {displayText()}
-      </p>
+      </pre>
       <Show when={isLong()}>
         <button
           type="button"
