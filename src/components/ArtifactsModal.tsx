@@ -438,6 +438,19 @@ const isImageEditVersionArtifact = (artifact: AgentArtifact) =>
   metadataString(artifact, "operation") === "edit_image" &&
   !!imageEditSourceArtifactID(artifact)
 
+export const nextImageEditVersionsForSelection = (
+  versions: AgentArtifact[],
+  selectedArtifactID: string | null,
+  artifact: AgentArtifact | null
+) => {
+  if (!selectedArtifactID) return []
+  if (!artifact) return versions
+  if (!isImageArtifact(artifact)) return []
+  return versions.some((version) => version.id === artifact.id)
+    ? versions
+    : [artifact]
+}
+
 const getBookmarkTitle = (artifact: AgentArtifact) =>
   truncateText(
     metadataString(artifact, "userMessage") ||
@@ -2623,17 +2636,10 @@ export const ArtifactsWorkspace: Component<{
   })
   createEffect(
     on(
-      () => selectedArtifact()?.id ?? "",
-      () => {
-        const artifact = selectedArtifact()
-        if (!artifact || !isImageArtifact(artifact)) {
-          setImageEditVersions([])
-          return
-        }
+      () => [selectedArtifactId(), selectedArtifact()] as const,
+      ([selectedId, artifact]) => {
         setImageEditVersions((versions) =>
-          versions.some((version) => version.id === artifact.id)
-            ? versions
-            : [artifact]
+          nextImageEditVersionsForSelection(versions, selectedId, artifact)
         )
       }
     )
