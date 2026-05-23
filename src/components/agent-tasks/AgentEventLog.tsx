@@ -62,7 +62,14 @@ function classifyEvent(event: AgentJobEvent): StepKind {
   if (type === "agent_observation") return "output"
   if (type === "agent_action") {
     const lbl = label.toLowerCase()
-    if (lbl.includes("cmd") || lbl.includes("run") || lbl.includes("bash"))
+    if (
+      lbl.includes("cmd") ||
+      lbl.includes("run") ||
+      lbl.includes("bash") ||
+      lbl.includes("terminal") ||
+      lbl.includes("python") ||
+      lbl.includes("browse")
+    )
       return "tool"
     if (
       lbl.includes("edit") ||
@@ -314,7 +321,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
           </span>
         </Show>
       </div>
-      <div ref={containerRef} class="max-h-[400px] overflow-y-auto p-4">
+      <div ref={containerRef} class="max-h-[600px] overflow-y-auto p-4">
         <Show
           when={events().length > 0}
           fallback={

@@ -35,6 +35,7 @@ export const AgentJobSchema = z.object({
   totalTokens: z.number(),
   estimatedCostMillicents: z.number(),
   runtimeSeconds: z.number(),
+  workspaceArchiveUrl: z.string().nullable().optional(),
   createdAt: z.string(),
   startedAt: z.string().nullable().optional(),
   completedAt: z.string().nullable().optional(),
