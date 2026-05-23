@@ -55,7 +55,7 @@ export const AgentJobEventSchema = z.object({
   id: z.number(),
   jobId: z.string(),
   eventType: z.string(),
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
   createdAt: z.string(),
 })
 export type AgentJobEvent = z.infer<typeof AgentJobEventSchema>
