@@ -1,10 +1,17 @@
-import { useQuery } from "@tanstack/solid-query"
+import { useQueryClient } from "@tanstack/solid-query"
 import { fetchOpenRouterModelsPage } from "@/api/openRouterModelsSync"
 import type { LLMModel } from "@/api/services"
 import type { FilterValues } from "@/hooks/useAllServices"
 import { useAuth } from "@/hooks/useAuth"
 import { openRouterModelToLLMModel } from "@/lib/openrouter-models"
-import { createMemo, createSignal } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  untrack,
+} from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 
 const DEFAULT_FILTERS: FilterValues = {
   search: "",
@@ -37,51 +44,136 @@ export interface ModelsSyncCatalog {
   syncedAt: number
 }
 
+function catalogQueryKey(userId: string) {
+  return [...OPENROUTER_MODELS_SYNC_QUERY_KEY, userId] as const
+}
+
+function isCatalogFresh(catalog: ModelsSyncCatalog | undefined) {
+  if (!catalog?.models.length) return false
+  return Date.now() - catalog.syncedAt < REFETCH_INTERVAL_MS
+}
+
+async function fetchAllOpenRouterModels(
+  signal: AbortSignal,
+  onPage: (pageModels: LLMModel[]) => void
+): Promise<ModelsSyncCatalog> {
+  const allModels: LLMModel[] = []
+  let page = 1
+  let hasMore = true
+
+  while (hasMore && !signal.aborted) {
+    const response = await fetchOpenRouterModelsPage({
+      page,
+      pageSize: ALL_MODELS_PAGE_SIZE,
+      includeLegacy: true,
+    })
+
+    const pageModels = response.models.map(openRouterModelToLLMModel)
+    allModels.push(...pageModels)
+    onPage(pageModels)
+
+    hasMore = response.nextPage > 0
+    page++
+
+    if (page > 100) break
+  }
+
+  if (signal.aborted) {
+    throw new DOMException("Sync aborted", "AbortError")
+  }
+
+  return {
+    models: allModels,
+    syncedAt: Date.now(),
+  }
+}
+
 /**
  * Downloads the full OpenRouter catalog with pagination, stores it in TanStack
  * Query (persisted to IndexedDB via PersistQueryClientProvider), and filters locally.
+ *
+ * The settings UI stays interactive while pages stream in: filters and search work
+ * on whatever has loaded so far; only the first paint blocks when there is no cache.
  */
 export function useModelsSync() {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const [filters, setFilters] = createSignal<FilterValues>(DEFAULT_FILTERS)
+  const [catalog, setCatalog] = createStore<ModelsSyncCatalog>({
+    models: [],
+    syncedAt: 0,
+  })
+  const [isSyncing, setIsSyncing] = createSignal(false)
+  const [syncError, setSyncError] = createSignal<Error | null>(null)
+  const [syncTrigger, setSyncTrigger] = createSignal(0)
 
-  const query = useQuery(() => ({
-    queryKey: [...OPENROUTER_MODELS_SYNC_QUERY_KEY, user()?.uid ?? "anonymous"],
-    queryFn: async (): Promise<ModelsSyncCatalog> => {
-      const allModels: LLMModel[] = []
-      let page = 1
-      let hasMore = true
+  createEffect(() => {
+    const userId = user()?.uid
+    syncTrigger()
 
-      while (hasMore) {
-        const response = await fetchOpenRouterModelsPage({
-          page,
-          pageSize: ALL_MODELS_PAGE_SIZE,
-          includeLegacy: true,
+    if (!userId) {
+      setCatalog({ models: [], syncedAt: 0 })
+      setIsSyncing(false)
+      setSyncError(null)
+      return
+    }
+
+    const queryKey = catalogQueryKey(userId)
+    const cached = queryClient.getQueryData<ModelsSyncCatalog>(queryKey)
+    const hasCachedModels = (cached?.models.length ?? 0) > 0
+
+    if (hasCachedModels && untrack(() => catalog.models.length === 0)) {
+      setCatalog(reconcile(cached!))
+    }
+
+    if (isCatalogFresh(cached) && hasCachedModels) {
+      setIsSyncing(false)
+      setSyncError(null)
+      return
+    }
+
+    const abort = new AbortController()
+    onCleanup(() => abort.abort())
+
+    void (async () => {
+      setIsSyncing(true)
+      setSyncError(null)
+
+      const showIncrementalUpdates = untrack(() => catalog.models.length === 0)
+
+      try {
+        const finalCatalog = await fetchAllOpenRouterModels(
+          abort.signal,
+          (pageModels) => {
+            if (!showIncrementalUpdates) return
+            setCatalog("models", (models) => [...models, ...pageModels])
+          }
+        )
+
+        if (abort.signal.aborted) return
+
+        setCatalog(reconcile(finalCatalog))
+        queryClient.setQueryData(queryKey, finalCatalog, {
+          updatedAt: Date.now(),
         })
-
-        allModels.push(...response.models.map(openRouterModelToLLMModel))
-        hasMore = response.nextPage > 0
-        page++
-
-        if (page > 100) break
+        queryClient.setQueryDefaults(queryKey, {
+          gcTime: SYNC_GC_TIME_MS,
+        })
+      } catch (error) {
+        if (abort.signal.aborted) return
+        setSyncError(
+          error instanceof Error ? error : new Error("Failed to sync models")
+        )
+      } finally {
+        if (!abort.signal.aborted) {
+          setIsSyncing(false)
+        }
       }
-
-      return {
-        models: allModels,
-        syncedAt: Date.now(),
-      }
-    },
-    enabled: !!user()?.uid,
-    staleTime: REFETCH_INTERVAL_MS,
-    gcTime: SYNC_GC_TIME_MS,
-    refetchInterval: REFETCH_INTERVAL_MS,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
-    retry: 3,
-  }))
+    })()
+  })
 
   const filteredModels = createMemo(() => {
-    const allModels = query.data?.models ?? []
+    const allModels = catalog.models
     const activeFilters = filters()
 
     return allModels.filter((model) => {
@@ -191,17 +283,20 @@ export function useModelsSync() {
     })
   })
 
+  const hasModels = () => catalog.models.length > 0
+
   return {
-    allModels: () => query.data?.models ?? [],
+    allModels: () => catalog.models,
     filteredModels: sortedModels,
-    syncedAt: () => query.data?.syncedAt,
+    syncedAt: () => catalog.syncedAt,
 
-    isLoading: () => query.isLoading,
-    isError: () => query.isError,
-    error: () => query.error,
+    isLoading: () => !hasModels() && isSyncing(),
+    isSyncing,
+    isError: () => syncError() !== null && !hasModels(),
+    error: syncError,
 
-    refetch: () => query.refetch(),
-    isRefetching: () => query.isRefetching,
+    refetch: () => setSyncTrigger((value) => value + 1),
+    isRefetching: () => isSyncing() && hasModels(),
 
     filters,
     setFilters,

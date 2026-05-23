@@ -24,6 +24,7 @@ export const ModelPreferencesModal: Component = () => {
     allModels,
     filteredModels,
     isLoading,
+    isSyncing,
     isError,
     error,
     refetch,
@@ -219,19 +220,20 @@ export const ModelPreferencesModal: Component = () => {
             />
           </div>
 
-          {/* Scrollable Grid */}
-          <div class="flex-1 min-h-0 relative">
-            <Show
-              when={!isLoading()}
-              fallback={
-                <div class="flex items-center justify-center h-full">
-                  <div
-                    class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"
-                    role="status"
-                  />
-                </div>
-              }
-            >
+          {/* Scrollable Grid — filters stay interactive while catalog pages load */}
+          <div class="flex-1 min-h-0 relative flex flex-col">
+            <Show when={isSyncing() && filteredModels().length > 0}>
+              <div
+                class="flex items-center gap-2 border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground md:px-6"
+                role="status"
+                aria-live="polite"
+              >
+                <RefreshCw class="h-3.5 w-3.5 animate-spin" />
+                <span>Loading more models…</span>
+              </div>
+            </Show>
+
+            <div class="relative flex-1 min-h-0">
               <Show
                 when={!isError()}
                 fallback={
@@ -260,6 +262,7 @@ export const ModelPreferencesModal: Component = () => {
                   activeTab="main"
                   groupedModels={groupedModels()}
                   viewMode={viewMode()}
+                  isCatalogLoading={isLoading()}
                   hasMore={false}
                   isFetchingMore={isRefetching()}
                   onLoadMore={() => {}}
@@ -281,7 +284,17 @@ export const ModelPreferencesModal: Component = () => {
                   }
                 />
               </Show>
-            </Show>
+
+              <Show when={isLoading()}>
+                <div class="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/60">
+                  <div
+                    class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"
+                    role="status"
+                    aria-label="Loading models"
+                  />
+                </div>
+              </Show>
+            </div>
           </div>
         </div>
       </div>

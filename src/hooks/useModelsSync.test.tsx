@@ -85,6 +85,52 @@ describe("useModelsSync", () => {
     return () => sync
   }
 
+  it("exposes models after the first page while pagination continues", async () => {
+    let releasePage2!: () => void
+    const page2Gate = new Promise<void>((resolve) => {
+      releasePage2 = resolve
+    })
+
+    mockFetchOpenRouterModelsPage.mockImplementation(async ({ page }) => {
+      if (page === 1) {
+        return {
+          models: [openRouterFixtures[0]],
+          recommendedModelIds: [],
+          filterOptions: emptyFilterOptions,
+          page: 1,
+          nextPage: 2,
+          pageSize: 100,
+        }
+      }
+
+      await page2Gate
+
+      return {
+        models: [openRouterFixtures[1]],
+        recommendedModelIds: [],
+        filterOptions: emptyFilterOptions,
+        page: 2,
+        nextPage: 0,
+        pageSize: 100,
+      }
+    })
+
+    const sync = renderModelsSync()
+
+    await waitFor(() => {
+      expect(sync().allModels()).toHaveLength(1)
+    })
+
+    expect(sync().isSyncing()).toBe(true)
+
+    releasePage2()
+
+    await waitFor(() => {
+      expect(sync().allModels()).toHaveLength(2)
+      expect(sync().isSyncing()).toBe(false)
+    })
+  })
+
   it("should fetch all OpenRouter models with pagination", async () => {
     mockFetchOpenRouterModelsPage.mockImplementation(async ({ page }) => {
       if (page === 1) {
