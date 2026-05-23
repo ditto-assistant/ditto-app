@@ -144,7 +144,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             </div>
             <a
               href={props.job.workspaceArchiveUrl!}
-              download
+              download="workspace-files.tar.gz"
               class="flex items-center gap-1.5 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-1.5 text-[11px] font-medium text-cyan-400 transition-colors hover:bg-cyan-400/20"
             >
               <Download class="h-3 w-3" />
