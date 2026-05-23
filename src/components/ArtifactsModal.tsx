@@ -438,6 +438,11 @@ const isImageEditVersionArtifact = (artifact: AgentArtifact) =>
   metadataString(artifact, "operation") === "edit_image" &&
   !!imageEditSourceArtifactID(artifact)
 
+export const shouldIncludeArtifactInSavedList = (
+  artifact: AgentArtifact,
+  selectedArtifactID: string | null
+) => !isImageEditVersionArtifact(artifact) || artifact.id === selectedArtifactID
+
 export const nextImageEditVersionsForSelection = (
   versions: AgentArtifact[],
   selectedArtifactID: string | null,
@@ -2292,7 +2297,7 @@ const ArtifactFloatingAssistant: Component<{
         <Show
           when={props.hasUnread && props.lastAssistantMessage && !props.pending}
         >
-          <div class="mb-2 w-full max-w-lg rounded-xl border border-border bg-card shadow-xl">
+          <div class="mx-auto mb-2 w-full max-w-md rounded-xl border border-border bg-card shadow-xl">
             <div class="flex items-start gap-3 px-4 pt-3 pb-2">
               <img
                 src={DITTO_AVATAR}
@@ -2338,7 +2343,7 @@ const ArtifactFloatingAssistant: Component<{
           )}
         </Show>
         <Show when={props.isBusy && !props.pending}>
-          <div class="mb-2 max-w-sm">
+          <div class="mx-auto mb-2 w-full max-w-md">
             <MessagePartsRenderer
               parts={props.streamingParts}
               keyPrefix="artifact-assistant-working"
@@ -3161,11 +3166,12 @@ export const ArtifactsWorkspace: Component<{
 
   const filteredItems = createMemo<SavedItem[]>(() => {
     const query = searchQuery().trim().toLowerCase()
+    const selectedKey = selectedArtifactId()
     const items: SavedItem[] = []
 
     for (const artifact of loadedArtifacts()) {
       if (!artifactMatchesFilter(artifact)) continue
-      if (isImageEditVersionArtifact(artifact)) continue
+      if (!shouldIncludeArtifactInSavedList(artifact, selectedKey)) continue
       const bookmarkPreview = isBookmarkArtifact(artifact)
         ? getBookmarkPreview(artifact)
         : ""
@@ -5760,7 +5766,7 @@ ${instruction}`
                       )
                 )}
               >
-                {browserPane("h-full w-full min-w-max")}
+                {browserPane("h-full w-full min-w-0")}
               </div>
             </Show>
             {viewerPane(
