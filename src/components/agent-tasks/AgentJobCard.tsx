@@ -39,6 +39,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
     action: (id: string) => Promise<void>
   ) => {
     e.stopPropagation()
+    e.preventDefault()
     if (acting()) return
     setActing(true)
     try {
@@ -49,11 +50,13 @@ export function AgentJobCard(props: AgentJobCardProps) {
   }
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={props.onClick}
+      onKeyDown={(e) => e.key === "Enter" && props.onClick()}
       class={cn(
-        "group w-full rounded-xl border border-border p-4 text-left transition-colors",
+        "group w-full cursor-pointer rounded-xl border border-border p-4 text-left transition-colors",
         props.selected
           ? "bg-muted ring-1 ring-primary/50"
           : "bg-card hover:bg-muted/50"
@@ -95,6 +98,6 @@ export function AgentJobCard(props: AgentJobCardProps) {
           {props.job.model}
         </span>
       </div>
-    </button>
+    </div>
   )
 }
