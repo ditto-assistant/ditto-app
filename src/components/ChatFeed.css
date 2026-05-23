@@ -244,7 +244,7 @@ body.platform-android
 }
 
 .main-surface-shell[data-main-surface="files"] {
-  --files-browser-pane-width: 680px;
+  --files-browser-pane-width: clamp(360px, 26vw, 440px);
   position: relative;
 }
 

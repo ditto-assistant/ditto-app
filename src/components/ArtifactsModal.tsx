@@ -5754,7 +5754,7 @@ ${instruction}`
                       )
                 )}
               >
-                {browserPane("h-full w-full min-w-max")}
+                {browserPane("h-full w-full min-w-0")}
               </div>
             </Show>
             {viewerPane(
