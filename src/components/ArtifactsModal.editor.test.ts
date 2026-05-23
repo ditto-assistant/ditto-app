@@ -190,7 +190,7 @@ describe("markdownToEditableHtml — code block handling", () => {
   it("preserves fenced code language and code text on round-trip", () => {
     const source = ["```tsx", "const value = <Thing />", "```"].join("\n")
     const host = loadIntoDom(source)
-    const pre = host.querySelector("pre")
+    const pre = host.querySelector("pre.editable-code-block")
     const code = host.querySelector("code.language-tsx")
 
     expect(pre?.dataset.markdownCodeLanguage).toBe("tsx")
@@ -206,8 +206,46 @@ describe("markdownToEditableHtml — code block handling", () => {
     expect(host.querySelector("pre")?.dataset.markdownCodeLanguage).toBe(
       undefined
     )
-    expect(host.querySelector(".code-language-label")).toBeNull()
+    expect(host.querySelector(".code-language-label")?.textContent).toBe("code")
     expect(editableElementToMarkdown(host)).toBe(source)
+  })
+})
+
+describe("markdownToEditableHtml — styled HTML handling", () => {
+  it("renders escaped safe styled HTML instead of leaving literal tags visible", () => {
+    const host = loadIntoDom(
+      "&lt;div style=&quot;color: #f0d020; font-style: italic;&quot;&gt;&lt;b&gt;Legacy glow&lt;/b&gt;&lt;/div&gt;"
+    )
+    const block = host.querySelector(".markdown-html-block")
+
+    expect(block?.textContent).toBe("Legacy glow")
+    expect(block?.querySelector("b")?.textContent).toBe("Legacy glow")
+    expect(block?.getAttribute("style")).toBe(
+      "color: #f0d020; font-style: italic"
+    )
+    const serialized = editableElementToMarkdown(host)
+    expect(serialized).toContain("<div")
+    expect(serialized).toContain("font-style: italic")
+    expect(serialized).toContain("<b>Legacy glow</b>")
+    expect(serialized).not.toContain("markdown-html")
+  })
+
+  it("keeps safe gradient text styles for editable artifact previews", () => {
+    const host = loadIntoDom(
+      '<div style="background: linear-gradient(90deg, #f0d020, #0ff); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 1.2rem; font-weight: bold;">Arcade glow</div>'
+    )
+    const block = host.querySelector(".markdown-html-block")
+
+    expect(block?.textContent).toBe("Arcade glow")
+    expect(block?.getAttribute("style")).toBe(
+      "background: linear-gradient(90deg, #f0d020, #0ff); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 1.2rem; font-weight: bold"
+    )
+    const serialized = editableElementToMarkdown(host)
+    expect(serialized).toContain("<div")
+    expect(serialized).toContain("linear-gradient")
+    expect(serialized).toContain("background-clip: text")
+    expect(serialized).toContain("Arcade glow")
+    expect(serialized).not.toContain("markdown-html")
   })
 })
 

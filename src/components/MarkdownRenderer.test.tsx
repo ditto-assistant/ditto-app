@@ -60,16 +60,18 @@ describe("MarkdownRenderer link text formatting", () => {
     })
   })
 
-  it("strips unsafe attributes and unsupported styles from styled HTML", () => {
+  it("keeps safe gradient text styles and strips unsafe attributes", () => {
     const source =
-      "&lt;span onclick=&quot;alert(1)&quot; style=&quot;background: linear-gradient(red, blue); color: transparent; font-weight: bold;&quot;&gt;Styled text&lt;/span&gt;"
+      "&lt;span onclick=&quot;alert(1)&quot; style=&quot;background: linear-gradient(90deg, #f00, #0ff); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: bold;&quot;&gt;Styled text&lt;/span&gt;"
 
     render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
 
     const styledText = screen.getByText("Styled text")
     expect(styledText).toHaveClass("markdown-html-inline")
     expect(styledText).not.toHaveAttribute("onclick")
-    expect(styledText.getAttribute("style")).toBe("font-weight: bold")
+    expect(styledText.getAttribute("style")).toBe(
+      "background: linear-gradient(90deg, #f00, #0ff); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: bold"
+    )
   })
 
   it("renders bold and italic markup inside custom memory links", () => {

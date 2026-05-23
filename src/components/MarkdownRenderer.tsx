@@ -29,7 +29,7 @@ const unescapeHtml = (html: string) => {
 const escapedSafeHtmlTagPattern =
   /&lt;(\/?)(span|div|mark|b|strong|i|em|u|br)\b([^\n]*?)&gt;/gi
 
-const decodeEscapedSafeMarkdownHtml = (markdown: string) =>
+export const decodeEscapedSafeMarkdownHtml = (markdown: string) =>
   markdown.replace(
     escapedSafeHtmlTagPattern,
     (_match, closingSlash: string, tagName: string, attrs: string) =>
@@ -53,6 +53,12 @@ const stylableHtmlTags = new Set(["SPAN", "DIV", "MARK"])
 const safeColorPattern =
   /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|hsla?\(\s*[\d.]+(?:deg|rad|turn)?\s*,\s*[\d.]+%\s*,\s*[\d.]+%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|var\(--[a-z0-9-]+\)|currentColor)$/i
 
+const safeGradientPattern =
+  /^linear-gradient\(\s*(?:to\s+(?:top|right|bottom|left)(?:\s+(?:top|right|bottom|left))?|-?\d+(?:deg|rad|turn)|#[0-9a-f]{3,8}|rgba?\([^)]+\)|hsla?\([^)]+\)|var\(--[a-z0-9-]+\)|[a-z]+)(?:\s*,\s*(?:#[0-9a-f]{3,8}|rgba?\([^)]+\)|hsla?\([^)]+\)|var\(--[a-z0-9-]+\)|[a-z]+)(?:\s+\d{1,3}%)?){1,}\s*\)$/i
+
+const safeLengthPattern =
+  /^(?:0?\.\d+|1(?:\.\d+)?|2(?:\.0)?)rem$|^(?:0?\.\d+|1(?:\.\d+)?|2(?:\.0)?)em$|^(?:1[0-9]|2[0-4])px$/i
+
 const sanitizeStyleDeclaration = (property: string, value: string) => {
   const normalizedProperty = property.trim().toLowerCase()
   const normalizedValue = value.trim()
@@ -62,8 +68,37 @@ const sanitizeStyleDeclaration = (property: string, value: string) => {
 
   if (
     ["color", "background-color"].includes(normalizedProperty) &&
-    safeColorPattern.test(normalizedValue) &&
-    lowerValue !== "transparent"
+    (safeColorPattern.test(normalizedValue) || lowerValue === "transparent")
+  ) {
+    return `${normalizedProperty}: ${normalizedValue}`
+  }
+
+  if (
+    normalizedProperty === "background" &&
+    safeGradientPattern.test(normalizedValue)
+  ) {
+    return `${normalizedProperty}: ${normalizedValue}`
+  }
+
+  if (
+    ["background-clip", "-webkit-background-clip"].includes(
+      normalizedProperty
+    ) &&
+    lowerValue === "text"
+  ) {
+    return `${normalizedProperty}: text`
+  }
+
+  if (
+    normalizedProperty === "-webkit-text-fill-color" &&
+    (safeColorPattern.test(normalizedValue) || lowerValue === "transparent")
+  ) {
+    return `${normalizedProperty}: ${normalizedValue}`
+  }
+
+  if (
+    normalizedProperty === "font-size" &&
+    safeLengthPattern.test(normalizedValue)
   ) {
     return `${normalizedProperty}: ${normalizedValue}`
   }
@@ -142,7 +177,7 @@ const sanitizeStyledHtmlNode = (node: Node): string => {
   return `<${tagName}${classAttribute}${styleAttribute}>${children}</${tagName}>`
 }
 
-const renderSafeStyledHtml = (html: string) => {
+export const renderSafeStyledHtml = (html: string) => {
   const template = document.createElement("template")
   template.innerHTML = html
 
