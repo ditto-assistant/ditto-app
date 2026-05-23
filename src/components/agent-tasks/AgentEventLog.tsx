@@ -1,5 +1,4 @@
 import { createEffect, createMemo, For, on, Show } from "solid-js"
-import { cn } from "@/lib/utils"
 import type { AgentJobEvent } from "@/api/agentJobs"
 
 interface AgentEventLogProps {
@@ -7,26 +6,106 @@ interface AgentEventLogProps {
   isRunning: boolean
 }
 
-const EVENT_COLORS: Record<string, string> = {
-  agent_action: "text-blue-400",
-  agent_observation: "text-green-400",
-  agent_message: "text-foreground",
-  error: "text-red-400",
-  status_change: "text-amber-400",
+type StepKind = "tool" | "code" | "output" | "status" | "thinking" | "iteration"
+
+const STEP_STYLES: Record<
+  StepKind,
+  { color: string; bg: string; border: string; label: string }
+> = {
+  tool: {
+    color: "text-amber-400",
+    bg: "bg-amber-400/10",
+    border: "border-amber-400/20",
+    label: "Tool",
+  },
+  code: {
+    color: "text-cyan-400",
+    bg: "bg-cyan-400/10",
+    border: "border-cyan-400/20",
+    label: "Code",
+  },
+  output: {
+    color: "text-green-400",
+    bg: "bg-green-400/10",
+    border: "border-green-400/20",
+    label: "Output",
+  },
+  status: {
+    color: "text-yellow-400",
+    bg: "bg-yellow-400/10",
+    border: "border-yellow-400/20",
+    label: "Status",
+  },
+  thinking: {
+    color: "text-violet-400",
+    bg: "bg-violet-400/10",
+    border: "border-violet-400/20",
+    label: "Thinking",
+  },
+  iteration: {
+    color: "text-blue-400",
+    bg: "bg-blue-400/10",
+    border: "border-blue-400/20",
+    label: "Step",
+  },
 }
 
-const EVENT_LABELS: Record<string, string> = {
-  agent_action: "ACTION",
-  agent_observation: "OBSERVATION",
-  agent_message: "MESSAGE",
-  error: "ERROR",
-  status_change: "STATUS",
+function classifyEvent(event: AgentJobEvent): StepKind {
+  const type = event.eventType
+  const label =
+    ((event.payload as Record<string, unknown>)?.label as string) ?? ""
+  const content =
+    ((event.payload as Record<string, unknown>)?.content as string) ?? ""
+
+  if (type === "iteration") return "iteration"
+  if (type === "status_change" || type === "status") return "status"
+  if (type === "agent_observation") return "output"
+  if (type === "agent_action") {
+    const lbl = label.toLowerCase()
+    if (lbl.includes("cmd") || lbl.includes("run") || lbl.includes("bash"))
+      return "tool"
+    if (
+      lbl.includes("edit") ||
+      lbl.includes("write") ||
+      lbl.includes("file") ||
+      lbl.includes("code")
+    )
+      return "code"
+    if (lbl.includes("think") || lbl.includes("message")) return "thinking"
+    // Check content for code blocks
+    if (content.includes("```")) return "code"
+    return "tool"
+  }
+  if (type === "error") return "status"
+  // Fallback: classify from content
+  if (content.includes("```")) return "code"
+  return "thinking"
 }
 
-function formatTimestamp(iso: string): string {
+function getEventContent(event: AgentJobEvent): string {
+  const p = event.payload as Record<string, unknown>
+  if (p.content && typeof p.content === "string") return p.content
+  if (p.message && typeof p.message === "string") return p.message
+  if (p.action && typeof p.action === "string") return p.action
+  if (p.observation && typeof p.observation === "string") return p.observation
+  if (p.status && typeof p.status === "string") return p.status
+  if (p.error && typeof p.error === "string") return p.error
+  const keys = Object.keys(p)
+  if (keys.length === 0) return event.eventType
+  return JSON.stringify(p)
+}
+
+function getEventLabel(event: AgentJobEvent): string {
+  const p = event.payload as Record<string, unknown>
+  if (p.label && typeof p.label === "string" && p.label.length > 0)
+    return p.label
+  const kind = classifyEvent(event)
+  return STEP_STYLES[kind].label
+}
+
+function formatTime(iso: string): string {
   try {
-    const d = new Date(iso)
-    return d.toLocaleTimeString([], {
+    return new Date(iso).toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
       second: "2-digit",
@@ -36,28 +115,166 @@ function formatTimestamp(iso: string): string {
   }
 }
 
-function summarizePayload(
-  eventType: string,
-  payload: Record<string, unknown>
-): string {
-  if (payload.message && typeof payload.message === "string") {
-    return payload.message
-  }
-  if (payload.action && typeof payload.action === "string") {
-    return payload.action
-  }
-  if (payload.observation && typeof payload.observation === "string") {
-    return payload.observation
-  }
-  if (payload.status && typeof payload.status === "string") {
-    return payload.status
-  }
-  if (payload.error && typeof payload.error === "string") {
-    return payload.error
-  }
-  const keys = Object.keys(payload)
-  if (keys.length === 0) return eventType
-  return JSON.stringify(payload)
+function StepIcon(props: { kind: StepKind }) {
+  const cls = "w-3 h-3"
+  return (
+    <>
+      {props.kind === "tool" && (
+        <svg
+          aria-hidden="true"
+          class={cls}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          stroke-width={2}
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+          />
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+          />
+        </svg>
+      )}
+      {props.kind === "code" && (
+        <svg
+          aria-hidden="true"
+          class={cls}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          stroke-width={2}
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"
+          />
+        </svg>
+      )}
+      {props.kind === "output" && (
+        <svg
+          aria-hidden="true"
+          class={cls}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          stroke-width={2}
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+          />
+        </svg>
+      )}
+      {props.kind === "status" && (
+        <svg
+          aria-hidden="true"
+          class={cls}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          stroke-width={2}
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+          />
+        </svg>
+      )}
+      {props.kind === "iteration" && (
+        <svg
+          aria-hidden="true"
+          class={cls}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          stroke-width={2}
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+          />
+        </svg>
+      )}
+      {props.kind === "thinking" && (
+        <svg
+          aria-hidden="true"
+          class={cls}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          stroke-width={2}
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z"
+          />
+        </svg>
+      )}
+    </>
+  )
+}
+
+function EventCard(props: {
+  event: AgentJobEvent
+  index: number
+  total: number
+}) {
+  const kind = () => classifyEvent(props.event)
+  const style = () => STEP_STYLES[kind()]
+  const content = () => getEventContent(props.event)
+  const label = () => getEventLabel(props.event)
+  const isLast = () => props.index === props.total - 1
+
+  return (
+    <div class="flex gap-3">
+      {/* Timeline column */}
+      <div
+        class="flex flex-col items-center shrink-0"
+        style={{ width: "24px" }}
+      >
+        <div
+          class={`w-6 h-6 rounded-full ${style().bg} border ${style().border} flex items-center justify-center ${style().color} shrink-0`}
+        >
+          <StepIcon kind={kind()} />
+        </div>
+        <Show when={!isLast()}>
+          <div class="w-px flex-1 bg-gradient-to-b from-white/[0.08] to-transparent mt-1 min-h-2" />
+        </Show>
+      </div>
+
+      {/* Card content */}
+      <div class="flex-1 min-w-0 pb-3">
+        <div class="flex items-center gap-2 mb-1">
+          <span
+            class={`text-[10px] font-semibold uppercase tracking-wider ${style().color}`}
+          >
+            {label()}
+          </span>
+          <span class="text-[9px] text-white/20 tabular-nums">
+            {formatTime(props.event.createdAt)}
+          </span>
+        </div>
+
+        <div
+          class={`rounded-lg border ${style().border} bg-white/[0.02] overflow-hidden`}
+        >
+          <pre class="px-3 py-2 text-[12px] text-white/70 leading-relaxed whitespace-pre-wrap break-words font-mono max-h-[200px] overflow-auto">
+            {content()}
+          </pre>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export function AgentEventLog(props: AgentEventLogProps) {
@@ -79,49 +296,45 @@ export function AgentEventLog(props: AgentEventLogProps) {
 
   return (
     <div class="rounded-xl border border-border bg-[#0d1117]">
-      <div class="flex items-center gap-2 border-b border-border px-4 py-2">
-        <div class="h-2 w-2 rounded-full bg-green-500" />
+      <div class="flex items-center gap-2 border-b border-border px-4 py-2.5">
+        <div
+          class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-green-500 animate-pulse" : "bg-muted-foreground/40"}`}
+        />
         <span class="text-[12px] font-medium text-muted-foreground">
-          Event Log
+          Agent Activity
         </span>
         <Show when={props.isRunning}>
-          <span class="ml-auto text-[10px] text-muted-foreground animate-pulse">
-            live
+          <span class="ml-auto text-[10px] text-green-400/70 font-medium animate-pulse">
+            LIVE
+          </span>
+        </Show>
+        <Show when={!props.isRunning && events().length > 0}>
+          <span class="ml-auto text-[10px] text-muted-foreground/50">
+            {events().length} events
           </span>
         </Show>
       </div>
-      <div
-        ref={containerRef}
-        class="max-h-64 overflow-y-auto p-3 font-mono text-[12px] leading-relaxed"
-      >
+      <div ref={containerRef} class="max-h-[400px] overflow-y-auto p-4">
         <Show
           when={events().length > 0}
           fallback={
-            <div class="flex items-center justify-center py-6 text-muted-foreground">
-              <span>No events yet</span>
+            <div class="flex flex-col items-center justify-center py-8 text-muted-foreground gap-2">
+              <Show
+                when={props.isRunning}
+                fallback={<span class="text-sm">No events yet</span>}
+              >
+                <div class="flex items-center gap-2">
+                  <div class="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
+                  <span class="text-sm">Waiting for agent output...</span>
+                </div>
+              </Show>
             </div>
           }
         >
           <For each={events()}>
-            {(event) => {
-              const color =
-                EVENT_COLORS[event.eventType] ?? "text-muted-foreground"
-              const label =
-                EVENT_LABELS[event.eventType] ?? event.eventType.toUpperCase()
-              const summary = summarizePayload(event.eventType, event.payload)
-
-              return (
-                <div class="flex gap-2 py-0.5">
-                  <span class="shrink-0 text-muted-foreground/60">
-                    {formatTimestamp(event.createdAt)}
-                  </span>
-                  <span class={cn("shrink-0 font-semibold uppercase", color)}>
-                    [{label}]
-                  </span>
-                  <span class="break-all text-foreground/80">{summary}</span>
-                </div>
-              )
-            }}
+            {(event, i) => (
+              <EventCard event={event} index={i()} total={events().length} />
+            )}
           </For>
         </Show>
       </div>
