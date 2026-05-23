@@ -2279,7 +2279,7 @@ const ArtifactFloatingAssistant: Component<{
         <Show
           when={props.hasUnread && props.lastAssistantMessage && !props.pending}
         >
-          <div class="mb-2 w-full max-w-lg rounded-xl border border-border bg-card shadow-xl">
+          <div class="mx-auto mb-2 w-full max-w-md rounded-xl border border-border bg-card shadow-xl">
             <div class="flex items-start gap-3 px-4 pt-3 pb-2">
               <img
                 src={DITTO_AVATAR}
