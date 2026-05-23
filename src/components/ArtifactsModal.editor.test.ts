@@ -186,6 +186,31 @@ describe("markdownToEditableHtml — ditto:// link rendering", () => {
   })
 })
 
+describe("markdownToEditableHtml — code block handling", () => {
+  it("preserves fenced code language and code text on round-trip", () => {
+    const source = ["```tsx", "const value = <Thing />", "```"].join("\n")
+    const host = loadIntoDom(source)
+    const pre = host.querySelector("pre")
+    const code = host.querySelector("code.language-tsx")
+
+    expect(pre?.dataset.markdownCodeLanguage).toBe("tsx")
+    expect(host.querySelector(".code-language-label")?.textContent).toBe("tsx")
+    expect(code?.textContent).toBe("const value = <Thing />")
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("keeps plain fenced code blocks valid without a language", () => {
+    const source = ["```", "plain text", "```"].join("\n")
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("pre")?.dataset.markdownCodeLanguage).toBe(
+      undefined
+    )
+    expect(host.querySelector(".code-language-label")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+})
+
 describe("markdownToEditableHtml — perf", () => {
   it("loads a large document (~5k lines, mixed structure + ditto links) well under 1s", () => {
     const section = [

@@ -643,6 +643,33 @@
   box-sizing: border-box;
 }
 
+.code-block-header,
+.artifact-markdown-preview pre .code-block-header {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--more-muted) 84%, var(--card));
+  padding: 0 44px 0 12px;
+}
+
+.code-language-label {
+  display: inline-flex;
+  max-width: 12rem;
+  align-items: center;
+  border-radius: 4px;
+  color: var(--muted-foreground);
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
 .code-container {
   overflow-x: auto; /* Enable horizontal scrolling */
   overflow-y: hidden;
@@ -705,7 +732,7 @@
 /* Button container to keep it fixed in position */
 .copy-button-container {
   position: absolute;
-  top: 8px;
+  top: 6px;
   right: 8px;
   z-index: 10;
 }

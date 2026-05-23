@@ -854,6 +854,25 @@ const emptyEditableParagraphHtml = "<p>" + "<br>" + "</p>"
 const blankLineParagraphHtml =
   '<p data-markdown-blank="true">' + "<br>" + "</p>"
 
+const normalizeEditableCodeLanguage = (language?: string | null) => {
+  const trimmed = (language ?? "").trim().split(/\s+/)[0] ?? ""
+  return trimmed.replace(/[^a-zA-Z0-9_+.#-]/g, "").slice(0, 32)
+}
+
+const editableCodeBlockHtml = (code: string, language?: string | null) => {
+  const normalizedLanguage = normalizeEditableCodeLanguage(language)
+  const languageAttr = normalizedLanguage
+    ? ` data-markdown-code-language="${escapeEditableHtml(normalizedLanguage)}"`
+    : ""
+  const languageClass = normalizedLanguage
+    ? ` class="language-${escapeEditableHtml(normalizedLanguage)}"`
+    : ""
+  const languageLabel = normalizedLanguage
+    ? `<span class="code-block-header" contenteditable="false"><span class="code-language-label">${escapeEditableHtml(normalizedLanguage)}</span></span>`
+    : ""
+  return `<pre${languageAttr}>${languageLabel}<code${languageClass}>${escapeEditableHtml(code)}</code></pre>`
+}
+
 export const markdownToEditableHtml = (
   markdown: string,
   resolveArtifactImageURL?: ArtifactImageURLResolver
@@ -866,15 +885,14 @@ export const markdownToEditableHtml = (
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]
     if (line.startsWith("```")) {
+      const language = normalizeEditableCodeLanguage(line.slice(3))
       const codeLines: string[] = []
       index += 1
       while (index < lines.length && !lines[index].startsWith("```")) {
         codeLines.push(lines[index])
         index += 1
       }
-      html.push(
-        `<pre><code>${escapeEditableHtml(codeLines.join("\n"))}</code></pre>`
-      )
+      html.push(editableCodeBlockHtml(codeLines.join("\n"), language))
       continue
     }
 
@@ -1007,6 +1025,18 @@ const markdownImageFromElement = (element: Element) => {
   const alt = image.getAttribute("alt") || ""
   const title = image.dataset.markdownTitle || image.getAttribute("title") || ""
   return `![${alt}](${src}${title ? ` "${title}"` : ""})`
+}
+
+const markdownCodeBlockFromElement = (element: Element) => {
+  const codeElement =
+    element.tagName.toLowerCase() === "code"
+      ? element
+      : element.querySelector("code")
+  const language =
+    element instanceof HTMLElement
+      ? normalizeEditableCodeLanguage(element.dataset.markdownCodeLanguage)
+      : ""
+  return `\`\`\`${language}\n${textFromElement(codeElement ?? element)}\n\`\`\``
 }
 
 const isEditableMarkdownBlockElement = (element: HTMLElement) => {
@@ -1176,7 +1206,7 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
     }
 
     if (blockTagName === "pre") {
-      blocks.push(`\`\`\`\n${textFromElement(markdownBlock)}\n\`\`\``)
+      blocks.push(markdownCodeBlockFromElement(markdownBlock))
       continue
     }
 

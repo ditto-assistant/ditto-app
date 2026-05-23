@@ -15,6 +15,11 @@ const escapeHtml = (text: string) => {
   return escapeDiv.innerHTML
 }
 
+const normalizeCodeLanguage = (language?: string | null) => {
+  const trimmed = (language ?? "").trim().split(/\s+/)[0] ?? ""
+  return trimmed.replace(/[^a-zA-Z0-9_+.#-]/g, "").slice(0, 32)
+}
+
 const unescapeTextarea = document.createElement("textarea")
 const unescapeHtml = (html: string) => {
   unescapeTextarea.innerHTML = html
@@ -130,17 +135,22 @@ marked.use({
   breaks: true,
   renderer: {
     code({ text, lang }: { text: string; lang?: string }) {
-      const language = lang || "text"
+      const language = normalizeCodeLanguage(lang)
+      const languageClass = language || "text"
+      const languageLabel = language
+        ? `<div class="code-block-header"><span class="code-language-label">${escapeHtml(language)}</span></div>`
+        : ""
       const escapedCode = escapeHtml(text)
 
-      return `<div class="code-block-wrapper">
+      return `<div class="code-block-wrapper"${language ? ` data-code-language="${escapeHtml(language)}"` : ""}>
+        ${languageLabel}
         <div class="copy-button-container">
           <button class="copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard">
             <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
           </button>
         </div>
         <div class="code-container">
-          <pre><code class="language-${language}">${escapedCode}</code></pre>
+          <pre><code class="language-${languageClass}">${escapedCode}</code></pre>
         </div>
       </div>`
     },

@@ -31,6 +31,20 @@ import MarkdownRenderer, {
 } from "./MarkdownRenderer"
 
 describe("MarkdownRenderer link text formatting", () => {
+  it("renders fenced code blocks with language labels and copy controls", () => {
+    const source = "```tsx\nconst value = 1\n```"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    expect(screen.getByText("tsx")).toHaveClass("code-language-label")
+    expect(
+      screen.getByRole("button", { name: "Copy code to clipboard" })
+    ).toBeInTheDocument()
+    expect(document.querySelector("code.language-tsx")?.textContent).toBe(
+      "const value = 1"
+    )
+  })
+
   it("renders bold and italic markup inside custom memory links", () => {
     render(() => (
       <MarkdownRenderer>
