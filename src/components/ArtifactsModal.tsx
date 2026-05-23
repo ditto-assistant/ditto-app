@@ -426,8 +426,17 @@ const metadataString = (
   key: string
 ): string | undefined => {
   const value = artifact.metadata?.[key]
-  return typeof value === "string" ? value : undefined
+  return typeof value === "string" ? value.trim() : undefined
 }
+
+const imageEditSourceArtifactID = (artifact: AgentArtifact) =>
+  metadataString(artifact, "sourceArtifactID") ||
+  metadataString(artifact, "sourceArtifactId")
+
+const isImageEditVersionArtifact = (artifact: AgentArtifact) =>
+  isImageArtifact(artifact) &&
+  metadataString(artifact, "operation") === "edit_image" &&
+  !!imageEditSourceArtifactID(artifact)
 
 const getBookmarkTitle = (artifact: AgentArtifact) =>
   truncateText(
@@ -2564,6 +2573,54 @@ export const ArtifactsWorkspace: Component<{
     const read = selectedRead()
     return read?.artifact.id === selectedArtifactId() ? read.artifact : null
   })
+  const imageVersionArtifacts = createMemo(() => {
+    const byId = new Map<string, AgentArtifact>()
+    for (const artifact of loadedArtifacts()) {
+      if (isImageArtifact(artifact)) byId.set(artifact.id, artifact)
+    }
+    for (const artifact of Object.values(presentedArtifactImages())) {
+      if (isImageArtifact(artifact)) byId.set(artifact.id, artifact)
+    }
+    for (const artifact of imageEditVersions()) {
+      if (isImageArtifact(artifact)) byId.set(artifact.id, artifact)
+    }
+    return [...byId.values()]
+  })
+  const imageVersionRootID = (
+    artifact: AgentArtifact,
+    allArtifacts: AgentArtifact[]
+  ) => {
+    const byId = new Map(allArtifacts.map((item) => [item.id, item]))
+    let current = artifact
+    const seen = new Set<string>()
+    while (!seen.has(current.id)) {
+      seen.add(current.id)
+      const sourceID = imageEditSourceArtifactID(current)
+      if (!sourceID || sourceID === current.id) return current.id
+      const source = byId.get(sourceID)
+      if (!source) return sourceID
+      current = source
+    }
+    return artifact.id
+  }
+  const selectedImageVersions = createMemo(() => {
+    const selected = selectedArtifact()
+    if (!selected || !isImageArtifact(selected)) return []
+    const allArtifacts = imageVersionArtifacts()
+    const rootID = imageVersionRootID(selected, allArtifacts)
+    return allArtifacts
+      .filter(
+        (artifact) => imageVersionRootID(artifact, allArtifacts) === rootID
+      )
+      .sort((a, b) => {
+        if (a.id === rootID) return -1
+        if (b.id === rootID) return 1
+        return (
+          timestampValue(a.createdAt || a.updatedAt) -
+          timestampValue(b.createdAt || b.updatedAt)
+        )
+      })
+  })
   createEffect(
     on(
       () => selectedArtifact()?.id ?? "",
@@ -3102,6 +3159,7 @@ export const ArtifactsWorkspace: Component<{
 
     for (const artifact of loadedArtifacts()) {
       if (!artifactMatchesFilter(artifact)) continue
+      if (isImageEditVersionArtifact(artifact)) continue
       const bookmarkPreview = isBookmarkArtifact(artifact)
         ? getBookmarkPreview(artifact)
         : ""
@@ -5509,7 +5567,7 @@ ${instruction}`
                       editorFocusToken={editorFocusToken()}
                       resolveArtifactImageURL={resolveArtifactImageURL}
                       loadArtifactImageURL={loadArtifactImageURL}
-                      imageVersions={imageEditVersions()}
+                      imageVersions={selectedImageVersions()}
                       selectedImageVersionId={selectedArtifactId() ?? ""}
                       onSelectImageVersion={(version) => {
                         setFilter("image_generation")
