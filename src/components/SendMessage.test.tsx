@@ -510,6 +510,7 @@ vi.mock("@/components/ui/textarea", () => ({
     onInput?: (e: Event) => void
     placeholder?: string
     disabled?: boolean
+    autofocus?: boolean
     class?: string
     style?: Record<string, string | number | undefined>
   }) => {
@@ -528,6 +529,7 @@ vi.mock("@/components/ui/textarea", () => ({
         onInput={props.onInput}
         placeholder={props.placeholder}
         disabled={props.disabled}
+        autofocus={props.autofocus}
       />
     )
   },
@@ -696,6 +698,34 @@ describe("SendMessage", () => {
       const textarea = screen.getByTestId("message-textarea")
       expect(textarea).toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+    })
+
+    it("marks installed mobile PWA composer for startup autofocus", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isPWA: true,
+      })
+
+      renderSendMessage()
+
+      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+        "autofocus"
+      )
+    })
+
+    it("does not request native startup autofocus in a mobile browser tab", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isPWA: false,
+      })
+
+      renderSendMessage()
+
+      expect(screen.getByTestId("message-textarea")).not.toHaveAttribute(
+        "autofocus"
+      )
     })
 
     it("renders the send button", () => {

@@ -1537,29 +1537,34 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         open={getActivityOpen()}
         onOpenChange={handleActivityOpenChange}
       >
-        <div class="overflow-hidden rounded-md border border-border bg-muted">
+        <div class="overflow-hidden rounded-lg border border-border/70 bg-card shadow-paper">
           <CollapsibleTrigger
             asChild
             class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           >
-            <div class="flex w-full items-center gap-2 px-2.5 py-2 text-left transition-colors hover:bg-muted/40">
-              <Brain
-                size={15}
+            <div class="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/35">
+              <div
                 class={cn(
-                  "shrink-0 text-muted-foreground",
-                  activitySummary().isActive && "animate-pulse text-primary"
+                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/35 text-muted-foreground",
+                  activitySummary().isActive &&
+                    "border-primary/30 bg-primary/10 text-primary"
                 )}
-              />
+              >
+                <Brain
+                  size={15}
+                  class={cn(activitySummary().isActive && "animate-pulse")}
+                />
+              </div>
               <div class="min-w-0 flex-1">
-                <div class="flex min-w-0 items-center gap-2">
-                  <span class="shrink-0 text-xs font-medium text-foreground">
+                <div class="flex min-w-0 items-baseline gap-2">
+                  <span class="shrink-0 text-xs font-semibold leading-5 text-foreground">
                     {activitySummary().title}
                   </span>
-                  <span class="truncate text-xs text-muted-foreground">
+                  <span class="truncate text-xs leading-5 text-muted-foreground">
                     {activitySummary().label}
                   </span>
                 </div>
-                <div class="truncate text-[11px] leading-4 text-muted-foreground/80">
+                <div class="truncate text-[11px] leading-4 text-muted-foreground/75">
                   {activitySummary().detail}
                 </div>
               </div>
@@ -1594,10 +1599,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           <CollapsibleContent
             aria-hidden={!getActivityOpen()}
             inert={!getActivityOpen()}
-            class="grid overflow-hidden border-t border-border/70 opacity-100 transition-[grid-template-rows,opacity,border-color] duration-150 [grid-template-rows:1fr] data-[closed]:border-transparent data-[closed]:opacity-0 data-[closed]:[grid-template-rows:0fr]"
+            class="grid overflow-hidden border-t border-border/60 opacity-100 transition-[grid-template-rows,opacity,border-color] duration-150 [grid-template-rows:1fr] data-[closed]:border-transparent data-[closed]:opacity-0 data-[closed]:[grid-template-rows:0fr]"
           >
             <div class="min-h-0 overflow-hidden">
-              <div class="space-y-1.5 px-2 py-2">
+              <div class="space-y-1.5 px-3 py-2.5">
                 <For each={groupProps.items}>
                   {(item) => renderPart(item.part, item.index)}
                 </For>

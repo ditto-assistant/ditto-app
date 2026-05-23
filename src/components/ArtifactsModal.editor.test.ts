@@ -1,8 +1,44 @@
 import { describe, expect, it } from "vitest"
+import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   editableElementToMarkdown,
   markdownToEditableHtml,
+  nextImageEditVersionsForSelection,
+  shouldIncludeArtifactInSavedList,
 } from "./ArtifactsModal"
+
+const artifact = (
+  id: string,
+  overrides: Partial<AgentArtifact> = {}
+): AgentArtifact => ({
+  id,
+  userId: "user-1",
+  agentId: "agent-1",
+  path: `${id}.png`,
+  title: id,
+  artifactType: "image_generation",
+  fileType: "png",
+  contentType: "image/png",
+  content: "",
+  downloadURL: "",
+  fileURL: "",
+  previewURL: "",
+  storageKey: "",
+  fileID: "",
+  originalFilename: "",
+  sourcePairID: "",
+  sourceUserContentID: null,
+  messageRole: "",
+  contentIndex: null,
+  metadata: {},
+  revision: 1,
+  editable: false,
+  sizeBytes: 0,
+  totalLines: 0,
+  createdAt: "",
+  updatedAt: "",
+  ...overrides,
+})
 
 const loadIntoDom = (markdown: string) => {
   const host = document.createElement("div")
@@ -12,6 +48,59 @@ const loadIntoDom = (markdown: string) => {
 
 const roundTrip = (markdown: string) =>
   editableElementToMarkdown(loadIntoDom(markdown))
+
+describe("nextImageEditVersionsForSelection", () => {
+  it("preserves versions while a selected image edit is still refetching", () => {
+    const original = artifact("original")
+    const edited = artifact("edited", {
+      metadata: { operation: "edit_image", sourceArtifactID: "original" },
+    })
+    const versions = [original, edited]
+
+    expect(
+      nextImageEditVersionsForSelection(versions, "edited-again", null)
+    ).toBe(versions)
+  })
+
+  it("clears versions once the selected artifact resolves as non-image", () => {
+    const versions = [artifact("original")]
+    const document = artifact("document", {
+      path: "note.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+      editable: true,
+    })
+
+    expect(
+      nextImageEditVersionsForSelection(versions, "document", document)
+    ).toEqual([])
+  })
+})
+
+describe("shouldIncludeArtifactInSavedList", () => {
+  it("keeps the selected image edit version visible to the saved list", () => {
+    const edited = artifact("edited", {
+      metadata: { operation: "edit_image", sourceArtifactID: "original" },
+    })
+
+    expect(shouldIncludeArtifactInSavedList(edited, "edited")).toBe(true)
+  })
+
+  it("hides unselected image edit versions from the saved list", () => {
+    const edited = artifact("edited", {
+      metadata: { operation: "edit_image", sourceArtifactID: "original" },
+    })
+
+    expect(shouldIncludeArtifactInSavedList(edited, "original")).toBe(false)
+  })
+
+  it("keeps source image artifacts visible in the saved list", () => {
+    expect(shouldIncludeArtifactInSavedList(artifact("original"), null)).toBe(
+      true
+    )
+  })
+})
 
 describe("markdownToEditableHtml — blank line handling", () => {
   it("tags each blank source line with data-markdown-blank so CSS can hide it", () => {
