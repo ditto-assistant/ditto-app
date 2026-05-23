@@ -103,6 +103,11 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         </div>
       </div>
 
+      {/* Task (prompt) */}
+      <CollapsibleSection title="Task" defaultExpanded>
+        <CollapsibleText text={props.job.prompt} />
+      </CollapsibleSection>
+
       {/* Running indicator */}
       <Show when={isRunning()}>
         <div class="flex items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/5 px-4 py-3">
@@ -121,11 +126,6 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         events={eventsQuery.data?.events ?? []}
         isRunning={isRunning()}
       />
-
-      {/* Prompt */}
-      <CollapsibleSection title="Prompt" defaultExpanded>
-        <CollapsibleText text={props.job.prompt} />
-      </CollapsibleSection>
 
       {/* Output */}
       <Show when={props.job.output}>
