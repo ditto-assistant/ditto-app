@@ -64,6 +64,7 @@ import {
   type ArtifactPresentedEventData,
   prompt,
   type PromptV2Content,
+  type ToolCallInfo,
 } from "@/api/LLM"
 import MessagePartsRenderer from "@/components/chat-message/MessagePartsRenderer"
 import { uploadFile, uploadImage } from "@/api/userContent"
@@ -2462,6 +2463,9 @@ export const ArtifactsWorkspace: Component<{
     createSignal<ArtifactAssistantMessage[]>([])
   const [pendingArtifactAssistantEdit, setPendingArtifactAssistantEdit] =
     createSignal<PendingArtifactAssistantEdit | null>(null)
+  const [imageEditVersions, setImageEditVersions] = createSignal<
+    AgentArtifact[]
+  >([])
   const [presentedArtifactImages, setPresentedArtifactImages] = createSignal<
     Record<string, AgentArtifact>
   >({})
@@ -2560,6 +2564,23 @@ export const ArtifactsWorkspace: Component<{
     const read = selectedRead()
     return read?.artifact.id === selectedArtifactId() ? read.artifact : null
   })
+  createEffect(
+    on(
+      () => selectedArtifact()?.id ?? "",
+      () => {
+        const artifact = selectedArtifact()
+        if (!artifact || !isImageArtifact(artifact)) {
+          setImageEditVersions([])
+          return
+        }
+        setImageEditVersions((versions) =>
+          versions.some((version) => version.id === artifact.id)
+            ? versions
+            : [artifact]
+        )
+      }
+    )
+  )
   const resolveArtifactImageURL: ArtifactImageURLResolver = (href) => {
     const parsed = parseDittoLink(href)
     if (!parsed || parsed.kind !== "artifact") return undefined
@@ -3696,6 +3717,50 @@ User request:
 ${instruction}`
   }
 
+  const buildImageArtifactEditPrompt = (
+    artifact: AgentArtifact,
+    imageURL: string,
+    instruction: string,
+    conversation: ArtifactAssistantMessage[]
+  ) => `You are in a compact chat attached to an image artifact in Ditto. The user is asking for natural-language image editing.
+
+If the user is asking a question, brainstorming, asking what you would change, or clarifying intent, answer conversationally and do not call tools.
+
+When the user asks you to actually change the image or approves a direction, call the edit_image tool with image_source="artifact", artifact_id set exactly to the current artifact ID, prompt set to the user's requested edit, and a short title for the edited image.
+
+After the edited image is created, present the new image artifact so the artifact viewer can update to the edited result. If tools are unavailable, explain briefly that image editing is not available yet.
+
+Current image artifact:
+${JSON.stringify(
+  {
+    artifactId: artifact.id,
+    agentId: artifact.agentId || agentId(),
+    title: artifact.title,
+    path: artifact.path,
+    contentType: artifact.contentType,
+    fileType: artifact.fileType,
+    previewURL: artifact.previewURL,
+    downloadURL: artifact.downloadURL,
+    fileURL: artifact.fileURL,
+    imageURL,
+  },
+  null,
+  2
+)}
+
+Conversation so far:
+${JSON.stringify(
+  conversation.map((message) => ({
+    role: message.role,
+    content: message.content,
+  })),
+  null,
+  2
+)}
+
+User request:
+${instruction}`
+
   const applyAssistantEditPlan = async (
     plan: ArtifactEditPlan,
     submittedContent: string,
@@ -3805,7 +3870,166 @@ ${instruction}`
     }))
     setArtifactImageHydrationToken((token) => token + 1)
     setEditorRestoreToken((token) => token + 1)
+    if (selectedArtifact() && isImageArtifact(selectedArtifact()!)) {
+      setImageEditVersions((versions) => {
+        const current = selectedArtifact()
+        const next =
+          current && !versions.some((v) => v.id === current.id)
+            ? [...versions, current]
+            : versions
+        return next.some((v) => v.id === artifact.id)
+          ? next
+          : [...next, artifact]
+      })
+      setFilter("image_generation")
+      setSelectedArtifactId(artifact.id)
+    }
     void artifactsQuery.refetch()
+  }
+
+  const appendStreamingToolCalls = (toolCalls: ToolCallInfo[]) => {
+    setArtifactAssistantStreamingParts((prev) => [
+      ...prev,
+      ...toolCalls.map(
+        (tc): ContentV2 => ({
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: tc.id,
+            name: tc.name,
+            args: tc.args,
+            rawArguments: tc.args,
+          },
+        })
+      ),
+    ])
+  }
+
+  const updateStreamingToolCallProgress = (toolCallData: any) => {
+    const id = toolCallData.id || ""
+    const argsDelta = toolCallData.arguments || ""
+    if (!id && !argsDelta) return
+    const parts = artifactAssistantStreamingParts()
+    let targetId = id
+    if (!targetId) {
+      for (let i = parts.length - 1; i >= 0; i--) {
+        if (parts[i]?.type === "tool_call") {
+          targetId = parts[i].toolCall?.id || ""
+          break
+        }
+      }
+    }
+    if (targetId && argsDelta) {
+      const prev = artifactAssistantStreamingArgs()
+      const current = prev.get(targetId) || ""
+      if (current.endsWith(argsDelta)) return
+      const next = new Map(prev)
+      next.set(targetId, current + argsDelta)
+      setArtifactAssistantStreamingArgs(next)
+    }
+    if (id && !parts.some((p) => p.toolCall?.id === id)) {
+      setArtifactAssistantStreamingParts((prev) => [
+        ...prev,
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id,
+            name: toolCallData.name || "",
+            args: "",
+            rawArguments: argsDelta,
+          },
+        },
+      ])
+    }
+  }
+
+  const completeStreamingToolCall = (id: string, name: string) => {
+    setArtifactAssistantStreamingParts((prev) =>
+      prev.map((p) =>
+        p.toolCall?.id === id
+          ? {
+              ...p,
+              toolCall: {
+                ...p.toolCall!,
+                name,
+                args:
+                  artifactAssistantStreamingArgs().get(id) || p.toolCall!.args,
+              },
+            }
+          : p
+      )
+    )
+  }
+
+  const submitImageArtifactAssistantInstruction = async (
+    artifact: AgentArtifact,
+    instruction: string,
+    attachments: PromptV2Content[]
+  ) => {
+    const imageURL =
+      getArtifactOpenURL(artifact) || getArtifactPreviewURL(artifact)
+    if (!imageURL || artifactAssistantBusy()) return
+
+    setArtifactAssistantComposerOpen(true)
+    setPendingArtifactAssistantEdit(null)
+    const conversation = artifactAssistantMessages()
+    appendArtifactAssistantMessage("user", instruction)
+    const responseChunks: string[] = []
+    setArtifactAssistantStreamingParts([])
+    setArtifactAssistantStreamingArgs(new Map())
+    setArtifactAssistantBusy(true)
+    setArtifactAssistantStreamActive(true)
+
+    try {
+      const responseText = await prompt({
+        input: [
+          {
+            type: "text",
+            content: buildImageArtifactEditPrompt(
+              artifact,
+              imageURL,
+              instruction,
+              conversation
+            ),
+          },
+          {
+            type: "image",
+            content: imageURL,
+            originalFilename:
+              artifact.originalFilename || artifact.title || artifact.path,
+          },
+          ...attachments,
+        ],
+        sessionId: agentId(),
+        source: "artifact_image_edit",
+        inputSummary: [
+          {
+            type: "text",
+            content: instruction,
+          },
+        ],
+        textCallback: (chunk) => responseChunks.push(chunk),
+        onToolCalls: appendStreamingToolCalls,
+        onToolCallProgress: updateStreamingToolCallProgress,
+        onToolCallCompleted: completeStreamingToolCall,
+        onArtifactPresented: handleArtifactAssistantArtifactPresented,
+      })
+      const reply = (responseText || responseChunks.join("")).trim()
+      appendArtifactAssistantMessage(
+        "assistant",
+        reply || "I sent that image edit request."
+      )
+      track("artifacts", { action: "assistant_image_edit" })
+    } catch (error) {
+      console.error("Failed to apply image artifact assistant edit:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setArtifactAssistantStreamActive(false)
+      setArtifactAssistantBusy(false)
+      setArtifactAssistantStreamingParts([])
+      setArtifactAssistantStreamingArgs(new Map())
+    }
   }
 
   const submitArtifactAssistantInstruction = async (
@@ -3813,8 +4037,17 @@ ${instruction}`
     attachments: PromptV2Content[] = []
   ) => {
     const artifact = selectedArtifact()
+    if (!artifact || artifactAssistantBusy()) return
+    if (isImageArtifact(artifact)) {
+      await submitImageArtifactAssistantInstruction(
+        artifact,
+        instruction,
+        attachments
+      )
+      return
+    }
     const read = selectedRead()
-    if (!artifact || !read || artifactAssistantBusy()) return
+    if (!read) return
     if (!canReadArtifactContent(artifact) || !artifact.editable) return
 
     setArtifactAssistantComposerOpen(true)
@@ -3855,80 +4088,9 @@ ${instruction}`
           },
         ],
         textCallback: (chunk) => responseChunks.push(chunk),
-        onToolCalls: (toolCalls) => {
-          setArtifactAssistantStreamingParts((prev) => [
-            ...prev,
-            ...toolCalls.map(
-              (tc): ContentV2 => ({
-                type: "tool_call",
-                content: "",
-                toolCall: {
-                  id: tc.id,
-                  name: tc.name,
-                  args: tc.args,
-                  rawArguments: tc.args,
-                },
-              })
-            ),
-          ])
-        },
-        onToolCallProgress: (toolCallData) => {
-          const id = toolCallData.id || ""
-          const argsDelta = toolCallData.arguments || ""
-          if (!id && !argsDelta) return
-          // Find the tool call to update
-          const parts = artifactAssistantStreamingParts()
-          let targetId = id
-          if (!targetId) {
-            for (let i = parts.length - 1; i >= 0; i--) {
-              if (parts[i]?.type === "tool_call") {
-                targetId = parts[i].toolCall?.id || ""
-                break
-              }
-            }
-          }
-          if (targetId && argsDelta) {
-            const prev = artifactAssistantStreamingArgs()
-            const current = prev.get(targetId) || ""
-            if (current.endsWith(argsDelta)) return
-            const next = new Map(prev)
-            next.set(targetId, current + argsDelta)
-            setArtifactAssistantStreamingArgs(next)
-          }
-          if (id && !parts.some((p) => p.toolCall?.id === id)) {
-            setArtifactAssistantStreamingParts((prev) => [
-              ...prev,
-              {
-                type: "tool_call",
-                content: "",
-                toolCall: {
-                  id,
-                  name: toolCallData.name || "",
-                  args: "",
-                  rawArguments: argsDelta,
-                },
-              },
-            ])
-          }
-        },
-        onToolCallCompleted: (id, name) => {
-          setArtifactAssistantStreamingParts((prev) =>
-            prev.map((p) =>
-              p.toolCall?.id === id
-                ? {
-                    ...p,
-                    toolCall: {
-                      ...p.toolCall!,
-                      name,
-                      args:
-                        artifactAssistantStreamingArgs().get(id) ||
-                        p.toolCall!.args,
-                    },
-                  }
-                : p
-            )
-          )
-        },
+        onToolCalls: appendStreamingToolCalls,
+        onToolCallProgress: updateStreamingToolCallProgress,
+        onToolCallCompleted: completeStreamingToolCall,
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
@@ -4565,6 +4727,26 @@ ${instruction}`
       >
         {(artifact) => {
           const ArtifactIcon = getArtifactIcon(artifact)
+          const artifactAssistantAvailable = () => {
+            if (isReaderMode()) return false
+            if (isImageArtifact(artifact))
+              return !!getArtifactPreviewURL(artifact)
+            return (
+              isMarkdownArtifact(artifact) &&
+              canReadArtifactContent(artifact) &&
+              !selectedIsTruncated() &&
+              !readQuery.error
+            )
+          }
+          const artifactAssistantDisabled = () =>
+            (isMarkdownArtifact(artifact) &&
+              (readQuery.isLoading || readQuery.isFetching)) ||
+            isSaving() ||
+            artifactAssistantApplying()
+          const artifactAssistantEmptyText = () =>
+            isImageArtifact(artifact)
+              ? "Ask Ditto to edit this image"
+              : "Ask Ditto to edit this file"
           return (
             <>
               <div
@@ -5326,6 +5508,12 @@ ${instruction}`
                       editorFocusToken={editorFocusToken()}
                       resolveArtifactImageURL={resolveArtifactImageURL}
                       loadArtifactImageURL={loadArtifactImageURL}
+                      imageVersions={imageEditVersions()}
+                      selectedImageVersionId={selectedArtifactId() ?? ""}
+                      onSelectImageVersion={(version) => {
+                        setFilter("image_generation")
+                        setSelectedArtifactId(version.id)
+                      }}
                       canEdit={
                         artifact.editable &&
                         !selectedIsTruncated() &&
@@ -5336,22 +5524,12 @@ ${instruction}`
                     />
                     <Show
                       when={
-                        isMarkdownArtifact(artifact) &&
-                        canReadArtifactContent(artifact) &&
-                        !selectedIsTruncated() &&
-                        !isReaderMode() &&
-                        !readQuery.error &&
-                        !artifactAssistantOpen()
+                        artifactAssistantAvailable() && !artifactAssistantOpen()
                       }
                     >
                       <ArtifactFloatingAssistant
                         open={artifactAssistantComposerOpen()}
-                        disabled={
-                          readQuery.isLoading ||
-                          readQuery.isFetching ||
-                          isSaving() ||
-                          artifactAssistantApplying()
-                        }
+                        disabled={artifactAssistantDisabled()}
                         isBusy={artifactAssistantBusy()}
                         pending={pendingArtifactAssistantEdit()}
                         streamingParts={artifactAssistantStreamingParts()}
@@ -5378,15 +5556,7 @@ ${instruction}`
                       />
                     </Show>
                   </div>
-                  <Show
-                    when={
-                      isMarkdownArtifact(artifact) &&
-                      canReadArtifactContent(artifact) &&
-                      !selectedIsTruncated() &&
-                      !isReaderMode() &&
-                      !readQuery.error
-                    }
-                  >
+                  <Show when={artifactAssistantAvailable()}>
                     <aside
                       class={cn(
                         "flex h-full shrink-0 flex-col overflow-hidden bg-background backdrop-blur transition-[width,min-width,opacity] duration-300 ease-in-out",
@@ -5456,7 +5626,9 @@ ${instruction}`
                           fallback={
                             <div class="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
                               <Wand2 class="h-8 w-8 opacity-30" />
-                              <p class="text-sm">Ask Ditto to edit this file</p>
+                              <p class="text-sm">
+                                {artifactAssistantEmptyText()}
+                              </p>
                             </div>
                           }
                         >
@@ -5474,12 +5646,7 @@ ${instruction}`
                       </div>
                       <div class="shrink-0 border-t border-border/40 px-3 pb-3 pt-3">
                         <ArtifactChatBox
-                          disabled={
-                            readQuery.isLoading ||
-                            readQuery.isFetching ||
-                            isSaving() ||
-                            artifactAssistantApplying()
-                          }
+                          disabled={artifactAssistantDisabled()}
                           isBusy={artifactAssistantBusy()}
                           onToggleComposer={
                             !isWideViewport()
@@ -6093,6 +6260,9 @@ const ArtifactBody: Component<{
   editorFocusToken: number
   resolveArtifactImageURL?: ArtifactImageURLResolver
   loadArtifactImageURL?: ArtifactImageURLLoader
+  imageVersions?: AgentArtifact[]
+  selectedImageVersionId?: string
+  onSelectImageVersion?: (artifact: AgentArtifact) => void
   twoPane: boolean
   readerMode?: boolean
 }> = (props) => {
@@ -6221,6 +6391,52 @@ const ArtifactBody: Component<{
               />
             </button>
           </div>
+          <Show when={(props.imageVersions?.length ?? 0) > 1}>
+            <div class="shrink-0 border-t border-border/60 bg-background px-3 py-2">
+              <div class="flex items-center gap-2 overflow-x-auto">
+                <span class="shrink-0 text-xs font-medium text-muted-foreground">
+                  Versions
+                </span>
+                <For each={props.imageVersions ?? []}>
+                  {(version, index) => {
+                    const versionURL =
+                      getArtifactPreviewURL(version) ||
+                      getArtifactOpenURL(version)
+                    const selected = () =>
+                      props.selectedImageVersionId === version.id
+                    return (
+                      <button
+                        type="button"
+                        class={cn(
+                          "flex h-12 shrink-0 items-center gap-2 rounded-md border px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          selected()
+                            ? "border-primary bg-primary/10 text-foreground"
+                            : "border-border bg-card text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                        )}
+                        onClick={() => props.onSelectImageVersion?.(version)}
+                        aria-label={`Select image version ${index() + 1}`}
+                        aria-pressed={selected()}
+                      >
+                        <Show when={versionURL}>
+                          {(url) => (
+                            <img
+                              src={url()}
+                              alt=""
+                              class="h-8 w-8 rounded object-cover"
+                              loading="lazy"
+                            />
+                          )}
+                        </Show>
+                        <span class="whitespace-nowrap font-medium">
+                          v{index() + 1}
+                        </span>
+                      </button>
+                    )
+                  }}
+                </For>
+              </div>
+            </div>
+          </Show>
         </div>
       </Match>
       <Match when={isPdfArtifact(props.artifact) && openURL()}>
