@@ -190,7 +190,7 @@ describe("markdownToEditableHtml — code block handling", () => {
   it("preserves fenced code language and code text on round-trip", () => {
     const source = ["```tsx", "const value = <Thing />", "```"].join("\n")
     const host = loadIntoDom(source)
-    const pre = host.querySelector("pre.editable-code-block")
+    const pre = host.querySelector<HTMLPreElement>("pre.editable-code-block")
     const code = host.querySelector("code.language-tsx")
 
     expect(pre?.dataset.markdownCodeLanguage).toBe("tsx")
@@ -203,9 +203,9 @@ describe("markdownToEditableHtml — code block handling", () => {
     const source = ["```", "plain text", "```"].join("\n")
     const host = loadIntoDom(source)
 
-    expect(host.querySelector("pre")?.dataset.markdownCodeLanguage).toBe(
-      undefined
-    )
+    expect(
+      host.querySelector<HTMLPreElement>("pre")?.dataset.markdownCodeLanguage
+    ).toBe(undefined)
     expect(host.querySelector(".code-language-label")?.textContent).toBe("code")
     expect(editableElementToMarkdown(host)).toBe(source)
   })

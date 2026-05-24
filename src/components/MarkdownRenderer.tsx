@@ -186,6 +186,35 @@ export const renderSafeStyledHtml = (html: string) => {
     .join("")
 }
 
+const styledHtmlElementPattern = /<(span|div|mark)\b([^>]*?)>([\s\S]*?)<\/\1>/gi
+
+/** Sanitize styled HTML before marked parses it so inline tags keep their content. */
+export const sanitizeStyledHtmlInMarkdown = (markdown: string) =>
+  markdown.replace(styledHtmlElementPattern, (match) =>
+    renderSafeStyledHtml(match)
+  )
+
+/** Marked can hoist text out of inline styled spans when wrapping them in paragraphs. */
+export const repairStyledInlineSpansInParsedMarkdown = (html: string) => {
+  const container = document.createElement("div")
+  container.innerHTML = html
+
+  container
+    .querySelectorAll("span.markdown-html-inline, mark.markdown-html-inline")
+    .forEach((element) => {
+      const next = element.nextSibling
+      if (next?.nodeType !== Node.TEXT_NODE) return
+
+      const text = next.textContent ?? ""
+      if (!text) return
+
+      element.appendChild(document.createTextNode(text))
+      next.remove()
+    })
+
+  return container.innerHTML
+}
+
 const allowedLinkTextTags = new Set(["EM", "STRONG", "U"])
 const disallowedLinkTextTags = new Set(["SCRIPT", "STYLE"])
 
@@ -380,7 +409,12 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   // Use createMemo for reactive markdown parsing
   const htmlContent = createMemo(() => {
     if (!props.children || typeof props.children !== "string") return ""
-    return marked.parse(decodeEscapedSafeMarkdownHtml(props.children)) as string
+    const parsed = marked.parse(
+      sanitizeStyledHtmlInMarkdown(
+        decodeEscapedSafeMarkdownHtml(props.children)
+      )
+    ) as string
+    return repairStyledInlineSpansInParsedMarkdown(parsed)
   })
 
   // Handle copy button clicks via event delegation
