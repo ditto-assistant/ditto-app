@@ -1,4 +1,4 @@
-import { createEffect, createMemo, For, on, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import type { AgentJobEvent } from "@/api/agentJobs"
 
 interface AgentEventLogProps {
@@ -50,6 +50,26 @@ const STEP_STYLES: Record<
   },
 }
 
+const NOISE_PATTERNS = [
+  "No observation",
+  "IMPORTANT: YOU SHOULD NEVER ASK FOR HUMAN RESPONSE",
+  "Please continue on whatever approach you think is suitable",
+  "please finish the interaction",
+]
+
+function isNoiseEvent(event: AgentJobEvent): boolean {
+  const p = event.payload as Record<string, unknown>
+  const content = ((p?.content as string) ?? "").trim()
+  const label = ((p?.label as string) ?? "").trim()
+  if (label === "Null" || label === "null") return true
+  if (!content || content === "null" || content === "No observation")
+    return true
+  for (const pattern of NOISE_PATTERNS) {
+    if (content.includes(pattern)) return true
+  }
+  return false
+}
+
 function classifyEvent(event: AgentJobEvent): StepKind {
   const type = event.eventType
   const label =
@@ -63,9 +83,6 @@ function classifyEvent(event: AgentJobEvent): StepKind {
   if (type === "agent_action") {
     const lbl = label.toLowerCase()
     if (
-      lbl.includes("cmd") ||
-      lbl.includes("run") ||
-      lbl.includes("bash") ||
       lbl.includes("terminal") ||
       lbl.includes("python") ||
       lbl.includes("browse")
@@ -75,16 +92,16 @@ function classifyEvent(event: AgentJobEvent): StepKind {
       lbl.includes("edit") ||
       lbl.includes("write") ||
       lbl.includes("file") ||
-      lbl.includes("code")
+      lbl.includes("read")
     )
       return "code"
-    if (lbl.includes("think") || lbl.includes("message")) return "thinking"
-    // Check content for code blocks
+    if (lbl.includes("think")) return "thinking"
+    if (lbl.includes("finish")) return "status"
+    if (lbl.includes("message")) return "thinking"
     if (content.includes("```")) return "code"
     return "tool"
   }
   if (type === "error") return "status"
-  // Fallback: classify from content
   if (content.includes("```")) return "code"
   return "thinking"
 }
@@ -244,7 +261,6 @@ function EventCard(props: {
 
   return (
     <div class="flex gap-3">
-      {/* Timeline column */}
       <div
         class="flex flex-col items-center shrink-0"
         style={{ width: "24px" }}
@@ -258,8 +274,6 @@ function EventCard(props: {
           <div class="w-px flex-1 bg-gradient-to-b from-white/[0.08] to-transparent mt-1 min-h-2" />
         </Show>
       </div>
-
-      {/* Card content */}
       <div class="flex-1 min-w-0 pb-3">
         <div class="flex items-center gap-2 mb-1">
           <span
@@ -271,7 +285,6 @@ function EventCard(props: {
             {formatTime(props.event.createdAt)}
           </span>
         </div>
-
         <div
           class={`rounded-lg border ${style().border} bg-white/[0.02] overflow-hidden`}
         >
@@ -287,22 +300,53 @@ function EventCard(props: {
 export function AgentEventLog(props: AgentEventLogProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
+  const [showScrollBtn, setShowScrollBtn] = createSignal(false)
 
-  const events = createMemo(() => props.events)
+  const filteredEvents = createMemo(() =>
+    props.events.filter((e) => !isNoiseEvent(e))
+  )
 
   createEffect(
     on(
-      () => props.events.length,
+      () => filteredEvents().length,
       () => {
         if (containerRef) {
-          containerRef.scrollTop = containerRef.scrollHeight
+          const isNearBottom =
+            containerRef.scrollHeight -
+              containerRef.scrollTop -
+              containerRef.clientHeight <
+            100
+          if (isNearBottom) {
+            containerRef.scrollTop = containerRef.scrollHeight
+          } else {
+            setShowScrollBtn(true)
+          }
         }
       }
     )
   )
 
+  const handleScroll = () => {
+    if (!containerRef) return
+    const isNearBottom =
+      containerRef.scrollHeight -
+        containerRef.scrollTop -
+        containerRef.clientHeight <
+      100
+    setShowScrollBtn(!isNearBottom)
+  }
+
+  const scrollToBottom = () => {
+    if (containerRef) {
+      containerRef.scrollTo({
+        top: containerRef.scrollHeight,
+        behavior: "smooth",
+      })
+    }
+  }
+
   return (
-    <div class="rounded-xl border border-border bg-[#0d1117]">
+    <div class="relative rounded-xl border border-border bg-[#0d1117]">
       <div class="flex items-center gap-2 border-b border-border px-4 py-2.5">
         <div
           class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-green-500 animate-pulse" : "bg-muted-foreground/40"}`}
@@ -315,15 +359,19 @@ export function AgentEventLog(props: AgentEventLogProps) {
             LIVE
           </span>
         </Show>
-        <Show when={!props.isRunning && events().length > 0}>
+        <Show when={!props.isRunning && filteredEvents().length > 0}>
           <span class="ml-auto text-[10px] text-muted-foreground/50">
-            {events().length} events
+            {filteredEvents().length} events
           </span>
         </Show>
       </div>
-      <div ref={containerRef} class="max-h-[600px] overflow-y-auto p-4">
+      <div
+        ref={containerRef}
+        onScroll={handleScroll}
+        class="max-h-[600px] overflow-y-auto p-4"
+      >
         <Show
-          when={events().length > 0}
+          when={filteredEvents().length > 0}
           fallback={
             <div class="flex flex-col items-center justify-center py-8 text-muted-foreground gap-2">
               <Show
@@ -338,13 +386,41 @@ export function AgentEventLog(props: AgentEventLogProps) {
             </div>
           }
         >
-          <For each={events()}>
+          <For each={filteredEvents()}>
             {(event, i) => (
-              <EventCard event={event} index={i()} total={events().length} />
+              <EventCard
+                event={event}
+                index={i()}
+                total={filteredEvents().length}
+              />
             )}
           </For>
         </Show>
       </div>
+
+      {/* Scroll to bottom button */}
+      <Show when={showScrollBtn()}>
+        <button
+          type="button"
+          onClick={scrollToBottom}
+          class="absolute bottom-4 right-4 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-[#161b22] text-muted-foreground shadow-lg transition-all hover:bg-[#1c2128] hover:text-foreground"
+        >
+          <svg
+            aria-hidden="true"
+            class="h-4 w-4"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+            stroke-width={2}
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M19 14l-7 7m0 0l-7-7m7 7V3"
+            />
+          </svg>
+        </button>
+      </Show>
     </div>
   )
 }
