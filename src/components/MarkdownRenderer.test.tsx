@@ -31,6 +31,49 @@ import MarkdownRenderer, {
 } from "./MarkdownRenderer"
 
 describe("MarkdownRenderer link text formatting", () => {
+  it("renders fenced code blocks with language labels and copy controls", () => {
+    const source = "```tsx\nconst value = 1\n```"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    expect(screen.getByText("tsx")).toHaveClass("code-language-label")
+    expect(
+      screen.getByRole("button", { name: "Copy code to clipboard" })
+    ).toBeInTheDocument()
+    expect(document.querySelector("code.language-tsx")?.textContent).toBe(
+      "const value = 1"
+    )
+  })
+
+  it("renders escaped safe styled HTML in markdown artifacts", () => {
+    const source =
+      "&lt;div style=&quot;color: #f0d020; font-style: italic;&quot;&gt;Legacy glow&lt;/div&gt;"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    const styledBlock = screen.getByText("Legacy glow")
+    expect(styledBlock.tagName).toBe("DIV")
+    expect(styledBlock).toHaveClass("markdown-html-block")
+    expect(styledBlock).toHaveStyle({
+      color: "#f0d020",
+      "font-style": "italic",
+    })
+  })
+
+  it("keeps safe gradient text styles and strips unsafe attributes", () => {
+    const source =
+      "&lt;span onclick=&quot;alert(1)&quot; style=&quot;background: linear-gradient(90deg, #f00, #0ff); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: bold;&quot;&gt;Styled text&lt;/span&gt;"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    const styledText = screen.getByText("Styled text")
+    expect(styledText).toHaveClass("markdown-html-inline")
+    expect(styledText).not.toHaveAttribute("onclick")
+    expect(styledText.getAttribute("style")).toBe(
+      "background: linear-gradient(90deg, #f00, #0ff); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: bold"
+    )
+  })
+
   it("renders bold and italic markup inside custom memory links", () => {
     render(() => (
       <MarkdownRenderer>
