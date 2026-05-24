@@ -5,6 +5,7 @@ import type { User } from "@/api/getUser"
 import { useVoicePreference } from "./useVoicePreference"
 
 const mocks = vi.hoisted(() => ({
+  authUser: { uid: "user-1" } as { uid: string } | null,
   userQuery: {
     data: undefined as User | undefined,
     isLoading: false,
@@ -16,7 +17,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "user-1" }),
+    user: () => mocks.authUser,
   }),
 }))
 
@@ -64,6 +65,16 @@ function makeUser(readAloudVoice?: string): User {
   }
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 describe("useVoicePreference", () => {
   let queryClient: QueryClient
 
@@ -75,6 +86,7 @@ describe("useVoicePreference", () => {
       },
     })
     globalThis.localStorage?.clear?.()
+    mocks.authUser = { uid: "user-1" }
     mocks.userQuery.data = undefined
     mocks.userQuery.isLoading = false
     mocks.userQuery.isError = false
@@ -132,5 +144,79 @@ describe("useVoicePreference", () => {
     expect(mocks.updateUserPreferences).not.toHaveBeenCalledWith(
       expect.objectContaining({ preferred_read_aloud_voice: expect.anything() })
     )
+  })
+
+  it("ignores stale save responses when voice changes rapidly", async () => {
+    const firstSave = deferred<User>()
+    const secondSave = deferred<User>()
+    mocks.updateUserPreferences
+      .mockReturnValueOnce(firstSave.promise)
+      .mockReturnValueOnce(secondSave.promise)
+    queryClient.setQueryData(
+      ["user", "user-1"],
+      makeUser("en-US-Chirp3-HD-Charon")
+    )
+    mocks.userQuery.data = makeUser("en-US-Chirp3-HD-Charon")
+    const preference = renderVoicePreference()
+
+    preference().setVoice("en-US-Chirp3-HD-Kore")
+    preference().setVoice("en-US-Chirp3-HD-Puck")
+
+    expect(preference().voice()).toBe("en-US-Chirp3-HD-Puck")
+    await waitFor(() => {
+      expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(1)
+    })
+
+    firstSave.resolve(makeUser("en-US-Chirp3-HD-Kore"))
+
+    await waitFor(() => {
+      expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(2)
+    })
+    expect(
+      queryClient.getQueryData<User>(["user", "user-1"])?.preferences.voice
+        ?.readAloudVoice
+    ).toBe("en-US-Chirp3-HD-Puck")
+    expect(preference().voice()).toBe("en-US-Chirp3-HD-Puck")
+
+    secondSave.resolve(makeUser("en-US-Chirp3-HD-Puck"))
+
+    await waitFor(() => {
+      expect(preference().isPending()).toBe(false)
+    })
+    expect(
+      queryClient.getQueryData<User>(["user", "user-1"])?.preferences.voice
+        ?.readAloudVoice
+    ).toBe("en-US-Chirp3-HD-Puck")
+  })
+
+  it("writes mutation results to the user captured when the save started", async () => {
+    const save = deferred<User>()
+    mocks.updateUserPreferences.mockReturnValue(save.promise)
+    queryClient.setQueryData(
+      ["user", "user-1"],
+      makeUser("en-US-Chirp3-HD-Charon")
+    )
+    queryClient.setQueryData(
+      ["user", "user-2"],
+      makeUser("en-US-Chirp3-HD-Puck")
+    )
+    mocks.userQuery.data = makeUser("en-US-Chirp3-HD-Charon")
+    const preference = renderVoicePreference()
+
+    preference().setVoice("en-US-Chirp3-HD-Kore")
+    mocks.authUser = { uid: "user-2" }
+    save.resolve(makeUser("en-US-Chirp3-HD-Kore"))
+
+    await waitFor(() => {
+      expect(preference().isPending()).toBe(false)
+    })
+    expect(
+      queryClient.getQueryData<User>(["user", "user-1"])?.preferences.voice
+        ?.readAloudVoice
+    ).toBe("en-US-Chirp3-HD-Kore")
+    expect(
+      queryClient.getQueryData<User>(["user", "user-2"])?.preferences.voice
+        ?.readAloudVoice
+    ).toBe("en-US-Chirp3-HD-Puck")
   })
 })
