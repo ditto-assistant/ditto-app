@@ -5,7 +5,7 @@ function frame(value: number): Float32Array {
   return new Float32Array([value, value])
 }
 
-function expectFrameValues(actual: Float32Array, expected: number[]) {
+function expectFrameValues(actual: Float32Array, expected: number[]): void {
   expect(actual.length).toBe(expected.length)
   expected.forEach((value, index) => {
     expect(actual[index]).toBeCloseTo(value)

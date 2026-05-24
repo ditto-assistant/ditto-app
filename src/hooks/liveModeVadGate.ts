@@ -50,7 +50,7 @@ export class LiveModeVadGate {
     return [{ type: "activity_end" }]
   }
 
-  discardBufferedFrames() {
+  discardBufferedFrames(): void {
     this.bufferedFrames = []
   }
 

@@ -30,13 +30,32 @@ interface Transcript {
   timestamp: number
 }
 
-type LiveClientMessage =
+export type LiveClientMessage =
   | { type: "audio"; data: string }
   | { type: "activity_start" }
   | { type: "activity_end" }
 
 export const MIN_SUMMARIZABLE_LIVE_SESSION_MS = 10_000
 export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
+export const MAX_PENDING_CLIENT_MESSAGES = 240
+
+export function queuePendingLiveClientMessage(
+  pendingClientMessages: LiveClientMessage[],
+  message: LiveClientMessage
+): void {
+  if (pendingClientMessages.length >= MAX_PENDING_CLIENT_MESSAGES) {
+    // Prefer dropping stale pre-open audio while preserving activity markers.
+    const oldestAudioIndex = pendingClientMessages.findIndex(
+      (pendingMessage) => pendingMessage.type === "audio"
+    )
+    pendingClientMessages.splice(
+      oldestAudioIndex === -1 ? 0 : oldestAudioIndex,
+      1
+    )
+  }
+
+  pendingClientMessages.push(message)
+}
 
 export function shouldPollForLiveSessionSummary(
   transcripts: Transcript[],
@@ -318,7 +337,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           ws.send(JSON.stringify(message))
           return
         }
-        pendingClientMessages.push(message)
+        queuePendingLiveClientMessage(pendingClientMessages, message)
       }
 
       // Start audio capture first to request mic permissions

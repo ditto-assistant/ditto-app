@@ -90,6 +90,7 @@ export function useLiveModeAudio(): LiveModeAudio {
   let nextPlayTime = 0
   let activeSources: AudioBufferSourceNode[] = []
 
+  let isContinuousCaptureActive = false
   let amplitudeFrameId: number | null = null
   let analyserDataArray: Uint8Array<ArrayBuffer> | null = null
 
@@ -108,6 +109,11 @@ export function useLiveModeAudio(): LiveModeAudio {
   }
 
   function updateAmplitudeFromAnalyser() {
+    if (!isContinuousCaptureActive) {
+      amplitudeFrameId = null
+      return
+    }
+
     if (analyser && analyserDataArray) {
       analyser.getByteTimeDomainData(analyserDataArray)
       let sum = 0
@@ -118,7 +124,9 @@ export function useLiveModeAudio(): LiveModeAudio {
       const rms = Math.sqrt(sum / analyserDataArray.length)
       setAmplitude(isMuted() ? 0 : Math.min(1, rms * 3))
     }
-    amplitudeFrameId = requestAnimationFrame(updateAmplitudeFromAnalyser)
+    if (isContinuousCaptureActive) {
+      amplitudeFrameId = requestAnimationFrame(updateAmplitudeFromAnalyser)
+    }
   }
 
   function emitVadGateEvents(events: LiveModeVadGateEvent[]) {
@@ -220,6 +228,7 @@ export function useLiveModeAudio(): LiveModeAudio {
       handlers.onAudioChunk(float32FrameToBase64(inputData))
     }
 
+    isContinuousCaptureActive = true
     amplitudeFrameId = requestAnimationFrame(updateAmplitudeFromAnalyser)
   }
 
@@ -250,6 +259,8 @@ export function useLiveModeAudio(): LiveModeAudio {
   }
 
   function stopContinuousCapture() {
+    isContinuousCaptureActive = false
+
     if (amplitudeFrameId !== null) {
       cancelAnimationFrame(amplitudeFrameId)
       amplitudeFrameId = null
