@@ -156,7 +156,12 @@ import {
   writeArtifactWorkspaceStates,
 } from "@/lib/artifactWorkspaceState"
 import { parseDittoLink } from "@/lib/ditto-links"
-import { renderDittoLinkButton, renderLinkText } from "./MarkdownRenderer"
+import {
+  decodeEscapedSafeMarkdownHtml,
+  renderDittoLinkButton,
+  renderLinkText,
+  renderSafeStyledHtml,
+} from "./MarkdownRenderer"
 import { getPlatformInfo } from "@/lib/platform"
 import { formatMediaTime } from "@/lib/time"
 import {
@@ -859,6 +864,34 @@ const emptyEditableParagraphHtml = "<p>" + "<br>" + "</p>"
 const blankLineParagraphHtml =
   '<p data-markdown-blank="true">' + "<br>" + "</p>"
 
+const normalizeEditableCodeLanguage = (language?: string | null) => {
+  const trimmed = (language ?? "").trim().split(/\s+/)[0] ?? ""
+  return trimmed.replace(/[^a-zA-Z0-9_+.#-]/g, "").slice(0, 32)
+}
+
+const editableCodeBlockHtml = (code: string, language?: string | null) => {
+  const normalizedLanguage = normalizeEditableCodeLanguage(language)
+  const languageAttr = normalizedLanguage
+    ? ` data-markdown-code-language="${escapeEditableHtml(normalizedLanguage)}"`
+    : ""
+  const languageClass = normalizedLanguage
+    ? ` class="language-${escapeEditableHtml(normalizedLanguage)}"`
+    : ""
+  const languageLabel = normalizedLanguage || "code"
+  return `<pre class="editable-code-block"${languageAttr}><span class="code-block-header" contenteditable="false"><span class="code-language-label">${escapeEditableHtml(languageLabel)}</span></span><code${languageClass}>${escapeEditableHtml(code)}</code></pre>`
+}
+
+const safeStyledHtmlLineToEditableHtml = (line: string) => {
+  const trimmed = line.trim()
+  if (!/^(&lt;|<)(span|div|mark|b|strong|i|em|u|br)\b/i.test(trimmed)) {
+    return null
+  }
+
+  const decoded = decodeEscapedSafeMarkdownHtml(trimmed)
+  const rendered = renderSafeStyledHtml(decoded)
+  return rendered.trim() ? rendered : null
+}
+
 export const markdownToEditableHtml = (
   markdown: string,
   resolveArtifactImageURL?: ArtifactImageURLResolver
@@ -871,15 +904,20 @@ export const markdownToEditableHtml = (
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]
     if (line.startsWith("```")) {
+      const language = normalizeEditableCodeLanguage(line.slice(3))
       const codeLines: string[] = []
       index += 1
       while (index < lines.length && !lines[index].startsWith("```")) {
         codeLines.push(lines[index])
         index += 1
       }
-      html.push(
-        `<pre><code>${escapeEditableHtml(codeLines.join("\n"))}</code></pre>`
-      )
+      html.push(editableCodeBlockHtml(codeLines.join("\n"), language))
+      continue
+    }
+
+    const styledHtml = safeStyledHtmlLineToEditableHtml(line)
+    if (styledHtml) {
+      html.push(styledHtml)
       continue
     }
 
@@ -1014,6 +1052,47 @@ const markdownImageFromElement = (element: Element) => {
   return `![${alt}](${src}${title ? ` "${title}"` : ""})`
 }
 
+const markdownCodeBlockFromElement = (element: Element) => {
+  const codeElement =
+    element.tagName.toLowerCase() === "code"
+      ? element
+      : element.querySelector("code")
+  const language =
+    element instanceof HTMLElement
+      ? normalizeEditableCodeLanguage(element.dataset.markdownCodeLanguage)
+      : ""
+  return `\`\`\`${language}\n${textFromElement(codeElement ?? element)}\n\`\`\``
+}
+
+const markdownStyledHtmlFromElement = (element: Element) => {
+  if (!(element instanceof HTMLElement)) return null
+  if (
+    !element.classList.contains("markdown-html-block") &&
+    !element.classList.contains("markdown-html-inline")
+  ) {
+    return null
+  }
+
+  const clone = element.cloneNode(true) as HTMLElement
+  const scrubEditorAttributes = (node: Element) => {
+    node.removeAttribute("contenteditable")
+    if (node instanceof HTMLElement) {
+      node.classList.remove("markdown-html-block", "markdown-html-inline")
+      if (node.classList.length === 0) node.removeAttribute("class")
+      for (const key of Object.keys(node.dataset)) {
+        delete node.dataset[key]
+      }
+    }
+
+    for (const child of Array.from(node.children)) {
+      scrubEditorAttributes(child)
+    }
+  }
+  scrubEditorAttributes(clone)
+
+  return clone.outerHTML
+}
+
 const isEditableMarkdownBlockElement = (element: HTMLElement) => {
   const tagName = element.tagName.toLowerCase()
   return (
@@ -1131,6 +1210,11 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
       blocks.push(imageMarkdown)
       continue
     }
+    const styledHtmlMarkdown = markdownStyledHtmlFromElement(child)
+    if (styledHtmlMarkdown) {
+      blocks.push(styledHtmlMarkdown)
+      continue
+    }
     const tableElement =
       tagName === "div" &&
       child.classList.contains("table-wrapper") &&
@@ -1181,7 +1265,7 @@ export const editableElementToMarkdown = (root: HTMLElement) => {
     }
 
     if (blockTagName === "pre") {
-      blocks.push(`\`\`\`\n${textFromElement(markdownBlock)}\n\`\`\``)
+      blocks.push(markdownCodeBlockFromElement(markdownBlock))
       continue
     }
 

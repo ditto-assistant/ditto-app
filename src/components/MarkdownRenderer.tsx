@@ -15,10 +15,204 @@ const escapeHtml = (text: string) => {
   return escapeDiv.innerHTML
 }
 
+const normalizeCodeLanguage = (language?: string | null) => {
+  const trimmed = (language ?? "").trim().split(/\s+/)[0] ?? ""
+  return trimmed.replace(/[^a-zA-Z0-9_+.#-]/g, "").slice(0, 32)
+}
+
 const unescapeTextarea = document.createElement("textarea")
 const unescapeHtml = (html: string) => {
   unescapeTextarea.innerHTML = html
   return unescapeTextarea.value
+}
+
+const escapedSafeHtmlTagPattern =
+  /&lt;(\/?)(span|div|mark|b|strong|i|em|u|br)\b([^\n]*?)&gt;/gi
+
+export const decodeEscapedSafeMarkdownHtml = (markdown: string) =>
+  markdown.replace(
+    escapedSafeHtmlTagPattern,
+    (_match, closingSlash: string, tagName: string, attrs: string) =>
+      `<${closingSlash}${tagName}${unescapeHtml(attrs)}>`
+  )
+
+const styledHtmlTags = new Set([
+  "SPAN",
+  "DIV",
+  "MARK",
+  "B",
+  "STRONG",
+  "I",
+  "EM",
+  "U",
+  "BR",
+])
+
+const stylableHtmlTags = new Set(["SPAN", "DIV", "MARK"])
+
+const safeColorPattern =
+  /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|hsla?\(\s*[\d.]+(?:deg|rad|turn)?\s*,\s*[\d.]+%\s*,\s*[\d.]+%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|var\(--[a-z0-9-]+\)|currentColor)$/i
+
+const safeGradientPattern =
+  /^linear-gradient\(\s*(?:to\s+(?:top|right|bottom|left)(?:\s+(?:top|right|bottom|left))?|-?\d+(?:deg|rad|turn)|#[0-9a-f]{3,8}|rgba?\([^)]+\)|hsla?\([^)]+\)|var\(--[a-z0-9-]+\)|[a-z]+)(?:\s*,\s*(?:#[0-9a-f]{3,8}|rgba?\([^)]+\)|hsla?\([^)]+\)|var\(--[a-z0-9-]+\)|[a-z]+)(?:\s+\d{1,3}%)?){1,}\s*\)$/i
+
+const safeLengthPattern =
+  /^(?:0?\.\d+|1(?:\.\d+)?|2(?:\.0)?)rem$|^(?:0?\.\d+|1(?:\.\d+)?|2(?:\.0)?)em$|^(?:1[0-9]|2[0-4])px$/i
+
+const sanitizeStyleDeclaration = (property: string, value: string) => {
+  const normalizedProperty = property.trim().toLowerCase()
+  const normalizedValue = value.trim()
+  const lowerValue = normalizedValue.toLowerCase()
+
+  if (!normalizedValue || lowerValue.includes("url(")) return null
+
+  if (
+    ["color", "background-color"].includes(normalizedProperty) &&
+    (safeColorPattern.test(normalizedValue) || lowerValue === "transparent")
+  ) {
+    return `${normalizedProperty}: ${normalizedValue}`
+  }
+
+  if (
+    normalizedProperty === "background" &&
+    safeGradientPattern.test(normalizedValue)
+  ) {
+    return `${normalizedProperty}: ${normalizedValue}`
+  }
+
+  if (
+    ["background-clip", "-webkit-background-clip"].includes(
+      normalizedProperty
+    ) &&
+    lowerValue === "text"
+  ) {
+    return `${normalizedProperty}: text`
+  }
+
+  if (
+    normalizedProperty === "-webkit-text-fill-color" &&
+    (safeColorPattern.test(normalizedValue) || lowerValue === "transparent")
+  ) {
+    return `${normalizedProperty}: ${normalizedValue}`
+  }
+
+  if (
+    normalizedProperty === "font-size" &&
+    safeLengthPattern.test(normalizedValue)
+  ) {
+    return `${normalizedProperty}: ${normalizedValue}`
+  }
+
+  if (
+    normalizedProperty === "font-style" &&
+    ["italic", "normal"].includes(lowerValue)
+  ) {
+    return `${normalizedProperty}: ${lowerValue}`
+  }
+
+  if (
+    normalizedProperty === "font-weight" &&
+    /^(normal|bold|[1-9]00)$/.test(lowerValue)
+  ) {
+    return `${normalizedProperty}: ${lowerValue}`
+  }
+
+  if (
+    normalizedProperty === "text-decoration" &&
+    ["none", "underline", "line-through"].includes(lowerValue)
+  ) {
+    return `${normalizedProperty}: ${lowerValue}`
+  }
+
+  return null
+}
+
+const sanitizeInlineStyle = (style: string) =>
+  style
+    .split(";")
+    .map((declaration) => {
+      const separatorIndex = declaration.indexOf(":")
+      if (separatorIndex === -1) return null
+
+      return sanitizeStyleDeclaration(
+        declaration.slice(0, separatorIndex),
+        declaration.slice(separatorIndex + 1)
+      )
+    })
+    .filter(Boolean)
+    .join("; ")
+
+const sanitizeStyledHtmlNode = (node: Node): string => {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return escapeHtml(node.textContent ?? "")
+  }
+
+  if (!(node instanceof HTMLElement)) {
+    return ""
+  }
+
+  const children = Array.from(node.childNodes)
+    .map((child) => sanitizeStyledHtmlNode(child))
+    .join("")
+
+  if (!styledHtmlTags.has(node.tagName)) {
+    return children
+  }
+
+  const tagName = node.tagName.toLowerCase()
+  if (tagName === "br") return "<br>"
+
+  const style =
+    stylableHtmlTags.has(node.tagName) && node.getAttribute("style")
+      ? sanitizeInlineStyle(node.getAttribute("style") ?? "")
+      : ""
+  const styleAttribute = style ? ` style="${escapeHtml(style)}"` : ""
+  const classAttribute =
+    node.tagName === "DIV"
+      ? ' class="markdown-html-block"'
+      : stylableHtmlTags.has(node.tagName)
+        ? ' class="markdown-html-inline"'
+        : ""
+
+  return `<${tagName}${classAttribute}${styleAttribute}>${children}</${tagName}>`
+}
+
+export const renderSafeStyledHtml = (html: string) => {
+  const template = document.createElement("template")
+  template.innerHTML = html
+
+  return Array.from(template.content.childNodes)
+    .map((node) => sanitizeStyledHtmlNode(node))
+    .join("")
+}
+
+const styledHtmlElementPattern = /<(span|div|mark)\b([^>]*?)>([\s\S]*?)<\/\1>/gi
+
+/** Sanitize styled HTML before marked parses it so inline tags keep their content. */
+export const sanitizeStyledHtmlInMarkdown = (markdown: string) =>
+  markdown.replace(styledHtmlElementPattern, (match) =>
+    renderSafeStyledHtml(match)
+  )
+
+/** Marked can hoist text out of inline styled spans when wrapping them in paragraphs. */
+export const repairStyledInlineSpansInParsedMarkdown = (html: string) => {
+  const container = document.createElement("div")
+  container.innerHTML = html
+
+  container
+    .querySelectorAll("span.markdown-html-inline, mark.markdown-html-inline")
+    .forEach((element) => {
+      const next = element.nextSibling
+      if (next?.nodeType !== Node.TEXT_NODE) return
+
+      const text = next.textContent ?? ""
+      if (!text) return
+
+      element.appendChild(document.createTextNode(text))
+      next.remove()
+    })
+
+  return container.innerHTML
 }
 
 const allowedLinkTextTags = new Set(["EM", "STRONG", "U"])
@@ -130,23 +324,31 @@ marked.use({
   breaks: true,
   renderer: {
     code({ text, lang }: { text: string; lang?: string }) {
-      const language = lang || "text"
+      const language = normalizeCodeLanguage(lang)
+      const languageClass = language || "text"
+      const languageLabel = language
+        ? `<div class="code-block-header"><span class="code-language-label">${escapeHtml(language)}</span></div>`
+        : ""
       const escapedCode = escapeHtml(text)
 
-      return `<div class="code-block-wrapper">
+      return `<div class="code-block-wrapper"${language ? ` data-code-language="${escapeHtml(language)}"` : ""}>
+        ${languageLabel}
         <div class="copy-button-container">
           <button class="copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard">
             <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
           </button>
         </div>
         <div class="code-container">
-          <pre><code class="language-${language}">${escapedCode}</code></pre>
+          <pre><code class="language-${languageClass}">${escapedCode}</code></pre>
         </div>
       </div>`
     },
     codespan({ text }: { text: string }) {
       const escapedCode = escapeHtml(text)
       return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button></span>`
+    },
+    html({ text }: { text: string }) {
+      return renderSafeStyledHtml(text)
     },
     link({
       href,
@@ -207,7 +409,12 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   // Use createMemo for reactive markdown parsing
   const htmlContent = createMemo(() => {
     if (!props.children || typeof props.children !== "string") return ""
-    return marked.parse(props.children) as string
+    const parsed = marked.parse(
+      sanitizeStyledHtmlInMarkdown(
+        decodeEscapedSafeMarkdownHtml(props.children)
+      )
+    ) as string
+    return repairStyledInlineSpansInParsedMarkdown(parsed)
   })
 
   // Handle copy button clicks via event delegation
