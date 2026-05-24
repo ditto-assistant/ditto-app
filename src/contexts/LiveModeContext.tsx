@@ -30,6 +30,11 @@ interface Transcript {
   timestamp: number
 }
 
+type LiveClientMessage =
+  | { type: "audio"; data: string }
+  | { type: "activity_start" }
+  | { type: "activity_end" }
+
 export const MIN_SUMMARIZABLE_LIVE_SESSION_MS = 10_000
 export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
 
@@ -307,36 +312,52 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
 
     try {
-      // Start audio capture first to request mic permissions
-      await audio.startCapture((base64) => {
+      const pendingClientMessages: LiveClientMessage[] = []
+      const sendLiveMessage = (message: LiveClientMessage) => {
         if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "audio", data: base64 }))
+          ws.send(JSON.stringify(message))
+          return
         }
+        pendingClientMessages.push(message)
+      }
+
+      // Start audio capture first to request mic permissions
+      const captureMode = await audio.startCapture({
+        onAudioChunk: (base64) => {
+          sendLiveMessage({ type: "audio", data: base64 })
+        },
+        onActivityStart: () => {
+          sendLiveMessage({ type: "activity_start" })
+        },
+        onActivityEnd: () => {
+          sendLiveMessage({ type: "activity_end" })
+        },
       })
 
       // Build WebSocket URL — include the active thread's session ID so the
       // backend persists the voice-session memory to the correct agent thread.
       const wsBase = getAPIBaseURL().replace(/^http/, "ws")
       const threadId = activeThreadId() ?? "main"
-      const wsUrl = `${wsBase}/api/v2/realtime/ws?token=${encodeURIComponent(token)}&session_id=${encodeURIComponent(threadId)}`
+      const wsParams = new URLSearchParams({
+        token,
+        session_id: threadId,
+      })
+      if (captureMode === "client_vad") {
+        wsParams.set("activity_detection", "client_vad")
+      }
+      const wsUrl = `${wsBase}/api/v2/realtime/ws?${wsParams.toString()}`
 
       ws = new WebSocket(wsUrl)
 
       ws.onopen = () => {
-        // Send VAD config matching ditto-desktop's tuned parameters
-        // so the backend can configure Gemini's built-in VAD
-        ws!.send(
-          JSON.stringify({
-            type: "vad_config",
-            startSensitivity: "high",
-            endSensitivity: "low",
-            silenceDurationMs: 500,
-            prefixPaddingMs: 20,
-          })
-        )
+        for (const message of pendingClientMessages) {
+          ws?.send(JSON.stringify(message))
+        }
+        pendingClientMessages.length = 0
         setState("listening")
         track("Live Mode Started", {
           wakeLock: wakeLock != null,
+          captureMode,
         })
       }
 
