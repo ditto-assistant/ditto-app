@@ -16,7 +16,7 @@ export interface OpenRouterModelsPageParams {
  */
 export async function fetchOpenRouterModelsPage(
   params: OpenRouterModelsPageParams
-): Promise<OpenRouterModelsResponse> {
+): Promise<OpenRouterModelsResponse | Error> {
   const query = new URLSearchParams({
     page: String(params.page),
     pageSize: String(params.pageSize),
@@ -24,8 +24,14 @@ export async function fetchOpenRouterModelsPage(
     sort: "release_desc",
   })
 
-  return fetchDittoAPIOrThrow(
-    `/api/v5/models/openrouter?${query.toString()}`,
-    OpenRouterModelsResponseSchema
-  )
+  try {
+    return await fetchDittoAPIOrThrow(
+      `/api/v5/models/openrouter?${query.toString()}`,
+      OpenRouterModelsResponseSchema
+    )
+  } catch (error) {
+    return error instanceof Error
+      ? error
+      : new Error("Failed to fetch OpenRouter models page")
+  }
 }

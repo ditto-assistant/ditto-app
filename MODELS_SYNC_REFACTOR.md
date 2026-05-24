@@ -80,7 +80,7 @@ This refactor moves the models list functionality to a client-side sync engine a
 
 ### Sync Engine Architecture
 
-```
+```text
 ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐
 │  API Service    │────▶│  useModelsSync  │────▶│  UI Components  │
 │  (Simple GET)   │     │  (Client-side   │     │  (Virtualized)  │

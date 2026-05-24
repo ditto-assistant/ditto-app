@@ -121,8 +121,8 @@ export const ModelList = (props: ModelListProps) => {
   // query is paging in the background) and the list races through all
   // remaining pages.
   let lastTriggeredHeight = 0
-  const handleScroll = () => {
-    const el = scrollRef
+  const handleScroll = (event?: Event) => {
+    const el = (event?.currentTarget as HTMLDivElement | null) ?? scrollRef
     if (!el) return
     if (!props.hasMore || props.isFetchingMore) return
     if (el.scrollHeight <= lastTriggeredHeight) return
@@ -196,6 +196,7 @@ export const ModelList = (props: ModelListProps) => {
                     itemHeight={72}
                     overscan={10}
                     class="flex-1 overflow-y-auto"
+                    onScroll={handleScroll}
                     renderItem={(item) => (
                       <ModelRow
                         model={item}

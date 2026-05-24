@@ -93,11 +93,7 @@ This implementation refactors the models list functionality to use a client-side
 Run tests with:
 
 ```bash
-npm test
-# or
 bun test
-# or
-yarn test
 ```
 
 ## Migration Notes

@@ -85,7 +85,7 @@ import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
-import { getPlatformInfo } from "@/lib/platform"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
   cn,
   isAudioFile,

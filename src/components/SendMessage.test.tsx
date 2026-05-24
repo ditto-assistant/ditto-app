@@ -516,7 +516,6 @@ vi.mock("@/components/ui/textarea", () => ({
     autofocus?: boolean
     class?: string
     style?: Record<string, string | number | undefined>
-    autofocus?: boolean
   }) => {
     // Forward ref using a callback
     const setRef = (el: HTMLTextAreaElement) => {

@@ -5,7 +5,7 @@
  */
 import { chromium } from "playwright"
 
-const BASE_URL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3000/?skipTos=1"
+const BASE_URL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3000"
 
 async function acceptTermsIfNeeded(page: import("playwright").Page) {
   const accept = page.getByRole("button", { name: "Accept" })
@@ -35,7 +35,9 @@ async function openSettingsModels(page: import("playwright").Page) {
     localStorage.setItem("settings:lastTab", "models")
   })
 
-  await page.goto(`${BASE_URL}/?skipTos=1`, { waitUntil: "networkidle" })
+  const url = new URL(BASE_URL)
+  url.searchParams.set("skipTos", "1")
+  await page.goto(url.toString(), { waitUntil: "networkidle" })
   await acceptTermsIfNeeded(page)
 
   const settingsEntry = page
@@ -87,8 +89,11 @@ async function main() {
     )
   }
 
-  if (!bodyText.includes("Text\n5")) {
-    throw new Error("Expected five models in the synced OpenRouter catalog")
+  const modelRows = await page.locator("[data-testid='model-row']").count()
+  if (modelRows !== 5) {
+    throw new Error(
+      `Expected five models in the synced OpenRouter catalog, found ${modelRows}`
+    )
   }
 
   await browser.close()

@@ -68,12 +68,18 @@ async function fetchAllOpenRouterModels(
       includeLegacy: true,
     })
 
+    if (response instanceof Error) {
+      throw response
+    }
+
     const pageModels = response.models.map(openRouterModelToLLMModel)
     allModels.push(...pageModels)
     onPage(pageModels)
 
     hasMore = response.nextPage > 0
-    page++
+    if (hasMore) {
+      page = response.nextPage
+    }
 
     if (page > 100) break
   }

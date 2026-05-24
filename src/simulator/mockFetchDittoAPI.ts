@@ -900,6 +900,97 @@ const handleSimulatorRequest = (
     })
     const offset = Math.max(page - 1, 0) * pageSize
     const pageModels = models.slice(offset, offset + pageSize)
+
+    // Compute filter options dynamically from the full catalog
+    const catalog = simulatorOpenRouterModels
+    const providerCounts = new Map<string, number>()
+    const modalityCounts = new Map<string, number>()
+    const parameterCounts = new Map<string, number>()
+    let recommendedCount = 0
+    let imageCount = 0
+    let audioCount = 0
+    let freeCount = 0
+    let reasoningCount = 0
+    let zdrCount = 0
+
+    for (const model of catalog) {
+      const provider = model.id.split("/")[0] ?? "unknown"
+      providerCounts.set(provider, (providerCounts.get(provider) ?? 0) + 1)
+
+      for (const modality of model.inputModalities) {
+        modalityCounts.set(modality, (modalityCounts.get(modality) ?? 0) + 1)
+      }
+
+      for (const param of model.supportedParameters) {
+        parameterCounts.set(param, (parameterCounts.get(param) ?? 0) + 1)
+      }
+
+      if (model.recommended) recommendedCount++
+      if (model.inputModalities.includes("image")) imageCount++
+      if (model.inputModalities.includes("audio")) audioCount++
+      if (model.free) freeCount++
+      if (model.supportedParameters.includes("reasoning")) reasoningCount++
+      if (model.zeroDataRetentionSupported) zdrCount++
+    }
+
+    const providerLabels: Record<string, string> = {
+      openai: "OpenAI",
+      google: "Google",
+      anthropic: "Anthropic",
+      meta: "Meta",
+      "meta-llama": "Meta",
+    }
+
+    const providers = Array.from(providerCounts.entries()).map(
+      ([id, count]) => ({
+        id,
+        label: providerLabels[id] ?? id,
+        count,
+      })
+    )
+
+    const modalityLabels: Record<string, string> = {
+      text: "Text",
+      image: "Image",
+      audio: "Audio",
+      file: "File",
+    }
+
+    const inputModalities = Array.from(modalityCounts.entries()).map(
+      ([id, count]) => ({
+        id,
+        label: modalityLabels[id] ?? id,
+        count,
+      })
+    )
+
+    const parameterLabels: Record<string, string> = {
+      tools: "Tools",
+      reasoning: "Reasoning",
+      temperature: "Temperature",
+    }
+
+    const supportedParameters = Array.from(parameterCounts.entries()).map(
+      ([id, count]) => ({
+        id,
+        label: parameterLabels[id] ?? id,
+        count,
+      })
+    )
+
+    const flags = [
+      { id: "recommended", label: "Ditto picks", count: recommendedCount },
+      { id: "image", label: "Image input", count: imageCount },
+      { id: "audio", label: "Audio input", count: audioCount },
+      { id: "free", label: "Free", count: freeCount },
+      { id: "reasoning", label: "Reasoning", count: reasoningCount },
+      {
+        id: "zero_data_retention",
+        label: "Zero data retention",
+        count: zdrCount,
+      },
+    ].filter((flag) => flag.count > 0)
+
     return {
       handled: true,
       status: 200,
@@ -907,33 +998,10 @@ const handleSimulatorRequest = (
         models: pageModels,
         recommendedModelIds: ["openai/gpt-5.4-mini"],
         filterOptions: {
-          providers: [
-            { id: "openai", label: "OpenAI", count: 2 },
-            { id: "google", label: "Google", count: 1 },
-          ],
-          inputModalities: [
-            { id: "text", label: "Text", count: 3 },
-            { id: "image", label: "Image", count: 2 },
-            { id: "audio", label: "Audio", count: 1 },
-            { id: "file", label: "File", count: 1 },
-          ],
-          supportedParameters: [
-            { id: "tools", label: "Tools", count: 3 },
-            { id: "reasoning", label: "Reasoning", count: 1 },
-            { id: "temperature", label: "Temperature", count: 1 },
-          ],
-          flags: [
-            { id: "recommended", label: "Ditto picks", count: 2 },
-            { id: "image", label: "Image input", count: 2 },
-            { id: "audio", label: "Audio input", count: 1 },
-            { id: "free", label: "Free", count: 1 },
-            { id: "reasoning", label: "Reasoning", count: 1 },
-            {
-              id: "zero_data_retention",
-              label: "Zero data retention",
-              count: 1,
-            },
-          ],
+          providers,
+          inputModalities,
+          supportedParameters,
+          flags,
         },
         page,
         nextPage: offset + pageSize < models.length ? page + 1 : 0,

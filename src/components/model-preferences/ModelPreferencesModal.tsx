@@ -24,7 +24,6 @@ export const ModelPreferencesModal: Component = () => {
     allModels,
     filteredModels,
     isLoading,
-    isSyncing,
     isError,
     error,
     refetch,
@@ -221,80 +220,53 @@ export const ModelPreferencesModal: Component = () => {
           </div>
 
           {/* Scrollable Grid — filters stay interactive while catalog pages load */}
-          <div class="flex-1 min-h-0 relative flex flex-col">
-            <Show when={isSyncing() && filteredModels().length > 0}>
-              <div
-                class="flex items-center gap-2 border-b bg-muted/30 px-4 py-2 text-xs text-muted-foreground md:px-6"
-                role="status"
-                aria-live="polite"
-              >
-                <RefreshCw class="h-3.5 w-3.5 animate-spin" />
-                <span>Loading more models…</span>
-              </div>
-            </Show>
-
-            <div class="relative flex-1 min-h-0">
-              <Show
-                when={!isError()}
-                fallback={
-                  <div
-                    class="flex flex-col items-center justify-center gap-3 h-full px-6 text-center"
-                    role="alert"
-                  >
-                    <CircleAlert class="h-6 w-6 text-muted-foreground" />
-                    <p class="text-sm text-muted-foreground">
-                      {error()?.message ||
-                        "Couldn't load models. Check your connection and try again."}
-                    </p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => refetch()}
-                    >
-                      <RefreshCw class="h-3.5 w-3.5 mr-1.5" />
-                      Retry
-                    </Button>
-                  </div>
-                }
-              >
-                <ModelList
-                  models={filteredModels()}
-                  activeTab="main"
-                  groupedModels={groupedModels()}
-                  viewMode={viewMode()}
-                  isCatalogLoading={isLoading()}
-                  hasMore={false}
-                  isFetchingMore={isRefetching()}
-                  onLoadMore={() => {}}
-                  onResetFilters={() =>
-                    setFilters({
-                      search: "",
-                      speed: null,
-                      pricing: null,
-                      imageSupport: false,
-                      audioSupport: false,
-                      zdrOnly: false,
-                      minContextLength: null,
-                      inputModality: null,
-                      releaseSort: "release_desc",
-                      vendor: null,
-                      modelFamily: null,
-                      capability: null,
-                    } satisfies FilterValues)
-                  }
-                />
-              </Show>
-
-              <Show when={isLoading()}>
-                <div class="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/60">
-                  <div
-                    class="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"
-                    role="status"
-                    aria-label="Loading models"
-                  />
+          <div class="flex-1 min-h-0 relative">
+            <Show
+              when={!isError()}
+              fallback={
+                <div
+                  class="flex flex-col items-center justify-center gap-3 h-full px-6 text-center"
+                  role="alert"
+                >
+                  <CircleAlert class="h-6 w-6 text-muted-foreground" />
+                  <p class="text-sm text-muted-foreground">
+                    {error()?.message ||
+                      "Couldn't load models. Check your connection and try again."}
+                  </p>
+                  <Button variant="outline" size="sm" onClick={() => refetch()}>
+                    <RefreshCw class="h-3.5 w-3.5 mr-1.5" />
+                    Retry
+                  </Button>
                 </div>
-              </Show>
-            </div>
+              }
+            >
+              <ModelList
+                models={filteredModels()}
+                activeTab="main"
+                groupedModels={groupedModels()}
+                viewMode={viewMode()}
+                isCatalogLoading={isLoading()}
+                hasMore={false}
+                isFetchingMore={isRefetching()}
+                onLoadMore={() => {}}
+                onResetFilters={() =>
+                  setFilters({
+                    search: "",
+                    speed: null,
+                    pricing: null,
+                    imageSupport: false,
+                    audioSupport: false,
+                    zdrOnly: false,
+                    minContextLength: null,
+                    inputModality: null,
+                    releaseSort: "release_desc",
+                    vendor: null,
+                    modelFamily: null,
+                    capability: null,
+                  } satisfies FilterValues)
+                }
+              />
+            </Show>
           </div>
         </div>
       </div>
@@ -307,14 +279,14 @@ export const ModelPreferencesModal: Component = () => {
   )
 }
 
-function isFreeModel(model: LLMModel) {
+function isFreeModel(model: LLMModel): boolean {
   return (
     model.costPerMillionInputTokens === 0 &&
     model.costPerMillionOutputTokens === 0
   )
 }
 
-function providerLabel(provider: string) {
+function providerLabel(provider: string): string {
   switch (provider.toLowerCase()) {
     case "openai":
       return "OpenAI"
