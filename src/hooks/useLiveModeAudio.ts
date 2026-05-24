@@ -2,7 +2,7 @@ import { type Accessor, createSignal, onCleanup } from "solid-js"
 import type { MicVAD } from "@ricky0123/vad-web"
 import { LiveModeVadGate, type LiveModeVadGateEvent } from "./liveModeVadGate"
 
-export type LiveModeCaptureMode = "client_vad" | "continuous"
+type LiveModeCaptureMode = "client_vad" | "continuous"
 
 interface LiveModeAudioCaptureHandlers {
   onAudioChunk: (base64: string) => void
