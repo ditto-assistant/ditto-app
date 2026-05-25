@@ -3336,6 +3336,7 @@ export const ArtifactsWorkspace: Component<{
   const artifactMatchesFilter = (artifact: AgentArtifact) => {
     switch (filter()) {
       case "all":
+      case "projects":
         return true
       case "markdown":
         return artifact.fileType === "markdown"
