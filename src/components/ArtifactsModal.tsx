@@ -2647,6 +2647,9 @@ export const ArtifactsWorkspace: Component<{
   const [confirmDeleteId, setConfirmDeleteId] = createSignal<string | null>(
     null
   )
+  const [confirmDeleteFolder, setConfirmDeleteFolder] = createSignal<
+    string | null
+  >(null)
   const [handledInitialTarget, setHandledInitialTarget] = createSignal("")
   const [browserPaneCollapsed, setBrowserPaneCollapsed] = createSignal(false)
   const [draftSourceArtifactId, setDraftSourceArtifactId] = createSignal<
@@ -4463,6 +4466,21 @@ ${instruction}`
     scheduleListScrollRestore(scrollTop)
   }
 
+  const handleDeleteFolder = async (folderPath: string) => {
+    const artifacts = loadedArtifacts().filter((a) =>
+      a.path.startsWith(folderPath + "/")
+    )
+    for (const artifact of artifacts) {
+      await deleteArtifact.mutateAsync({
+        agentId: agentId(),
+        artifactId: artifact.id,
+      })
+    }
+    track("artifacts", { action: "delete_folder", folder: folderPath })
+    setSelectedArtifactId(null)
+    setWorkspaceScreen("browser")
+  }
+
   const currentHandle = createMemo<string>((previous) => {
     const user = userQuery.isLoading ? undefined : userQuery.data
     if (!user) return previous ?? ""
@@ -4761,6 +4779,9 @@ ${instruction}`
                       isExpanded={folderIsExpanded}
                       onToggle={toggleFolder}
                       onSelect={selectSavedItem}
+                      onDeleteFolder={handleDeleteFolder}
+                      confirmDeleteFolder={confirmDeleteFolder()}
+                      onConfirmDeleteFolder={setConfirmDeleteFolder}
                     />
                   </Show>
                 </Show>
@@ -6105,6 +6126,9 @@ const ArtifactTreeList: Component<{
   isExpanded: (path: string) => boolean
   onToggle: (path: string) => void
   onSelect: (item: SavedItem) => void
+  onDeleteFolder?: (folderPath: string) => void
+  confirmDeleteFolder?: string | null
+  onConfirmDeleteFolder?: (folderPath: string | null) => void
 }> = (props) => {
   const depth = () => props.depth ?? 0
 
@@ -6173,6 +6197,33 @@ const ArtifactTreeList: Component<{
                         {folder.count}
                       </span>
                     </button>
+                    <Show when={props.onDeleteFolder}>
+                      <button
+                        type="button"
+                        class={cn(
+                          "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all",
+                          props.confirmDeleteFolder === folder.path
+                            ? "bg-red-500/20 text-red-400"
+                            : "text-muted-foreground/0 hover:bg-red-500/10 hover:text-red-400 group-hover/folder:text-muted-foreground/50"
+                        )}
+                        title={
+                          props.confirmDeleteFolder === folder.path
+                            ? "Click again to confirm"
+                            : "Delete folder"
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (props.confirmDeleteFolder === folder.path) {
+                            props.onDeleteFolder?.(folder.path)
+                            props.onConfirmDeleteFolder?.(null)
+                          } else {
+                            props.onConfirmDeleteFolder?.(folder.path)
+                          }
+                        }}
+                      >
+                        <Trash2 class="h-3 w-3" />
+                      </button>
+                    </Show>
                   </div>
                   <Show when={expanded()}>
                     <ArtifactTreeList
@@ -6182,6 +6233,9 @@ const ArtifactTreeList: Component<{
                       isExpanded={props.isExpanded}
                       onToggle={props.onToggle}
                       onSelect={props.onSelect}
+                      onDeleteFolder={props.onDeleteFolder}
+                      confirmDeleteFolder={props.confirmDeleteFolder}
+                      onConfirmDeleteFolder={props.onConfirmDeleteFolder}
                     />
                   </Show>
                 </div>
