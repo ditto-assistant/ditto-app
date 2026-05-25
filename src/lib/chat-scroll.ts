@@ -241,11 +241,13 @@ export const scrollChatFeedToBottom = (
 ) => {
   const container = resolveContainer(containerOrSelector)
   if (!container) return
-  container.scrollTop = container.scrollHeight
+  container.scrollTop = Math.max(
+    0,
+    container.scrollHeight - container.clientHeight
+  )
 }
 
 const GESTURE_BUFFER_VALUE = "clamp(320px, 50vh, 640px)"
-const GESTURE_BUFFER_COLLAPSE_FALLBACK_MS = 450
 
 /** Expand streaming gesture buffer instantly (no expand animation). */
 export const expandGestureBuffer = (listContainer: HTMLElement) => {
@@ -257,72 +259,36 @@ export const expandGestureBuffer = (listContainer: HTMLElement) => {
 }
 
 interface CollapseGestureBufferOptions {
-  /** Skip the padding-bottom animation (reduced motion or mid-history reader). */
+  /** Skip the padding-bottom animation (reduced motion preference). */
   instant?: boolean
 }
 
 /**
- * Collapse the streaming gesture buffer. Mid-history readers get an instant
- * collapse with anchor preservation; bottom-pinned users get the smooth CSS
- * transition with scroll pinned during the animation.
+ * Collapse the streaming gesture buffer.
+ *
+ * With `overflow-anchor: auto` re-enabled on the scroll container, the browser
+ * natively keeps the viewport stable as the bottom padding shrinks. We do not
+ * issue any imperative scroll commands here — no RAF loops, no ratio restore,
+ * no snapshot capture. The browser picks an anchor element in the viewport and
+ * maintains its position as the layout changes.
+ *
+ * - Bottom-pinned users: the browser keeps the bottom in view naturally.
+ * - Mid-history readers: the browser keeps their reading anchor stable.
+ * - Reduced-motion users: instant collapse, no animation.
  */
 export const collapseGestureBuffer = (
   listContainer: HTMLElement,
   options: CollapseGestureBufferOptions = {}
 ): (() => void) => {
-  const scrollContainer = listContainer.closest(
-    DEFAULT_CHAT_SCROLL_SELECTOR
-  ) as HTMLElement | null
-  const snapshot = scrollContainer
-    ? captureChatScrollState(scrollContainer)
-    : null
-  const instant = options.instant ?? shouldPreserveChatScroll(snapshot)
-
-  if (instant) {
-    preserveChatScrollThroughLayoutChange(
-      () => {
-        listContainer.style.setProperty("transition", "none")
-        listContainer.style.setProperty("--gesture-buffer", "0px")
-        requestAnimationFrame(() => {
-          listContainer.style.removeProperty("transition")
-        })
-      },
-      scrollContainer ? { container: scrollContainer } : {}
-    )
+  if (options.instant) {
+    listContainer.style.setProperty("transition", "none")
+    listContainer.style.setProperty("--gesture-buffer", "0px")
+    requestAnimationFrame(() => {
+      listContainer.style.removeProperty("transition")
+    })
     return () => {}
   }
 
   listContainer.style.setProperty("--gesture-buffer", "0px")
-  if (!scrollContainer) return () => {}
-
-  let rafId = 0
-  let done = false
-
-  const finish = () => {
-    if (done) return
-    done = true
-    cancelAnimationFrame(rafId)
-    listContainer.removeEventListener("transitionend", onTransitionEnd)
-    scrollChatFeedToBottom(scrollContainer)
-  }
-
-  const pinToBottom = () => {
-    if (done) return
-    scrollChatFeedToBottom(scrollContainer)
-    rafId = requestAnimationFrame(pinToBottom)
-  }
-
-  const onTransitionEnd = (event: TransitionEvent) => {
-    if (event.propertyName !== "padding-bottom") return
-    finish()
-  }
-
-  rafId = requestAnimationFrame(pinToBottom)
-  listContainer.addEventListener("transitionend", onTransitionEnd)
-  const fallbackTimer = setTimeout(finish, GESTURE_BUFFER_COLLAPSE_FALLBACK_MS)
-
-  return () => {
-    clearTimeout(fallbackTimer)
-    finish()
-  }
+  return () => {}
 }

@@ -102,7 +102,10 @@
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden; /* Prevent horizontal scroll leak */
-  overflow-anchor: none; /* Disabled - prevents fighting with JS scroll during boot/streaming */
+  /* overflow-anchor: auto is the browser default and keeps the viewport stable
+     during content mutations (image edits, streaming tokens, etc.). We removed
+     the explicit `none` override because it caused scroll jumps when image
+     heights changed during lazy-load or edit operations. */
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
 }
@@ -114,7 +117,6 @@
   margin-inline: auto;
   padding-bottom: var(--gesture-buffer, 0);
   transition: padding-bottom 0.4s ease-out;
-  overflow-anchor: none;
 }
 
 .chat-compose-boundary > div {

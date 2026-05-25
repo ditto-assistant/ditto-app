@@ -27,6 +27,8 @@ interface CustomScrollToBottomProps {
   "aria-label"?: JSX.AriaAttributes["aria-label"]
   /** When this changes from false to true, scroll to bottom once (initial load). */
   scrollOnReady?: boolean
+  /** Unique identifier that resets the once-per-mount scroll guard when it changes. */
+  resetKey?: string | null
 }
 
 /**
@@ -49,11 +51,20 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   const prefersReducedMotion = useReducedMotion()
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
 
+  let hasScrolledOnReady = false
+
   createEffect(
     on(
-      () => props.scrollOnReady,
-      (isReady, wasReady) => {
-        if (isReady && !wasReady && scrollContainerRef) {
+      () => [props.scrollOnReady, props.resetKey ?? null] as const,
+      ([isReady, resetKey], was) => {
+        const [, prevResetKey] = was ?? [false, undefined]
+
+        if (resetKey !== prevResetKey && resetKey !== undefined) {
+          hasScrolledOnReady = false
+        }
+
+        if (isReady && !was?.[0] && scrollContainerRef && !hasScrolledOnReady) {
+          hasScrolledOnReady = true
           requestAnimationFrame(() =>
             scrollChatFeedToBottom(scrollContainerRef)
           )
@@ -78,7 +89,14 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     const el = scrollContainerRef
     if (!el) return
     const observer = new ResizeObserver(() => checkOverflow())
-    const mutationObserver = new MutationObserver(() => checkOverflow())
+    let mutationDebounceTimer: ReturnType<typeof setTimeout> | null = null
+    const mutationObserver = new MutationObserver(() => {
+      if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
+      mutationDebounceTimer = setTimeout(() => {
+        mutationDebounceTimer = null
+        checkOverflow()
+      }, 80)
+    })
     observer.observe(el)
     if (el.firstElementChild) {
       observer.observe(el.firstElementChild)
@@ -88,6 +106,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       subtree: true,
     })
     onCleanup(() => {
+      if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
       observer.disconnect()
       mutationObserver.disconnect()
     })
@@ -211,7 +230,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
             triggerHaptic(HapticPattern.Light)
             scrollToBottom()
           }}
-          role="button"
           aria-label={A11Y_CONSTANTS.SCROLL_TO_BOTTOM_LABEL}
           aria-describedby="scroll-to-bottom-description"
           style={{
