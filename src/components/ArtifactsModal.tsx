@@ -411,8 +411,17 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
       projectCreated = (meta.projectCreated as string) || ""
     } else {
       // Fallback: detect from path — if path has a folder (e.g. "my-project/file.md")
+      // Exclude system folders that aren't real projects
+      const systemFolders = new Set([
+        "messages",
+        "bookmarks",
+        "notes",
+        "memories",
+        "docs",
+        "workspace",
+      ])
       const parts = artifact.path.split("/")
-      if (parts.length >= 2) {
+      if (parts.length >= 2 && !systemFolders.has(parts[0].toLowerCase())) {
         dir = parts[0]
         projectName = dir
       }
@@ -3068,7 +3077,10 @@ export const ArtifactsWorkspace: Component<{
 
   const displayArtifactPath = () => {
     const artifact = selectedArtifact()
-    return draftPath() || artifact?.path || artifact?.title || "Untitled"
+    const raw = draftPath() || artifact?.path || artifact?.title || "Untitled"
+    // Strip trailing .md wrapper from double extensions like .html.md
+    if (/\.\w+\.md$/i.test(raw)) return raw.replace(/\.md$/i, "")
+    return raw
   }
 
   const pathExists = (path: string) =>
