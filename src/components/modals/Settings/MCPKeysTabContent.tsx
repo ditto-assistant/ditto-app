@@ -1,6 +1,7 @@
 import {
   Check,
   ClipboardCopy,
+  Code2,
   ExternalLink,
   Key,
   Plus,
@@ -136,7 +137,7 @@ function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
     // Apply other syntax highlighting
     processed = processed
       .replace(
-        /(claude|codex|export|mcp|add|list|login|remove|--transport|--url|http|--header|--bearer-token-env-var)/g,
+        /(claude|codex|opencode|export|mcp|add|list|login|auth|remove|--transport|--url|http|--header|--bearer-token-env-var)/g,
         '<span class="text-blue-400">$1</span>'
       ) // Commands and flags
       .replace(
@@ -355,6 +356,25 @@ codex mcp list`
 url = "${getCurrentMCPURL()}"
 bearer_token = "${apiKeyPlaceholder()}"`
 
+  // OAuth-first: opencode mcp add then opencode mcp auth. No env var, no bearer flag.
+  const opencodeCliCommand = () => `opencode mcp add
+# When prompted, enter the following:
+# Name: ditto
+# Type: Remote (SSE)
+# URL: ${getCurrentMCPURL()}
+
+opencode mcp auth ditto
+opencode mcp list`
+
+  // Advanced fallback: inline the bearer token in the Authorization header
+  const opencodeCliTokenCommand =
+    () => `opencode mcp add
+# When prompted, enter:
+# Name: ditto
+# Type: Remote (SSE)
+# URL: ${getCurrentMCPURL()}
+# Add header: Authorization = Bearer ${apiKeyPlaceholder()}`
+
   const integrations = (): SetupIntegration[] => [
     {
       id: "claude-ai",
@@ -572,6 +592,40 @@ bearer_token = "${apiKeyPlaceholder()}"`
       lang: "json",
       needsApiKey: true,
       suggestedKeyName: "antigravity",
+    },
+    {
+      id: "opencode",
+      label: "OpenCode CLI",
+      description:
+        "Register Ditto in OpenCode CLI and authenticate via OAuth. OpenCode manages the MCP server configuration automatically.",
+      icon: Code2,
+      docsUrl: "https://opencode.ai/docs/cli/#add",
+      fields: [],
+      guidance: [
+        { label: "Server name", value: "ditto", copyable: false },
+        { label: "Type", value: "Remote (SSE)", copyable: false },
+        { label: "URL", value: getCurrentMCPURL(), copyable: false },
+        { label: "Auth", value: "OAuth", copyable: false },
+      ],
+      steps: [
+        "Run opencode mcp add and follow the interactive prompts.",
+        "When asked for Name, enter ditto. For Type, select Remote (SSE). For URL, paste the Ditto MCP URL.",
+        "Run opencode mcp auth ditto to authenticate with OAuth.",
+        "Confirm Ditto appears in opencode mcp list.",
+      ],
+      codeLabel: "Copy OpenCode CLI command",
+      code: opencodeCliCommand(),
+      lang: "bash",
+      advanced: {
+        title: "Advanced: bearer-token fallback",
+        description:
+          "Use this only if OAuth is unavailable or you need a long-lived service token. Add the Authorization header when prompted during mcp add.",
+        codeLabel: "Copy OpenCode CLI token command",
+        code: opencodeCliTokenCommand(),
+        lang: "bash",
+        needsApiKey: true,
+        suggestedKeyName: "opencode-cli",
+      },
     },
   ]
 
