@@ -346,14 +346,19 @@ export function AgentEventLog(props: AgentEventLogProps) {
     on(
       () => filteredEvents().length,
       () => {
-        if (containerRef) {
+        if (containerRef && expanded()) {
           const isNearBottom =
             containerRef.scrollHeight -
               containerRef.scrollTop -
               containerRef.clientHeight <
-            100
+            150
           if (isNearBottom) {
-            containerRef.scrollTop = containerRef.scrollHeight
+            requestAnimationFrame(() => {
+              containerRef?.scrollTo({
+                top: containerRef.scrollHeight,
+                behavior: "smooth",
+              })
+            })
           } else {
             setShowScrollBtn(true)
           }
