@@ -34,6 +34,41 @@ export function supportsStreamingAudio(): boolean {
   )
 }
 
+function getBufferedEnd(audio: HTMLAudioElement): number | null {
+  try {
+    const { buffered } = audio
+    for (let i = buffered.length - 1; i >= 0; i--) {
+      const end = buffered.end(i)
+      if (Number.isFinite(end) && end > 0) return end
+    }
+  } catch {
+    // Some browsers can throw while buffered ranges are changing.
+  }
+
+  return null
+}
+
+function updateMediaSourceDuration(
+  mediaSource: MediaSource,
+  audio: HTMLAudioElement
+) {
+  if (mediaSource.readyState !== "open") return
+
+  const bufferedEnd = getBufferedEnd(audio)
+  if (bufferedEnd === null) return
+
+  const currentDuration = mediaSource.duration
+  if (Number.isFinite(currentDuration) && bufferedEnd <= currentDuration) {
+    return
+  }
+
+  try {
+    mediaSource.duration = bufferedEnd
+  } catch {
+    // Duration is best-effort metadata for controls; playback can continue.
+  }
+}
+
 /**
  * Streaming read-aloud: pipes TTS audio chunks into the audio element via
  * MediaSource so playback begins after the first chunk arrives (~0.5s)
@@ -104,6 +139,7 @@ export async function requestReadAloudStreaming(
           once: true,
         })
       })
+      updateMediaSourceDuration(mediaSource, audio)
 
       // Start playback after first chunk
       if (!started && audio.paused) {
@@ -117,6 +153,7 @@ export async function requestReadAloudStreaming(
     }
 
     if (mediaSource.readyState === "open") {
+      updateMediaSourceDuration(mediaSource, audio)
       mediaSource.endOfStream()
     }
   } catch (e) {

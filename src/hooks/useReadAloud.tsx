@@ -46,6 +46,39 @@ interface ReadAloudProviderProps {
   children: JSX.Element
 }
 
+const audioTimingEvents = [
+  "loadedmetadata",
+  "durationchange",
+  "progress",
+  "loadeddata",
+  "canplay",
+  "timeupdate",
+  "seeking",
+  "seeked",
+] as const
+
+function getBufferedEnd(audio: HTMLAudioElement): number | null {
+  try {
+    const { buffered } = audio
+    for (let i = buffered.length - 1; i >= 0; i--) {
+      const end = buffered.end(i)
+      if (Number.isFinite(end) && end > 0) return end
+    }
+  } catch {
+    // Buffered ranges can be transiently unavailable while media is loading.
+  }
+
+  return null
+}
+
+function getDisplayDuration(audio: HTMLAudioElement): number {
+  if (Number.isFinite(audio.duration) && audio.duration > 0) {
+    return audio.duration
+  }
+
+  return getBufferedEnd(audio) ?? 0
+}
+
 export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const { user } = useAuth()
   const { voice } = useVoicePreference()
@@ -73,8 +106,14 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
     const audio = untrack(() => audioRef())
     if (!audio && isSupported()) {
       const newAudio = new Audio()
+      const syncAudioTiming = () => {
+        const time = newAudio.currentTime
+        setCurrentTime(Number.isFinite(time) && time > 0 ? time : 0)
+        setDuration(getDisplayDuration(newAudio))
+      }
 
       const onPlaying = () => {
+        syncAudioTiming()
         setIsPlaying(true)
         setIsLoading(false)
       }
@@ -82,24 +121,20 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
       const onEnded = () => {
         setIsPlaying(false)
         setCurrentTime(0)
+        setDuration(getDisplayDuration(newAudio))
       }
       const onError = () => {
         setError("Audio playback error")
         setIsPlaying(false)
-      }
-      const onLoadedMetadata = () => {
-        setDuration(newAudio.duration)
-      }
-      const onTimeUpdate = () => {
-        setCurrentTime(newAudio.currentTime)
       }
 
       newAudio.addEventListener("playing", onPlaying)
       newAudio.addEventListener("pause", onPause)
       newAudio.addEventListener("ended", onEnded)
       newAudio.addEventListener("error", onError)
-      newAudio.addEventListener("loadedmetadata", onLoadedMetadata)
-      newAudio.addEventListener("timeupdate", onTimeUpdate)
+      for (const event of audioTimingEvents) {
+        newAudio.addEventListener(event, syncAudioTiming)
+      }
 
       setAudioRef(newAudio)
 
@@ -108,8 +143,9 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
         newAudio.removeEventListener("pause", onPause)
         newAudio.removeEventListener("ended", onEnded)
         newAudio.removeEventListener("error", onError)
-        newAudio.removeEventListener("loadedmetadata", onLoadedMetadata)
-        newAudio.removeEventListener("timeupdate", onTimeUpdate)
+        for (const event of audioTimingEvents) {
+          newAudio.removeEventListener(event, syncAudioTiming)
+        }
       })
     }
   })
@@ -216,6 +252,8 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
 
     // Clear transcript before setting new audio to avoid stale data during render
     setTranscript(null)
+    setCurrentTime(0)
+    setDuration(0)
 
     // Set current audio info and start loading
     setCurrentPairId(pairID)

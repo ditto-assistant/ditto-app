@@ -38,6 +38,26 @@ function makeOkResponse(): Response {
   })
 }
 
+function makeStreamingResponse(chunks: Uint8Array[]): Response {
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) {
+          controller.enqueue(chunk)
+        }
+        controller.close()
+      },
+    }),
+    {
+      status: 200,
+      headers: {
+        "content-type": "audio/mpeg",
+        "x-transcript": encodeURIComponent("Hello stream"),
+      },
+    }
+  )
+}
+
 // ============================================================================
 // Tests: requestReadAloud
 // ============================================================================
@@ -497,6 +517,90 @@ describe("requestReadAloudStreaming", () => {
     vi.unstubAllGlobals()
   })
 
+  function installMediaSourceMock(bufferedEndForAppend: number) {
+    let bufferedEnd = 0
+    const mediaSources: MockMediaSource[] = []
+
+    Object.defineProperty(mockAudio, "buffered", {
+      configurable: true,
+      get: () => ({
+        length: bufferedEnd > 0 ? 1 : 0,
+        end: vi.fn(() => bufferedEnd),
+      }),
+    })
+
+    type ListenerEntry = {
+      listener: EventListenerOrEventListenerObject
+      once: boolean
+    }
+
+    class MockEventTarget {
+      private listeners = new Map<string, ListenerEntry[]>()
+
+      addEventListener(
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: AddEventListenerOptions
+      ) {
+        const entries = this.listeners.get(type) ?? []
+        entries.push({ listener, once: options?.once === true })
+        this.listeners.set(type, entries)
+      }
+
+      dispatch(type: string) {
+        const entries = this.listeners.get(type) ?? []
+        const event = new Event(type)
+        for (const entry of [...entries]) {
+          if (typeof entry.listener === "function") {
+            entry.listener(event)
+          } else {
+            entry.listener.handleEvent(event)
+          }
+        }
+        this.listeners.set(
+          type,
+          entries.filter((entry) => !entry.once)
+        )
+      }
+    }
+
+    class MockSourceBuffer extends MockEventTarget {
+      updating = false
+      appendBuffer = vi.fn(() => {
+        bufferedEnd += bufferedEndForAppend
+        queueMicrotask(() => this.dispatch("updateend"))
+      })
+    }
+
+    class MockMediaSource extends MockEventTarget {
+      static isTypeSupported = vi.fn(() => true)
+
+      duration = Number.NaN
+      readyState: "open" | "ended" = "open"
+      sourceBuffer = new MockSourceBuffer()
+      addSourceBuffer = vi.fn(() => this.sourceBuffer)
+      endOfStream = vi.fn(() => {
+        this.readyState = "ended"
+      })
+
+      constructor() {
+        super()
+        mediaSources.push(this)
+        queueMicrotask(() => this.dispatch("sourceopen"))
+      }
+    }
+
+    vi.stubGlobal("MediaSource", MockMediaSource)
+
+    return {
+      get mediaSource() {
+        const mediaSource = mediaSources[0]
+        if (!mediaSource) throw new Error("MediaSource was not created")
+        return mediaSource
+      },
+    }
+  }
+
   // --------------------------------------------------------------------------
   // Cache hit: JSON response (presigned URL path)
   // --------------------------------------------------------------------------
@@ -591,6 +695,49 @@ describe("requestReadAloudStreaming", () => {
         mockAudio as unknown as HTMLAudioElement
       )
       expect(mockAudio.src).toBe("")
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Streaming response (MediaSource path)
+  // --------------------------------------------------------------------------
+
+  describe("streaming response", () => {
+    it("updates MediaSource duration from buffered audio ranges", async () => {
+      const media = installMediaSourceMock(1.25)
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        makeStreamingResponse([new Uint8Array([1]), new Uint8Array([2])])
+      )
+
+      const result = await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+
+      expect(media.mediaSource.duration).toBe(2.5)
+      expect(result.transcript).toBe("Hello stream")
+    })
+
+    it("sets final duration before ending the stream", async () => {
+      const media = installMediaSourceMock(2)
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        makeStreamingResponse([new Uint8Array([1])])
+      )
+
+      const result = await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+
+      expect(media.mediaSource.endOfStream).toHaveBeenCalledOnce()
+      expect(media.mediaSource.duration).toBe(2)
+
+      result.cleanup()
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith(
+        "blob:http://localhost/ms-id"
+      )
     })
   })
 
