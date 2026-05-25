@@ -36,6 +36,7 @@
     "**/dev-dist/**",
     "**/build/**",
     "**/coverage/**",
+    "public/vad/ort-wasm-simd-threaded.mjs",
     ".agents/skills/impeccable/**",
     ".claude/skills/impeccable/**",
     "**/*.d.ts",

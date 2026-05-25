@@ -53,6 +53,7 @@
     "@capacitor/ios": "^8.3.1",
     "@kobalte/core": "^0.13.11",
     "@lobehub/icons-static-svg": "1.90.0",
+    "@ricky0123/vad-web": "^0.0.30",
     "@solidjs/router": "^0.16.1",
     "@tanstack/query-async-storage-persister": "5.100.11",
     "@tanstack/solid-hotkeys": "^0.8.1",

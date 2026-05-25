@@ -5,6 +5,7 @@ import {
   PreferredModels,
   ToolPreferences,
   UserSchema,
+  VoicePreferences,
 } from "./getUser"
 
 // Type definitions for preference updates
@@ -14,6 +15,7 @@ export type UserPreferencesUpdate = {
   tools?: Partial<ToolPreferences>
   memory?: Partial<MemoryPreferences>
   enterKeyBehavior?: EnterKeyBehavior
+  voice?: Partial<VoicePreferences>
   reasoningEffort?: ReasoningEffort
 }
 
