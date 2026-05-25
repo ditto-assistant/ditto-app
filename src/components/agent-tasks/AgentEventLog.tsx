@@ -301,6 +301,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
   const [showScrollBtn, setShowScrollBtn] = createSignal(false)
+  const [expanded, setExpanded] = createSignal(props.isRunning)
 
   const filteredEvents = createMemo(() =>
     props.events.filter((e) => !isNoiseEvent(e))
@@ -347,7 +348,11 @@ export function AgentEventLog(props: AgentEventLogProps) {
 
   return (
     <div class="relative rounded-xl border border-border bg-[#0d1117]">
-      <div class="flex items-center gap-2 border-b border-border px-4 py-2.5">
+      <button
+        type="button"
+        onClick={() => setExpanded(!expanded())}
+        class="flex w-full items-center gap-2 border-b border-border px-4 py-2.5 text-left transition-colors hover:bg-white/[0.02]"
+      >
         <div
           class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-green-500 animate-pulse" : "bg-muted-foreground/40"}`}
         />
@@ -364,39 +369,55 @@ export function AgentEventLog(props: AgentEventLogProps) {
             {filteredEvents().length} events
           </span>
         </Show>
-      </div>
-      <div
-        ref={containerRef}
-        onScroll={handleScroll}
-        class="max-h-[600px] overflow-y-auto p-4"
-      >
-        <Show
-          when={filteredEvents().length > 0}
-          fallback={
-            <div class="flex flex-col items-center justify-center py-8 text-muted-foreground gap-2">
-              <Show
-                when={props.isRunning}
-                fallback={<span class="text-sm">No events yet</span>}
-              >
-                <div class="flex items-center gap-2">
-                  <div class="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
-                  <span class="text-sm">Waiting for agent output...</span>
-                </div>
-              </Show>
-            </div>
-          }
+        <svg
+          aria-hidden="true"
+          class={`h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 ${expanded() ? "rotate-180" : ""}`}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          stroke-width={2}
         >
-          <For each={filteredEvents()}>
-            {(event, i) => (
-              <EventCard
-                event={event}
-                index={i()}
-                total={filteredEvents().length}
-              />
-            )}
-          </For>
-        </Show>
-      </div>
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M19 9l-7 7-7-7"
+          />
+        </svg>
+      </button>
+      <Show when={expanded()}>
+        <div
+          ref={containerRef}
+          onScroll={handleScroll}
+          class="max-h-[600px] overflow-y-auto p-4"
+        >
+          <Show
+            when={filteredEvents().length > 0}
+            fallback={
+              <div class="flex flex-col items-center justify-center py-8 text-muted-foreground gap-2">
+                <Show
+                  when={props.isRunning}
+                  fallback={<span class="text-sm">No events yet</span>}
+                >
+                  <div class="flex items-center gap-2">
+                    <div class="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
+                    <span class="text-sm">Waiting for agent output...</span>
+                  </div>
+                </Show>
+              </div>
+            }
+          >
+            <For each={filteredEvents()}>
+              {(event, i) => (
+                <EventCard
+                  event={event}
+                  index={i()}
+                  total={filteredEvents().length}
+                />
+              )}
+            </For>
+          </Show>
+        </div>
+      </Show>
 
       {/* Scroll to bottom button */}
       <Show when={showScrollBtn()}>
