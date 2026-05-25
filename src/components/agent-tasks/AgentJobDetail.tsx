@@ -1,16 +1,17 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  Briefcase,
   Clock,
   Coins,
   Cpu,
-  Download,
   StopCircle,
   Trash2,
 } from "lucide-solid"
 import { createSignal, Show } from "solid-js"
 import type { AgentJob } from "@/api/agentJobs"
 import { useAgentJobEvents } from "@/hooks/useAgentJobs"
+import { setRightPaneTab } from "@/hooks/useArtifactViewer"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
 import { AgentEventLog } from "./AgentEventLog"
@@ -127,31 +128,18 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         isRunning={isRunning()}
       />
 
-      {/* Output */}
-      <Show when={props.job.output}>
-        <CollapsibleSection title="Output" defaultExpanded>
-          <CollapsibleText text={props.job.output!} />
-        </CollapsibleSection>
-      </Show>
-
-      {/* Workspace Archive */}
-      <Show when={props.job.workspaceArchiveUrl}>
-        <div class="rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-4">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2 text-[13px] font-medium text-cyan-400">
-              <Download class="h-4 w-4" />
-              Workspace Files
-            </div>
-            <a
-              href={props.job.workspaceArchiveUrl!}
-              download="workspace-files.tar.gz"
-              class="flex items-center gap-1.5 rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-3 py-1.5 text-[11px] font-medium text-cyan-400 transition-colors hover:bg-cyan-400/20"
-            >
-              <Download class="h-3 w-3" />
-              Download .tar.gz
-            </a>
-          </div>
-        </div>
+      {/* View in Files */}
+      <Show when={props.job.status === "completed"}>
+        <button
+          type="button"
+          onClick={() => {
+            setRightPaneTab("files")
+          }}
+          class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/10"
+        >
+          <Briefcase class="h-4 w-4" />
+          View project in Files
+        </button>
       </Show>
 
       {/* Error */}
