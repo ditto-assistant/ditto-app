@@ -1,6 +1,6 @@
-import { useNavigate, useSearchParams } from "@solidjs/router"
+import { useNavigate } from "@solidjs/router"
 import { Bot, CheckCircle, KeyRound, Loader2, XCircle } from "lucide-solid"
-import { createEffect, createSignal, Match, Show, Switch } from "solid-js"
+import { createSignal, Match, onMount, Show, Switch } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -8,17 +8,27 @@ import { useClaimAgentAccount } from "@/hooks/useAgentAccounts"
 
 type ClaimState = "idle" | "claiming" | "success" | "error"
 
+function tokenFromHash(hash: string) {
+  const fragment = hash.replace(/^#/, "").trim()
+  if (!fragment) return ""
+  const params = new URLSearchParams(fragment)
+  return (
+    params.get("t") ||
+    params.get("token") ||
+    params.get("claimToken") ||
+    fragment
+  ).trim()
+}
+
 function tokenFromInput(input: string) {
   const value = input.trim()
   if (!value) return ""
+  if (value.startsWith("#") || value.startsWith("t=")) {
+    return tokenFromHash(value)
+  }
   try {
     const parsed = new URL(value)
-    return (
-      parsed.searchParams.get("t") ||
-      parsed.searchParams.get("token") ||
-      parsed.searchParams.get("claimToken") ||
-      value
-    ).trim()
+    return tokenFromHash(parsed.hash) || value
   } catch {
     return value
   }
@@ -26,14 +36,12 @@ function tokenFromInput(input: string) {
 
 export default function AgentClaim() {
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
   const claimMutation = useClaimAgentAccount()
 
   const [claimInput, setClaimInput] = createSignal("")
   const [claimState, setClaimState] = createSignal<ClaimState>("idle")
   const [errorMessage, setErrorMessage] = createSignal("")
   const [claimedAgentUserID, setClaimedAgentUserID] = createSignal("")
-  const [autoClaimStarted, setAutoClaimStarted] = createSignal(false)
 
   const claim = async (rawValue: string) => {
     const token = tokenFromInput(rawValue)
@@ -58,15 +66,11 @@ export default function AgentClaim() {
     }
   }
 
-  createEffect(() => {
-    const token =
-      searchParams.t || searchParams.token || searchParams.claimToken
-    if (token && typeof token === "string") {
+  onMount(() => {
+    const token = tokenFromHash(window.location.hash)
+    if (token) {
       setClaimInput(token)
-      if (!autoClaimStarted()) {
-        setAutoClaimStarted(true)
-        void claim(token)
-      }
+      void claim(token)
     }
   })
 
@@ -143,7 +147,7 @@ export default function AgentClaim() {
                     <Input
                       id="agent-claim-link"
                       type="text"
-                      placeholder="https://app.heyditto.ai/agent/claim?t=..."
+                      placeholder="https://app.heyditto.ai/agent/claim#t=..."
                       value={claimInput()}
                       onInput={(e) => setClaimInput(e.currentTarget.value)}
                       class="pl-9 font-mono"

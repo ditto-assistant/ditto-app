@@ -16,7 +16,7 @@ export type AgentClaimResponse = z.infer<typeof AgentClaimResponseSchema>
 export function claimAgentAccount(
   claimToken: string
 ): Promise<Result<AgentClaimResponse>> {
-  return fetchDittoAPI("/api/v2/agents/claim", AgentClaimResponseSchema, {
+  return fetchDittoAPI("/api/v5/agents/claim", AgentClaimResponseSchema, {
     method: "POST",
     body: { claimToken },
   })
