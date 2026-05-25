@@ -72,11 +72,11 @@ function getBufferedEnd(audio: HTMLAudioElement): number | null {
 }
 
 function getDisplayDuration(audio: HTMLAudioElement): number {
-  if (Number.isFinite(audio.duration) && audio.duration > 0) {
-    return audio.duration
-  }
+  const duration =
+    Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0
+  const bufferedEnd = getBufferedEnd(audio) ?? 0
 
-  return getBufferedEnd(audio) ?? 0
+  return Math.max(duration, bufferedEnd)
 }
 
 export function ReadAloudProvider(props: ReadAloudProviderProps) {
@@ -207,6 +207,8 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
     if (audio) {
       audio.pause()
       audio.currentTime = 0
+      audio.src = ""
+      audio.load()
     }
     if (timingInterval !== null) {
       clearInterval(timingInterval)

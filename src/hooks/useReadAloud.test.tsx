@@ -133,6 +133,24 @@ describe("useReadAloud", () => {
     expect(readAloud().duration()).toBe(9.5)
   })
 
+  it("does not let later timing events shrink streamed duration", async () => {
+    const { readAloud, audio } = renderReadAloud()
+
+    await waitFor(() => {
+      expect(readAloud().audioRef()).toBe(audio)
+    })
+
+    audio.duration = 8.75
+    audio.setBufferedEnd(8.75)
+    audio.dispatch("progress")
+    expect(readAloud().duration()).toBe(8.75)
+
+    audio.duration = 3
+    audio.dispatch("progress")
+
+    expect(readAloud().duration()).toBe(8.75)
+  })
+
   it("updates current time from timeupdate events", async () => {
     const { readAloud, audio } = renderReadAloud()
 
@@ -202,5 +220,7 @@ describe("useReadAloud", () => {
     expect(readAloud().currentTime()).toBe(0)
     expect(readAloud().duration()).toBe(0)
     expect(audio.currentTime).toBe(0)
+    expect(audio.src).toBe("")
+    expect(audio.load).toHaveBeenCalled()
   })
 })

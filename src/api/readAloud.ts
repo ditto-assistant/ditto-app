@@ -72,10 +72,10 @@ function updateMediaSourceDuration(
 
   try {
     mediaSource.duration = bufferedEnd
-    onDurationChange?.(bufferedEnd)
   } catch {
     // Duration is best-effort metadata for controls; playback can continue.
   }
+  onDurationChange?.(bufferedEnd)
 }
 
 /**
