@@ -64,7 +64,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   }
 
   return (
-    <div class="flex flex-col gap-4 overflow-y-auto p-4">
+    <div class="flex flex-col gap-4 p-4">
       {/* Header */}
       <div class="flex items-center gap-3">
         <button
