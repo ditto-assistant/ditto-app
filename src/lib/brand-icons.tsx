@@ -30,6 +30,10 @@ import { type JSX, splitProps } from "solid-js"
 // `currentColor` so it inherits light/dark mode from the parent text color.
 const twitterSvg = `<svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`
 
+// OpenCode logo. Sourced from https://github.com/anomalyco/opencode/tree/dev/packages/console/app/src/asset/brand
+// Modified to use `currentColor` for automatic light/dark mode adaptation.
+const opencodeSvg = `<svg viewBox="0 0 240 300" fill="none" xmlns="http://www.w3.org/2000/svg"><g clip-path="url(#clip0_1401_86283)"><mask id="mask0_1401_86283" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="300"><path d="M240 0H0V300H240V0Z" fill="white"/></mask><g mask="url(#mask0_1401_86283)"><path d="M180 240H60V120H180V240Z" fill="currentColor" opacity="0.5"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="currentColor"/></g></g><defs><clipPath id="clip0_1401_86283"><rect width="240" height="300" fill="white"/></clipPath></defs></svg>`
+
 interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
   size?: number | string
 }
@@ -101,3 +105,6 @@ export const SiZhipu = createLobeIcon(zhipuSvg, "Zhipu AI")
 export const SiGemini = createLobeIcon(geminiSvg, "Gemini")
 export const SiKimi = createLobeIcon(kimiSvg, "Kimi")
 export const SiGrok = createLobeIcon(grokSvg, "Grok")
+
+// AI code editors and tools
+export const SiOpencode = createLobeIcon(opencodeSvg, "OpenCode")

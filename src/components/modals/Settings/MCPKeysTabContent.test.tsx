@@ -19,7 +19,6 @@ vi.mock("lucide-solid", () => {
     Check: Icon,
     ChevronDown: Icon,
     ClipboardCopy: Icon,
-    Code2: Icon,
     ExternalLink: Icon,
     Key: Icon,
     Plus: Icon,
@@ -36,6 +35,7 @@ vi.mock("@/lib/brand-icons", () => {
     SiCursor: Icon,
     SiGemini: Icon,
     SiOpenai: Icon,
+    SiOpencode: Icon,
   }
 })
 

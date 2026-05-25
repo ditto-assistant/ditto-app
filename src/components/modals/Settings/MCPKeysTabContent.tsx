@@ -1,7 +1,6 @@
 import {
   Check,
   ClipboardCopy,
-  Code2,
   ExternalLink,
   Key,
   Plus,
@@ -32,7 +31,7 @@ import {
   useRevokeMCPKey,
 } from "@/hooks/useMCPKeys"
 import { track } from "@/lib/analytics"
-import { SiClaude, SiCursor, SiGemini, SiOpenai } from "@/lib/brand-icons"
+import { SiClaude, SiCursor, SiGemini, SiOpenai, SiOpencode } from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import { cn } from "@/lib/utils"
 
@@ -598,7 +597,7 @@ opencode mcp list`
       label: "OpenCode CLI",
       description:
         "Register Ditto in OpenCode CLI and authenticate via OAuth. OpenCode manages the MCP server configuration automatically.",
-      icon: Code2,
+      icon: SiOpencode,
       docsUrl: "https://opencode.ai/docs/cli/#add",
       fields: [],
       guidance: [
