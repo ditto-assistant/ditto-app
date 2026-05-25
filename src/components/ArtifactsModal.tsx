@@ -229,6 +229,7 @@ type ArtifactTreeNode =
 
 const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "all", label: "All" },
+  { id: "projects", label: "Projects" },
   { id: "markdown", label: "Docs" },
   { id: "image_generation", label: "Images" },
   { id: "audio", label: "Audio" },
@@ -239,6 +240,7 @@ const flatArtifactFilters = new Set<ArtifactFilter>([
   "all",
   "image_generation",
   "audio",
+  "projects",
 ])
 
 const artifactAutosaveDelayMs = 900
@@ -375,6 +377,52 @@ function extractHtmlFromCodeBlock(content: string): string {
 const canOpenSourceMemory = (artifact: AgentArtifact) =>
   !!artifact.sourcePairID &&
   (artifact.artifactType === "attachment" || isImageArtifact(artifact))
+
+// --- Project grouping ---
+interface ProjectGroup {
+  name: string
+  description: string
+  entrypoint: string
+  projectDir: string
+  fileCount: number
+  created: string
+  entrypointArtifact: AgentArtifact | undefined
+}
+
+function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
+  const groups = new Map<string, ProjectGroup>()
+  for (const artifact of artifacts) {
+    const meta = artifact.metadata as Record<string, unknown> | undefined
+    if (!meta?.projectDir) continue
+    const dir = meta.projectDir as string
+    let group = groups.get(dir)
+    if (!group) {
+      const entrypointFile = (meta.entrypoint as string) || "index.html"
+      group = {
+        name: (meta.project as string) || dir,
+        description: (meta.projectDescription as string) || "",
+        entrypoint: entrypointFile,
+        projectDir: dir,
+        fileCount: 0,
+        created: (meta.projectCreated as string) || "",
+        entrypointArtifact: undefined,
+      }
+      groups.set(dir, group)
+    }
+    group.fileCount++
+    // Match entrypoint artifact (e.g. "index.html" matches path "project/index.html.md")
+    const entrypointPath = `${dir}/${group.entrypoint}`
+    if (
+      artifact.path === entrypointPath ||
+      artifact.path === `${entrypointPath}.md`
+    ) {
+      group.entrypointArtifact = artifact
+    }
+  }
+  return Array.from(groups.values()).sort((a, b) =>
+    b.created.localeCompare(a.created)
+  )
+}
 
 const getArtifactPreviewURL = (artifact: AgentArtifact) =>
   artifact.previewURL || artifact.downloadURL || artifact.fileURL
@@ -4646,22 +4694,40 @@ ${instruction}`
               </Match>
               <Match when={true}>
                 <Show
-                  when={usesTreeView()}
+                  when={filter() !== "projects"}
                   fallback={
-                    <SavedItemFlatList
-                      items={filteredItems()}
-                      selectedId={selectedArtifactId()}
-                      onSelect={selectSavedItem}
+                    <ProjectCardList
+                      artifacts={loadedArtifacts()}
+                      onSelectArtifact={(artifact) => {
+                        selectSavedItem({
+                          id: artifact.id,
+                          artifact,
+                          timestamp: timestampValue(
+                            artifact.updatedAt || artifact.createdAt
+                          ),
+                        })
+                      }}
                     />
                   }
                 >
-                  <ArtifactTreeList
-                    nodes={artifactTree()}
-                    selectedId={selectedArtifactId()}
-                    isExpanded={folderIsExpanded}
-                    onToggle={toggleFolder}
-                    onSelect={selectSavedItem}
-                  />
+                  <Show
+                    when={usesTreeView()}
+                    fallback={
+                      <SavedItemFlatList
+                        items={filteredItems()}
+                        selectedId={selectedArtifactId()}
+                        onSelect={selectSavedItem}
+                      />
+                    }
+                  >
+                    <ArtifactTreeList
+                      nodes={artifactTree()}
+                      selectedId={selectedArtifactId()}
+                      isExpanded={folderIsExpanded}
+                      onToggle={toggleFolder}
+                      onSelect={selectSavedItem}
+                    />
+                  </Show>
                 </Show>
                 <Show when={listIsFetchingMore()}>
                   <div class="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
@@ -6689,6 +6755,67 @@ const ArtifactBody: Component<{
         </div>
       </Match>
     </Switch>
+  )
+}
+
+// --- Project Cards ---
+
+function ProjectCardList(props: {
+  artifacts: AgentArtifact[]
+  onSelectArtifact: (artifact: AgentArtifact) => void
+}) {
+  const projects = createMemo(() => groupArtifactsByProject(props.artifacts))
+
+  return (
+    <Show
+      when={projects().length > 0}
+      fallback={
+        <div class="flex flex-col items-center justify-center gap-2 py-12 text-center">
+          <FolderOpen class="h-8 w-8 text-muted-foreground/50" />
+          <p class="text-sm text-muted-foreground">No projects yet</p>
+          <p class="max-w-xs text-[12px] text-muted-foreground/70">
+            Projects created by the coding agent will appear here.
+          </p>
+        </div>
+      }
+    >
+      <div class="grid gap-3 sm:grid-cols-2">
+        <For each={projects()}>
+          {(project) => (
+            <button
+              type="button"
+              class="flex flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
+              onClick={() => {
+                if (project.entrypointArtifact) {
+                  props.onSelectArtifact(project.entrypointArtifact)
+                }
+              }}
+            >
+              <div class="flex items-center gap-2">
+                <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
+                <span class="truncate text-sm font-semibold text-foreground">
+                  {project.name}
+                </span>
+              </div>
+              <Show when={project.description}>
+                <p class="line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
+                  {project.description}
+                </p>
+              </Show>
+              <div class="flex items-center gap-3 text-[10px] text-muted-foreground/70">
+                <span>{project.fileCount} files</span>
+                <Show when={project.created}>
+                  <span>{project.created}</span>
+                </Show>
+                <span class="ml-auto rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                  {project.entrypoint}
+                </span>
+              </div>
+            </button>
+          )}
+        </For>
+      </div>
+    </Show>
   )
 }
 

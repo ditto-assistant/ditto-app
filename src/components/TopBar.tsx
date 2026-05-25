@@ -35,6 +35,7 @@ import {
 import {
   isHomeVisible,
   mainSurface,
+  requestFiles,
   requestNewChat,
   requestSettings,
   settingsSurfaceTab,
@@ -405,10 +406,10 @@ const TopBar: Component = () => {
             </Show>
           </div>
 
-          {/* Right - desktop files previewer lives as a secondary opener. */}
+          {/* Right - files previewer button (desktop opens right pane, mobile opens files surface). */}
           <TopBarButtonGroup>
             <Show
-              when={isWidescreen() && mainSurface() !== "files"}
+              when={mainSurface() !== "files"}
               fallback={
                 <Show
                   when={
@@ -437,15 +438,19 @@ const TopBar: Component = () => {
             >
               <TopBarIconButton
                 icon={Briefcase}
-                tooltip="Open files preview"
-                ariaLabel="Open files preview"
+                tooltip="Open files"
+                ariaLabel="Open files"
                 onClick={() => {
                   track("artifacts", {
                     action: "view",
                     entry: "topbar_files_preview",
                   })
-                  requestArtifactWorkspaceMode("artifacts")
-                  withScrollPreservation(() => setRightSidebarOpen(true))
+                  if (isWidescreen()) {
+                    requestArtifactWorkspaceMode("artifacts")
+                    withScrollPreservation(() => setRightSidebarOpen(true))
+                  } else {
+                    requestFiles()
+                  }
                 }}
                 iconClass="h-[18px] w-[18px] text-muted-foreground group-hover:text-foreground transition-colors"
                 customClass="rounded-md shadow-none"
