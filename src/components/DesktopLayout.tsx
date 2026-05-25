@@ -342,7 +342,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                   </SidebarErrorBoundary>
                 </Show>
                 <Show when={rightPaneTab() === "agent-tasks"}>
-                  <div class="min-h-0 flex-1 overflow-y-auto">
+                  <div class="min-h-0 flex-1 overflow-y-auto bg-background">
                     <AgentJobsList />
                   </div>
                 </Show>
