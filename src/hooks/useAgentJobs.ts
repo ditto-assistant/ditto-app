@@ -28,7 +28,7 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
     },
     schema: AgentJobListResponseSchema,
     refetchInterval: 15_000,
-    staleTime: 5_000,
+    staleTime: 0,
     fallback: EMPTY_LIST,
   })
   return query
@@ -42,7 +42,7 @@ export function useAgentJobDetail(jobId: () => string | undefined) {
     schema: AgentJobSchema,
     enabled: () => !!jobId(),
     refetchInterval: 5_000,
-    staleTime: 2_000,
+    staleTime: 0,
   })
 }
 
