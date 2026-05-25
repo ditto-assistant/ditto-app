@@ -27,6 +27,39 @@ Object.defineProperty(window, "matchMedia", {
   }),
 })
 
+const testLocalStorage = (() => {
+  const items = new Map<string, string>()
+
+  return {
+    get length() {
+      return items.size
+    },
+    clear: vi.fn(() => {
+      items.clear()
+    }),
+    getItem: vi.fn((key: string) => items.get(key) ?? null),
+    key: vi.fn((index: number) => Array.from(items.keys())[index] ?? null),
+    removeItem: vi.fn((key: string) => {
+      items.delete(key)
+    }),
+    setItem: vi.fn((key: string, value: string) => {
+      items.set(key, String(value))
+    }),
+  } satisfies Storage
+})()
+
+Object.defineProperty(window, "localStorage", {
+  writable: true,
+  configurable: true,
+  value: testLocalStorage,
+})
+
+Object.defineProperty(globalThis, "localStorage", {
+  writable: true,
+  configurable: true,
+  value: testLocalStorage,
+})
+
 // ============================================================================
 // Virtual Module Mocks
 // ============================================================================

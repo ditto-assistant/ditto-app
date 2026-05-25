@@ -1,12 +1,144 @@
-import { describe, expect, it } from "vitest"
+import { cleanup, render } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createComponent } from "solid-js/web"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   type LiveClientMessage,
+  LiveModeProvider,
   MAX_PENDING_CLIENT_MESSAGES,
   MIN_SUMMARIZABLE_LIVE_SESSION_MS,
   MIN_SUMMARIZABLE_TRANSCRIPT_CHARS,
   queuePendingLiveClientMessage,
   shouldPollForLiveSessionSummary,
+  useLiveMode,
 } from "./LiveModeContext"
+
+const mocks = vi.hoisted(() => ({
+  getToken: vi.fn(),
+  activeThreadId: vi.fn(),
+  audio: {
+    startCapture: vi.fn(),
+    stopCapture: vi.fn(),
+    playPCM: vi.fn(),
+    flushPlayback: vi.fn(),
+    amplitude: () => 0,
+    isMuted: () => false,
+    toggleMute: vi.fn(),
+  },
+  userQuery: {
+    data: undefined as
+      | { subscriptionStatus?: "free" | "active" | "canceled" }
+      | undefined,
+    isLoading: false,
+  },
+  track: vi.fn(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "user-1" }),
+    getToken: mocks.getToken,
+  }),
+}))
+
+vi.mock("@/hooks/useLiveModeAudio", () => ({
+  useLiveModeAudio: () => mocks.audio,
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: mocks.activeThreadId,
+  }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => mocks.userQuery,
+}))
+
+vi.mock("@/lib/analytics", () => ({
+  track: mocks.track,
+}))
+
+class MockWebSocket {
+  static CONNECTING = 0
+  static OPEN = 1
+  static CLOSING = 2
+  static CLOSED = 3
+
+  readyState = MockWebSocket.CONNECTING
+  onopen: (() => void) | null = null
+  onmessage: ((event: MessageEvent) => void) | null = null
+  onerror: (() => void) | null = null
+  onclose: ((event: CloseEvent) => void) | null = null
+  send = vi.fn()
+  close = vi.fn(() => {
+    this.readyState = MockWebSocket.CLOSED
+  })
+
+  constructor(public readonly url: string) {
+    webSockets.push(this)
+  }
+}
+
+let webSockets: MockWebSocket[] = []
+let queryClient: QueryClient
+
+function renderLiveModeProvider(): () => ReturnType<typeof useLiveMode> {
+  let liveMode!: ReturnType<typeof useLiveMode>
+
+  const Harness = () => {
+    liveMode = useLiveMode()
+    return null
+  }
+
+  render(() =>
+    createComponent(QueryClientProvider, {
+      client: queryClient,
+      get children() {
+        return createComponent(LiveModeProvider, {
+          get children() {
+            return createComponent(Harness, {})
+          },
+        })
+      },
+    })
+  )
+
+  return () => liveMode
+}
+
+beforeEach(() => {
+  queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  })
+  webSockets = []
+  Object.defineProperty(globalThis, "WebSocket", {
+    configurable: true,
+    value: MockWebSocket,
+  })
+
+  mocks.getToken.mockReset()
+  mocks.getToken.mockResolvedValue("test-token")
+  mocks.activeThreadId.mockReset()
+  mocks.activeThreadId.mockReturnValue("thread-42")
+  mocks.audio.startCapture.mockReset()
+  mocks.audio.startCapture.mockResolvedValue("client_vad")
+  mocks.audio.stopCapture.mockReset()
+  mocks.audio.playPCM.mockReset()
+  mocks.audio.flushPlayback.mockReset()
+  mocks.audio.toggleMute.mockReset()
+  mocks.userQuery.data = undefined
+  mocks.userQuery.isLoading = false
+  mocks.track.mockReset()
+})
+
+afterEach(() => {
+  cleanup()
+  queryClient.clear()
+})
 
 describe("shouldPollForLiveSessionSummary", () => {
   it("does not poll when the live session has no transcript text", () => {
@@ -90,5 +222,30 @@ describe("queuePendingLiveClientMessage", () => {
 
     expect(pendingMessages).toHaveLength(MAX_PENDING_CLIENT_MESSAGES)
     expect(pendingMessages.at(-1)).toEqual({ type: "activity_end" })
+  })
+})
+
+describe("LiveModeProvider websocket setup", () => {
+  it("adds activity_detection query param for client VAD capture", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+
+    expect(webSockets).toHaveLength(1)
+    const url = new URL(webSockets[0].url)
+    expect(url.searchParams.get("token")).toBe("test-token")
+    expect(url.searchParams.get("session_id")).toBe("thread-42")
+    expect(url.searchParams.get("activity_detection")).toBe("client_vad")
+  })
+
+  it("omits activity_detection query param for continuous capture", async () => {
+    mocks.audio.startCapture.mockResolvedValue("continuous")
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+
+    expect(webSockets).toHaveLength(1)
+    const url = new URL(webSockets[0].url)
+    expect(url.searchParams.has("activity_detection")).toBe(false)
   })
 })

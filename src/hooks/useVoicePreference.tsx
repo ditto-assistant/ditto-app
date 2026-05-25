@@ -1,10 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import { Accessor, createEffect, createSignal, on, untrack } from "solid-js"
-import { normalizeUserHandle, type User } from "@/api/getUser"
+import type { User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { mergeUserProfileUpdate } from "@/hooks/useModelPreferences"
 
 const VOICE_STORAGE_KEY = "ditto:voice"
 const DEFAULT_VOICE = "en-US-Chirp3-HD-Charon"
@@ -21,34 +22,30 @@ type VoicePreferenceMutationContext = {
   userId: string | undefined
 }
 
+// Users can change voices faster than network saves settle. Track the newest
+// request so stale successes or errors cannot overwrite the optimistic value.
 let latestVoicePreferenceRequestId = 0
 
-function getVoiceStorage(): Storage | null {
-  if (typeof window === "undefined") return null
+function getStoredVoice(): string {
+  if (typeof window === "undefined") return DEFAULT_VOICE
 
   try {
-    const storage = window.localStorage
-    if (
-      typeof storage?.getItem === "function" &&
-      typeof storage?.setItem === "function"
-    ) {
-      return storage
-    }
+    return window.localStorage.getItem(VOICE_STORAGE_KEY) || DEFAULT_VOICE
   } catch {
-    return null
+    return DEFAULT_VOICE
   }
-
-  return null
-}
-
-function getStoredVoice(): string {
-  return getVoiceStorage()?.getItem(VOICE_STORAGE_KEY) || DEFAULT_VOICE
 }
 
 const [selectedVoice, setSelectedVoiceSignal] = createSignal(getStoredVoice())
 
 function persistSelectedVoice(voice: string) {
-  getVoiceStorage()?.setItem(VOICE_STORAGE_KEY, voice)
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(VOICE_STORAGE_KEY, voice)
+    } catch {
+      // localStorage can be unavailable in private browsing or test shims.
+    }
+  }
   setSelectedVoiceSignal(voice)
 }
 
@@ -114,9 +111,8 @@ export function useVoicePreference(): {
       const userId = context?.userId ?? variables.userId
       if (!userId) return
 
-      queryClient.setQueryData(
-        ["user", userId],
-        normalizeUserHandle(updatedUser)
+      queryClient.setQueryData<User>(["user", userId], (currentUser) =>
+        mergeUserProfileUpdate(currentUser, updatedUser)
       )
     },
     onError: (error, variables, context) => {

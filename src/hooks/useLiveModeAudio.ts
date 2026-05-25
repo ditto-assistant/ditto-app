@@ -1,5 +1,6 @@
 import { type Accessor, createSignal, onCleanup } from "solid-js"
 import type { MicVAD } from "@ricky0123/vad-web"
+import { toast } from "sonner-solid"
 import { LiveModeVadGate, type LiveModeVadGateEvent } from "./liveModeVadGate"
 
 type LiveModeCaptureMode = "client_vad" | "continuous"
@@ -243,6 +244,9 @@ export function useLiveModeAudio(): LiveModeAudio {
       return "client_vad"
     } catch (error) {
       console.warn("[LiveMode] Client VAD unavailable; falling back", error)
+      toast.info("Voice activity detection unavailable", {
+        description: "Using continuous audio capture for this session.",
+      })
       stopVadCapture()
       await startContinuousCapture(handlers)
       return "continuous"
@@ -253,6 +257,7 @@ export function useLiveModeAudio(): LiveModeAudio {
     const vad = micVad
     micVad = null
     if (vad) {
+      // Keep stopCapture synchronous; VAD cleanup can finish in the background.
       void vad.destroy().catch(() => {})
     }
     vadGate = null
@@ -278,6 +283,7 @@ export function useLiveModeAudio(): LiveModeAudio {
     analyserDataArray = null
 
     if (captureContext) {
+      // AudioContext.close() is async, but callers expect immediate teardown.
       void captureContext.close()
       captureContext = null
     }
