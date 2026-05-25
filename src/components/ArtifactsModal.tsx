@@ -2693,6 +2693,7 @@ export const ArtifactsWorkspace: Component<{
       case "bookmark":
         return { artifactType: "bookmark" }
       case "all":
+      case "projects":
         return {}
     }
   }
