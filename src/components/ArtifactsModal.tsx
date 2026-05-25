@@ -4782,6 +4782,7 @@ ${instruction}`
                           ),
                         })
                       }}
+                      onDeleteProject={handleDeleteFolder}
                     />
                   }
                 >
@@ -6874,8 +6875,10 @@ const ArtifactBody: Component<{
 function ProjectCardList(props: {
   artifacts: AgentArtifact[]
   onSelectArtifact: (artifact: AgentArtifact) => void
+  onDeleteProject?: (folderPath: string) => void
 }) {
   const projects = createMemo(() => groupArtifactsByProject(props.artifacts))
+  const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
 
   return (
     <Show
@@ -6893,36 +6896,65 @@ function ProjectCardList(props: {
       <div class="grid gap-3 sm:grid-cols-2">
         <For each={projects()}>
           {(project) => (
-            <button
-              type="button"
-              class="flex flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
-              onClick={() => {
-                if (project.entrypointArtifact) {
-                  props.onSelectArtifact(project.entrypointArtifact)
-                }
-              }}
-            >
-              <div class="flex items-center gap-2">
-                <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
-                <span class="truncate text-sm font-semibold text-foreground">
-                  {project.name}
-                </span>
-              </div>
-              <Show when={project.description}>
-                <p class="line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
-                  {project.description}
-                </p>
-              </Show>
-              <div class="flex items-center gap-3 text-[10px] text-muted-foreground/70">
-                <span>{project.fileCount} files</span>
-                <Show when={project.created}>
-                  <span>{project.created}</span>
+            <div class="group relative flex flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30">
+              <button
+                type="button"
+                class="flex flex-1 flex-col gap-2 text-left"
+                onClick={() => {
+                  if (project.entrypointArtifact) {
+                    props.onSelectArtifact(project.entrypointArtifact)
+                  }
+                }}
+              >
+                <div class="flex items-center gap-2">
+                  <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
+                  <span class="truncate text-sm font-semibold text-foreground">
+                    {project.name}
+                  </span>
+                </div>
+                <Show when={project.description}>
+                  <p class="line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
+                    {project.description}
+                  </p>
                 </Show>
-                <span class="ml-auto rounded bg-primary/10 px-1.5 py-0.5 text-primary">
-                  {project.entrypoint}
-                </span>
-              </div>
-            </button>
+                <div class="flex items-center gap-3 text-[10px] text-muted-foreground/70">
+                  <span>{project.fileCount} files</span>
+                  <Show when={project.created}>
+                    <span>{project.created}</span>
+                  </Show>
+                  <span class="ml-auto rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                    {project.entrypoint}
+                  </span>
+                </div>
+              </button>
+              <Show when={props.onDeleteProject}>
+                <button
+                  type="button"
+                  class={cn(
+                    "absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-md transition-all",
+                    confirmDelete() === project.projectDir
+                      ? "bg-red-500/20 text-red-400"
+                      : "text-transparent hover:bg-red-500/10 hover:text-red-400 group-hover:text-muted-foreground/40"
+                  )}
+                  title={
+                    confirmDelete() === project.projectDir
+                      ? "Click again to confirm"
+                      : "Delete project"
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (confirmDelete() === project.projectDir) {
+                      props.onDeleteProject?.(project.projectDir)
+                      setConfirmDelete(null)
+                    } else {
+                      setConfirmDelete(project.projectDir)
+                    }
+                  }}
+                >
+                  <Trash2 class="h-3 w-3" />
+                </button>
+              </Show>
+            </div>
           )}
         </For>
       </div>
