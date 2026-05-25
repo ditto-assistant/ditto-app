@@ -1,3 +1,4 @@
+import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   EnterKeyBehavior,
@@ -7,6 +8,43 @@ import {
   UserSchema,
   VoicePreferences,
 } from "./getUser"
+
+/** Validates PATCH payloads for user preferences (rejects unknown keys). */
+export const UserPreferencesUpdateSchema = z
+  .object({
+    theme: z.enum(["light", "dark", "system"]).optional(),
+    reasoningEffort: z
+      .enum(["", "minimal", "low", "medium", "high", "xhigh"])
+      .optional(),
+    enterKeyBehavior: z.enum(["send", "newline"]).optional(),
+    preferredModels: z
+      .object({
+        mainModel: z.string().optional(),
+        programmerModel: z.string().optional(),
+        imageModel: z.string().optional(),
+        imageModelSize: z.string().optional(),
+      })
+      .optional(),
+    voice: z
+      .object({
+        readAloudVoice: z.string().optional(),
+      })
+      .optional(),
+    tools: z
+      .object({
+        imageGeneration: z.boolean().optional(),
+        googleSearch: z.boolean().optional(),
+        readLinks: z.boolean().optional(),
+      })
+      .optional(),
+    memory: z
+      .object({
+        shortTermMemoryCount: z.number().optional(),
+        longTermMemoryChain: z.array(z.number()).optional(),
+      })
+      .optional(),
+  })
+  .strict()
 
 // Type definitions for preference updates
 export type UserPreferencesUpdate = {
