@@ -57,6 +57,7 @@ import {
   type AgentArtifact,
   type AgentArtifactAttachment,
   AgentArtifactSchema,
+  deleteAgentArtifact,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
 import type { ContentV2 } from "@/api/getMemories"
@@ -4470,15 +4471,22 @@ ${instruction}`
     const artifacts = loadedArtifacts().filter((a) =>
       a.path.startsWith(folderPath + "/")
     )
+    const aid = agentId()
+    let deleted = 0
     for (const artifact of artifacts) {
-      await deleteArtifact.mutateAsync({
-        agentId: agentId(),
-        artifactId: artifact.id,
-      })
+      try {
+        await deleteAgentArtifact(aid, artifact.id)
+        deleted++
+      } catch {
+        // continue deleting remaining files
+      }
     }
+    // Invalidate queries once after all deletions
+    artifactsQuery.refetch()
     track("artifacts", { action: "delete_folder", folder: folderPath })
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
+    toast.success(`Deleted ${deleted} artifacts from ${folderPath}`)
   }
 
   const currentHandle = createMemo<string>((previous) => {
