@@ -19,6 +19,7 @@ vi.mock("lucide-solid", () => {
     Check: Icon,
     ChevronDown: Icon,
     ClipboardCopy: Icon,
+    Code2: Icon,
     ExternalLink: Icon,
     Key: Icon,
     Plus: Icon,
@@ -204,6 +205,7 @@ describe("MCPKeysTabContent", () => {
           "Codex CLI",
           "Codex App",
           "Antigravity",
+          "OpenCode CLI",
         ].some((label) => (btn.textContent ?? "").includes(label))
     )
 
@@ -216,6 +218,7 @@ describe("MCPKeysTabContent", () => {
       "Codex CLI",
       "Codex App",
       "Antigravity",
+      "OpenCode CLI",
     ]
     expect(labels).toEqual(expected)
   })
