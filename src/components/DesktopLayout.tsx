@@ -24,17 +24,17 @@ import Spinner from "@/components/ui/Spinner"
 import {
   requestArtifactViewer,
   requestArtifactWorkspaceMode,
+  rightPaneTab,
   rightSidebarFullscreen,
   rightSidebarOpen,
+  setRightPaneTab,
   setRightSidebarFullscreen,
   setRightSidebarOpen,
-  rightPaneTab,
-  setRightPaneTab,
 } from "@/hooks/useArtifactViewer"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
-import { useThreads } from "@/hooks/useThreads"
+
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
@@ -53,7 +53,6 @@ interface DesktopLayoutProps {
 export default function DesktopLayout(props: DesktopLayoutProps) {
   const { effectiveTheme } = useTheme()
   const modal = useModal()
-  const { activeThreadId, sessions } = useThreads()
 
   // Right sidebar state
   const [sidebarWidth, setSidebarWidth] = createSignal(760)
@@ -65,14 +64,6 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
   const { count: runningJobCount } = useRunningJobCount()
-  const activeFilesAgentName = () => {
-    const activeId = activeThreadId()
-    if (!activeId) return "Main Agent"
-    return (
-      sessions().find((session) => session.id === activeId)?.title || "Agent"
-    )
-  }
-
   // Auto-open agent tasks tab when jobs are running
   createEffect(() => {
     if (runningJobCount() > 0) {

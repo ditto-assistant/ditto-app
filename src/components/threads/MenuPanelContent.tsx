@@ -39,8 +39,8 @@ import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import {
   rightPaneTab,
   rightSidebarOpen,
-  setRightSidebarOpen,
   setRightPaneTab,
+  setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { getPlatformInfo } from "@/lib/platform"
