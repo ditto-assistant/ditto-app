@@ -393,24 +393,47 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>()
   for (const artifact of artifacts) {
     const meta = artifact.metadata as Record<string, unknown> | undefined
-    if (!meta?.projectDir) continue
-    const dir = meta.projectDir as string
+
+    // Detect project dir from metadata OR from path hierarchy
+    let dir: string | undefined
+    let projectName: string | undefined
+    let projectDesc = ""
+    let entrypointFile = "index.html"
+    let projectCreated = ""
+
+    if (meta?.projectDir) {
+      dir = meta.projectDir as string
+      projectName = (meta.project as string) || dir
+      projectDesc = (meta.projectDescription as string) || ""
+      entrypointFile = (meta.entrypoint as string) || "index.html"
+      projectCreated = (meta.projectCreated as string) || ""
+    } else {
+      // Fallback: detect from path — if path has a folder (e.g. "my-project/file.md")
+      const parts = artifact.path.split("/")
+      if (parts.length >= 2) {
+        dir = parts[0]
+        projectName = dir
+      }
+    }
+
+    if (!dir) continue
+
     let group = groups.get(dir)
     if (!group) {
-      const entrypointFile = (meta.entrypoint as string) || "index.html"
       group = {
-        name: (meta.project as string) || dir,
-        description: (meta.projectDescription as string) || "",
+        name: projectName || dir,
+        description: projectDesc,
         entrypoint: entrypointFile,
         projectDir: dir,
         fileCount: 0,
-        created: (meta.projectCreated as string) || "",
+        created: projectCreated || artifact.createdAt || "",
         entrypointArtifact: undefined,
       }
       groups.set(dir, group)
     }
     group.fileCount++
-    // Match entrypoint artifact (e.g. "index.html" matches path "project/index.html.md")
+
+    // Match entrypoint artifact
     const entrypointPath = `${dir}/${group.entrypoint}`
     if (
       artifact.path === entrypointPath ||
@@ -418,10 +441,21 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
     ) {
       group.entrypointArtifact = artifact
     }
+    // Fallback entrypoint: README.md or first .md file
+    if (!group.entrypointArtifact) {
+      const fname = artifact.path.split("/").pop() || ""
+      if (
+        fname.toLowerCase() === "readme.md" ||
+        fname.toLowerCase() === "index.html.md"
+      ) {
+        group.entrypointArtifact = artifact
+      }
+    }
   }
-  return Array.from(groups.values()).sort((a, b) =>
-    b.created.localeCompare(a.created)
-  )
+
+  // Filter out single-file "folders" like "notes/" — only show 2+ file projects
+  const result = Array.from(groups.values()).filter((g) => g.fileCount >= 2)
+  return result.sort((a, b) => b.created.localeCompare(a.created))
 }
 
 const getArtifactPreviewURL = (artifact: AgentArtifact) =>
