@@ -1289,12 +1289,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             recencyScore?: number
             frequencyScore?: number
             compositeScore?: number
+            reranked?: boolean
+            crossEncoderScore?: number
+            rankBefore?: number
+            rankAfter?: number
           }>
           retrieval?: {
             w1Similarity: number
             w2Recency: number
             w3Frequency: number
             predictedIntent: string
+            reranked?: boolean
           }
         }
         try {

@@ -175,6 +175,10 @@ export async function prompt(opts: {
       subjectSemMatch?: number
       sessionContinuity?: number
       neighborDensity?: number
+      reranked?: boolean
+      crossEncoderScore?: number
+      rankBefore?: number
+      rankAfter?: number
     }>
     retrieval?: {
       w1Similarity: number
@@ -190,6 +194,7 @@ export async function prompt(opts: {
       v2NeighborDensity?: number
       v2Scale?: number
       variant?: string
+      reranked?: boolean
     }
   }) => void
   // Backend now fetches these concurrently - see backend/pkg/api/v2/chatv2.go
