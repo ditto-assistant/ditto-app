@@ -7,6 +7,12 @@ interface ReadAloudResult {
   transcript: string | null
 }
 
+interface ReadAloudStreamingOptions {
+  signal?: AbortSignal
+  voice?: string
+  onDurationChange?: (duration: number) => void
+}
+
 /**
  * Non-streaming read-aloud request. Sends stream=false so the backend
  * generates TTS, uploads to storage, and returns a JSON presigned URL.
@@ -34,15 +40,14 @@ export function supportsStreamingAudio(): boolean {
   )
 }
 
-function getBufferedEnd(audio: HTMLAudioElement): number | null {
+function getRangeEnd(ranges: TimeRanges): number | null {
   try {
-    const { buffered } = audio
-    for (let i = buffered.length - 1; i >= 0; i--) {
-      const end = buffered.end(i)
+    for (let i = ranges.length - 1; i >= 0; i--) {
+      const end = ranges.end(i)
       if (Number.isFinite(end) && end > 0) return end
     }
   } catch {
-    // Some browsers can throw while buffered ranges are changing.
+    // Some browsers can throw while media ranges are changing.
   }
 
   return null
@@ -50,11 +55,14 @@ function getBufferedEnd(audio: HTMLAudioElement): number | null {
 
 function updateMediaSourceDuration(
   mediaSource: MediaSource,
-  audio: HTMLAudioElement
+  audio: HTMLAudioElement,
+  sourceBuffer: SourceBuffer,
+  onDurationChange?: (duration: number) => void
 ) {
   if (mediaSource.readyState !== "open") return
 
-  const bufferedEnd = getBufferedEnd(audio)
+  const bufferedEnd =
+    getRangeEnd(sourceBuffer.buffered) ?? getRangeEnd(audio.buffered)
   if (bufferedEnd === null) return
 
   const currentDuration = mediaSource.duration
@@ -64,6 +72,7 @@ function updateMediaSourceDuration(
 
   try {
     mediaSource.duration = bufferedEnd
+    onDurationChange?.(bufferedEnd)
   } catch {
     // Duration is best-effort metadata for controls; playback can continue.
   }
@@ -81,9 +90,9 @@ export async function requestReadAloudStreaming(
   pairID: string,
   target: ReadTarget,
   audio: HTMLAudioElement,
-  signal?: AbortSignal,
-  voice?: string
+  options: ReadAloudStreamingOptions = {}
 ): Promise<{ transcript: string | null; cleanup: () => void }> {
+  const { signal, voice, onDurationChange } = options
   const res = await fetchReadAloud(pairID, target, signal, voice)
   const contentType = res.headers.get("content-type") || ""
 
@@ -139,7 +148,12 @@ export async function requestReadAloudStreaming(
           once: true,
         })
       })
-      updateMediaSourceDuration(mediaSource, audio)
+      updateMediaSourceDuration(
+        mediaSource,
+        audio,
+        sourceBuffer,
+        onDurationChange
+      )
 
       // Start playback after first chunk
       if (!started && audio.paused) {
@@ -153,7 +167,12 @@ export async function requestReadAloudStreaming(
     }
 
     if (mediaSource.readyState === "open") {
-      updateMediaSourceDuration(mediaSource, audio)
+      updateMediaSourceDuration(
+        mediaSource,
+        audio,
+        sourceBuffer,
+        onDurationChange
+      )
       mediaSource.endOfStream()
     }
   } catch (e) {

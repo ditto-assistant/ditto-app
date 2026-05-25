@@ -517,14 +517,18 @@ describe("requestReadAloudStreaming", () => {
     vi.unstubAllGlobals()
   })
 
-  function installMediaSourceMock(bufferedEndForAppend: number) {
+  function installMediaSourceMock(
+    bufferedEndForAppend: number,
+    options: { exposeAudioBuffered?: boolean } = {}
+  ) {
     let bufferedEnd = 0
     const mediaSources: MockMediaSource[] = []
+    const exposeAudioBuffered = options.exposeAudioBuffered ?? true
 
     Object.defineProperty(mockAudio, "buffered", {
       configurable: true,
       get: () => ({
-        length: bufferedEnd > 0 ? 1 : 0,
+        length: exposeAudioBuffered && bufferedEnd > 0 ? 1 : 0,
         end: vi.fn(() => bufferedEnd),
       }),
     })
@@ -570,6 +574,12 @@ describe("requestReadAloudStreaming", () => {
         bufferedEnd += bufferedEndForAppend
         queueMicrotask(() => this.dispatch("updateend"))
       })
+      get buffered() {
+        return {
+          length: bufferedEnd > 0 ? 1 : 0,
+          end: vi.fn(() => bufferedEnd),
+        }
+      }
     }
 
     class MockMediaSource extends MockEventTarget {
@@ -739,6 +749,24 @@ describe("requestReadAloudStreaming", () => {
         "blob:http://localhost/ms-id"
       )
     })
+
+    it("reports duration from SourceBuffer when audio buffered ranges lag", async () => {
+      const media = installMediaSourceMock(1.5, { exposeAudioBuffered: false })
+      const onDurationChange = vi.fn()
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        makeStreamingResponse([new Uint8Array([1]), new Uint8Array([2])])
+      )
+
+      await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement,
+        { onDurationChange }
+      )
+
+      expect(media.mediaSource.duration).toBe(3)
+      expect(onDurationChange).toHaveBeenLastCalledWith(3)
+    })
   })
 
   // --------------------------------------------------------------------------
@@ -758,7 +786,7 @@ describe("requestReadAloudStreaming", () => {
           "pair-1",
           "response",
           mockAudio as unknown as HTMLAudioElement,
-          controller.signal
+          { signal: controller.signal }
         )
       ).rejects.toThrow("Aborted")
     })

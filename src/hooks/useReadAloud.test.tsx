@@ -101,6 +101,7 @@ describe("useReadAloud", () => {
 
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -143,6 +144,46 @@ describe("useReadAloud", () => {
     audio.dispatch("timeupdate")
 
     expect(readAloud().currentTime()).toBe(3.2)
+  })
+
+  it("samples current time while audio is playing", async () => {
+    const { readAloud, audio } = renderReadAloud()
+
+    await waitFor(() => {
+      expect(readAloud().audioRef()).toBe(audio)
+    })
+
+    vi.useFakeTimers()
+    audio.currentTime = 0
+    audio.dispatch("playing")
+    audio.currentTime = 2.5
+
+    vi.advanceTimersByTime(250)
+
+    expect(readAloud().currentTime()).toBe(2.5)
+  })
+
+  it("accepts streamed duration updates from the API layer", async () => {
+    const { readAloud, audio } = renderReadAloud()
+    const cleanupAudio = vi.fn()
+    mocks.requestReadAloudStreaming.mockImplementation(
+      async (
+        _pairId: string,
+        _target: string,
+        _audio: HTMLAudioElement,
+        options: { onDurationChange?: (duration: number) => void }
+      ) => {
+        options.onDurationChange?.(8.75)
+        return { transcript: null, cleanup: cleanupAudio }
+      }
+    )
+
+    await waitFor(() => {
+      expect(readAloud().audioRef()).toBe(audio)
+    })
+    await readAloud().play("pair-1", "response")
+
+    expect(readAloud().duration()).toBe(8.75)
   })
 
   it("resets timing state on stop", async () => {

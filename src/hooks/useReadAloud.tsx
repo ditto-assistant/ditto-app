@@ -96,6 +96,7 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const [duration, setDuration] = createSignal(0)
   let abortRef: AbortController | null = null
   let cleanupRef: (() => void) | null = null
+  let timingInterval: ReturnType<typeof setInterval> | null = null
 
   const isSupported = createMemo(() => typeof Audio !== "undefined")
 
@@ -111,19 +112,35 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
         setCurrentTime(Number.isFinite(time) && time > 0 ? time : 0)
         setDuration(getDisplayDuration(newAudio))
       }
+      const startTimingSampler = () => {
+        if (timingInterval !== null) return
+        timingInterval = setInterval(syncAudioTiming, 250)
+      }
+      const stopTimingSampler = () => {
+        if (timingInterval === null) return
+        clearInterval(timingInterval)
+        timingInterval = null
+      }
 
       const onPlaying = () => {
         syncAudioTiming()
+        startTimingSampler()
         setIsPlaying(true)
         setIsLoading(false)
       }
-      const onPause = () => setIsPlaying(false)
+      const onPause = () => {
+        syncAudioTiming()
+        stopTimingSampler()
+        setIsPlaying(false)
+      }
       const onEnded = () => {
+        stopTimingSampler()
         setIsPlaying(false)
         setCurrentTime(0)
         setDuration(getDisplayDuration(newAudio))
       }
       const onError = () => {
+        stopTimingSampler()
         setError("Audio playback error")
         setIsPlaying(false)
       }
@@ -146,6 +163,7 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
         for (const event of audioTimingEvents) {
           newAudio.removeEventListener(event, syncAudioTiming)
         }
+        stopTimingSampler()
       })
     }
   })
@@ -160,6 +178,10 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
     cleanupRef?.()
     cleanupRef = null
     abortRef?.abort()
+    if (timingInterval !== null) {
+      clearInterval(timingInterval)
+      timingInterval = null
+    }
     setCurrentPairId(null)
     setCurrentTarget(null)
     setTranscript(null)
@@ -185,6 +207,10 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
     if (audio) {
       audio.pause()
       audio.currentTime = 0
+    }
+    if (timingInterval !== null) {
+      clearInterval(timingInterval)
+      timingInterval = null
     }
     cleanupRef?.()
     cleanupRef = null
@@ -273,8 +299,11 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
           pairID,
           target,
           currentAudio,
-          abort.signal,
-          voice()
+          {
+            signal: abort.signal,
+            voice: voice(),
+            onDurationChange: setDuration,
+          }
         )
         cleanupRef = cleanup
         setAudioUrl(currentAudio.src)
