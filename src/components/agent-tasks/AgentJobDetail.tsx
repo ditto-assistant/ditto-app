@@ -77,7 +77,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         <div class="flex flex-1 items-center gap-2">
           <StatusBadge status={props.job.status} />
           <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            {props.job.model}
+            Ditto Code
           </span>
         </div>
         <div class="flex items-center gap-1.5">

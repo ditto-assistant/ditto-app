@@ -95,7 +95,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
       </p>
       <div class="mt-2 flex items-center gap-2">
         <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-          {props.job.model}
+          Ditto Code
         </span>
       </div>
     </div>
