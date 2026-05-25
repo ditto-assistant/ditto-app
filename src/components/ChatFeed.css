@@ -386,6 +386,10 @@ body.platform-native .settings-apps-content {
   z-index: 1;
 }
 
+.main-surface-shell[data-main-surface="agent-tasks"] .main-surface-body {
+  overflow-y: auto;
+}
+
 .main-surface-shell[data-main-surface="files"]
   .files-surface-artifacts-workspace,
 .main-surface-shell[data-main-surface="files"]
