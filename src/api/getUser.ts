@@ -27,6 +27,10 @@ const MemoryPreferencesSchema = z.object({
 
 const EnterKeyBehaviorSchema = z.enum(["send", "newline"])
 
+const VoicePreferencesSchema = z.object({
+  readAloudVoice: z.string().optional(),
+})
+
 const BYOKKeyStatusSchema = z.object({
   configured: z.boolean(),
   enabled: z.boolean(),
@@ -40,6 +44,7 @@ const UserPreferencesSchema = z.object({
   tools: ToolPreferencesSchema,
   memory: MemoryPreferencesSchema,
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
+  voice: VoicePreferencesSchema.optional(),
   reasoningEffort: z
     .enum(["", "minimal", "low", "medium", "high", "xhigh"])
     .optional()
@@ -83,6 +88,7 @@ export type PreferredModels = z.infer<typeof PreferredModelsSchema>
 export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
+export type VoicePreferences = z.infer<typeof VoicePreferencesSchema>
 export type User = z.infer<typeof UserSchema>
 
 export function normalizeUserHandle(user: User): User {
