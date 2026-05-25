@@ -118,6 +118,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import { queryClient } from "@/lib/queryClient"
 import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
   downloadBlob,
@@ -4482,8 +4483,8 @@ ${instruction}`
         // continue deleting remaining files
       }
     }
-    // Invalidate queries once after all deletions
-    artifactsQuery.refetch()
+    // Invalidate ALL artifact queries to clear paginated caches
+    queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
     track("artifacts", { action: "delete_folder", folder: folderPath })
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
