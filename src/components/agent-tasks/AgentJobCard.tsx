@@ -56,10 +56,10 @@ export function AgentJobCard(props: AgentJobCardProps) {
       onClick={props.onClick}
       onKeyDown={(e) => e.key === "Enter" && props.onClick()}
       class={cn(
-        "group w-full cursor-pointer rounded-xl border border-border/50 p-4 text-left transition-colors",
+        "group w-full cursor-pointer rounded-xl border border-white/[0.08] p-4 text-left transition-colors",
         props.selected
-          ? "bg-muted/50 ring-1 ring-primary/50"
-          : "hover:bg-muted/30"
+          ? "bg-white/[0.04] ring-1 ring-primary/50"
+          : "hover:bg-white/[0.03]"
       )}
     >
       <div class="flex items-center justify-between gap-2">

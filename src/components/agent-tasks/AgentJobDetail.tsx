@@ -132,10 +132,8 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       <Show when={props.job.status === "completed"}>
         <button
           type="button"
-          onClick={() => {
-            setRightPaneTab("files")
-          }}
-          class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/10"
+          onClick={() => setRightPaneTab("files")}
+          class="flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.08] px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-white/[0.04]"
         >
           <Briefcase class="h-4 w-4" />
           View project in Files
