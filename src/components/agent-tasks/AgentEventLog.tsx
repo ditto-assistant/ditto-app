@@ -62,6 +62,8 @@ function isNoiseEvent(event: AgentJobEvent): boolean {
   const content = ((p?.content as string) ?? "").trim()
   const label = ((p?.label as string) ?? "").trim()
   if (label === "Null" || label === "null") return true
+  if (label === "System" || label === "system") return true
+  if (label === "Recall") return true
   if (!content || content === "null" || content === "No observation")
     return true
   for (const pattern of NOISE_PATTERNS) {
@@ -248,6 +250,8 @@ function StepIcon(props: { kind: StepKind }) {
   )
 }
 
+const COLLAPSE_THRESHOLD = 300
+
 function EventCard(props: {
   event: AgentJobEvent
   index: number
@@ -258,6 +262,12 @@ function EventCard(props: {
   const content = () => getEventContent(props.event)
   const label = () => getEventLabel(props.event)
   const isLast = () => props.index === props.total - 1
+  const isLong = () => content().length > COLLAPSE_THRESHOLD
+  const [expanded, setExpanded] = createSignal(false)
+  const displayText = () =>
+    expanded() || !isLong()
+      ? content()
+      : content().slice(0, COLLAPSE_THRESHOLD) + "..."
 
   return (
     <div class="flex gap-3">
@@ -288,9 +298,34 @@ function EventCard(props: {
         <div
           class={`rounded-lg border ${style().border} bg-white/[0.02] overflow-hidden`}
         >
-          <pre class="px-3 py-2 text-[12px] text-white/70 leading-relaxed whitespace-pre-wrap break-words font-mono max-h-[200px] overflow-auto">
-            {content()}
+          <pre class="px-3 py-2 text-[12px] text-white/70 leading-relaxed whitespace-pre-wrap break-words font-mono">
+            {displayText()}
           </pre>
+          <Show when={isLong()}>
+            <button
+              type="button"
+              onClick={() => setExpanded(!expanded())}
+              class={`w-full px-3 py-1.5 text-[10px] ${style().color} hover:bg-white/[0.03] transition-colors border-t ${style().border} flex items-center justify-center gap-1`}
+            >
+              <svg
+                aria-hidden="true"
+                class={`w-3 h-3 transition-transform ${expanded() ? "rotate-180" : ""}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                stroke-width={2}
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M19 9l-7 7-7-7"
+                />
+              </svg>
+              {expanded()
+                ? "Collapse"
+                : `Show all (${content().length.toLocaleString()} chars)`}
+            </button>
+          </Show>
         </div>
       </div>
     </div>
