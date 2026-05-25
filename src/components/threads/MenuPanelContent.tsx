@@ -7,11 +7,10 @@ import {
   Search,
   Settings,
   SquarePen,
-  Terminal,
   X,
 } from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
+
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
 import {
@@ -27,7 +26,6 @@ import {
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
-  requestAgentTasks,
   requestFiles,
   requestNewChat,
   requestSettings,
@@ -36,12 +34,7 @@ import {
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
-import {
-  rightPaneTab,
-  rightSidebarOpen,
-  setRightPaneTab,
-  setRightSidebarOpen,
-} from "@/hooks/useArtifactViewer"
+import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
@@ -75,7 +68,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const { streamingAssistant } = useConversationHistory()
   const { setActiveThreadId } = useThreads()
   const { count: runningJobCount } = useRunningJobCount()
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchAnchorRef, setQuickSearchAnchorRef] = createSignal<
     HTMLElement | undefined
@@ -127,20 +120,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
-  const openAgentTasks = () => {
-    track("agent_tasks", { action: "view", entry: "sidebar_nav" })
-    if (isWidescreen()) {
-      setRightPaneTab("agent-tasks")
-      setRightSidebarOpen(true)
-    } else {
-      // Mobile: use center surface
-      if (isSurfaceSwitchDisabled("agent-tasks")) return
-      setActiveThreadId(null, { invalidateConversations: false })
-      requestAgentTasks()
-    }
-    if (!props.persistent) props.onClose()
-  }
-
   const primaryActions = (): SidebarAction[] => [
     {
       label: "New chat",
@@ -157,12 +136,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       selected: mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
       disabledReason: streamLockReason,
-    },
-    {
-      label: "Agent Tasks",
-      icon: Terminal,
-      onClick: openAgentTasks,
-      selected: rightSidebarOpen() && rightPaneTab() === "agent-tasks",
       badge: runningJobCount(),
     },
   ]
