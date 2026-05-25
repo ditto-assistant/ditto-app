@@ -2,7 +2,10 @@ import { ArrowRight, Check, Loader2, SlidersHorizontal, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { User } from "@/api/getUser"
-import { UserPreferencesUpdate } from "@/api/userPreferences"
+import {
+  UserPreferencesUpdate,
+  UserPreferencesUpdateSchema,
+} from "@/api/userPreferences"
 import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 
@@ -22,7 +25,7 @@ export const SettingsProposalSchema = z.object({
   kind: z.literal("settings_proposal"),
   domain: z.string(),
   changes: z.array(SettingChangeSchema),
-  patch: z.record(z.string(), z.unknown()),
+  patch: UserPreferencesUpdateSchema,
   status: z.string(),
 })
 
@@ -86,7 +89,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
 ) => {
   const userQuery = useUser()
   const mutation = useUserPreferences()
-  const patch = () => props.proposal.patch as UserPreferencesUpdate
+  const patch = () => props.proposal.patch
 
   // Local override for transient states the live cache can't express.
   const [local, setLocal] = createSignal<
@@ -94,9 +97,10 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   >("idle")
   const [errorMsg, setErrorMsg] = createSignal("")
 
-  const liveSatisfied = createMemo(() =>
-    patchSatisfiedBy(patch(), userQuery.data?.preferences)
-  )
+  const liveSatisfied = createMemo(() => {
+    if (userQuery.isLoading) return false
+    return patchSatisfiedBy(patch(), userQuery.data?.preferences)
+  })
 
   const status = createMemo<
     "pending" | "applying" | "applied" | "cancelled" | "error"
