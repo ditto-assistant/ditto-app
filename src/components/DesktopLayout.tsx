@@ -4,6 +4,7 @@ import {
   GripVertical,
   Maximize2,
   Minimize2,
+  Terminal,
 } from "lucide-solid"
 import {
   createEffect,
@@ -15,6 +16,7 @@ import {
   untrack,
 } from "solid-js"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
+import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import { MenuPanelContent } from "@/components/threads/MenuPanelContent"
 import { useTheme } from "@/components/theme-provider"
@@ -26,7 +28,10 @@ import {
   rightSidebarOpen,
   setRightSidebarFullscreen,
   setRightSidebarOpen,
+  rightPaneTab,
+  setRightPaneTab,
 } from "@/hooks/useArtifactViewer"
+import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
@@ -59,6 +64,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   let resizeHandleRef!: HTMLDivElement
 
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
+  const { count: runningJobCount } = useRunningJobCount()
   const activeFilesAgentName = () => {
     const activeId = activeThreadId()
     if (!activeId) return "Main Agent"
@@ -66,6 +72,16 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       sessions().find((session) => session.id === activeId)?.title || "Agent"
     )
   }
+
+  // Auto-open agent tasks tab when jobs are running
+  createEffect(() => {
+    if (runningJobCount() > 0) {
+      setRightPaneTab("agent-tasks")
+      if (!rightSidebarOpen()) {
+        setRightSidebarOpen(true)
+      }
+    }
+  })
 
   // Widescreen keeps artifact inspection attached to the chat instead of
   // opening a fullscreen modal.
@@ -245,16 +261,39 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             >
               <Show when={rightSidebarOpen()}>
                 <div class="widescreen-sidebar-view-header">
-                  <div class="flex min-w-0 flex-1 items-center gap-2.5">
-                    <Briefcase class="h-4 w-4 text-primary" />
-                    <div class="flex min-w-0 flex-1 items-center gap-2">
-                      <span class="shrink-0 text-sm font-semibold">Files</span>
-                      <span class="inline-flex h-7 min-w-0 max-w-[14rem] items-center rounded-md border border-border bg-muted/20 px-2 font-serif text-xs font-bold text-foreground">
-                        <span class="min-w-0 truncate">
-                          {activeFilesAgentName()}
+                  <div class="flex min-w-0 flex-1 items-center gap-1">
+                    {/* Tabs */}
+                    <button
+                      type="button"
+                      class={cn(
+                        "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
+                        rightPaneTab() === "files"
+                          ? "bg-muted text-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                      onClick={() => setRightPaneTab("files")}
+                    >
+                      <Briefcase class="h-3.5 w-3.5" />
+                      Files
+                    </button>
+                    <button
+                      type="button"
+                      class={cn(
+                        "relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
+                        rightPaneTab() === "agent-tasks"
+                          ? "bg-muted text-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                      onClick={() => setRightPaneTab("agent-tasks")}
+                    >
+                      <Terminal class="h-3.5 w-3.5" />
+                      Agent Tasks
+                      <Show when={runningJobCount() > 0}>
+                        <span class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
+                          {runningJobCount()}
                         </span>
-                      </span>
-                    </div>
+                      </Show>
+                    </button>
                   </div>
                   <div class="flex items-center gap-1">
                     <button
@@ -289,7 +328,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         setRightSidebarFullscreen(false)
                         setRightSidebarOpen(false)
                       }}
-                      aria-label="Close files sidebar"
+                      aria-label="Close sidebar"
                     >
                       <ChevronRight class="h-4 w-4" />
                     </button>
@@ -298,17 +337,24 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
               </Show>
 
               <Show when={rightSidebarOpen()}>
-                <SidebarErrorBoundary context="artifacts">
-                  <Suspense
-                    fallback={
-                      <div class="widescreen-sidebar-loading">
-                        <Spinner size="lg" />
-                      </div>
-                    }
-                  >
-                    <ArtifactsWorkspace context="sidebar" />
-                  </Suspense>
-                </SidebarErrorBoundary>
+                <Show when={rightPaneTab() === "files"}>
+                  <SidebarErrorBoundary context="artifacts">
+                    <Suspense
+                      fallback={
+                        <div class="widescreen-sidebar-loading">
+                          <Spinner size="lg" />
+                        </div>
+                      }
+                    >
+                      <ArtifactsWorkspace context="sidebar" />
+                    </Suspense>
+                  </SidebarErrorBoundary>
+                </Show>
+                <Show when={rightPaneTab() === "agent-tasks"}>
+                  <div class="flex-1 overflow-y-auto">
+                    <AgentJobsList />
+                  </div>
+                </Show>
               </Show>
             </div>
           </aside>
