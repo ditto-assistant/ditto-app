@@ -359,6 +359,19 @@ const isMarkdownArtifact = (artifact: AgentArtifact) =>
   artifact.artifactType === "markdown" ||
   artifact.fileType === "markdown"
 
+const isHtmlWrappedArtifact = (artifact: AgentArtifact, content: string) => {
+  const path = (artifact.path || artifact.title || "").toLowerCase()
+  return (
+    (path.endsWith(".html.md") || path.endsWith(".htm.md")) &&
+    content.trimStart().startsWith("```htm")
+  )
+}
+
+function extractHtmlFromCodeBlock(content: string): string {
+  const match = content.match(/^```html?\s*\n([\s\S]*?)\n```\s*$/m)
+  return match ? match[1] : content
+}
+
 const canOpenSourceMemory = (artifact: AgentArtifact) =>
   !!artifact.sourcePairID &&
   (artifact.artifactType === "attachment" || isImageArtifact(artifact))
@@ -6469,6 +6482,22 @@ const ArtifactBody: Component<{
               not be read.
             </p>
           </div>
+        </div>
+      </Match>
+      {/* HTML preview for .html.md artifacts */}
+      <Match when={isHtmlWrappedArtifact(props.artifact, props.content)}>
+        <div class="flex h-full flex-col">
+          <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
+            <span class="text-[11px] font-medium text-muted-foreground">
+              HTML Preview
+            </span>
+          </div>
+          <iframe
+            sandbox="allow-scripts"
+            class="flex-1 border-0 bg-white"
+            srcdoc={extractHtmlFromCodeBlock(props.content)}
+            title="HTML Preview"
+          />
         </div>
       </Match>
       <Match
