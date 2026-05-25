@@ -1,5 +1,8 @@
 import type { LucideIcon } from "lucide-solid"
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   BrainCircuit,
   ChevronDown,
   ChevronRight,
@@ -9,6 +12,7 @@ import {
   Lightbulb,
   Link2,
   MessageSquare,
+  Minus,
   Repeat,
   Sparkles,
   Target,
@@ -44,6 +48,13 @@ interface SeedMemory {
   subjectSemMatch?: number
   sessionContinuity?: number
   neighborDensity?: number
+  // Cross-encoder rerank provenance (present only when the reranker reordered
+  // this memory). crossEncoderScore is a 0-1 relevance; rankBefore/rankAfter are
+  // 1-based positions before and after the cross-encoder fused the order.
+  reranked?: boolean
+  crossEncoderScore?: number
+  rankBefore?: number
+  rankAfter?: number
 }
 
 interface RetrievalInfo {
@@ -61,6 +72,8 @@ interface RetrievalInfo {
   v2NeighborDensity?: number
   v2Scale?: number
   variant?: string
+  // True when the in-process cross-encoder reordered the candidate pool.
+  reranked?: boolean
 }
 
 interface SeedMemoriesDisplayProps {
@@ -81,6 +94,10 @@ interface MemoryNodeData {
   subjectSemMatch?: number
   sessionContinuity?: number
   neighborDensity?: number
+  reranked?: boolean
+  crossEncoderScore?: number
+  rankBefore?: number
+  rankAfter?: number
   children: string[]
 }
 
@@ -116,6 +133,42 @@ function ScoreBar(props: { value: number; color: string; label: string }) {
       </div>
       <span class="w-7 tabular-nums">{pct(props.value)}</span>
     </div>
+  )
+}
+
+/** How far the cross-encoder moved a memory from its composite position. */
+function RankMovementChip(props: { before: number; after: number }) {
+  const delta = () => props.before - props.after // positive = promoted
+  return (
+    <Switch>
+      <Match when={delta() > 0}>
+        <span
+          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-100/60 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300"
+          title={`Cross-encoder promoted this ${delta()} spot${delta() === 1 ? "" : "s"} (was #${props.before}, now #${props.after})`}
+        >
+          <ArrowUp size={10} />
+          {delta()}
+        </span>
+      </Match>
+      <Match when={delta() < 0}>
+        <span
+          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-rose-100/60 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300"
+          title={`Cross-encoder demoted this ${-delta()} spot${-delta() === 1 ? "" : "s"} (was #${props.before}, now #${props.after})`}
+        >
+          <ArrowDown size={10} />
+          {-delta()}
+        </span>
+      </Match>
+      <Match when={true}>
+        <span
+          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
+          title={`Cross-encoder kept this at #${props.after}`}
+        >
+          <Minus size={10} />
+          held
+        </span>
+      </Match>
+    </Switch>
   )
 }
 
@@ -301,6 +354,18 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                         {pct(nodeData().compositeScore)}
                       </span>
                     </Show>
+                    <Show
+                      when={
+                        nodeData().reranked &&
+                        (nodeData().rankBefore ?? 0) > 0 &&
+                        (nodeData().rankAfter ?? 0) > 0
+                      }
+                    >
+                      <RankMovementChip
+                        before={nodeData().rankBefore ?? 0}
+                        after={nodeData().rankAfter ?? 0}
+                      />
+                    </Show>
                   </div>
                   <Show when={nodeData().timestamp}>
                     <span class="text-xs text-muted-foreground">
@@ -341,6 +406,20 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                     value={nodeData().frequencyScore ?? 0}
                     color="bg-emerald-500"
                     label="connections"
+                  />
+                </div>
+              </Show>
+              {/* Cross-encoder relevance (only when this memory was reranked) */}
+              <Show
+                when={
+                  nodeData().reranked && (nodeData().crossEncoderScore ?? 0) > 0
+                }
+              >
+                <div class="mt-1 pl-5">
+                  <ScoreBar
+                    value={nodeData().crossEncoderScore ?? 0}
+                    color="bg-violet-500"
+                    label="rerank"
                   />
                 </div>
               </Show>
@@ -434,6 +513,10 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
         subjectSemMatch: mem.subjectSemMatch,
         sessionContinuity: mem.sessionContinuity,
         neighborDensity: mem.neighborDensity,
+        reranked: mem.reranked,
+        crossEncoderScore: mem.crossEncoderScore,
+        rankBefore: mem.rankBefore,
+        rankAfter: mem.rankAfter,
         children: [],
       })
     })
@@ -490,6 +573,15 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                     )
                   }}
                 </Show>
+                <Show when={props.retrieval?.reranked}>
+                  <span
+                    class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-violet-200/70 dark:bg-violet-800/40 text-violet-700 dark:text-violet-300 inline-flex items-center gap-1"
+                    title="A cross-encoder model re-read your message against each candidate and reordered them by relevance."
+                  >
+                    <ArrowUpDown size={10} />
+                    Reranked
+                  </span>
+                </Show>
               </div>
               <Show
                 when={isExpanded()}
@@ -541,6 +633,12 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                       {(gw().context * 100).toFixed(0)}%
                     </span>
                   </div>
+                  <Show when={props.retrieval?.reranked}>
+                    <div class="mt-1 flex items-center gap-1 text-[10px] text-violet-600 dark:text-violet-400">
+                      <Sparkles size={10} class="shrink-0" />
+                      <span>Then refined by a cross-encoder for relevance</span>
+                    </div>
+                  </Show>
                 </div>
               )}
             </Show>
