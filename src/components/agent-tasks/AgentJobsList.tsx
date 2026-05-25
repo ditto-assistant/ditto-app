@@ -60,7 +60,7 @@ function JobListView(props: {
         <div class="flex flex-col gap-3">
           <For each={[1, 2, 3]}>
             {() => (
-              <div class="h-24 animate-pulse rounded-xl border border-border bg-muted/30" />
+              <div class="h-24 animate-pulse rounded-xl border border-border/50 bg-muted/10" />
             )}
           </For>
         </div>

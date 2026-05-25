@@ -16,7 +16,7 @@ export function CollapsibleSection(props: CollapsibleSectionProps) {
   const [expanded, setExpanded] = createSignal(props.defaultExpanded ?? true)
 
   return (
-    <div class={cn("rounded-xl border border-border", props.class)}>
+    <div class={cn("rounded-xl border border-border/50", props.class)}>
       <button
         type="button"
         onClick={() => setExpanded(!expanded())}
