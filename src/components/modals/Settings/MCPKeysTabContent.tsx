@@ -216,6 +216,7 @@ interface CopyFieldProps {
 
 const CopyField: Component<CopyFieldProps> = (props) => {
   const [copied, setCopied] = createSignal(false)
+  const copyable = () => props.copyable !== false
 
   const handleCopy = async () => {
     try {
@@ -227,17 +228,20 @@ const CopyField: Component<CopyFieldProps> = (props) => {
     }
   }
 
+  // Flat label/value pair (no per-field box). Copyable values get a chip +
+  // copy button; read-only values render as plain mono text so the panel
+  // reads as a spec sheet rather than a stack of cards.
   return (
-    <div class="rounded-md border bg-background/60 p-3">
-      <div class="mb-1 flex items-center justify-between gap-3">
+    <div class="min-w-0">
+      <div class="mb-1 flex items-center justify-between gap-2">
         <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {props.label}
         </span>
-        <Show when={props.copyable !== false}>
+        <Show when={copyable()}>
           <Button
             variant="ghost"
             size="sm"
-            class="h-6 w-6 p-0"
+            class="h-5 w-5 p-0 text-muted-foreground hover:text-foreground"
             onClick={handleCopy}
             aria-label={`Copy ${props.label}`}
           >
@@ -250,17 +254,30 @@ const CopyField: Component<CopyFieldProps> = (props) => {
           </Button>
         </Show>
       </div>
-      <code
-        class={cn(
-          "block break-all rounded bg-muted px-2.5 py-2 font-mono text-xs text-foreground",
-          props.copyable !== false ? "select-all" : "select-text",
-          props.secret && "text-muted-foreground"
-        )}
+      <Show
+        when={copyable()}
+        fallback={
+          <span
+            class={cn(
+              "block break-all font-mono text-xs text-foreground",
+              props.secret && "text-muted-foreground"
+            )}
+          >
+            {props.value}
+          </span>
+        }
       >
-        {props.value}
-      </code>
+        <code
+          class={cn(
+            "block select-all break-all rounded bg-muted px-2.5 py-2 font-mono text-xs text-foreground",
+            props.secret && "text-muted-foreground"
+          )}
+        >
+          {props.value}
+        </code>
+      </Show>
       <Show when={props.hint}>
-        <p class="mt-1.5 text-[11px] leading-4 text-muted-foreground">
+        <p class="mt-1 text-[11px] leading-4 text-muted-foreground">
           {props.hint}
         </p>
       </Show>
@@ -806,7 +823,7 @@ opencode mcp list`
           </For>
         </div>
 
-        <div class="space-y-4 rounded-lg border bg-muted/20 p-4">
+        <div class="space-y-4">
           <Show
             when={activeProvider().surfaces.length > 1}
             fallback={
@@ -843,7 +860,7 @@ opencode mcp list`
                       type="button"
                       aria-pressed={activeIntegration().id === surface.id}
                       class={cn(
-                        "-mb-px flex-1 border-b-2 px-3 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                        "-mb-px flex-1 border-b-2 px-4 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:flex-none",
                         activeIntegration().id === surface.id
                           ? "border-primary text-foreground"
                           : "border-transparent text-muted-foreground hover:text-foreground"
@@ -926,7 +943,7 @@ opencode mcp list`
 
           <Show when={activeIntegration().advanced}>
             {(advanced) => (
-              <details class="rounded-md border bg-background/60 p-3">
+              <details class="rounded-md border p-3">
                 <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
                   {advanced().title}
                 </summary>
