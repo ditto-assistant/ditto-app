@@ -241,7 +241,7 @@ const CopyField: Component<CopyFieldProps> = (props) => {
           <Button
             variant="ghost"
             size="sm"
-            class="h-5 w-5 p-0 text-muted-foreground hover:text-foreground"
+            class="h-11 w-11 p-0 text-muted-foreground hover:text-foreground sm:h-8 sm:w-8"
             onClick={handleCopy}
             aria-label={`Copy ${props.label}`}
           >
@@ -860,7 +860,7 @@ opencode mcp list`
                       type="button"
                       aria-pressed={activeIntegration().id === surface.id}
                       class={cn(
-                        "-mb-px flex-1 border-b-2 px-4 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:flex-none",
+                        "-mb-px flex min-h-11 flex-1 items-center justify-center border-b-2 px-4 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none",
                         activeIntegration().id === surface.id
                           ? "border-primary text-foreground"
                           : "border-transparent text-muted-foreground hover:text-foreground"
