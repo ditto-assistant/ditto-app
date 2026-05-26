@@ -130,6 +130,7 @@ const mockDispatchMemoryUpdated = vi.fn()
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
+const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockQueryClient = {
   invalidateQueries: vi.fn(),
   setQueryData: vi.fn(),
@@ -215,6 +216,12 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: mockAuthUser[0],
     isLoading: mockIsAuthLoading[0],
+  }),
+}))
+
+vi.mock("@/hooks/useAIDataConsent", () => ({
+  useAIDataConsent: () => ({
+    ensureAIDataConsent: mockEnsureAIDataConsent,
   }),
 }))
 
@@ -663,6 +670,7 @@ beforeEach(() => {
   // Reset mock implementations
   mockRollbackOptimisticMessage.mockReturnValue(null)
   mockBeforeSubmit.mockReturnValue(undefined)
+  mockEnsureAIDataConsent.mockResolvedValue(true)
   mockPrompt.mockResolvedValue("response")
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({

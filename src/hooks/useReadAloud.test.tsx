@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   requestReadAloud: vi.fn(),
   requestReadAloudStreaming: vi.fn(),
   supportsStreamingAudio: vi.fn(() => true),
+  ensureAIDataConsent: vi.fn(async () => true),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -21,6 +22,12 @@ vi.mock("@/hooks/useVoicePreference", () => ({
     voice: () => mocks.voice,
     setVoice: vi.fn(),
     isPending: () => false,
+  }),
+}))
+
+vi.mock("@/hooks/useAIDataConsent", () => ({
+  useAIDataConsent: () => ({
+    ensureAIDataConsent: mocks.ensureAIDataConsent,
   }),
 }))
 
@@ -97,6 +104,7 @@ describe("useReadAloud", () => {
     mocks.authUser = { uid: "user-1" }
     mocks.voice = "en-US-Chirp3-HD-Charon"
     mocks.supportsStreamingAudio.mockReturnValue(true)
+    mocks.ensureAIDataConsent.mockResolvedValue(true)
   })
 
   afterEach(() => {

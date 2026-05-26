@@ -11,6 +11,7 @@ import {
 import { toast } from "sonner-solid"
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
 import { useThreads } from "@/hooks/useThreads"
@@ -112,6 +113,7 @@ interface LiveModeProviderProps {
 
 export function LiveModeProvider(props: LiveModeProviderProps) {
   const auth = useAuth()
+  const aiDataConsent = useAIDataConsent()
   const audio = useLiveModeAudio()
   const userQuery = useUser()
   const queryClient = useQueryClient()
@@ -320,6 +322,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   async function startLiveMode() {
     if (isActive()) return
+
+    const consentGranted = await aiDataConsent.ensureAIDataConsent("live_voice")
+    if (!consentGranted) {
+      toast.info("AI processing permission is required before live voice.")
+      return
+    }
 
     const token = await auth.getToken()
     if (!token) {

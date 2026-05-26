@@ -65,6 +65,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -429,6 +430,7 @@ export default function SendMessage(props: SendMessageProps) {
     return undefined
   })
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
+  const { ensureAIDataConsent } = useAIDataConsent()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
   const hasOpenRouterBYOK = () =>
     user.isLoading ? false : !!user.data?.openRouterKey?.enabled
@@ -781,6 +783,13 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error("Please set your model preferences")
       return
     }
+
+    const consentGranted = await ensureAIDataConsent("chat_send")
+    if (!consentGranted) {
+      toast.info("AI processing permission is required before sending.")
+      return
+    }
+
     setIsWaitingForResponse(true)
     setIsLocalStreamActive(true)
     blurTextareaOnMobile()

@@ -5,6 +5,7 @@ import InlineVoiceRecorder from "./InlineVoiceRecorder"
 
 const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
+const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockAudioFile = new File(["audio"], "voice.webm", { type: "audio/webm" })
 
 const mockRecorder = {
@@ -22,6 +23,12 @@ const mockRecorder = {
 
 vi.mock("@/hooks/useVoiceRecorder", () => ({
   useVoiceRecorder: () => mockRecorder,
+}))
+
+vi.mock("@/hooks/useAIDataConsent", () => ({
+  useAIDataConsent: () => ({
+    ensureAIDataConsent: mockEnsureAIDataConsent,
+  }),
 }))
 
 vi.mock("@/lib/analytics", () => ({
@@ -62,6 +69,7 @@ vi.mock("lucide-solid", () => ({
 describe("InlineVoiceRecorder", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockEnsureAIDataConsent.mockResolvedValue(true)
   })
 
   it("keeps attach/transcribe actions visible when transcription fails", () => {

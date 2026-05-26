@@ -1,10 +1,23 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { Check, Edit3, LogOut, UserCircle, X } from "lucide-solid"
+import {
+  Check,
+  Edit3,
+  ExternalLink,
+  LogOut,
+  ShieldCheck,
+  UserCircle,
+  X,
+} from "lucide-solid"
 import { Component, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import {
+  AI_DATA_CONSENT_PRIVACY_POLICY_URL,
+  AI_DATA_CONSENT_VERSION,
+} from "@/api/aiDataConsent"
 import { User } from "@/api/getUser"
 import { updateUserName } from "@/api/updateUserName"
 import { DittoHandleForm } from "@/components/DittoHandleForm"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -15,6 +28,7 @@ import {
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
@@ -118,6 +132,7 @@ interface AccountTabContentProps {
 
 const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   const { user: authUser } = useAuth()
+  const aiDataConsent = useAIDataConsent()
   const userQuery = useUser()
   const userAvatar = useUserAvatar()
   const [isEditingName, setIsEditingName] = createSignal(false)
@@ -129,6 +144,19 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
       return `${profile.firstName} ${profile.lastName}`
     }
     return authUser()?.displayName || "No name"
+  }
+  const aiConsentAcceptedAt = () => {
+    const value = aiDataConsent.status().acceptedAt
+    if (!value) return ""
+
+    const acceptedAt = new Date(value)
+    if (Number.isNaN(acceptedAt.getTime())) return ""
+
+    return new Intl.DateTimeFormat("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }).format(acceptedAt)
   }
 
   return (
@@ -212,6 +240,46 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
               />
             </div>
           </Show>
+
+          <div class="border-t pt-4">
+            <div class="mb-3 flex items-start justify-between gap-3">
+              <div>
+                <p class="flex items-center gap-2 text-sm font-medium">
+                  <ShieldCheck class="h-4 w-4 text-muted-foreground" />
+                  AI data sharing
+                </p>
+                <p class="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">
+                  Required before Ditto sends messages, attachments, audio, or
+                  memory context to selected AI providers.
+                </p>
+              </div>
+              <Show
+                when={!aiDataConsent.isLoading()}
+                fallback={<Skeleton class="h-6 w-20 rounded-md" />}
+              >
+                <Badge
+                  variant={aiDataConsent.hasAccepted() ? "success" : "outline"}
+                >
+                  {aiDataConsent.hasAccepted() ? "Allowed" : "Not allowed"}
+                </Badge>
+              </Show>
+            </div>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+              <span>Version {AI_DATA_CONSENT_VERSION}</span>
+              <Show when={aiConsentAcceptedAt()}>
+                {(acceptedAt) => <span>Accepted {acceptedAt()}</span>}
+              </Show>
+              <a
+                href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
+              >
+                Privacy Policy
+                <ExternalLink class="h-3 w-3" />
+              </a>
+            </div>
+          </div>
         </CardContent>
       </Card>
     </div>
