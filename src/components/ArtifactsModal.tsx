@@ -6744,19 +6744,42 @@ const ArtifactBody: Component<{
       </Match>
       {/* HTML preview for .html.md artifacts */}
       <Match when={isHtmlWrappedArtifact(props.artifact, props.content)}>
-        <div class="flex h-full flex-col">
-          <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
-            <span class="text-[11px] font-medium text-muted-foreground">
-              HTML Preview
-            </span>
-          </div>
-          <iframe
-            sandbox="allow-scripts"
-            class="flex-1 border-0 bg-white"
-            srcdoc={extractHtmlFromCodeBlock(props.content)}
-            title="HTML Preview"
-          />
-        </div>
+        {(() => {
+          const meta = props.artifact.metadata as
+            | Record<string, unknown>
+            | undefined
+          const serviceUrl = meta?.serviceUrl as string | undefined
+          return (
+            <div class="flex h-full flex-col">
+              <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
+                <span class="text-[11px] font-medium text-muted-foreground">
+                  {serviceUrl ? "Live App" : "HTML Preview"}
+                </span>
+                <Show when={serviceUrl}>
+                  <a
+                    href={serviceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="ml-auto text-[11px] font-medium text-primary hover:underline"
+                  >
+                    Open in new tab ↗
+                  </a>
+                </Show>
+              </div>
+              <iframe
+                sandbox="allow-scripts allow-same-origin allow-forms"
+                class="flex-1 border-0 bg-white"
+                src={serviceUrl || undefined}
+                srcdoc={
+                  serviceUrl
+                    ? undefined
+                    : extractHtmlFromCodeBlock(props.content)
+                }
+                title={serviceUrl ? "Live App" : "HTML Preview"}
+              />
+            </div>
+          )
+        })()}
       </Match>
       <Match
         when={
