@@ -2,6 +2,7 @@ import { Loader2, SearchX } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
+import { VirtualizedList } from "@/components/ui/VirtualizedList"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   useModelCuration,
@@ -25,6 +26,7 @@ interface ModelListProps {
   activeTab: "main"
   groupedModels: Record<string, unknown>
   viewMode?: "grid" | "list"
+  isCatalogLoading?: boolean
   hasMore?: boolean
   isFetchingMore?: boolean
   onLoadMore?: () => void
@@ -119,8 +121,8 @@ export const ModelList = (props: ModelListProps) => {
   // query is paging in the background) and the list races through all
   // remaining pages.
   let lastTriggeredHeight = 0
-  const handleScroll = () => {
-    const el = scrollRef
+  const handleScroll = (event?: Event) => {
+    const el = (event?.currentTarget as HTMLDivElement | null) ?? scrollRef
     if (!el) return
     if (!props.hasMore || props.isFetchingMore) return
     if (el.scrollHeight <= lastTriggeredHeight) return
@@ -136,24 +138,41 @@ export const ModelList = (props: ModelListProps) => {
       <Show
         when={props.models.length > 0}
         fallback={
-          <div class="flex flex-col justify-center items-center h-64 text-center gap-3">
-            <div class="flex items-center justify-center h-12 w-12 rounded-full bg-muted">
-              <SearchX class="h-6 w-6 text-muted-foreground opacity-60" />
-            </div>
-            <div>
-              <p class="text-sm font-medium text-foreground">No models found</p>
-              <p class="text-xs text-muted-foreground mt-1">
-                Try adjusting your filters or search.
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={props.onResetFilters || (() => window.location.reload())}
+          <Show
+            when={props.isCatalogLoading}
+            fallback={
+              <div class="flex flex-col justify-center items-center h-64 text-center gap-3">
+                <div class="flex items-center justify-center h-12 w-12 rounded-full bg-muted">
+                  <SearchX class="h-6 w-6 text-muted-foreground opacity-60" />
+                </div>
+                <div>
+                  <p class="text-sm font-medium text-foreground">
+                    No models found
+                  </p>
+                  <p class="text-xs text-muted-foreground mt-1">
+                    Try adjusting your filters or search.
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={
+                    props.onResetFilters || (() => window.location.reload())
+                  }
+                >
+                  Reset filters
+                </Button>
+              </div>
+            }
+          >
+            <div
+              class="flex flex-col justify-center items-center h-64 text-center gap-3"
+              role="status"
             >
-              Reset filters
-            </Button>
-          </div>
+              <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
+              <p class="text-sm text-muted-foreground">Loading models…</p>
+            </div>
+          </Show>
         }
       >
         <div class="w-full h-full flex flex-col">
@@ -170,10 +189,15 @@ export const ModelList = (props: ModelListProps) => {
             <Show
               when={viewMode() === "grid"}
               fallback={
-                /* List View fallback — still shows individual models */
-                <div class="flex flex-col pb-8">
-                  <For each={sortedModels()}>
-                    {(item) => (
+                /* List View with virtualization for optimized scrolling */
+                <div class="flex flex-col pb-8 h-full">
+                  <VirtualizedList
+                    items={sortedModels()}
+                    itemHeight={72}
+                    overscan={10}
+                    class="flex-1 overflow-y-auto"
+                    onScroll={handleScroll}
+                    renderItem={(item) => (
                       <ModelRow
                         model={item}
                         isSelected={isModelSelected(item)}
@@ -200,7 +224,7 @@ export const ModelList = (props: ModelListProps) => {
                         redirectToSubscription={redirectToAPIKeysTab}
                       />
                     )}
-                  </For>
+                  />
                   <ModelListFooter isFetchingMore={props.isFetchingMore} />
                 </div>
               }
