@@ -22,7 +22,6 @@ type LiveModeState =
   | "listening"
   | "speaking"
   | "tool_calling"
-  | "muted"
 
 interface Transcript {
   role: "user" | "assistant"
@@ -146,6 +145,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let silenceCheckTimer: ReturnType<typeof setTimeout> | null = null
   // Timer to transition from "speaking" back to "listening" when audio stops
   let speakingEndTimer: ReturnType<typeof setTimeout> | null = null
+  // Timer to leave the tool state if Gemini does not emit audio/transcript after a tool result
+  let toolResultGraceTimer: ReturnType<typeof setTimeout> | null = null
   // Polling timer for summary generation detection
   let summaryPollTimer: ReturnType<typeof setInterval> | null = null
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
@@ -179,10 +180,26 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   const SILENCE_TIMEOUT_MS = 8_000 // 8s with no audio after tool = likely stuck
   const SPEAKING_GAP_MS = 300 // 300ms gap in audio chunks = done speaking
+  const TOOL_RESULT_GRACE_MS = 700
 
   function resetSilenceTimer() {
     if (silenceCheckTimer) clearTimeout(silenceCheckTimer)
     silenceCheckTimer = null
+  }
+
+  function resetToolResultGraceTimer() {
+    if (toolResultGraceTimer) clearTimeout(toolResultGraceTimer)
+    toolResultGraceTimer = null
+  }
+
+  function startToolResultGraceTimer() {
+    resetToolResultGraceTimer()
+    toolResultGraceTimer = setTimeout(() => {
+      if (state() === "tool_calling") {
+        setState("listening")
+      }
+      toolResultGraceTimer = null
+    }, TOOL_RESULT_GRACE_MS)
   }
 
   function startSilenceTimer() {
@@ -222,6 +239,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "audio":
+        resetToolResultGraceTimer()
         if (state() !== "speaking") setState("speaking")
         lastAudioTime = Date.now()
         resetSilenceTimer()
@@ -230,7 +248,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         if (speakingEndTimer) clearTimeout(speakingEndTimer)
         speakingEndTimer = setTimeout(() => {
           if (state() === "speaking") {
-            setState(audio.isMuted() ? "muted" : "listening")
+            setState("listening")
           }
         }, SPEAKING_GAP_MS)
         if (typeof data.data === "string") {
@@ -246,9 +264,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             ...prev,
             { role, text, timestamp: Date.now() },
           ])
+          if (state() === "tool_calling") {
+            resetToolResultGraceTimer()
+            setState("listening")
+          }
           // turnComplete on assistant transcript means model is done speaking
           if (role === "assistant" && state() === "speaking") {
-            setState(audio.isMuted() ? "muted" : "listening")
+            setState("listening")
           }
         }
         break
@@ -268,10 +290,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         // Don't set "listening" yet — Gemini may still produce audio after the
         // tool response. Stay in "tool_calling" briefly; the next audio or
         // transcript message will transition the state.
+        startToolResultGraceTimer()
         startSilenceTimer()
         break
 
       case "interrupt":
+        resetToolResultGraceTimer()
         audio.flushPlayback()
         resetSilenceTimer()
         setState("listening")
@@ -477,6 +501,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
     }
     resetSilenceTimer()
+    resetToolResultGraceTimer()
     if (speakingEndTimer) clearTimeout(speakingEndTimer)
     speakingEndTimer = null
     audio.stopCapture()
@@ -534,9 +559,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     isMuted: audio.isMuted,
     toggleMute: () => {
       audio.toggleMute()
-      if (isActive()) {
-        setState(audio.isMuted() ? "muted" : "listening")
-      }
     },
   }
 

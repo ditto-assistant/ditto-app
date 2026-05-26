@@ -72,4 +72,41 @@ describe("LiveModeVadGate", () => {
 
     expect(gate.endSpeech()).toEqual([])
   })
+
+  it("commits pending speech as a complete activity when muted before real start", () => {
+    const gate = new LiveModeVadGate(2)
+    gate.handleFrame(frame(0.1))
+    gate.markSpeechStarted()
+    gate.handleFrame(frame(0.2))
+
+    const events = gate.commitPendingSpeech()
+
+    expect(events.map((event) => event.type)).toEqual([
+      "activity_start",
+      "audio",
+      "audio",
+      "activity_end",
+    ])
+    if (events[1].type === "audio") {
+      expectFrameValues(events[1].frame, [0.1, 0.1])
+    }
+    if (events[2].type === "audio") {
+      expectFrameValues(events[2].frame, [0.2, 0.2])
+    }
+  })
+
+  it("does not commit buffered idle frames when speech never started", () => {
+    const gate = new LiveModeVadGate(2)
+    gate.handleFrame(frame(0.1))
+
+    expect(gate.commitPendingSpeech()).toEqual([])
+  })
+
+  it("commits active speech with a single activity end", () => {
+    const gate = new LiveModeVadGate(1)
+    gate.startSpeech()
+
+    expect(gate.commitPendingSpeech()).toEqual([{ type: "activity_end" }])
+    expect(gate.endSpeech()).toEqual([])
+  })
 })
