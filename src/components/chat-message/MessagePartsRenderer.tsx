@@ -37,6 +37,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
+import type { User } from "@/api/getUser"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useUser } from "@/hooks/useUser"
@@ -314,6 +315,10 @@ interface MessagePartsRendererProps {
   keyPrefix: string
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
+  /** Live user preferences for settings-proposal pending detection (inject via wrapper). */
+  userPreferences?: User["preferences"]
+  /** When true, auto-open waits until preferences are known. */
+  userPreferencesLoading?: boolean
 }
 
 type ActivityPartItem = {
@@ -364,10 +369,11 @@ const AndroidExplicitContentPlaceholder: Component = () => (
   </div>
 )
 
-const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
+export const MessagePartsRenderer: Component<MessagePartsRendererProps> = (
+  props
+) => {
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
-  const userQuery = useUser()
   const [collapsedStates, setCollapsedStates] = createSignal<
     Record<string, boolean>
   >({})
@@ -469,10 +475,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }))
   }
 
+  const canEvaluateSettingsProposals = () =>
+    !props.userPreferencesLoading && props.userPreferences !== undefined
+
   // A set_* tool only PROPOSES a settings change; it still needs confirmation
   // until applying its patch would be a no-op against the user's live
   // preferences. Mirrors SettingsProposalCard's pending/applied derivation.
   const isPendingSettingsProposal = (part: ContentV2): boolean => {
+    if (!canEvaluateSettingsProposals()) return false
     if (part.type !== "tool_result" || !part.toolCallResponse) return false
     let parsed: unknown
     try {
@@ -482,7 +492,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }
     const proposal = parseSettingsProposal(parsed)
     if (!proposal) return false
-    return !patchSatisfiedBy(proposal.patch, userQuery.data?.preferences)
+    return !patchSatisfiedBy(proposal.patch, props.userPreferences)
   }
 
   // Auto-open the activity group that holds a settings proposal awaiting
@@ -491,7 +501,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   // manual toggle is then respected via collapsedStates.
   const autoOpenedProposalGroups = new Set<string>()
   createEffect(() => {
-    if (userQuery.isLoading) return
+    if (!canEvaluateSettingsProposals()) return
     for (const item of displayItems()) {
       if (item.type !== "activity") continue
       if (autoOpenedProposalGroups.has(item.key)) continue
@@ -1864,4 +1874,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   )
 }
 
-export default MessagePartsRenderer
+/** Wraps MessagePartsRenderer with live user preferences from useUser(). */
+export const MessagePartsRendererWithAuth: Component<
+  Omit<MessagePartsRendererProps, "userPreferences" | "userPreferencesLoading">
+> = (wrapperProps) => {
+  const userQuery = useUser()
+  return (
+    <MessagePartsRenderer
+      {...wrapperProps}
+      userPreferences={userQuery.data?.preferences}
+      userPreferencesLoading={userQuery.isLoading}
+    />
+  )
+}
+
+export default MessagePartsRendererWithAuth

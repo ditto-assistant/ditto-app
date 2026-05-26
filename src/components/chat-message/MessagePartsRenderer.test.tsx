@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
+import type { User } from "@/api/getUser"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
@@ -61,7 +62,7 @@ vi.mock("@/hooks/useUser", () => ({
   }),
 }))
 
-import MessagePartsRenderer from "./MessagePartsRenderer"
+import { MessagePartsRenderer } from "./MessagePartsRenderer"
 
 beforeEach(() => {
   Object.assign(platformMock.info, {
@@ -499,7 +500,12 @@ describe("MessagePartsRenderer settings proposals", () => {
     ]
 
     render(() => (
-      <MessagePartsRenderer parts={parts} keyPrefix="settings-proposal" />
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="settings-proposal"
+        userPreferences={{ theme: "light" } as User["preferences"]}
+        userPreferencesLoading={false}
+      />
     ))
 
     // The Apply/Cancel panel lives inside the activity group; a pending
