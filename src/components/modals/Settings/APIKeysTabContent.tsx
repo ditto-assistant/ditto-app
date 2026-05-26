@@ -48,6 +48,14 @@ function keyStatusLabel(status?: KeyStorageStatus) {
   return status.enabled ? "Enabled" : "Disabled"
 }
 
+function providerHelpText(provider: KeyStorageProvider) {
+  if (provider.category !== "search") return null
+  if (provider.id === "desearch") {
+    return "Ditto includes a generous free daily Desearch allowance for Web, X, and TikTok search. Add your own Desearch key to keep searching after the daily allowance."
+  }
+  return "This search provider is only used when you bring your own key. Desearch remains the default Ditto-managed search provider."
+}
+
 const ProviderRow: Component<{
   provider: KeyStorageProvider
   status?: KeyStorageStatus
@@ -214,7 +222,9 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
               API Keys
             </h2>
             <p class="mt-1 max-w-2xl text-sm text-muted-foreground">
-              Store encrypted provider keys for BYOK model and tool routing.
+              {activeCategory() === "search"
+                ? "Desearch powers Ditto-managed Web, X, and TikTok search with a free daily allowance. Add search keys for more quota or alternate providers."
+                : "Store encrypted provider keys for BYOK model and tool routing."}
             </p>
           </div>
           <div class="flex rounded-md border bg-muted/30 p-1">
@@ -293,6 +303,13 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                           {(hint) => <span>Stored: {hint()}</span>}
                         </Show>
                       </div>
+                      <Show when={providerHelpText(provider())}>
+                        {(helpText) => (
+                          <p class="mt-2 max-w-xl text-sm text-muted-foreground">
+                            {helpText()}
+                          </p>
+                        )}
+                      </Show>
                     </div>
                     <a
                       href={provider().docsUrl}
