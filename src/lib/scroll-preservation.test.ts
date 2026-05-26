@@ -168,8 +168,8 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {}, ".messages-scroll-view")
       flushScrollPreservationRAFs()
 
-      // Should have queried before action and again during restore
-      expect(calls.filter((s) => s === ".messages-scroll-view").length).toBe(2)
+      // Scroll capture + restore, plus message-height capture + finalize
+      expect(calls.filter((s) => s === ".messages-scroll-view").length).toBe(4)
     })
   })
 
