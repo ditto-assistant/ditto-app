@@ -46,8 +46,8 @@ const MCPSettings: Component<{ autoOpenCreate?: boolean }> = (props) => {
           <div class="space-y-1">
             <h1 class="text-2xl font-bold tracking-tight">Ditto MCP</h1>
             <p class="text-sm text-muted-foreground">
-              Connect Claude, Cursor, Codex, OpenCode, and other MCP clients to your Ditto
-              memories.
+              Connect Claude, Cursor, Codex, OpenCode, and other MCP clients to
+              your Ditto memories.
             </p>
           </div>
         </header>

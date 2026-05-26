@@ -31,7 +31,13 @@ import {
   useRevokeMCPKey,
 } from "@/hooks/useMCPKeys"
 import { track } from "@/lib/analytics"
-import { SiClaude, SiCursor, SiGemini, SiOpenai, SiOpencode } from "@/lib/brand-icons"
+import {
+  SiClaude,
+  SiCursor,
+  SiGemini,
+  SiOpenai,
+  SiOpencode,
+} from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import { cn } from "@/lib/utils"
 
@@ -366,8 +372,7 @@ opencode mcp auth ditto
 opencode mcp list`
 
   // Advanced fallback: inline the bearer token in the Authorization header
-  const opencodeCliTokenCommand =
-    () => `opencode mcp add
+  const opencodeCliTokenCommand = () => `opencode mcp add
 # When prompted, enter:
 # Name: ditto
 # Type: Remote (SSE)
