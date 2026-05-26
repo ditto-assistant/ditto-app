@@ -1,0 +1,4 @@
+interface:
+  display_name: "Ditto Simulator"
+  short_description: "Repo skill for Ditto simulator mode, mock coverage, and local browser QA"
+  default_prompt: "Use the repo simulator skill from .agents/skills/simulator to run or extend Ditto simulator mode for auth-free frontend testing."
