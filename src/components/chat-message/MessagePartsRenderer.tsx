@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/collapsible"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
+import { useUser } from "@/hooks/useUser"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -55,6 +56,7 @@ import { MemoryResultCard } from "./MemoryResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
   parseSettingsProposal,
+  patchSatisfiedBy,
   SettingsProposalCard,
 } from "./SettingsProposalCard"
 import {
@@ -365,6 +367,7 @@ const AndroidExplicitContentPlaceholder: Component = () => (
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
+  const userQuery = useUser()
   const [collapsedStates, setCollapsedStates] = createSignal<
     Record<string, boolean>
   >({})
@@ -465,6 +468,39 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       [key]: isOpen,
     }))
   }
+
+  // A set_* tool only PROPOSES a settings change; it still needs confirmation
+  // until applying its patch would be a no-op against the user's live
+  // preferences. Mirrors SettingsProposalCard's pending/applied derivation.
+  const isPendingSettingsProposal = (part: ContentV2): boolean => {
+    if (part.type !== "tool_result" || !part.toolCallResponse) return false
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(part.toolCallResponse.output)
+    } catch {
+      return false
+    }
+    const proposal = parseSettingsProposal(parsed)
+    if (!proposal) return false
+    return !patchSatisfiedBy(proposal.patch, userQuery.data?.preferences)
+  }
+
+  // Auto-open the activity group that holds a settings proposal awaiting
+  // confirmation, so the Apply/Cancel panel is visible without the user having
+  // to expand the group first. Each group is opened at most once; any later
+  // manual toggle is then respected via collapsedStates.
+  const autoOpenedProposalGroups = new Set<string>()
+  createEffect(() => {
+    if (userQuery.isLoading) return
+    for (const item of displayItems()) {
+      if (item.type !== "activity") continue
+      if (autoOpenedProposalGroups.has(item.key)) continue
+      if (!item.items.some((entry) => isPendingSettingsProposal(entry.part)))
+        continue
+      autoOpenedProposalGroups.add(item.key)
+      setOpenState(item.key, true)
+    }
+  })
 
   const isToolCallDone = (part: ContentV2) =>
     part.toolCall ? completedToolCallIds().has(part.toolCall.id) : false

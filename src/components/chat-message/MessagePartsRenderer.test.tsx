@@ -51,6 +51,16 @@ vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => platformMock.isNativePlatform,
 }))
 
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    isLoading: false,
+    data: { preferences: { theme: "light" } },
+  }),
+  useUserPreferences: () => ({
+    mutate: vi.fn(),
+  }),
+}))
+
 import MessagePartsRenderer from "./MessagePartsRenderer"
 
 beforeEach(() => {
@@ -464,6 +474,43 @@ describe("MessagePartsRenderer artifact tool labels", () => {
       screen.getAllByText('unsupported artifacts operation "delete"').length
     ).toBeGreaterThan(0)
     expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+  })
+})
+
+describe("MessagePartsRenderer settings proposals", () => {
+  it("auto-opens the activity group when a settings proposal awaits confirmation", async () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-set-theme",
+          output: JSON.stringify({
+            kind: "settings_proposal",
+            domain: "appearance",
+            changes: [
+              { key: "theme", label: "Theme", from: "light", to: "dark" },
+            ],
+            patch: { theme: "dark" },
+            status: "pending",
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="settings-proposal" />
+    ))
+
+    // The Apply/Cancel panel lives inside the activity group; a pending
+    // proposal should surface it without the user expanding the group first.
+    expect(
+      await screen.findByRole("button", { name: "Apply" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /Worked|Working/i })
+    ).toHaveAttribute("aria-expanded", "true")
   })
 })
 
