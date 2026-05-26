@@ -1,17 +1,10 @@
-import { useQueryClient } from "@tanstack/solid-query"
+import { useQuery } from "@tanstack/solid-query"
 import { fetchOpenRouterModelsPage } from "@/api/openRouterModelsSync"
 import type { LLMModel } from "@/api/services"
 import type { FilterValues } from "@/hooks/useAllServices"
 import { useAuth } from "@/hooks/useAuth"
 import { openRouterModelToLLMModel } from "@/lib/openrouter-models"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  onCleanup,
-  untrack,
-} from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createMemo, createSignal } from "solid-js"
 
 const DEFAULT_FILTERS: FilterValues = {
   search: "",
@@ -48,14 +41,8 @@ function catalogQueryKey(userId: string) {
   return [...OPENROUTER_MODELS_SYNC_QUERY_KEY, userId] as const
 }
 
-function isCatalogFresh(catalog: ModelsSyncCatalog | undefined) {
-  if (!catalog?.models.length) return false
-  return Date.now() - catalog.syncedAt < REFETCH_INTERVAL_MS
-}
-
 async function fetchAllOpenRouterModels(
-  signal: AbortSignal,
-  onPage: (pageModels: LLMModel[]) => void
+  signal: AbortSignal
 ): Promise<ModelsSyncCatalog> {
   const allModels: LLMModel[] = []
   let page = 1
@@ -74,7 +61,6 @@ async function fetchAllOpenRouterModels(
 
     const pageModels = response.models.map(openRouterModelToLLMModel)
     allModels.push(...pageModels)
-    onPage(pageModels)
 
     hasMore = response.nextPage > 0
     if (hasMore) {
@@ -98,91 +84,39 @@ async function fetchAllOpenRouterModels(
  * Downloads the full OpenRouter catalog with pagination, stores it in TanStack
  * Query (persisted to IndexedDB via PersistQueryClientProvider), and filters locally.
  *
- * The settings UI stays interactive while pages stream in: filters and search work
- * on whatever has loaded so far; only the first paint blocks when there is no cache.
+ * Uses `useQuery` directly because the multi-page sync fetcher is not compatible
+ * with `useDittoQuery`, which is designed for single-endpoint calls. All other
+ * patterns (auth-gated query key, Zod validation, gcTime, staleTime, refetchInterval)
+ * follow the same Ditto query conventions.
  */
 export function useModelsSync() {
   const { user } = useAuth()
-  const queryClient = useQueryClient()
   const [filters, setFilters] = createSignal<FilterValues>(DEFAULT_FILTERS)
-  const [catalog, setCatalog] = createStore<ModelsSyncCatalog>({
-    models: [],
-    syncedAt: 0,
-  })
-  const [isSyncing, setIsSyncing] = createSignal(false)
-  const [syncError, setSyncError] = createSignal<Error | null>(null)
-  const [syncTrigger, setSyncTrigger] = createSignal(0)
 
-  createEffect(() => {
+  const query = useQuery(() => {
     const userId = user()?.uid
-    syncTrigger()
-
-    if (!userId) {
-      setCatalog({ models: [], syncedAt: 0 })
-      setIsSyncing(false)
-      setSyncError(null)
-      return
-    }
-
-    const queryKey = catalogQueryKey(userId)
-    const cached = queryClient.getQueryData<ModelsSyncCatalog>(queryKey)
-    const hasCachedModels = (cached?.models.length ?? 0) > 0
-
-    if (hasCachedModels && untrack(() => catalog.models.length === 0)) {
-      setCatalog(reconcile(cached!))
-    }
-
-    if (isCatalogFresh(cached) && hasCachedModels) {
-      setIsSyncing(false)
-      setSyncError(null)
-      return
-    }
-
-    const abort = new AbortController()
-    onCleanup(() => abort.abort())
-
-    void (async () => {
-      setIsSyncing(true)
-      setSyncError(null)
-
-      const showIncrementalUpdates = untrack(() => catalog.models.length === 0)
-
-      try {
-        const finalCatalog = await fetchAllOpenRouterModels(
-          abort.signal,
-          (pageModels) => {
-            if (!showIncrementalUpdates) return
-            setCatalog("models", (models) => [...models, ...pageModels])
-          }
-        )
-
-        if (abort.signal.aborted) return
-
-        setCatalog(reconcile(finalCatalog))
-        queryClient.setQueryData(queryKey, finalCatalog, {
-          updatedAt: Date.now(),
-        })
-        queryClient.setQueryDefaults(queryKey, {
-          gcTime: SYNC_GC_TIME_MS,
-        })
-      } catch (error) {
-        if (abort.signal.aborted) return
-        setSyncError(
-          error instanceof Error ? error : new Error("Failed to sync models")
-        )
-      } finally {
-        if (!abort.signal.aborted) {
-          setIsSyncing(false)
+    return {
+      queryKey: catalogQueryKey(userId ?? ""),
+      queryFn: async ({ signal }) => {
+        if (!userId) {
+          throw new Error("User not authenticated")
         }
-      }
-    })()
+        return fetchAllOpenRouterModels(signal)
+      },
+      enabled: !!userId,
+      staleTime: REFETCH_INTERVAL_MS,
+      gcTime: SYNC_GC_TIME_MS,
+      refetchInterval: REFETCH_INTERVAL_MS,
+    }
   })
+
+  const allModels = createMemo(() => query.data?.models ?? [])
 
   const filteredModels = createMemo(() => {
-    const allModels = catalog.models
+    const models = allModels()
     const activeFilters = filters()
 
-    return allModels.filter((model) => {
+    return models.filter((model) => {
       if (activeFilters.search) {
         const searchLower = activeFilters.search.toLowerCase()
         const nameMatch = model.name.toLowerCase().includes(searchLower)
@@ -289,20 +223,18 @@ export function useModelsSync() {
     })
   })
 
-  const hasModels = () => catalog.models.length > 0
-
   return {
-    allModels: () => catalog.models,
+    allModels,
     filteredModels: sortedModels,
-    syncedAt: () => catalog.syncedAt,
+    syncedAt: () => query.data?.syncedAt ?? 0,
 
-    isLoading: () => !hasModels() && isSyncing(),
-    isSyncing,
-    isError: () => syncError() !== null && !hasModels(),
-    error: syncError,
+    isLoading: () => query.isPending,
+    isSyncing: () => query.isFetching,
+    isError: () => query.isError,
+    error: () => query.error,
 
-    refetch: () => setSyncTrigger((value) => value + 1),
-    isRefetching: () => isSyncing() && hasModels(),
+    refetch: () => query.refetch(),
+    isRefetching: () => query.isFetching && !query.isPending,
 
     filters,
     setFilters,

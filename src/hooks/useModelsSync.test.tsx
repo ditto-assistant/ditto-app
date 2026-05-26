@@ -85,52 +85,6 @@ describe("useModelsSync", () => {
     return () => sync
   }
 
-  it("exposes models after the first page while pagination continues", async () => {
-    let releasePage2!: () => void
-    const page2Gate = new Promise<void>((resolve) => {
-      releasePage2 = resolve
-    })
-
-    mockFetchOpenRouterModelsPage.mockImplementation(async ({ page }) => {
-      if (page === 1) {
-        return {
-          models: [openRouterFixtures[0]],
-          recommendedModelIds: [],
-          filterOptions: emptyFilterOptions,
-          page: 1,
-          nextPage: 2,
-          pageSize: 100,
-        }
-      }
-
-      await page2Gate
-
-      return {
-        models: [openRouterFixtures[1]],
-        recommendedModelIds: [],
-        filterOptions: emptyFilterOptions,
-        page: 2,
-        nextPage: 0,
-        pageSize: 100,
-      }
-    })
-
-    const sync = renderModelsSync()
-
-    await waitFor(() => {
-      expect(sync().allModels()).toHaveLength(1)
-    })
-
-    expect(sync().isSyncing()).toBe(true)
-
-    releasePage2()
-
-    await waitFor(() => {
-      expect(sync().allModels()).toHaveLength(2)
-      expect(sync().isSyncing()).toBe(false)
-    })
-  })
-
   it("should fetch all OpenRouter models with pagination", async () => {
     mockFetchOpenRouterModelsPage.mockImplementation(async ({ page }) => {
       if (page === 1) {
@@ -272,5 +226,37 @@ describe("useModelsSync", () => {
 
     expect(sync().filteredModels()[0].name).toBe("openai/gpt-4")
     expect(sync().filteredModels()[1].name).toBe("anthropic/claude-3")
+  })
+
+  it("should report loading while the first fetch is in flight", async () => {
+    let resolveFetch!: () => void
+    const fetchPromise = new Promise<void>((resolve) => {
+      resolveFetch = resolve
+    })
+
+    mockFetchOpenRouterModelsPage.mockImplementation(async () => {
+      await fetchPromise
+      return {
+        models: openRouterFixtures,
+        recommendedModelIds: [],
+        filterOptions: emptyFilterOptions,
+        page: 1,
+        nextPage: 0,
+        pageSize: 100,
+      }
+    })
+
+    const sync = renderModelsSync()
+
+    expect(sync().isLoading()).toBe(true)
+    expect(sync().isSyncing()).toBe(true)
+
+    resolveFetch()
+
+    await waitFor(() => {
+      expect(sync().isLoading()).toBe(false)
+    })
+
+    expect(sync().allModels()).toHaveLength(2)
   })
 })
