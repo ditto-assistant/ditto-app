@@ -100,6 +100,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // on the thread ID changing and clear once isFetchingNextPage settles.
   const [switchingThread, setSwitchingThread] = createSignal(false)
   let switchTimer: ReturnType<typeof setTimeout> | undefined
+  let pendingScrollTimeout: ReturnType<typeof setTimeout> | undefined
+
+  onCleanup(() => {
+    clearTimeout(switchTimer)
+    clearTimeout(pendingScrollTimeout)
+  })
+
   createEffect(
     on(
       () => activeThreadId(),
@@ -113,8 +120,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       }
     )
   )
-  // Clear switching state once the query settles (data swapped to new thread)
-  // and scroll to bottom so the user sees the most recent messages
+  // Clear switching state once the query settles (data swapped to new thread).
+  // Scroll-to-bottom is handled by CustomScrollToBottom scrollOnReady.
   createEffect(
     on(
       () => messages(),
@@ -122,12 +129,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (switchingThread()) {
           clearTimeout(switchTimer)
           setSwitchingThread(false)
-          // Scroll to bottom after messages render. Skip when a stream is active —
-          // activeThreadId effect handles pending slide-up scroll instead.
-          if (streamingAssistant()?.pendingMessageId) return
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => scrollChatFeedToBottom())
-          })
         }
       }
     )
@@ -144,12 +145,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     fetchNextPage()
   }
 
+  const prefersReducedMotion = useReducedMotion()
+
   function scrollPendingMessageIntoView(
     pendingId: string,
-    behavior: ScrollBehavior = "auto"
+    behavior?: ScrollBehavior
   ) {
     const runId = ++pendingMessageScrollRun
     let attempts = 0
+    const resolvedBehavior =
+      behavior ?? (prefersReducedMotion() ? "auto" : "smooth")
 
     const run = () => {
       if (runId !== pendingMessageScrollRun) return
@@ -164,7 +169,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       if (!scrollContainer || !userMessage) {
         attempts += 1
         if (attempts <= 12) {
-          setTimeout(() => requestAnimationFrame(run), 50)
+          pendingScrollTimeout = setTimeout(
+            () => requestAnimationFrame(run),
+            50
+          )
         }
         return
       }
@@ -184,7 +192,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         )
         scrollContainer.scrollTo({
           top: Math.min(scrollContainer.scrollTop + scrollNeeded, maxScroll),
-          behavior,
+          behavior: resolvedBehavior,
         })
       }
     }
@@ -286,7 +294,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             const el = document.querySelector(
               ".messages-scroll-view"
             ) as HTMLElement | null
-            el?.scrollTo({ top: el.scrollHeight, behavior: "smooth" })
+            const behavior = prefersReducedMotion() ? "auto" : "smooth"
+            el?.scrollTo({ top: el.scrollHeight, behavior })
           })
         }
       }
@@ -332,6 +341,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             class="messages-container"
             scrollViewClassName="messages-scroll-view"
             scrollOnReady={feedReadyLatch() && !showHome()}
+            resetKey={activeThreadId() ?? "main"}
             style={{
               // opacity: messagesVisible() ? 1 : 0,
               transition: UI_CONSTANTS.OPACITY_TRANSITION,

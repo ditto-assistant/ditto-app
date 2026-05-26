@@ -177,6 +177,29 @@ async function openLongThread(page: Page) {
   )
 }
 
+async function openImageGalleryThread(page: Page) {
+  await page.evaluate(() => {
+    window.__dittoSimulator!.openThread("sim-images-gallery")
+  })
+  await page.locator('[data-message-id="sim-image-gallery-8"]').waitFor({
+    state: "attached",
+    timeout: 45_000,
+  })
+  await page.waitForFunction(
+    () => {
+      const reading = window.__dittoReadChatScroll?.()
+      return (
+        !!reading &&
+        !("error" in reading) &&
+        reading.maxScroll > 100 &&
+        reading.visibleMessageIds.length > 0
+      )
+    },
+    undefined,
+    { timeout: 45_000 }
+  )
+}
+
 async function sendMessage(page: Page, text: string) {
   const textarea = page.getByPlaceholder("Message Ditto")
   await textarea.waitFor({ state: "visible", timeout: 45_000 })
@@ -438,6 +461,106 @@ async function main() {
           return {
             fractionFromTop: reading.fractionFromTop,
             wasAtBottom: reading.wasAtBottom,
+          }
+        },
+      },
+      {
+        id: "image-mutation-mid-scroll",
+        run: async () => {
+          await openImageGalleryThread(page)
+          const before = await setScrollFraction(page, 0.25)
+          await page.evaluate(() => {
+            window.__dittoSimulator!.mutateImageInConversation({
+              threadId: "sim-images-gallery",
+              messageId: "sim-image-gallery-3",
+              newImageUrl:
+                "/assets/simulator/slow-portrait.svg?variant=mutated-v2",
+            })
+          })
+          await page.waitForTimeout(800)
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 120)
+          return {
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            delta: Math.abs(after.scrollTop - before.scrollTop),
+          }
+        },
+      },
+      {
+        id: "image-mutation-at-bottom",
+        run: async () => {
+          await openImageGalleryThread(page)
+          await setScrollFraction(page, 1.0)
+          await page.evaluate(() => {
+            window.__dittoSimulator!.mutateImageInConversation({
+              threadId: "sim-images-gallery",
+              messageId: "sim-image-gallery-3",
+              newImageUrl:
+                "/assets/simulator/slow-portrait.svg?variant=mutated-bottom",
+            })
+          })
+          await page.waitForTimeout(800)
+          const after = await readScroll(page)
+          if (!after.wasAtBottom && after.fractionFromTop < 0.9) {
+            throw new Error(
+              `expected bottom after image mutation, got fraction ${after.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            wasAtBottom: after.wasAtBottom,
+            distanceFromBottom: after.distanceFromBottom,
+          }
+        },
+      },
+      {
+        id: "rapid-image-mutations",
+        run: async () => {
+          await openImageGalleryThread(page)
+          const before = await setScrollFraction(page, 0.35)
+          for (let i = 0; i < 3; i++) {
+            await page.evaluate((idx) => {
+              window.__dittoSimulator!.mutateImageInConversation({
+                threadId: "sim-images-gallery",
+                messageId: "sim-image-gallery-3",
+                newImageUrl: `/assets/simulator/slow-portrait.svg?variant=rapid-${idx}`,
+              })
+            }, i)
+            await page.waitForTimeout(400)
+          }
+          await page.waitForTimeout(600)
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 150)
+          return {
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            delta: Math.abs(after.scrollTop - before.scrollTop),
+          }
+        },
+      },
+      {
+        id: "thread-switch-image-scrolls-to-bottom",
+        run: async () => {
+          await openLongThread(page)
+          await setScrollFraction(page, 0.3)
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openThread("sim-images-gallery")
+          })
+          await page
+            .locator('[data-message-id="sim-image-gallery-8"]')
+            .waitFor({ state: "attached", timeout: 45_000 })
+          await page.waitForTimeout(800)
+          const after = await readScroll(page)
+          if (!after.wasAtBottom && after.fractionFromTop < 0.85) {
+            throw new Error(
+              `expected bottom after image thread switch, got fraction ${after.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            fractionFromTop: after.fractionFromTop,
+            wasAtBottom: after.wasAtBottom,
           }
         },
       },
