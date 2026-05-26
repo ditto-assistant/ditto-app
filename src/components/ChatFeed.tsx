@@ -22,10 +22,13 @@ import {
   ChevronUp,
   FolderOpen,
   Loader2,
+  Terminal,
 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
+import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
+import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
@@ -445,6 +448,10 @@ const FilesSurface: Component<{
   sessions: Session[]
 }> = (props) => {
   const [searchQuery, setSearchQuery] = createSignal("")
+  const [mobileFilesTab, setMobileFilesTab] = createSignal<
+    "files" | "agent-tasks"
+  >("files")
+  const { count: runningJobCount } = useRunningJobCount()
   onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
 
   const workspaceName = (threadId: string | null) => {
@@ -462,13 +469,38 @@ const FilesSurface: Component<{
       data-main-surface="files"
     >
       <div class="main-surface-header main-surface-header-files">
-        <div class="main-surface-title flex items-center gap-2.5 min-w-0">
-          <Briefcase class="h-4 w-4 shrink-0 text-primary" />
-          <div class="min-w-0 shrink-0">
-            <span class="block truncate text-sm font-medium leading-tight text-foreground">
-              Files
-            </span>
-          </div>
+        <div class="main-surface-title flex items-center gap-1 min-w-0">
+          <button
+            type="button"
+            class={cn(
+              "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition-colors",
+              mobileFilesTab() === "files"
+                ? "bg-muted text-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+            onClick={() => setMobileFilesTab("files")}
+          >
+            <Briefcase class="h-3.5 w-3.5" />
+            Files
+          </button>
+          <button
+            type="button"
+            class={cn(
+              "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition-colors",
+              mobileFilesTab() === "agent-tasks"
+                ? "bg-muted text-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+            onClick={() => setMobileFilesTab("agent-tasks")}
+          >
+            <Terminal class="h-3.5 w-3.5" />
+            Tasks
+            <Show when={runningJobCount() > 0}>
+              <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
+                {runningJobCount()}
+              </span>
+            </Show>
+          </button>
           <DropdownMenu>
             <DropdownMenuTrigger
               class={cn(
@@ -524,16 +556,25 @@ const FilesSurface: Component<{
         </div>
       </div>
       <div class="main-surface-body">
-        <ArtifactsWorkspace
-          context="modal"
-          variant="workspace"
-          agentId={filesSurfaceWorkspaceId()}
-          threadTitle={workspaceName(filesSurfaceWorkspaceId())}
-          searchQuery={searchQuery()}
-          onSearchQueryChange={setSearchQuery}
-          hideBrowserTitle
-          browserPaneWidth="w-[420px]"
-        />
+        <Show
+          when={mobileFilesTab() === "files"}
+          fallback={
+            <div class="h-full overflow-y-auto">
+              <AgentJobsList />
+            </div>
+          }
+        >
+          <ArtifactsWorkspace
+            context="modal"
+            variant="workspace"
+            agentId={filesSurfaceWorkspaceId()}
+            threadTitle={workspaceName(filesSurfaceWorkspaceId())}
+            searchQuery={searchQuery()}
+            onSearchQueryChange={setSearchQuery}
+            hideBrowserTitle
+            browserPaneWidth="w-[420px]"
+          />
+        </Show>
       </div>
     </section>
   )
