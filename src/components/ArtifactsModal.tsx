@@ -4539,25 +4539,20 @@ ${instruction}`
     const aid = agentId()
     let deleted = 0
 
-    // Check if project has a deployed app service and delete it
-    const projectArtifact = artifacts.find(
-      (a) => (a.metadata as Record<string, unknown> | undefined)?.serviceUrl
-    )
-    if (projectArtifact) {
-      const meta = projectArtifact.metadata as Record<string, unknown>
+    // Delete any deployed Cloud Run app service for this project
+    for (const a of artifacts) {
+      const meta = a.metadata as Record<string, unknown> | undefined
+      if (!meta?.serviceUrl) continue
       const serviceUrl = meta.serviceUrl as string
-      // Extract service name from URL (e.g. "ditto-app-abc12345")
       const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
       if (match) {
         try {
-          const uid =
-            (projectArtifact as { userId?: string }).userId ||
-            artifacts[0]?.userId ||
-            ""
-          await deleteAgentApp(uid, match[1])
+          await deleteAgentApp(a.userId || "", match[1])
+          toast.success("Cloud Run app service deleted")
         } catch {
           // non-fatal
         }
+        break
       }
     }
 

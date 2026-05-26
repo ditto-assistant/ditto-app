@@ -134,9 +134,15 @@ export async function deleteAgentApp(
   userId: string,
   serviceName: string
 ): Promise<void> {
+  const { getAuth } = await import("firebase/auth")
+  const user = getAuth().currentUser
+  if (!user) return
+  const token = await user.getIdToken()
   await fetch(
     `${import.meta.env.VITE_API_URL || ""}/api/v2/users/${userId}/agent/apps/${serviceName}`,
-    { method: "DELETE" }
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }
   )
 }
-// trigger
