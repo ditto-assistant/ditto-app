@@ -129,3 +129,13 @@ export async function listAgentJobEvents(
   )
   return res.events
 }
+
+export async function deleteAgentApp(
+  userId: string,
+  serviceName: string
+): Promise<void> {
+  await fetch(
+    `${import.meta.env.VITE_API_URL || ""}/api/v2/users/${userId}/agent/apps/${serviceName}`,
+    { method: "DELETE" }
+  )
+}

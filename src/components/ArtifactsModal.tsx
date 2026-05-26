@@ -60,6 +60,7 @@ import {
   deleteAgentArtifact,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
+import { deleteAgentApp } from "@/api/agentJobs"
 import type { ContentV2 } from "@/api/getMemories"
 import {
   type ArtifactPresentedEventData,
@@ -4487,6 +4488,29 @@ ${instruction}`
     )
     const aid = agentId()
     let deleted = 0
+
+    // Check if project has a deployed app service and delete it
+    const projectArtifact = artifacts.find(
+      (a) => (a.metadata as Record<string, unknown> | undefined)?.serviceUrl
+    )
+    if (projectArtifact) {
+      const meta = projectArtifact.metadata as Record<string, unknown>
+      const serviceUrl = meta.serviceUrl as string
+      // Extract service name from URL (e.g. "ditto-app-abc12345")
+      const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
+      if (match) {
+        try {
+          const uid =
+            (projectArtifact as { userId?: string }).userId ||
+            artifacts[0]?.userId ||
+            ""
+          await deleteAgentApp(uid, match[1])
+        } catch {
+          // non-fatal
+        }
+      }
+    }
+
     for (const artifact of artifacts) {
       try {
         await deleteAgentArtifact(aid, artifact.id)
