@@ -371,12 +371,6 @@ export function useLiveModeAudio(): LiveModeAudio {
     if (newMuted) {
       emitVadGateEvents(vadGate?.commitPendingSpeech() ?? [])
       setAmplitude(0)
-      const vad = micVad
-      if (vad) {
-        void vad.pause().catch(() => {})
-      }
-    } else if (micVad) {
-      void micVad.start().catch(() => {})
     }
 
     if (captureStream) {

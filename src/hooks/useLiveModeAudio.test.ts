@@ -227,7 +227,7 @@ describe("useLiveModeAudio", () => {
     expect(captureMode).toBe("client_vad")
     expect(getVadOptions().submitUserSpeechOnPause).toBe(true)
     expect(events).toEqual(["start", "audio", "end"])
-    expect(lastMockVad?.pause).toHaveBeenCalledOnce()
+    expect(lastMockVad?.pause).not.toHaveBeenCalled()
     expect(lastAudioTracks[0].enabled).toBe(false)
   })
 
@@ -245,11 +245,11 @@ describe("useLiveModeAudio", () => {
     audio().toggleMute()
 
     expect(events).toEqual(["end"])
-    expect(lastMockVad?.pause).toHaveBeenCalledOnce()
+    expect(lastMockVad?.pause).not.toHaveBeenCalled()
     expect(lastAudioTracks[0].enabled).toBe(false)
   })
 
-  it("mutes idle VAD capture without sending activity markers", async () => {
+  it("mutes idle VAD capture without pausing stream or sending activity markers", async () => {
     mockSuccessfulVad()
     const audio = renderLiveModeAudio()
     const { events, handlers } = createCaptureHandlers()
@@ -259,11 +259,11 @@ describe("useLiveModeAudio", () => {
     audio().toggleMute()
 
     expect(events).toEqual([])
-    expect(lastMockVad?.pause).toHaveBeenCalledOnce()
+    expect(lastMockVad?.pause).not.toHaveBeenCalled()
     expect(lastAudioTracks[0].enabled).toBe(false)
   })
 
-  it("resumes VAD capture when unmuted", async () => {
+  it("unmutes VAD capture without restarting the VAD instance", async () => {
     mockSuccessfulVad()
     const audio = renderLiveModeAudio()
 
@@ -274,7 +274,9 @@ describe("useLiveModeAudio", () => {
     audio().toggleMute()
     audio().toggleMute()
 
-    expect(lastMockVad?.start).toHaveBeenCalledTimes(2)
+    expect(lastMockVad?.pause).not.toHaveBeenCalled()
+    expect(lastMockVad?.start).toHaveBeenCalledTimes(1)
+    expect(lastAudioTracks[0].enabled).toBe(true)
   })
 
   it("does not restart the analyser frame after capture stops", async () => {
