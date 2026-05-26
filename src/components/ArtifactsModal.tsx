@@ -4681,6 +4681,13 @@ ${instruction}`
   }
 
   const toggleArtifactShare = async (artifact: AgentArtifact) => {
+    // For web apps with a live service URL, just copy the link
+    const meta = artifact.metadata as Record<string, unknown> | undefined
+    if (meta?.serviceUrl) {
+      await navigator.clipboard.writeText(meta.serviceUrl as string)
+      toast.success("App link copied to clipboard")
+      return
+    }
     if (selectedShare()?.published) {
       await unpublishArtifact(artifact)
       return
@@ -6781,14 +6788,16 @@ const ArtifactBody: Component<{
                   {serviceUrl ? "Live App" : "HTML Preview"}
                 </span>
                 <Show when={serviceUrl}>
-                  <a
-                    href={serviceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    type="button"
                     class="ml-auto text-[11px] font-medium text-primary hover:underline"
+                    onClick={() => {
+                      navigator.clipboard.writeText(serviceUrl!)
+                      toast.success("App link copied to clipboard")
+                    }}
                   >
-                    Open in new tab ↗
-                  </a>
+                    Copy link
+                  </button>
                 </Show>
               </div>
               <iframe
