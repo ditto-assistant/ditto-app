@@ -77,6 +77,10 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         subjectSemMatch: z.number().optional(),
         sessionContinuity: z.number().optional(),
         neighborDensity: z.number().optional(),
+        reranked: z.boolean().optional(),
+        crossEncoderScore: z.number().optional(),
+        rankBefore: z.number().optional(),
+        rankAfter: z.number().optional(),
       })
     )
     .optional(),
@@ -95,6 +99,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       v2NeighborDensity: z.number().optional(),
       v2Scale: z.number().optional(),
       variant: z.string().optional(),
+      reranked: z.boolean().optional(),
     })
     .optional(),
   feedbackType: z.enum(["like", "dislike"]).optional(),

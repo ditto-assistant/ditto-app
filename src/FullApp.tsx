@@ -54,6 +54,7 @@ const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
+const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
 
 const PersonalitySkeletonModal = () => (
   <Modal
@@ -274,6 +275,18 @@ const FullApp = () => (
                             component={() => (
                               <Suspense fallback={<FullScreenSpinner />}>
                                 <MCPSettings autoOpenCreate />
+                              </Suspense>
+                            )}
+                          />
+                          <Route
+                            path="/agent/claim"
+                            component={() => (
+                              <Suspense fallback={<FullScreenSpinner />}>
+                                <AuthenticatedRoute>
+                                  <Layout class="device-auth-layout">
+                                    <AgentClaim />
+                                  </Layout>
+                                </AuthenticatedRoute>
                               </Suspense>
                             )}
                           />

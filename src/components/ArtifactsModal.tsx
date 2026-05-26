@@ -334,14 +334,36 @@ const artifactExtension = (artifact: AgentArtifact) => {
   return match?.[1] ?? ""
 }
 
+const attachmentExtension = (attachment?: AgentArtifactAttachment | null) => {
+  const source =
+    attachment?.filename || attachment?.url || attachment?.fileURL || ""
+  const match = source.toLowerCase().match(/\.([a-z0-9]+)(?:[?#].*)?$/)
+  return match?.[1] ?? ""
+}
+
 const isBookmarkArtifact = (artifact: AgentArtifact) =>
   artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
 
-const isImageArtifact = (artifact: AgentArtifact) =>
+const isImageAttachment = (attachment?: AgentArtifactAttachment | null) => {
+  if (!attachment) return false
+  const contentType = attachment.contentType.toLowerCase()
+  const fileType = attachment.fileType.toLowerCase()
+  return (
+    contentType.startsWith("image/") ||
+    imageFileTypes.has(fileType) ||
+    imageFileTypes.has(attachmentExtension(attachment))
+  )
+}
+
+const isImageArtifact = (
+  artifact: AgentArtifact,
+  attachment?: AgentArtifactAttachment | null
+) =>
   artifact.artifactType === "image_generation" ||
   artifact.contentType.toLowerCase().startsWith("image/") ||
   imageFileTypes.has(artifact.fileType.toLowerCase()) ||
-  imageFileTypes.has(artifactExtension(artifact))
+  imageFileTypes.has(artifactExtension(artifact)) ||
+  isImageAttachment(attachment)
 
 const isPdfArtifact = (artifact: AgentArtifact) =>
   artifact.contentType.toLowerCase().includes("application/pdf") ||
@@ -470,11 +492,29 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
   return result.sort((a, b) => b.created.localeCompare(a.created))
 }
 
-const getArtifactPreviewURL = (artifact: AgentArtifact) =>
-  artifact.previewURL || artifact.downloadURL || artifact.fileURL
+const getArtifactPreviewURL = (
+  artifact: AgentArtifact,
+  attachment?: AgentArtifactAttachment | null
+) =>
+  artifact.previewURL ||
+  attachment?.previewURL ||
+  artifact.downloadURL ||
+  artifact.fileURL ||
+  attachment?.url ||
+  attachment?.fileURL ||
+  ""
 
-const getArtifactOpenURL = (artifact: AgentArtifact) =>
-  artifact.downloadURL || artifact.fileURL || artifact.previewURL
+const getArtifactOpenURL = (
+  artifact: AgentArtifact,
+  attachment?: AgentArtifactAttachment | null
+) =>
+  artifact.downloadURL ||
+  artifact.fileURL ||
+  attachment?.url ||
+  attachment?.fileURL ||
+  artifact.previewURL ||
+  attachment?.previewURL ||
+  ""
 
 const getAttachmentPreviewURL = (attachment?: AgentArtifactAttachment | null) =>
   attachment?.previewURL || attachment?.url || attachment?.fileURL || ""
@@ -2772,7 +2812,12 @@ export const ArtifactsWorkspace: Component<{
     if (!id) return false
     const artifact = selectedArtifactFromList()
     if (!artifact) return true
-    return canReadArtifactContent(artifact) || isAudioArtifact(artifact)
+    return (
+      canReadArtifactContent(artifact) ||
+      isImageArtifact(artifact) ||
+      artifact.artifactType === "attachment" ||
+      isAudioArtifact(artifact)
+    )
   })
   const selectedRead = () => {
     if (readQuery.isPending) return null
@@ -2818,7 +2863,9 @@ export const ArtifactsWorkspace: Component<{
   }
   const selectedImageVersions = createMemo(() => {
     const selected = selectedArtifact()
-    if (!selected || !isImageArtifact(selected)) return []
+    if (!selected || !isImageArtifact(selected, selectedRead()?.attachment)) {
+      return []
+    }
     const allArtifacts = imageVersionArtifacts()
     const rootID = imageVersionRootID(selected, allArtifacts)
     return allArtifacts
@@ -4140,7 +4187,8 @@ ${instruction}`
     }))
     setArtifactImageHydrationToken((token) => token + 1)
     setEditorRestoreToken((token) => token + 1)
-    if (selectedArtifact() && isImageArtifact(selectedArtifact()!)) {
+    const selected = selectedArtifact()
+    if (selected && isImageArtifact(selected, selectedRead()?.attachment)) {
       setImageEditVersions((versions) => {
         const current = selectedArtifact()
         const next =
@@ -4237,8 +4285,10 @@ ${instruction}`
     instruction: string,
     attachments: PromptV2Content[]
   ) => {
+    const attachment = selectedRead()?.attachment
     const imageURL =
-      getArtifactOpenURL(artifact) || getArtifactPreviewURL(artifact)
+      getArtifactOpenURL(artifact, attachment) ||
+      getArtifactPreviewURL(artifact, attachment)
     if (!imageURL || artifactAssistantBusy()) return
 
     setArtifactAssistantComposerOpen(true)
@@ -4308,7 +4358,7 @@ ${instruction}`
   ) => {
     const artifact = selectedArtifact()
     if (!artifact || artifactAssistantBusy()) return
-    if (isImageArtifact(artifact)) {
+    if (isImageArtifact(artifact, selectedRead()?.attachment)) {
       await submitImageArtifactAssistantInstruction(
         artifact,
         instruction,
@@ -5066,8 +5116,13 @@ ${instruction}`
           const ArtifactIcon = getArtifactIcon(artifact)
           const artifactAssistantAvailable = () => {
             if (isReaderMode()) return false
-            if (isImageArtifact(artifact))
-              return !!getArtifactPreviewURL(artifact)
+            if (isImageArtifact(artifact, selectedRead()?.attachment)) {
+              const attachment = selectedRead()?.attachment
+              return !!(
+                getArtifactPreviewURL(artifact, attachment) ||
+                getArtifactOpenURL(artifact, attachment)
+              )
+            }
             return (
               isMarkdownArtifact(artifact) &&
               canReadArtifactContent(artifact) &&
@@ -6637,8 +6692,9 @@ const ArtifactBody: Component<{
   readerMode?: boolean
 }> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
-  const previewURL = () => getArtifactPreviewURL(props.artifact)
-  const openURL = () => getArtifactOpenURL(props.artifact)
+  const previewURL = () =>
+    getArtifactPreviewURL(props.artifact, props.attachment)
+  const openURL = () => getArtifactOpenURL(props.artifact, props.attachment)
   const filename = () =>
     props.artifact.originalFilename ||
     props.artifact.title ||
@@ -6760,7 +6816,9 @@ const ArtifactBody: Component<{
           />
         </Show>
       </Match>
-      <Match when={isImageArtifact(props.artifact) && previewURL()}>
+      <Match
+        when={isImageArtifact(props.artifact, props.attachment) && previewURL()}
+      >
         <div class="flex h-full min-h-0 flex-col bg-background">
           <Show when={(props.imageVersions?.length ?? 0) > 1}>
             <div class="shrink-0 border-b border-border/60 bg-background px-3 py-2">

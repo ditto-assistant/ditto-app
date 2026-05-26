@@ -161,6 +161,19 @@ describe("updateUserPreferences", () => {
     expect(options.body).toEqual(prefs)
   })
 
+  it("sends voice preferences in body", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const prefs: UserPreferencesUpdate = {
+      voice: { readAloudVoice: "en-US-Chirp3-HD-Kore" },
+    }
+
+    await updateUserPreferences(prefs)
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toEqual(prefs)
+    expect(options.body).not.toHaveProperty("preferred_read_aloud_voice")
+  })
+
   it("sends multiple preferences in body", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
     const prefs: UserPreferencesUpdate = {
@@ -169,6 +182,7 @@ describe("updateUserPreferences", () => {
       tools: { googleSearch: false },
       memory: { shortTermMemoryCount: 5 },
       enterKeyBehavior: "newline",
+      voice: { readAloudVoice: "en-US-Chirp3-HD-Kore" },
     }
 
     await updateUserPreferences(prefs)

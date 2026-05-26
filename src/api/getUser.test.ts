@@ -264,6 +264,37 @@ describe("UserSchema", () => {
     })
   })
 
+  describe("preferences.voice", () => {
+    it("should accept readAloudVoice", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        readAloudVoice: "en-US-Chirp3-HD-Kore",
+      }
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.voice?.readAloudVoice).toBe(
+        "en-US-Chirp3-HD-Kore"
+      )
+    })
+
+    it("should allow voice to be omitted", () => {
+      const data = validUserData()
+      delete (data.preferences as Record<string, unknown>).voice
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.voice).toBeUndefined()
+    })
+
+    it("should reject non-string readAloudVoice", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        readAloudVoice: 42,
+      }
+
+      expect(() => UserSchema.parse(data)).toThrow()
+    })
+  })
+
   describe("preferences.preferredModels", () => {
     it("should accept any string as model names", () => {
       const data = validUserData()

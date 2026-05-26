@@ -16,6 +16,7 @@ import {
   Play,
   Plug,
   Search,
+  SlidersHorizontal,
   Volume2,
 } from "lucide-solid"
 import {
@@ -52,6 +53,10 @@ import {
 import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
+import {
+  parseSettingsProposal,
+  SettingsProposalCard,
+} from "./SettingsProposalCard"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -103,6 +108,21 @@ const TOOL_META: Record<
     activeLabel: "Working on artifacts...",
     doneLabel: "Updated artifacts",
   },
+  set_theme: settingsToolMeta("Theme"),
+  set_main_model: settingsToolMeta("Model"),
+  set_read_aloud_voice: settingsToolMeta("Voice"),
+  set_reasoning_effort: settingsToolMeta("Reasoning"),
+  set_enter_key_behavior: settingsToolMeta("Enter key"),
+  set_chat_tool_preferences: settingsToolMeta("Capabilities"),
+}
+
+/** Shared metadata for the natural-language settings tools (set_*). */
+function settingsToolMeta(label: string) {
+  return {
+    icon: SlidersHorizontal,
+    activeLabel: `Preparing ${label.toLowerCase()} change...`,
+    doneLabel: `${label} change ready`,
+  }
 }
 
 const ARTIFACT_OPERATION_META: Record<
@@ -825,6 +845,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           )
         }
 
+        if (!isStringFallback && parsedOutput?.kind === "settings_proposal") {
+          const proposal = parseSettingsProposal(parsedOutput)
+          if (proposal) {
+            return <SettingsProposalCard proposal={proposal} />
+          }
+        }
+
         if (originToolName === "artifacts" && !isStringFallback) {
           const artifactsResultKey = `${toolResultKey}-artifacts`
           const getArtifactsOpen = () =>
@@ -1289,12 +1316,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             recencyScore?: number
             frequencyScore?: number
             compositeScore?: number
+            reranked?: boolean
+            crossEncoderScore?: number
+            rankBefore?: number
+            rankAfter?: number
           }>
           retrieval?: {
             w1Similarity: number
             w2Recency: number
             w3Frequency: number
             predictedIntent: string
+            reranked?: boolean
           }
         }
         try {

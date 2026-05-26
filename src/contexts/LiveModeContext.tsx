@@ -22,7 +22,6 @@ type LiveModeState =
   | "listening"
   | "speaking"
   | "tool_calling"
-  | "muted"
 
 interface Transcript {
   role: "user" | "assistant"
@@ -30,8 +29,32 @@ interface Transcript {
   timestamp: number
 }
 
+export type LiveClientMessage =
+  | { type: "audio"; data: string }
+  | { type: "activity_start" }
+  | { type: "activity_end" }
+
 export const MIN_SUMMARIZABLE_LIVE_SESSION_MS = 10_000
 export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
+export const MAX_PENDING_CLIENT_MESSAGES = 240
+
+export function queuePendingLiveClientMessage(
+  pendingClientMessages: LiveClientMessage[],
+  message: LiveClientMessage
+): void {
+  if (pendingClientMessages.length >= MAX_PENDING_CLIENT_MESSAGES) {
+    // Prefer dropping stale pre-open audio while preserving activity markers.
+    const oldestAudioIndex = pendingClientMessages.findIndex(
+      (pendingMessage) => pendingMessage.type === "audio"
+    )
+    pendingClientMessages.splice(
+      oldestAudioIndex === -1 ? 0 : oldestAudioIndex,
+      1
+    )
+  }
+
+  pendingClientMessages.push(message)
+}
 
 export function shouldPollForLiveSessionSummary(
   transcripts: Transcript[],
@@ -122,6 +145,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let silenceCheckTimer: ReturnType<typeof setTimeout> | null = null
   // Timer to transition from "speaking" back to "listening" when audio stops
   let speakingEndTimer: ReturnType<typeof setTimeout> | null = null
+  // Timer to leave the tool state if Gemini does not emit audio/transcript after a tool result
+  let toolResultGraceTimer: ReturnType<typeof setTimeout> | null = null
   // Polling timer for summary generation detection
   let summaryPollTimer: ReturnType<typeof setInterval> | null = null
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
@@ -155,10 +180,26 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   const SILENCE_TIMEOUT_MS = 8_000 // 8s with no audio after tool = likely stuck
   const SPEAKING_GAP_MS = 300 // 300ms gap in audio chunks = done speaking
+  const TOOL_RESULT_GRACE_MS = 700
 
   function resetSilenceTimer() {
     if (silenceCheckTimer) clearTimeout(silenceCheckTimer)
     silenceCheckTimer = null
+  }
+
+  function resetToolResultGraceTimer(): void {
+    if (toolResultGraceTimer) clearTimeout(toolResultGraceTimer)
+    toolResultGraceTimer = null
+  }
+
+  function startToolResultGraceTimer(): void {
+    resetToolResultGraceTimer()
+    toolResultGraceTimer = setTimeout(() => {
+      if (state() === "tool_calling") {
+        setState("listening")
+      }
+      toolResultGraceTimer = null
+    }, TOOL_RESULT_GRACE_MS)
   }
 
   function startSilenceTimer() {
@@ -198,6 +239,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "audio":
+        resetToolResultGraceTimer()
         if (state() !== "speaking") setState("speaking")
         lastAudioTime = Date.now()
         resetSilenceTimer()
@@ -206,7 +248,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         if (speakingEndTimer) clearTimeout(speakingEndTimer)
         speakingEndTimer = setTimeout(() => {
           if (state() === "speaking") {
-            setState(audio.isMuted() ? "muted" : "listening")
+            setState("listening")
           }
         }, SPEAKING_GAP_MS)
         if (typeof data.data === "string") {
@@ -222,15 +264,20 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             ...prev,
             { role, text, timestamp: Date.now() },
           ])
+          if (state() === "tool_calling") {
+            resetToolResultGraceTimer()
+            setState("listening")
+          }
           // turnComplete on assistant transcript means model is done speaking
           if (role === "assistant" && state() === "speaking") {
-            setState(audio.isMuted() ? "muted" : "listening")
+            setState("listening")
           }
         }
         break
       }
 
       case "tool_call":
+        resetToolResultGraceTimer()
         setState("tool_calling")
         setActiveToolCall({
           id: (data.id as string) ?? "",
@@ -244,10 +291,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         // Don't set "listening" yet — Gemini may still produce audio after the
         // tool response. Stay in "tool_calling" briefly; the next audio or
         // transcript message will transition the state.
+        startToolResultGraceTimer()
         startSilenceTimer()
         break
 
       case "interrupt":
+        resetToolResultGraceTimer()
         audio.flushPlayback()
         resetSilenceTimer()
         setState("listening")
@@ -307,36 +356,52 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
 
     try {
-      // Start audio capture first to request mic permissions
-      await audio.startCapture((base64) => {
+      const pendingClientMessages: LiveClientMessage[] = []
+      const sendLiveMessage = (message: LiveClientMessage) => {
         if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "audio", data: base64 }))
+          ws.send(JSON.stringify(message))
+          return
         }
+        queuePendingLiveClientMessage(pendingClientMessages, message)
+      }
+
+      // Start audio capture first to request mic permissions
+      const captureMode = await audio.startCapture({
+        onAudioChunk: (base64) => {
+          sendLiveMessage({ type: "audio", data: base64 })
+        },
+        onActivityStart: () => {
+          sendLiveMessage({ type: "activity_start" })
+        },
+        onActivityEnd: () => {
+          sendLiveMessage({ type: "activity_end" })
+        },
       })
 
       // Build WebSocket URL — include the active thread's session ID so the
       // backend persists the voice-session memory to the correct agent thread.
       const wsBase = getAPIBaseURL().replace(/^http/, "ws")
       const threadId = activeThreadId() ?? "main"
-      const wsUrl = `${wsBase}/api/v2/realtime/ws?token=${encodeURIComponent(token)}&session_id=${encodeURIComponent(threadId)}`
+      const wsParams = new URLSearchParams({
+        token,
+        session_id: threadId,
+      })
+      if (captureMode === "client_vad") {
+        wsParams.set("activity_detection", "client_vad")
+      }
+      const wsUrl = `${wsBase}/api/v2/realtime/ws?${wsParams.toString()}`
 
       ws = new WebSocket(wsUrl)
 
       ws.onopen = () => {
-        // Send VAD config matching ditto-desktop's tuned parameters
-        // so the backend can configure Gemini's built-in VAD
-        ws!.send(
-          JSON.stringify({
-            type: "vad_config",
-            startSensitivity: "high",
-            endSensitivity: "low",
-            silenceDurationMs: 500,
-            prefixPaddingMs: 20,
-          })
-        )
+        for (const message of pendingClientMessages) {
+          ws?.send(JSON.stringify(message))
+        }
+        pendingClientMessages.length = 0
         setState("listening")
         track("Live Mode Started", {
           wakeLock: wakeLock != null,
+          captureMode,
         })
       }
 
@@ -437,6 +502,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
     }
     resetSilenceTimer()
+    resetToolResultGraceTimer()
     if (speakingEndTimer) clearTimeout(speakingEndTimer)
     speakingEndTimer = null
     audio.stopCapture()
@@ -494,9 +560,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     isMuted: audio.isMuted,
     toggleMute: () => {
       audio.toggleMute()
-      if (isActive()) {
-        setState(audio.isMuted() ? "muted" : "listening")
-      }
     },
   }
 

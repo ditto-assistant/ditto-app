@@ -1,7 +1,20 @@
 import { type Accessor, createSignal, onCleanup } from "solid-js"
+import type { MicVAD } from "@ricky0123/vad-web"
+import { toast } from "sonner-solid"
+import { LiveModeVadGate, type LiveModeVadGateEvent } from "./liveModeVadGate"
+
+type LiveModeCaptureMode = "client_vad" | "continuous"
+
+interface LiveModeAudioCaptureHandlers {
+  onAudioChunk: (base64: string) => void
+  onActivityStart?: () => void
+  onActivityEnd?: () => void
+}
 
 interface LiveModeAudio {
-  startCapture: (onAudioChunk: (base64: string) => void) => Promise<void>
+  startCapture: (
+    handlers: LiveModeAudioCaptureHandlers
+  ) => Promise<LiveModeCaptureMode>
   stopCapture: () => void
   playPCM: (base64: string) => void
   flushPlayback: () => void
@@ -9,6 +22,15 @@ interface LiveModeAudio {
   isMuted: Accessor<boolean>
   toggleMute: () => void
 }
+
+const LIVE_MODE_INPUT_SAMPLE_RATE = 16000
+const LIVE_MODE_OUTPUT_SAMPLE_RATE = 24000
+const LIVE_MODE_VAD_ASSET_PATH = "/vad/"
+const LIVE_MODE_VAD_FRAME_MS = 32
+const LIVE_MODE_VAD_PRE_SPEECH_PAD_MS = 300
+const LIVE_MODE_VAD_MAX_PRE_ROLL_FRAMES = Math.ceil(
+  LIVE_MODE_VAD_PRE_SPEECH_PAD_MS / LIVE_MODE_VAD_FRAME_MS
+)
 
 function float32ToInt16(buffer: Float32Array): Int16Array {
   const int16 = new Int16Array(buffer.length)
@@ -20,12 +42,16 @@ function float32ToInt16(buffer: Float32Array): Int16Array {
 }
 
 function int16ArrayToBase64(int16: Int16Array): string {
-  const bytes = new Uint8Array(int16.buffer)
+  const bytes = new Uint8Array(int16.buffer, int16.byteOffset, int16.byteLength)
   let binary = ""
   for (let i = 0; i < bytes.byteLength; i++) {
     binary += String.fromCharCode(bytes[i])
   }
   return btoa(binary)
+}
+
+function float32FrameToBase64(frame: Float32Array): string {
+  return int16ArrayToBase64(float32ToInt16(frame))
 }
 
 function base64ToInt16Array(base64: string): Int16Array {
@@ -37,26 +63,58 @@ function base64ToInt16Array(base64: string): Int16Array {
   return new Int16Array(bytes.buffer)
 }
 
+function liveModeAudioConstraints(): MediaStreamConstraints {
+  return {
+    audio: {
+      sampleRate: LIVE_MODE_INPUT_SAMPLE_RATE,
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  }
+}
+
 export function useLiveModeAudio(): LiveModeAudio {
   const [amplitude, setAmplitude] = createSignal(0)
   const [isMuted, setIsMuted] = createSignal(false)
 
-  // Capture state
   let captureStream: MediaStream | null = null
   let captureContext: AudioContext | null = null
   let scriptProcessor: ScriptProcessorNode | null = null
   let analyser: AnalyserNode | null = null
+  let micVad: MicVAD | null = null
+  let vadGate: LiveModeVadGate | null = null
+  let captureHandlers: LiveModeAudioCaptureHandlers | null = null
 
-  // Playback state
   let playbackContext: AudioContext | null = null
   let nextPlayTime = 0
   let activeSources: AudioBufferSourceNode[] = []
 
-  // Amplitude tracking
+  let isContinuousCaptureActive = false
   let amplitudeFrameId: number | null = null
   let analyserDataArray: Uint8Array<ArrayBuffer> | null = null
 
-  function updateAmplitude() {
+  function updateAmplitudeFromFrame(frame: Float32Array) {
+    if (isMuted()) {
+      setAmplitude(0)
+      return
+    }
+
+    let sum = 0
+    for (let i = 0; i < frame.length; i++) {
+      sum += frame[i] * frame[i]
+    }
+    const rms = Math.sqrt(sum / Math.max(frame.length, 1))
+    setAmplitude(Math.min(1, rms * 3))
+  }
+
+  function updateAmplitudeFromAnalyser() {
+    if (!isContinuousCaptureActive) {
+      amplitudeFrameId = null
+      return
+    }
+
     if (analyser && analyserDataArray) {
       analyser.getByteTimeDomainData(analyserDataArray)
       let sum = 0
@@ -65,35 +123,105 @@ export function useLiveModeAudio(): LiveModeAudio {
         sum += val * val
       }
       const rms = Math.sqrt(sum / analyserDataArray.length)
-      setAmplitude(Math.min(1, rms * 3)) // Scale up for visibility
+      setAmplitude(isMuted() ? 0 : Math.min(1, rms * 3))
     }
-    amplitudeFrameId = requestAnimationFrame(updateAmplitude)
+    if (isContinuousCaptureActive) {
+      amplitudeFrameId = requestAnimationFrame(updateAmplitudeFromAnalyser)
+    }
   }
 
-  async function startCapture(
-    onAudioChunk: (base64: string) => void
-  ): Promise<void> {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        sampleRate: 16000,
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
+  function emitVadGateEvents(events: LiveModeVadGateEvent[]) {
+    const handlers = captureHandlers
+    if (!handlers) return
+
+    for (const event of events) {
+      switch (event.type) {
+        case "activity_start":
+          handlers.onActivityStart?.()
+          break
+        case "activity_end":
+          handlers.onActivityEnd?.()
+          break
+        case "audio":
+          handlers.onAudioChunk(float32FrameToBase64(event.frame))
+          break
+      }
+    }
+  }
+
+  async function requestCaptureStream(): Promise<MediaStream> {
+    const stream = await navigator.mediaDevices.getUserMedia(
+      liveModeAudioConstraints()
+    )
+    captureStream = stream
+    for (const track of stream.getAudioTracks()) {
+      track.enabled = !isMuted()
+    }
+    return stream
+  }
+
+  async function startVadCapture(): Promise<void> {
+    const { MicVAD } = await import("@ricky0123/vad-web")
+    vadGate = new LiveModeVadGate(LIVE_MODE_VAD_MAX_PRE_ROLL_FRAMES)
+
+    micVad = await MicVAD.new({
+      model: "v5",
+      startOnLoad: false,
+      baseAssetPath: LIVE_MODE_VAD_ASSET_PATH,
+      onnxWASMBasePath: LIVE_MODE_VAD_ASSET_PATH,
+      positiveSpeechThreshold: 0.6,
+      negativeSpeechThreshold: 0.45,
+      redemptionMs: 600,
+      preSpeechPadMs: LIVE_MODE_VAD_PRE_SPEECH_PAD_MS,
+      minSpeechMs: 250,
+      submitUserSpeechOnPause: true,
+      processorType: "auto",
+      getStream: requestCaptureStream,
+      pauseStream: async (stream) => {
+        stream.getTracks().forEach((track) => track.stop())
+      },
+      resumeStream: requestCaptureStream,
+      onFrameProcessed: (_probabilities, frame) => {
+        if (isMuted()) {
+          setAmplitude(0)
+          return
+        }
+        updateAmplitudeFromFrame(frame)
+        emitVadGateEvents(vadGate?.handleFrame(frame) ?? [])
+      },
+      onSpeechRealStart: () => {
+        if (isMuted()) return
+        emitVadGateEvents(vadGate?.startSpeech() ?? [])
+      },
+      onSpeechEnd: () => {
+        emitVadGateEvents(vadGate?.endSpeech() ?? [])
+      },
+      onVADMisfire: () => {
+        vadGate?.discardBufferedFrames()
+      },
+      onSpeechStart: () => {
+        if (isMuted()) return
+        vadGate?.markSpeechStarted()
       },
     })
 
-    captureStream = stream
-    captureContext = new AudioContext({ sampleRate: 16000 })
+    await micVad.start()
+  }
+
+  async function startContinuousCapture(
+    handlers: LiveModeAudioCaptureHandlers
+  ): Promise<void> {
+    const stream = await requestCaptureStream()
+    captureContext = new AudioContext({
+      sampleRate: LIVE_MODE_INPUT_SAMPLE_RATE,
+    })
     const source = captureContext.createMediaStreamSource(stream)
 
-    // Analyser for amplitude
     analyser = captureContext.createAnalyser()
     analyser.fftSize = 256
     analyserDataArray = new Uint8Array(analyser.frequencyBinCount)
     source.connect(analyser)
 
-    // ScriptProcessor for PCM capture
     scriptProcessor = captureContext.createScriptProcessor(1024, 1, 1)
     source.connect(scriptProcessor)
     scriptProcessor.connect(captureContext.destination)
@@ -101,16 +229,46 @@ export function useLiveModeAudio(): LiveModeAudio {
     scriptProcessor.onaudioprocess = (e) => {
       if (isMuted()) return
       const inputData = e.inputBuffer.getChannelData(0)
-      const int16 = float32ToInt16(inputData)
-      const base64 = int16ArrayToBase64(int16)
-      onAudioChunk(base64)
+      handlers.onAudioChunk(float32FrameToBase64(inputData))
     }
 
-    // Start amplitude monitoring
-    amplitudeFrameId = requestAnimationFrame(updateAmplitude)
+    isContinuousCaptureActive = true
+    amplitudeFrameId = requestAnimationFrame(updateAmplitudeFromAnalyser)
   }
 
-  function stopCapture() {
+  async function startCapture(
+    handlers: LiveModeAudioCaptureHandlers
+  ): Promise<LiveModeCaptureMode> {
+    stopCapture()
+    captureHandlers = handlers
+
+    try {
+      await startVadCapture()
+      return "client_vad"
+    } catch (error) {
+      console.warn("[LiveMode] Client VAD unavailable; falling back", error)
+      toast.info("Voice activity detection unavailable", {
+        description: "Using continuous audio capture for this session.",
+      })
+      stopVadCapture()
+      await startContinuousCapture(handlers)
+      return "continuous"
+    }
+  }
+
+  function stopVadCapture() {
+    const vad = micVad
+    micVad = null
+    if (vad) {
+      // Keep stopCapture synchronous; VAD cleanup can finish in the background.
+      void vad.destroy().catch(() => {})
+    }
+    vadGate = null
+  }
+
+  function stopContinuousCapture() {
+    isContinuousCaptureActive = false
+
     if (amplitudeFrameId !== null) {
       cancelAnimationFrame(amplitudeFrameId)
       amplitudeFrameId = null
@@ -128,21 +286,34 @@ export function useLiveModeAudio(): LiveModeAudio {
     analyserDataArray = null
 
     if (captureContext) {
-      captureContext.close()
+      // AudioContext.close() is async, but callers expect immediate teardown.
+      void captureContext.close()
       captureContext = null
     }
+  }
+
+  function stopCapture() {
+    if (vadGate?.isSpeechActive()) {
+      emitVadGateEvents(vadGate.reset())
+    }
+
+    stopVadCapture()
+    stopContinuousCapture()
 
     if (captureStream) {
-      captureStream.getTracks().forEach((t) => t.stop())
+      captureStream.getTracks().forEach((track) => track.stop())
       captureStream = null
     }
 
+    captureHandlers = null
     setAmplitude(0)
   }
 
   function getPlaybackContext(): AudioContext {
     if (!playbackContext || playbackContext.state === "closed") {
-      playbackContext = new AudioContext({ sampleRate: 24000 })
+      playbackContext = new AudioContext({
+        sampleRate: LIVE_MODE_OUTPUT_SAMPLE_RATE,
+      })
       nextPlayTime = 0
     }
     return playbackContext
@@ -156,15 +327,17 @@ export function useLiveModeAudio(): LiveModeAudio {
       float32[i] = int16[i] / 32768
     }
 
-    const buffer = ctx.createBuffer(1, float32.length, 24000)
+    const buffer = ctx.createBuffer(
+      1,
+      float32.length,
+      LIVE_MODE_OUTPUT_SAMPLE_RATE
+    )
     buffer.copyToChannel(float32, 0)
 
     const source = ctx.createBufferSource()
     source.buffer = buffer
-
     source.connect(ctx.destination)
 
-    // Seamless scheduling
     const now = ctx.currentTime
     if (nextPlayTime < now) {
       nextPlayTime = now
@@ -194,10 +367,14 @@ export function useLiveModeAudio(): LiveModeAudio {
   function toggleMute() {
     const newMuted = !isMuted()
     setIsMuted(newMuted)
-    // Mute/unmute the capture stream tracks
+
+    if (newMuted) {
+      emitVadGateEvents(vadGate?.commitPendingSpeech() ?? [])
+      setAmplitude(0)
+    }
+
     if (captureStream) {
-      const tracks = captureStream.getAudioTracks()
-      for (const track of tracks) {
+      for (const track of captureStream.getAudioTracks()) {
         track.enabled = !newMuted
       }
     }
@@ -207,7 +384,7 @@ export function useLiveModeAudio(): LiveModeAudio {
     stopCapture()
     flushPlayback()
     if (playbackContext) {
-      playbackContext.close()
+      void playbackContext.close()
       playbackContext = null
     }
   })

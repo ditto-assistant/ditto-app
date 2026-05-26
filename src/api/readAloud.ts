@@ -7,6 +7,12 @@ interface ReadAloudResult {
   transcript: string | null
 }
 
+interface ReadAloudStreamingOptions {
+  signal?: AbortSignal
+  voice?: string
+  onDurationChange?: (duration: number) => void
+}
+
 /**
  * Non-streaming read-aloud request. Sends stream=false so the backend
  * generates TTS, uploads to storage, and returns a JSON presigned URL.
@@ -34,6 +40,44 @@ export function supportsStreamingAudio(): boolean {
   )
 }
 
+function getRangeEnd(ranges: TimeRanges): number | null {
+  try {
+    for (let i = ranges.length - 1; i >= 0; i--) {
+      const end = ranges.end(i)
+      if (Number.isFinite(end) && end > 0) return end
+    }
+  } catch {
+    // Some browsers can throw while media ranges are changing.
+  }
+
+  return null
+}
+
+function updateMediaSourceDuration(
+  mediaSource: MediaSource,
+  audio: HTMLAudioElement,
+  sourceBuffer: SourceBuffer,
+  onDurationChange?: (duration: number) => void
+) {
+  if (mediaSource.readyState !== "open") return
+
+  const bufferedEnd =
+    getRangeEnd(sourceBuffer.buffered) ?? getRangeEnd(audio.buffered)
+  if (bufferedEnd === null) return
+
+  const currentDuration = mediaSource.duration
+  if (Number.isFinite(currentDuration) && bufferedEnd <= currentDuration) {
+    return
+  }
+
+  try {
+    mediaSource.duration = bufferedEnd
+  } catch {
+    // Duration is best-effort metadata for controls; playback can continue.
+  }
+  onDurationChange?.(bufferedEnd)
+}
+
 /**
  * Streaming read-aloud: pipes TTS audio chunks into the audio element via
  * MediaSource so playback begins after the first chunk arrives (~0.5s)
@@ -46,9 +90,9 @@ export async function requestReadAloudStreaming(
   pairID: string,
   target: ReadTarget,
   audio: HTMLAudioElement,
-  signal?: AbortSignal,
-  voice?: string
+  options: ReadAloudStreamingOptions = {}
 ): Promise<{ transcript: string | null; cleanup: () => void }> {
+  const { signal, voice, onDurationChange } = options
   const res = await fetchReadAloud(pairID, target, signal, voice)
   const contentType = res.headers.get("content-type") || ""
 
@@ -104,6 +148,12 @@ export async function requestReadAloudStreaming(
           once: true,
         })
       })
+      updateMediaSourceDuration(
+        mediaSource,
+        audio,
+        sourceBuffer,
+        onDurationChange
+      )
 
       // Start playback after first chunk
       if (!started && audio.paused) {
@@ -117,6 +167,12 @@ export async function requestReadAloudStreaming(
     }
 
     if (mediaSource.readyState === "open") {
+      updateMediaSourceDuration(
+        mediaSource,
+        audio,
+        sourceBuffer,
+        onDurationChange
+      )
       mediaSource.endOfStream()
     }
   } catch (e) {

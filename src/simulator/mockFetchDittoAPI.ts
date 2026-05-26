@@ -270,6 +270,9 @@ const simulatorUser = {
       longTermMemoryChain: [],
     },
     enterKeyBehavior: "send",
+    voice: {
+      readAloudVoice: "en-US-Chirp3-HD-Charon",
+    },
     reasoningEffort: "",
   },
 }
@@ -1138,12 +1141,21 @@ const handleSimulatorRequest = (
         preferredModels?: Partial<
           typeof simulatorUser.preferences.preferredModels
         >
+        voice?: {
+          readAloudVoice?: string
+        }
         reasoningEffort?: string
       }
       if (body.preferredModels) {
         simulatorUser.preferences.preferredModels = {
           ...simulatorUser.preferences.preferredModels,
           ...body.preferredModels,
+        }
+      }
+      if (body.voice) {
+        simulatorUser.preferences.voice = {
+          ...simulatorUser.preferences.voice,
+          ...body.voice,
         }
       }
       if (body.reasoningEffort !== undefined) {

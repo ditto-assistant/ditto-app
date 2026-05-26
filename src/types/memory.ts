@@ -59,12 +59,19 @@ export interface Memory {
     recencyScore?: number
     frequencyScore?: number
     compositeScore?: number
-  }> // Seed memory IDs with optional composite scores
+    // Cross-encoder rerank provenance (present only when reranked)
+    reranked?: boolean
+    crossEncoderScore?: number
+    rankBefore?: number
+    rankAfter?: number
+  }> // Seed memory IDs with optional composite + rerank scores
   retrievalMetadata?: {
     w1Similarity: number
     w2Recency: number
     w3Frequency: number
     predictedIntent: string
+    // True when the cross-encoder reordered the candidate pool
+    reranked?: boolean
   }
   // Feedback data (populated by conversations endpoint)
   feedbackType?: "like" | "dislike"
