@@ -77,9 +77,11 @@ describe("aiDataConsent", () => {
       acknowledgementKey: aiDataConsentAcknowledgementKey(
         AI_DATA_CONSENT_VERSION
       ),
+      createdAt: "2026-05-26T00:00:00.000Z",
+      updatedAt: "2026-05-26T00:00:01.000Z",
       metadata: {
         version: AI_DATA_CONSENT_VERSION,
-        acceptedAt: "2026-05-26T00:00:00.000Z",
+        acceptedAt: "2026-05-25T00:00:00.000Z",
         surface: "chat_send",
       },
     })
@@ -92,7 +94,7 @@ describe("aiDataConsent", () => {
     expect(result).toEqual({
       accepted: true,
       version: AI_DATA_CONSENT_VERSION,
-      acceptedAt: "2026-05-26T00:00:00.000Z",
+      acceptedAt: "2026-05-26T00:00:01.000Z",
     })
     const [url, schema, options] = mockFetchDittoAPIOrThrow.mock.calls[0]
     expect(url).toBe("/api/v5/user-acknowledgements")

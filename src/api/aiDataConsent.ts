@@ -60,7 +60,10 @@ export function aiDataConsentStatusFromAcknowledgement(
     version:
       getMetadataString(acknowledgement.metadata, "version") ??
       AI_DATA_CONSENT_VERSION,
-    acceptedAt: getMetadataString(acknowledgement.metadata, "acceptedAt"),
+    acceptedAt:
+      acknowledgement.updatedAt ??
+      acknowledgement.createdAt ??
+      getMetadataString(acknowledgement.metadata, "acceptedAt"),
   }
 }
 
