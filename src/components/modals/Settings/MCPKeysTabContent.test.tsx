@@ -98,9 +98,9 @@ describe("MCPKeysTabContent", () => {
     expect(screen.getByText("Setup Instructions")).toBeInTheDocument()
 
     // The Claude provider is selected by default, defaulting to its first
-    // surface (Web), so the detail heading reads "Claude.ai".
-    const headings = screen.getAllByText("Claude.ai")
-    expect(headings.length).toBeGreaterThan(0)
+    // surface (Web) in the surface tab strip.
+    const webTab = screen.getByRole("button", { name: "Web" })
+    expect(webTab).toHaveAttribute("aria-pressed", "true")
 
     // The Web surface surfaces the MCP URL as a copyable field.
     const urlValues = Array.from(document.querySelectorAll("code")).filter(

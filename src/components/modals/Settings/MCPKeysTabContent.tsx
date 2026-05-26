@@ -719,6 +719,21 @@ opencode mcp list`
     props.onCreateKeyInline?.(suggestedName)
   }
 
+  const DocsButton: Component = () => (
+    <Button
+      as="a"
+      href={activeIntegration().docsUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      variant="outline"
+      size="sm"
+      class="h-8 shrink-0 px-2 text-xs"
+    >
+      Docs
+      <ExternalLink class="h-3.5 w-3.5" />
+    </Button>
+  )
+
   const CreateKeyCta: Component<{ suggestedName: string }> = (ctaProps) => (
     <Show when={!props.apiKey && props.onCreateKeyInline}>
       <div class="flex items-center justify-between gap-3 rounded-md border border-dashed border-primary/40 bg-primary/5 px-3 py-2">
@@ -792,60 +807,62 @@ opencode mcp list`
         </div>
 
         <div class="space-y-4 rounded-lg border bg-muted/20 p-4">
-          <Show when={activeProvider().surfaces.length > 1}>
-            <div
-              role="group"
-              aria-label={`${activeProvider().label} surface`}
-              class="inline-flex max-w-full overflow-x-auto rounded-lg bg-muted p-0.5"
-            >
-              <For each={activeProvider().surfaces}>
-                {(surface) => (
-                  <button
-                    type="button"
-                    aria-pressed={activeIntegration().id === surface.id}
-                    class={cn(
-                      "min-w-max rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      activeIntegration().id === surface.id
-                        ? "bg-background text-foreground shadow-sm"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                    onClick={() => selectSurface(surface.id)}
-                  >
-                    {surface.surfaceLabel}
-                  </button>
-                )}
-              </For>
+          <Show
+            when={activeProvider().surfaces.length > 1}
+            fallback={
+              <div class="flex items-start justify-between gap-3">
+                <div class="min-w-0 space-y-1">
+                  <div class="flex items-center gap-2">
+                    <Dynamic
+                      component={activeProvider().icon}
+                      class="h-5 w-5 text-foreground"
+                    />
+                    <h4 class="text-sm font-semibold">
+                      {activeIntegration().label}
+                    </h4>
+                  </div>
+                  <p class="text-xs leading-5 text-muted-foreground">
+                    {activeIntegration().description}
+                  </p>
+                </div>
+                <DocsButton />
+              </div>
+            }
+          >
+            {/* Full-width surface tabs double as the section heading, so no
+                separate title is needed (avoids the duplicate-header look). */}
+            <div class="space-y-3">
+              <div
+                role="group"
+                aria-label={`${activeProvider().label} surface`}
+                class="flex border-b border-border"
+              >
+                <For each={activeProvider().surfaces}>
+                  {(surface) => (
+                    <button
+                      type="button"
+                      aria-pressed={activeIntegration().id === surface.id}
+                      class={cn(
+                        "-mb-px flex-1 border-b-2 px-3 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                        activeIntegration().id === surface.id
+                          ? "border-primary text-foreground"
+                          : "border-transparent text-muted-foreground hover:text-foreground"
+                      )}
+                      onClick={() => selectSurface(surface.id)}
+                    >
+                      {surface.surfaceLabel}
+                    </button>
+                  )}
+                </For>
+              </div>
+              <div class="flex items-start justify-between gap-3">
+                <p class="min-w-0 text-xs leading-5 text-muted-foreground">
+                  {activeIntegration().description}
+                </p>
+                <DocsButton />
+              </div>
             </div>
           </Show>
-
-          <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0 space-y-1">
-              <div class="flex items-center gap-2">
-                <Dynamic
-                  component={activeProvider().icon}
-                  class="h-5 w-5 text-foreground"
-                />
-                <h4 class="text-sm font-semibold">
-                  {activeIntegration().label}
-                </h4>
-              </div>
-              <p class="text-xs leading-5 text-muted-foreground">
-                {activeIntegration().description}
-              </p>
-            </div>
-            <Button
-              as="a"
-              href={activeIntegration().docsUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              variant="outline"
-              size="sm"
-              class="h-8 shrink-0 px-2 text-xs"
-            >
-              Docs
-              <ExternalLink class="h-3.5 w-3.5" />
-            </Button>
-          </div>
 
           <ol class="space-y-1 text-xs leading-5 text-muted-foreground">
             <For each={activeIntegration().steps}>
