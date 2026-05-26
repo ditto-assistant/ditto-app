@@ -428,7 +428,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
         <div
           ref={containerRef}
           onScroll={handleScroll}
-          class="max-h-[600px] overflow-y-auto p-4"
+          class="max-h-[350px] overflow-y-auto p-4"
         >
           <Show
             when={filteredEvents().length > 0}
