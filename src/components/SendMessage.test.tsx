@@ -108,6 +108,7 @@ const mockPlatformInfo = {
   safeAreaBottom: 0,
   modKey: "Ctrl+",
 }
+let mockIsNativePlatform = false
 
 const mockCameraHasCamera = createSignal(false)
 
@@ -343,7 +344,7 @@ vi.mock("@/lib/memoryEvents", () => ({
 
 vi.mock("@/lib/platform", () => ({
   getPlatformInfo: () => mockPlatformInfo,
-  isNativePlatform: () => false,
+  isNativePlatform: () => mockIsNativePlatform,
 }))
 
 vi.mock("@/lib/utils", () => ({
@@ -508,6 +509,8 @@ vi.mock("@/components/ui/textarea", () => ({
     onKeyDown?: (e: KeyboardEvent) => void
     value?: string
     onInput?: (e: Event) => void
+    onFocus?: (e: FocusEvent) => void
+    onBlur?: (e: FocusEvent) => void
     placeholder?: string
     disabled?: boolean
     autofocus?: boolean
@@ -527,6 +530,8 @@ vi.mock("@/components/ui/textarea", () => ({
         onKeyDown={props.onKeyDown}
         value={props.value}
         onInput={props.onInput}
+        onFocus={props.onFocus}
+        onBlur={props.onBlur}
         placeholder={props.placeholder}
         disabled={props.disabled}
         autofocus={props.autofocus}
@@ -659,6 +664,7 @@ beforeEach(() => {
     safeAreaBottom: 0,
     modKey: "Ctrl+",
   })
+  mockIsNativePlatform = false
 
   // Reset mock implementations
   mockRollbackOptimisticMessage.mockReturnValue(null)
@@ -700,10 +706,11 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
-    it("marks installed mobile PWA composer for startup autofocus", () => {
+    it("autofocuses installed mobile PWA composers", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
+        isIOS: true,
         isPWA: true,
       })
 
@@ -714,10 +721,11 @@ describe("SendMessage", () => {
       )
     })
 
-    it("does not request native startup autofocus in a mobile browser tab", () => {
+    it("does not autofocus mobile browser composers outside PWA or native app", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
+        isIOS: true,
         isPWA: false,
       })
 
@@ -726,6 +734,47 @@ describe("SendMessage", () => {
       expect(screen.getByTestId("message-textarea")).not.toHaveAttribute(
         "autofocus"
       )
+    })
+
+    it("autofocuses native mobile app composers", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+        isPWA: false,
+      })
+      mockIsNativePlatform = true
+
+      renderSendMessage()
+
+      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+        "autofocus"
+      )
+    })
+
+    it("registers a resilient return-focus callback for agent thread jumps", async () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+        isPWA: true,
+      })
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+
+      renderSendMessage()
+      focusSpy.mockClear()
+
+      const callback = mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+      expect(callback).toBeTypeOf("function")
+      callback?.()
+
+      await vi.waitFor(() => {
+        expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
+      })
+
+      focusSpy.mockRestore()
     })
 
     it("renders the send button", () => {

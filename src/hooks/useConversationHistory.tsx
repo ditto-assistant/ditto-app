@@ -21,6 +21,10 @@ import { cancelPrompt, type PromptV2Content, ToolCallInfo } from "@/api/LLM"
 import { Memory, MemorySchema } from "@/api/memories"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
+  captureChatScrollState,
+  restoreReaderScrollAfterLayout,
+} from "@/lib/chat-scroll"
+import {
   type MemoryUpdatedEventDetail,
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
@@ -604,6 +608,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
+    // Capture scroll before DOM updates — finalize clears streaming state and
+    // swaps message rows, which can clamp scrollTop to 0 while reading history.
+    const scrollSnapshot = captureChatScrollState()
+
     // Phase 1: Update the pending message output but KEEP the temp ID.
     // Changing the ID here would cause <For each={messageIds()}> to destroy
     // and recreate the DOM node, which clamps scrollTop and causes a visible
@@ -699,6 +707,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             }
           }
         )
+        restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
       })
     })
 
@@ -713,10 +722,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       rollbackData: null,
     })
 
-    // No scroll restore needed — the temp ID is preserved in phase 1,
-    // so <For> sees no item change and the DOM stays stable. The deferred
-    // ID swap in phase 2 happens after the content is rendered at full
-    // height, so the row recreation doesn't change scrollHeight.
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Image generation progressive updates (partial frames)

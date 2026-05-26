@@ -62,9 +62,16 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   let sidebarRef!: HTMLElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let resizeHandleRef!: HTMLDivElement
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let chatContentRef!: HTMLElement
+
+  const [frozenChatWidth, setFrozenChatWidth] = createSignal<number | null>(
+    null
+  )
 
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
   const { count: runningJobCount } = useRunningJobCount()
+
   // Auto-open agent tasks tab when jobs are running
   createEffect(() => {
     if (runningJobCount() > 0) {
@@ -93,6 +100,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         withScrollPreservation(() => {
           modal.createCloseHandler(ModalId.artifacts)()
           setRightSidebarFullscreen(false)
+          setFrozenChatWidth(null)
           setRightSidebarOpen(true)
         })
       })
@@ -152,13 +160,46 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
   // Reset fullscreen when sidebar closes
   createEffect(() => {
-    if (!rightSidebarOpen()) setRightSidebarFullscreen(false)
+    if (!rightSidebarOpen()) {
+      setRightSidebarFullscreen(false)
+      setFrozenChatWidth(null)
+    }
   })
 
   const toggleCollapse = () => {
     withScrollPreservation(() => {
       setRightSidebarFullscreen(false)
+      setFrozenChatWidth(null)
       setRightSidebarOpen((prev) => !prev)
+    })
+  }
+
+  const toggleFullscreen = (): void => {
+    triggerHaptic(HapticPattern.Light)
+    withScrollPreservation(() => {
+      setRightSidebarFullscreen((isFullscreen) => {
+        const next = !isFullscreen
+        if (next) {
+          const width = chatContentRef?.getBoundingClientRect().width
+          setFrozenChatWidth(width > 0 ? width : null)
+        } else {
+          setFrozenChatWidth(null)
+        }
+        return next
+      })
+    })
+  }
+
+  const closeSidebar = (): void => {
+    triggerHaptic(HapticPattern.Light)
+    track("artifacts", {
+      action: "close",
+      entry: "widescreen_sidebar",
+    })
+    withScrollPreservation(() => {
+      setRightSidebarFullscreen(false)
+      setFrozenChatWidth(null)
+      setRightSidebarOpen(false)
     })
   }
 
@@ -193,172 +234,179 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             />
           </aside>
 
-          <main
-            id="main-content"
+          <div
             class={cn(
-              "widescreen-chat-content",
-              rightSidebarFullscreen() &&
-                "!w-0 !min-w-0 !flex-none !overflow-hidden !opacity-0 !border-0"
+              "widescreen-center",
+              rightSidebarFullscreen() && "widescreen-center-fullscreen"
             )}
           >
-            {props.topBar}
-            {props.chatFeed}
-          </main>
-
-          {/* Right Resize Handle */}
-          <Show when={rightSidebarOpen() && !rightSidebarFullscreen()}>
-            <div
-              ref={resizeHandleRef}
+            <main
+              ref={chatContentRef}
+              id="main-content"
               class={cn(
-                "widescreen-resize-handle",
-                isResizing() && "widescreen-resize-handle-active"
+                "widescreen-chat-content",
+                rightSidebarFullscreen() &&
+                  "widescreen-chat-content-fullscreen-hidden"
               )}
-              onMouseDown={handleResizeStart}
-              style={{ cursor: "col-resize" }}
+              style={
+                frozenChatWidth() !== null
+                  ? {
+                      width: `${frozenChatWidth()}px`,
+                      flex: "0 0 auto",
+                    }
+                  : undefined
+              }
+              aria-hidden={rightSidebarFullscreen()}
+              inert={rightSidebarFullscreen()}
             >
-              <div class="widescreen-resize-handle-grip">
-                <GripVertical class="h-4 w-4" />
-              </div>
-              <button
-                class="widescreen-resize-handle-collapse"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  triggerHaptic(HapticPattern.Light)
-                  toggleCollapse()
-                }}
-                aria-label="Collapse sidebar"
+              {props.topBar}
+              {props.chatFeed}
+            </main>
+
+            {/* Right Resize Handle */}
+            <Show when={rightSidebarOpen() && !rightSidebarFullscreen()}>
+              <div
+                ref={resizeHandleRef}
+                class={cn(
+                  "widescreen-resize-handle",
+                  isResizing() && "widescreen-resize-handle-active"
+                )}
+                onMouseDown={handleResizeStart}
+                style={{ cursor: "col-resize" }}
               >
-                <ChevronRight class="h-4 w-4" />
-              </button>
-            </div>
-          </Show>
-
-          {/* Right Sidebar */}
-          <aside
-            ref={sidebarRef}
-            aria-label="Files"
-            class={cn(
-              "widescreen-sidebar",
-              !rightSidebarOpen() && "widescreen-sidebar-collapsed",
-              isResizing() && "no-transition",
-              rightSidebarFullscreen() && "flex-1 !border-l-0"
-            )}
-            style={{
-              width: rightSidebarFullscreen()
-                ? "auto"
-                : !rightSidebarOpen()
-                  ? "0px"
-                  : `${sidebarWidth()}px`,
-              "min-width": rightSidebarFullscreen()
-                ? "0px"
-                : !rightSidebarOpen()
-                  ? "0px"
-                  : `${sidebarWidth()}px`,
-            }}
-          >
-            <div
-              class="widescreen-sidebar-content"
-              data-theme={effectiveTheme()}
-            >
-              <Show when={rightSidebarOpen()}>
-                <div class="widescreen-sidebar-view-header">
-                  <div class="flex min-w-0 flex-1 items-center gap-1">
-                    {/* Tabs */}
-                    <button
-                      type="button"
-                      class={cn(
-                        "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
-                        rightPaneTab() === "files"
-                          ? "bg-muted text-foreground"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                      onClick={() => setRightPaneTab("files")}
-                    >
-                      <Briefcase class="h-3.5 w-3.5" />
-                      Files
-                    </button>
-                    <button
-                      type="button"
-                      class={cn(
-                        "relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
-                        rightPaneTab() === "agent-tasks"
-                          ? "bg-muted text-foreground"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                      onClick={() => setRightPaneTab("agent-tasks")}
-                    >
-                      <Terminal class="h-3.5 w-3.5" />
-                      Agent Tasks
-                      <Show when={runningJobCount() > 0}>
-                        <span class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
-                          {runningJobCount()}
-                        </span>
-                      </Show>
-                    </button>
-                  </div>
-                  <div class="flex items-center gap-1">
-                    <button
-                      type="button"
-                      class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                      onClick={() => {
-                        triggerHaptic(HapticPattern.Light)
-                        setRightSidebarFullscreen((v) => !v)
-                      }}
-                      aria-label={
-                        rightSidebarFullscreen()
-                          ? "Exit fullscreen"
-                          : "Fullscreen"
-                      }
-                    >
-                      <Show
-                        when={rightSidebarFullscreen()}
-                        fallback={<Maximize2 class="h-4 w-4" />}
-                      >
-                        <Minimize2 class="h-4 w-4" />
-                      </Show>
-                    </button>
-                    <button
-                      type="button"
-                      class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                      onClick={() => {
-                        triggerHaptic(HapticPattern.Light)
-                        track("artifacts", {
-                          action: "close",
-                          entry: "widescreen_sidebar",
-                        })
-                        setRightSidebarFullscreen(false)
-                        setRightSidebarOpen(false)
-                      }}
-                      aria-label="Close sidebar"
-                    >
-                      <ChevronRight class="h-4 w-4" />
-                    </button>
-                  </div>
+                <div class="widescreen-resize-handle-grip">
+                  <GripVertical class="h-4 w-4" />
                 </div>
-              </Show>
+                <button
+                  class="widescreen-resize-handle-collapse"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    triggerHaptic(HapticPattern.Light)
+                    toggleCollapse()
+                  }}
+                  aria-label="Collapse sidebar"
+                >
+                  <ChevronRight class="h-4 w-4" />
+                </button>
+              </div>
+            </Show>
 
-              <Show when={rightSidebarOpen()}>
-                <Show when={rightPaneTab() === "files"}>
-                  <SidebarErrorBoundary context="artifacts">
-                    <Suspense
-                      fallback={
-                        <div class="widescreen-sidebar-loading">
-                          <Spinner size="lg" />
-                        </div>
-                      }
-                    >
-                      <ArtifactsWorkspace context="sidebar" />
-                    </Suspense>
-                  </SidebarErrorBoundary>
-                </Show>
-                <Show when={rightPaneTab() === "agent-tasks"}>
-                  <div class="min-h-0 flex-1 overflow-y-auto bg-background">
-                    <AgentJobsList />
+            {/* Right Sidebar */}
+            <aside
+              ref={sidebarRef}
+              aria-label="Files"
+              class={cn(
+                "widescreen-sidebar",
+                !rightSidebarOpen() && "widescreen-sidebar-collapsed",
+                isResizing() && "no-transition",
+                rightSidebarFullscreen() && "widescreen-sidebar-fullscreen"
+              )}
+              style={{
+                width: rightSidebarFullscreen()
+                  ? undefined
+                  : !rightSidebarOpen()
+                    ? "0px"
+                    : `${sidebarWidth()}px`,
+                "min-width": rightSidebarFullscreen()
+                  ? undefined
+                  : !rightSidebarOpen()
+                    ? "0px"
+                    : `${sidebarWidth()}px`,
+              }}
+            >
+              <div
+                class="widescreen-sidebar-content"
+                data-theme={effectiveTheme()}
+              >
+                <Show when={rightSidebarOpen()}>
+                  <div class="widescreen-sidebar-view-header">
+                    <div class="flex min-w-0 flex-1 items-center gap-1">
+                      {/* Tabs */}
+                      <button
+                        type="button"
+                        class={cn(
+                          "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
+                          rightPaneTab() === "files"
+                            ? "bg-muted text-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                        onClick={() => setRightPaneTab("files")}
+                      >
+                        <Briefcase class="h-3.5 w-3.5" />
+                        Files
+                      </button>
+                      <button
+                        type="button"
+                        class={cn(
+                          "relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
+                          rightPaneTab() === "agent-tasks"
+                            ? "bg-muted text-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                        onClick={() => setRightPaneTab("agent-tasks")}
+                      >
+                        <Terminal class="h-3.5 w-3.5" />
+                        Agent Tasks
+                        <Show when={runningJobCount() > 0}>
+                          <span class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
+                            {runningJobCount()}
+                          </span>
+                        </Show>
+                      </button>
+                    </div>
+                    <div class="flex items-center gap-1">
+                      <button
+                        type="button"
+                        class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        onClick={toggleFullscreen}
+                        aria-label={
+                          rightSidebarFullscreen()
+                            ? "Exit fullscreen"
+                            : "Fullscreen"
+                        }
+                      >
+                        <Show
+                          when={rightSidebarFullscreen()}
+                          fallback={<Maximize2 class="h-4 w-4" />}
+                        >
+                          <Minimize2 class="h-4 w-4" />
+                        </Show>
+                      </button>
+                      <button
+                        type="button"
+                        class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        onClick={closeSidebar}
+                        aria-label="Close sidebar"
+                      >
+                        <ChevronRight class="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 </Show>
-              </Show>
-            </div>
-          </aside>
+
+                <Show when={rightSidebarOpen()}>
+                  <Show when={rightPaneTab() === "files"}>
+                    <SidebarErrorBoundary context="artifacts">
+                      <Suspense
+                        fallback={
+                          <div class="widescreen-sidebar-loading">
+                            <Spinner size="lg" />
+                          </div>
+                        }
+                      >
+                        <ArtifactsWorkspace context="sidebar" />
+                      </Suspense>
+                    </SidebarErrorBoundary>
+                  </Show>
+                  <Show when={rightPaneTab() === "agent-tasks"}>
+                    <div class="min-h-0 flex-1 overflow-y-auto bg-background">
+                      <AgentJobsList />
+                    </div>
+                  </Show>
+                </Show>
+              </div>
+            </aside>
+          </div>
         </div>
       </div>
     </div>

@@ -11,6 +11,7 @@ import {
 import type { useThreads } from "@/hooks/useThreads"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import { simulatorConversationsBySession } from "./mockChatState"
 
 type ThreadsContext = ReturnType<typeof useThreads>
 
@@ -25,6 +26,17 @@ declare global {
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
       refetchConversations: () => Promise<void>
+      /**
+       * Simulate an image content mutation in a conversation message.
+       * Changes the image URL of the first image part in the specified message,
+       * then invalidates the conversation query to trigger a DOM update.
+       * Used to test scroll preservation during image edits.
+       */
+      mutateImageInConversation: (params: {
+        threadId: string
+        messageId: string
+        newImageUrl: string
+      }) => Promise<void>
     }
   }
 }
@@ -74,6 +86,33 @@ export function installSimulatorControls(
     },
     refetchConversations: async () => {
       await queryClient.refetchQueries({
+        queryKey: conversationsQueryKey(),
+      })
+    },
+    mutateImageInConversation: async ({ threadId, messageId, newImageUrl }) => {
+      const conversations = simulatorConversationsBySession.get(threadId)
+      if (!conversations) return
+
+      const message = conversations.find((m) => m.id === messageId)
+      if (!message) return
+
+      // Mutate the first image part in the message output
+      for (const part of message.output ?? []) {
+        if (part.type === "image" && part.content) {
+          part.content = newImageUrl
+          break
+        }
+      }
+
+      // Also check input for image parts
+      for (const part of message.input ?? []) {
+        if (part.type === "image" && part.content) {
+          part.content = newImageUrl
+          break
+        }
+      }
+
+      await queryClient.invalidateQueries({
         queryKey: conversationsQueryKey(),
       })
     },

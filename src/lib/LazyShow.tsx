@@ -1,11 +1,16 @@
-import { Component, createResource, JSX, Show } from "solid-js"
+import { Component, createResource, JSX, Show, Suspense } from "solid-js"
 
 const lazyModuleCache = new Map<string, { default: Component }>()
 
 /**
- * LazyShow - Load a component lazily with Show for fallback handling.
- * Uses createResource to load the module and Show to display the fallback
+ * LazyShow - Load a component lazily with Suspense for fallback handling.
+ * Uses createResource to load the module and Suspense to display the fallback
  * until the module is loaded.
+ *
+ * Suspense is used instead of Show alone because createResource will trigger
+ * the nearest parent Suspense boundary. Without our own boundary, it would
+ * bubble up to the route-level Suspense and replace the entire app with a
+ * spinner, causing scroll positions to be lost.
  */
 export function LazyShow<T extends Component>(props: {
   load: () => Promise<{ default: T }>
@@ -32,8 +37,8 @@ export function LazyShow<T extends Component>(props: {
   )
 
   return (
-    <Show when={mod()} fallback={props.fallback}>
-      {(m) => props.children(m().default)}
-    </Show>
+    <Suspense fallback={props.fallback}>
+      <Show when={mod()}>{(m) => props.children(m().default)}</Show>
+    </Suspense>
   )
 }

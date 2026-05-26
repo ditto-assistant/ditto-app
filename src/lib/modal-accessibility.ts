@@ -18,6 +18,10 @@ let backgroundObserver: MutationObserver | null = null
 let pendingFocusRestoreTimer: number | null = null
 let pendingFocusRestoreToken = 0
 
+// Scroll positions of nested scrollable elements inside background roots.
+// Browsers reset scrollTop on scrollable children when an ancestor becomes
+// inert; we capture before isolating and restore after releasing.
+
 interface ActivateModalFocusTrapOptions {
   initialFocusTarget?: HTMLElement | null
   modalElement: HTMLElement
@@ -57,8 +61,35 @@ function getBackgroundElements() {
   })
 }
 
+// Elements whose scrollTop we need to restore after removing inert.
+let scrollSnapshot: { element: HTMLElement; scrollTop: number }[] = []
+
+function captureScrollPositions(root: HTMLElement) {
+  const scrollables = root.querySelectorAll<HTMLElement>(
+    "[class*='scroll'], [class*='overflow']"
+  )
+  for (const el of scrollables) {
+    if (el.scrollTop > 0) {
+      scrollSnapshot.push({ element: el, scrollTop: el.scrollTop })
+    }
+  }
+}
+
+function restoreScrollPositions() {
+  for (const { element, scrollTop } of scrollSnapshot) {
+    if (element.isConnected) {
+      element.scrollTop = scrollTop
+    }
+  }
+  scrollSnapshot = []
+}
+
 function applyBackgroundIsolation() {
+  scrollSnapshot = []
+
   for (const element of getBackgroundElements()) {
+    captureScrollPositions(element as HTMLElement)
+
     const inertElement = element as HTMLElement & { inert?: boolean }
 
     if (!element.hasAttribute(PREV_ARIA_HIDDEN_ATTR)) {
@@ -156,7 +187,7 @@ export function restoreFocusAfterModalClose(
     if (isElementVisibleForFocus(target) && canRestoreFocusToTarget(target)) {
       pendingFocusRestoreTimer = null
       if (document.activeElement !== target) {
-        target.focus()
+        target.focus({ preventScroll: true })
       }
       return
     }
@@ -348,6 +379,8 @@ export function lockAppRootForModal() {
         element.removeAttribute(PREV_ARIA_HIDDEN_ATTR)
         element.removeAttribute(PREV_INERT_ATTR)
       }
+
+      restoreScrollPositions()
 
       return
     }

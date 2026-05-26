@@ -85,7 +85,7 @@ import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
-import { getPlatformInfo } from "@/lib/platform"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
   cn,
   isAudioFile,
@@ -420,6 +420,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { gate, isSimulator } = useSimulatorGate()
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
+  const isNativeApp = isNativePlatform()
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
   const shouldAdaptPhoneModelButton = createMemo(
     () => isPhoneComposer() && (isIOS || isAndroid)
@@ -440,6 +441,7 @@ export default function SendMessage(props: SendMessageProps) {
     )
   })
   const pendingFocusTimeouts = new Set<number>()
+  const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
 
   const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
     const rawArtifact =
@@ -1454,8 +1456,19 @@ export default function SendMessage(props: SendMessageProps) {
     debounceMs: 100,
   })
 
-  const shouldAutoFocusTextarea = () => !isMobile || isPWA
-  const shouldUseMobilePwaAutofocus = () => (isMobile || isTablet) && isPWA
+  const shouldAutoFocusTextarea = () => !isMobile || isPWA || isNativeApp
+  const shouldUseMobileAutofocus = () =>
+    (isMobile || isTablet) && (isPWA || isNativeApp)
+
+  const scrollTextareaIntoView = () => {
+    if (!textAreaRef) return
+    if (typeof textAreaRef.scrollIntoView !== "function") return
+    textAreaRef.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+      behavior: "auto",
+    })
+  }
 
   const focusTextarea = () => {
     if (
@@ -1467,6 +1480,7 @@ export default function SendMessage(props: SendMessageProps) {
       return
     if (document.visibilityState === "hidden") return
     textAreaRef.focus({ preventScroll: true })
+    requestAnimationFrame(scrollTextareaIntoView)
   }
 
   const clearPendingFocusTimeouts = () => {
@@ -1481,6 +1495,17 @@ export default function SendMessage(props: SendMessageProps) {
 
     requestAnimationFrame(focusTextarea)
     for (const delay of [0, 120, 320]) {
+      const timeoutId = window.setTimeout(() => {
+        pendingFocusTimeouts.delete(timeoutId)
+        focusTextarea()
+      }, delay)
+      pendingFocusTimeouts.add(timeoutId)
+    }
+  }
+
+  const scheduleTextareaFocusForMobileKeyboard = () => {
+    scheduleTextareaFocus()
+    for (const delay of [650, 1000]) {
       const timeoutId = window.setTimeout(() => {
         pendingFocusTimeouts.delete(timeoutId)
         focusTextarea()
@@ -1504,24 +1529,60 @@ export default function SendMessage(props: SendMessageProps) {
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        scheduleTextareaFocus()
+        scheduleTextareaFocusForMobileKeyboard()
       }
     }
 
     registerReturnFocusCallback(() => {
-      scheduleTextareaFocus()
+      scheduleTextareaFocusForMobileKeyboard()
     })
 
-    scheduleTextareaFocus()
+    scheduleTextareaFocusForMobileKeyboard()
     document.addEventListener("visibilitychange", onVisible)
-    window.addEventListener("focus", scheduleTextareaFocus)
-    window.addEventListener("pageshow", scheduleTextareaFocus)
+    window.addEventListener("focus", scheduleTextareaFocusForMobileKeyboard)
+    window.addEventListener("pageshow", scheduleTextareaFocusForMobileKeyboard)
 
     onCleanup(() => {
       document.removeEventListener("visibilitychange", onVisible)
-      window.removeEventListener("focus", scheduleTextareaFocus)
-      window.removeEventListener("pageshow", scheduleTextareaFocus)
+      window.removeEventListener(
+        "focus",
+        scheduleTextareaFocusForMobileKeyboard
+      )
+      window.removeEventListener(
+        "pageshow",
+        scheduleTextareaFocusForMobileKeyboard
+      )
       clearPendingFocusTimeouts()
+    })
+  })
+
+  createEffect(
+    on(
+      () => activeThreadId(),
+      (_id, prevId) => {
+        if (prevId === undefined || _id === prevId) return
+        scheduleTextareaFocusForMobileKeyboard()
+      },
+      { defer: true }
+    )
+  )
+
+  onMount(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+
+    const handleViewportChange = () => {
+      if (isTextareaFocused()) {
+        requestAnimationFrame(scrollTextareaIntoView)
+      }
+    }
+
+    viewport.addEventListener("resize", handleViewportChange)
+    viewport.addEventListener("scroll", handleViewportChange)
+
+    onCleanup(() => {
+      viewport.removeEventListener("resize", handleViewportChange)
+      viewport.removeEventListener("scroll", handleViewportChange)
     })
   })
 
@@ -1650,10 +1711,15 @@ export default function SendMessage(props: SendMessageProps) {
               <div class="relative w-full mb-2">
                 <Textarea
                   ref={textAreaRef}
-                  autofocus={shouldUseMobilePwaAutofocus()}
+                  autofocus={shouldUseMobileAutofocus()}
                   onKeyDown={handleKeyDown}
                   value={message()}
                   onInput={handleTextareaChange}
+                  onFocus={() => {
+                    setIsTextareaFocused(true)
+                    requestAnimationFrame(scrollTextareaIntoView)
+                  }}
+                  onBlur={() => setIsTextareaFocused(false)}
                   placeholder={
                     isWaitingForResponse()
                       ? "Ditto is typing..."
