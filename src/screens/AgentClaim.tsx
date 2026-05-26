@@ -8,27 +8,27 @@ import { useClaimAgentAccount } from "@/hooks/useAgentAccounts"
 
 type ClaimState = "idle" | "claiming" | "success" | "error"
 
-function tokenFromHash(hash: string) {
-  const fragment = hash.replace(/^#/, "").trim()
-  if (!fragment) return ""
-  const params = new URLSearchParams(fragment)
+function tokenFromSearch(search: string) {
+  const query = search.replace(/^\?/, "").trim()
+  if (!query) return ""
+  const params = new URLSearchParams(query)
   return (
     params.get("t") ||
     params.get("token") ||
     params.get("claimToken") ||
-    fragment
+    query
   ).trim()
 }
 
 function tokenFromInput(input: string) {
   const value = input.trim()
   if (!value) return ""
-  if (value.startsWith("#") || value.startsWith("t=")) {
-    return tokenFromHash(value)
+  if (value.startsWith("?") || value.startsWith("t=")) {
+    return tokenFromSearch(value)
   }
   try {
     const parsed = new URL(value)
-    return tokenFromHash(parsed.hash) || value
+    return tokenFromSearch(parsed.search) || value
   } catch {
     return value
   }
@@ -67,7 +67,7 @@ export default function AgentClaim() {
   }
 
   onMount(() => {
-    const token = tokenFromHash(window.location.hash)
+    const token = tokenFromSearch(window.location.search)
     if (token) {
       setClaimInput(token)
       void claim(token)
@@ -147,7 +147,7 @@ export default function AgentClaim() {
                     <Input
                       id="agent-claim-link"
                       type="text"
-                      placeholder="https://app.heyditto.ai/agent/claim#t=..."
+                      placeholder="https://app.heyditto.ai/agent/claim?t=..."
                       value={claimInput()}
                       onInput={(e) => setClaimInput(e.currentTarget.value)}
                       class="pl-9 font-mono"
