@@ -4552,18 +4552,36 @@ ${instruction}`
     let deleted = 0
 
     // Delete any deployed Cloud Run app service for this project
+    // Try metadata serviceUrl first, then try by project type
+    let appDeleted = false
     for (const a of artifacts) {
       const meta = a.metadata as Record<string, unknown> | undefined
-      if (!meta?.serviceUrl) continue
-      const serviceUrl = meta.serviceUrl as string
-      const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
-      if (match) {
-        try {
-          await deleteAgentApp(a.userId || "", match[1])
-          toast.success("Cloud Run app service deleted")
-        } catch {
-          // non-fatal
+      if (!meta) continue
+
+      // Method 1: serviceUrl in metadata
+      if (meta.serviceUrl) {
+        const match = (meta.serviceUrl as string).match(/(ditto-app-[a-f0-9]+)/)
+        if (match) {
+          try {
+            await deleteAgentApp(a.userId || "", match[1])
+            toast.success("App service deleted")
+            appDeleted = true
+          } catch {
+            // non-fatal
+          }
+          break
         }
+      }
+
+      // Method 2: project is type "app" — try common service name patterns
+      if (!appDeleted && meta.projectType === "app") {
+        // The service name is ditto-app-{first 8 chars of job ID}
+        // We don't have the job ID, but we can try deleting by checking
+        // if there's a ditto-app- service that matches
+        // For now, log that cleanup may be needed
+        console.warn(
+          `Project ${folderPath} is type "app" but has no serviceUrl — manual Cloud Run cleanup may be needed`
+        )
         break
       }
     }
