@@ -91,17 +91,31 @@ describe("MCPKeysTabContent", () => {
     mocks.createKey.mockResolvedValue({ key: "ditto_mcp_test_key" })
   })
 
-  it("renders setup instructions expanded by default with Claude Code selected", () => {
+  it("renders setup instructions expanded by default on the Claude / Web surface", () => {
     renderTab()
 
     // Setup card is visible without being toggled open.
     expect(screen.getByText("Setup Instructions")).toBeInTheDocument()
 
-    // The active integration heading exists and matches the default tab.
-    const headings = screen.getAllByText("Claude Code")
+    // The Claude provider is selected by default, defaulting to its first
+    // surface (Web), so the detail heading reads "Claude.ai".
+    const headings = screen.getAllByText("Claude.ai")
     expect(headings.length).toBeGreaterThan(0)
 
-    // The default snippet should be Claude Code's `claude mcp add` command.
+    // The Web surface surfaces the MCP URL as a copyable field.
+    const urlValues = Array.from(document.querySelectorAll("code")).filter(
+      (el) => (el.textContent ?? "").includes("https://api.heyditto.ai/mcp")
+    )
+    expect(urlValues.length).toBeGreaterThan(0)
+  })
+
+  it("switches Claude surfaces via the segmented control", () => {
+    renderTab()
+
+    // The Claude provider exposes a Claude Code surface via the segmented
+    // control. Selecting it reveals the `claude mcp add` command.
+    fireEvent.click(screen.getByRole("button", { name: "Claude Code" }))
+
     const claudeCodeBlocks = Array.from(
       document.querySelectorAll("pre code")
     ).filter((el) =>
@@ -136,8 +150,8 @@ describe("MCPKeysTabContent", () => {
   it("renders the OAuth-first Codex CLI command and no shell export", () => {
     renderTab()
 
-    // Switch to Codex CLI tab.
-    fireEvent.click(screen.getByRole("button", { name: /Codex CLI/i }))
+    // Switch to the Codex provider — its first surface (CLI) is the default.
+    fireEvent.click(screen.getByRole("button", { name: "Codex" }))
 
     const codeBlocks = document.querySelectorAll("pre code")
     const cliBlocks = Array.from(codeBlocks).filter((el) =>
@@ -156,7 +170,9 @@ describe("MCPKeysTabContent", () => {
   it("shows the Authorization header in the Codex App primary view (no OAuth)", () => {
     renderTab()
 
-    fireEvent.click(screen.getByRole("button", { name: /Codex App/i }))
+    // Open the Codex provider, then its App surface via the segmented control.
+    fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    fireEvent.click(screen.getByRole("button", { name: "App" }))
 
     // Codex App does not support OAuth — the bearer header is the primary flow,
     // rendered in the fields grid (outside the <details> advanced disclosure).
@@ -176,7 +192,8 @@ describe("MCPKeysTabContent", () => {
   it("creates an API key inline with the provider's suggested name", async () => {
     renderTab()
 
-    fireEvent.click(screen.getByRole("button", { name: /Codex App/i }))
+    fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    fireEvent.click(screen.getByRole("button", { name: "App" }))
 
     // CTA shows the suggested name (codex-app for the Codex App pane).
     const suggestedNameMatches = screen.getAllByText(/codex-app/)
@@ -192,34 +209,57 @@ describe("MCPKeysTabContent", () => {
     expect(mocks.createKey).toHaveBeenCalledWith("codex-app")
   })
 
-  it("places integration tabs in OAuth-first order", () => {
+  it("places provider tabs in OAuth-first order", () => {
     renderTab()
 
-    const tabButtons = Array.from(document.querySelectorAll("button")).filter(
-      (btn) =>
-        [
-          "Claude.ai",
-          "Claude Code",
-          "Claude Desktop",
-          "Cursor",
-          "Codex CLI",
-          "Codex App",
-          "Antigravity",
-          "OpenCode CLI",
-        ].some((label) => (btn.textContent ?? "").includes(label))
-    )
-
-    const labels = tabButtons.map((btn) => btn.textContent?.trim() ?? "")
-    const expected = [
-      "Claude.ai",
-      "Claude Code",
-      "Claude Desktop",
+    const providerLabels = [
+      "Claude",
+      "Codex",
+      "OpenCode",
       "Cursor",
-      "Codex CLI",
-      "Codex App",
       "Antigravity",
-      "OpenCode CLI",
     ]
-    expect(labels).toEqual(expected)
+    const providerButtons = Array.from(
+      document.querySelectorAll("button")
+    ).filter((btn) => providerLabels.includes(btn.textContent?.trim() ?? ""))
+
+    const labels = providerButtons.map((btn) => btn.textContent?.trim() ?? "")
+    expect(labels).toEqual(providerLabels)
+  })
+
+  it("shows a two-prong surface selector for Claude (Web, Desktop, Claude Code)", () => {
+    renderTab()
+
+    // Claude is selected by default and is multi-surface, so its segmented
+    // control is visible with surfaces in the configured order.
+    const group = screen.getByRole("group", { name: /Claude surface/i })
+    const surfaceLabels = Array.from(group.querySelectorAll("button")).map(
+      (btn) => btn.textContent?.trim() ?? ""
+    )
+    expect(surfaceLabels).toEqual(["Web", "Desktop", "Claude Code"])
+  })
+
+  it("shows a two-prong surface selector for Codex (CLI, App)", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+
+    const group = screen.getByRole("group", { name: /Codex surface/i })
+    const surfaceLabels = Array.from(group.querySelectorAll("button")).map(
+      (btn) => btn.textContent?.trim() ?? ""
+    )
+    expect(surfaceLabels).toEqual(["CLI", "App"])
+  })
+
+  it("renders no surface selector for single-surface providers", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "OpenCode" }))
+
+    // Single-surface providers go straight to the detail view.
+    expect(
+      screen.queryByRole("group", { name: /OpenCode surface/i })
+    ).not.toBeInTheDocument()
+    expect(screen.getAllByText("OpenCode CLI").length).toBeGreaterThan(0)
   })
 })

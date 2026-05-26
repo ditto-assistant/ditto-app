@@ -270,9 +270,11 @@ const CopyField: Component<CopyFieldProps> = (props) => {
 
 interface SetupIntegration {
   id: string
+  /** Heading shown in the detail panel, e.g. "Claude Code". */
   label: string
+  /** Short label shown in the surface segmented control, e.g. "Web". */
+  surfaceLabel: string
   description: string
-  icon: Component<{ class?: string }>
   docsUrl: string
   fields: CopyFieldProps[]
   guidance?: CopyFieldProps[]
@@ -301,6 +303,15 @@ interface SetupIntegration {
   }
 }
 
+interface SetupProvider {
+  id: string
+  /** Provider name shown in the primary tab row, e.g. "Claude". */
+  label: string
+  icon: Component<{ class?: string }>
+  /** One or more surfaces. A segmented control appears when there are 2+. */
+  surfaces: SetupIntegration[]
+}
+
 const SetupInstructions: Component<{
   apiKey?: string
   newlyCreatedKey?: string | null
@@ -309,7 +320,12 @@ const SetupInstructions: Component<{
   onCreateKeyInline?: (name: string) => void
   isCreatingKey?: boolean
 }> = (props) => {
-  const [activeId, setActiveId] = createSignal("claude-code")
+  const [activeProviderId, setActiveProviderId] = createSignal("claude")
+  // Remember which surface was last viewed per provider so switching providers
+  // and coming back keeps your place (e.g. you picked "Claude Code" under Claude).
+  const [surfaceByProvider, setSurfaceByProvider] = createSignal<
+    Record<string, string>
+  >({})
 
   const apiKeyPlaceholder = () => props.apiKey || "YOUR_API_KEY"
   const bearerHeaderValue = () => `Bearer ${apiKeyPlaceholder()}`
@@ -379,268 +395,326 @@ opencode mcp list`
 # URL: ${getCurrentMCPURL()}
 # Add header: Authorization = Bearer ${apiKeyPlaceholder()}`
 
-  const integrations = (): SetupIntegration[] => [
+  // Integrations grouped by provider. Multi-surface providers (Claude, Codex)
+  // render a secondary segmented control; single-surface providers show the
+  // detail directly. Provider order is OAuth-first / most-common-first.
+  const providers = (): SetupProvider[] => [
     {
-      id: "claude-ai",
-      label: "Claude.ai",
-      description:
-        "Connect Ditto as a remote custom connector in Claude.ai. OAuth handles sign-in, so no API key is required.",
+      id: "claude",
+      label: "Claude",
       icon: SiClaude,
-      docsUrl:
-        "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
-      fields: [{ label: "URL", value: getCurrentMCPURL() }],
-      guidance: [{ label: "Connector name", value: "Ditto", copyable: false }],
-      steps: [
-        "Open Claude.ai Settings > Connectors.",
-        "Choose Add custom connector.",
-        "Paste the Ditto MCP URL and complete the OAuth sign-in flow.",
+      surfaces: [
+        {
+          id: "claude-ai",
+          surfaceLabel: "Web",
+          label: "Claude.ai",
+          description:
+            "Connect Ditto as a remote custom connector in Claude.ai. OAuth handles sign-in, so no API key is required.",
+          docsUrl:
+            "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
+          fields: [{ label: "URL", value: getCurrentMCPURL() }],
+          guidance: [
+            { label: "Connector name", value: "Ditto", copyable: false },
+          ],
+          steps: [
+            "Open Claude.ai Settings > Connectors.",
+            "Choose Add custom connector.",
+            "Paste the Ditto MCP URL and complete the OAuth sign-in flow.",
+          ],
+        },
+        {
+          id: "claude-desktop",
+          surfaceLabel: "Desktop",
+          label: "Claude Desktop",
+          description:
+            "Add Ditto as a remote custom connector in Claude Desktop. OAuth handles sign-in, so no API key is required.",
+          docsUrl:
+            "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
+          fields: [{ label: "URL", value: getCurrentMCPURL() }],
+          guidance: [
+            { label: "Connector name", value: "Ditto", copyable: false },
+          ],
+          steps: [
+            "Open Claude Desktop Settings > Connectors.",
+            "Choose MCP, then add a custom connector.",
+            "Paste the Ditto MCP URL and sign in with OAuth.",
+          ],
+          advanced: {
+            title: "Advanced: local JSON config",
+            description:
+              "Use this only if OAuth is unavailable or you want a token-backed config at ~/Library/Application Support/Claude/claude_desktop_config.json.",
+            codeLabel: "Copy Claude Desktop JSON",
+            code: cursorConfig(),
+            lang: "json",
+            needsApiKey: true,
+            suggestedKeyName: "claude-desktop",
+          },
+        },
+        {
+          id: "claude-code",
+          surfaceLabel: "Claude Code",
+          label: "Claude Code",
+          description:
+            "Add Ditto from a terminal, then authenticate with OAuth from Claude Code.",
+          docsUrl: "https://code.claude.com/docs/en/mcp",
+          fields: [],
+          guidance: [
+            { label: "Server name", value: "ditto", copyable: false },
+            { label: "Transport", value: "http", copyable: false },
+            { label: "URL", value: getCurrentMCPURL(), copyable: false },
+            { label: "Auth", value: "OAuth", copyable: false },
+          ],
+          steps: [
+            "Run the command below in the project where you use Claude Code.",
+            "Open Claude Code and run /mcp.",
+            "Choose Ditto and complete the browser OAuth flow.",
+          ],
+          codeLabel: "Copy Claude Code command",
+          code: claudeCodeCommand(),
+          lang: "bash",
+          advanced: {
+            title: "Advanced: token command",
+            description:
+              "Use this only if OAuth is unavailable or you need a long-lived service token.",
+            codeLabel: "Copy Claude Code token command",
+            code: claudeCodeTokenCommand(),
+            lang: "bash",
+            needsApiKey: true,
+            suggestedKeyName: "claude-code",
+          },
+        },
       ],
     },
     {
-      id: "claude-code",
-      label: "Claude Code",
-      description:
-        "Add Ditto from a terminal, then authenticate with OAuth from Claude Code.",
-      icon: SiClaude,
-      docsUrl: "https://code.claude.com/docs/en/mcp",
-      fields: [],
-      guidance: [
-        { label: "Server name", value: "ditto", copyable: false },
-        { label: "Transport", value: "http", copyable: false },
-        { label: "URL", value: getCurrentMCPURL(), copyable: false },
-        { label: "Auth", value: "OAuth", copyable: false },
+      id: "codex",
+      label: "Codex",
+      icon: SiOpenai,
+      surfaces: [
+        {
+          id: "codex-cli",
+          surfaceLabel: "CLI",
+          label: "Codex CLI",
+          description:
+            "Register Ditto once in the CLI and authenticate via OAuth. Codex shares this MCP config with the IDE extension.",
+          docsUrl: "https://developers.openai.com/codex/mcp",
+          fields: [],
+          guidance: [
+            { label: "Server name", value: "ditto", copyable: false },
+            { label: "URL", value: getCurrentMCPURL(), copyable: false },
+            { label: "Auth", value: "OAuth (PKCE)", copyable: false },
+          ],
+          steps: [
+            "Run the commands below to register Ditto and sign in.",
+            "If you previously registered with a bearer token, run codex mcp remove ditto first — Codex skips the OAuth handshake when an Authorization header is already configured.",
+            "Confirm Ditto appears in codex mcp list.",
+          ],
+          codeLabel: "Copy Codex CLI command",
+          code: codexCliCommand(),
+          lang: "bash",
+          advanced: {
+            title: "Advanced: bearer-token fallback",
+            description:
+              "Use this only if OAuth is unavailable or you need a long-lived service token. The env var is inlined on the same shell line — no separate export.",
+            codeLabel: "Copy Codex CLI token command",
+            code: codexCliTokenCommand(),
+            lang: "bash",
+            needsApiKey: true,
+            suggestedKeyName: "codex-cli",
+          },
+        },
+        {
+          id: "codex-app",
+          surfaceLabel: "App",
+          label: "Codex App",
+          description:
+            "The Codex app does not yet support OAuth for custom MCP servers — connect with a bearer token. Use the CLI surface for OAuth.",
+          docsUrl: "https://developers.openai.com/codex/app/settings",
+          fields: [
+            { label: "Name", value: "Ditto" },
+            { label: "URL", value: getCurrentMCPURL() },
+            { label: "Header key", value: "Authorization" },
+            {
+              label: "Header value",
+              value: bearerHeaderValue(),
+              secret: !props.apiKey,
+            },
+          ],
+          guidance: [
+            {
+              label: "Transport",
+              value: "Streamable HTTP",
+              hint: "Select this option in the segmented control.",
+              copyable: false,
+            },
+          ],
+          steps: [
+            "Open Codex Settings with Cmd + ,.",
+            "Choose Integrations & MCP > Add custom MCP. Name it Ditto, select Streamable HTTP, and paste the URL.",
+            "Under Headers, add Key Authorization with the Bearer value below, then click Save.",
+          ],
+          needsApiKey: true,
+          suggestedKeyName: "codex-app",
+          advanced: {
+            title: "Advanced: config.toml",
+            description:
+              "Edit Codex's config.toml directly instead of the app form. The bearer token is inlined — no separate env var.",
+            codeLabel: "Copy config.toml snippet",
+            code: codexConfig(),
+            lang: "toml",
+            needsApiKey: true,
+            suggestedKeyName: "codex-app",
+          },
+        },
       ],
-      steps: [
-        "Run the command below in the project where you use Claude Code.",
-        "Open Claude Code and run /mcp.",
-        "Choose Ditto and complete the browser OAuth flow.",
-      ],
-      codeLabel: "Copy Claude Code command",
-      code: claudeCodeCommand(),
-      lang: "bash",
-      advanced: {
-        title: "Advanced: token command",
-        description:
-          "Use this only if OAuth is unavailable or you need a long-lived service token.",
-        codeLabel: "Copy Claude Code token command",
-        code: claudeCodeTokenCommand(),
-        lang: "bash",
-        needsApiKey: true,
-        suggestedKeyName: "claude-code",
-      },
     },
     {
-      id: "claude-desktop",
-      label: "Claude Desktop",
-      description:
-        "Add Ditto as a remote custom connector in Claude Desktop. OAuth handles sign-in, so no API key is required.",
-      icon: SiClaude,
-      docsUrl:
-        "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
-      fields: [{ label: "URL", value: getCurrentMCPURL() }],
-      guidance: [{ label: "Connector name", value: "Ditto", copyable: false }],
-      steps: [
-        "Open Claude Desktop Settings > Connectors.",
-        "Choose MCP, then add a custom connector.",
-        "Paste the Ditto MCP URL and sign in with OAuth.",
+      id: "opencode",
+      label: "OpenCode",
+      icon: SiOpencode,
+      surfaces: [
+        {
+          id: "opencode",
+          surfaceLabel: "CLI",
+          label: "OpenCode CLI",
+          description:
+            "Register Ditto in OpenCode CLI and authenticate via OAuth. OpenCode manages the MCP server configuration automatically.",
+          docsUrl: "https://opencode.ai/docs/cli/#add",
+          fields: [],
+          guidance: [
+            { label: "Server name", value: "ditto", copyable: false },
+            { label: "Type", value: "Remote (SSE)", copyable: false },
+            { label: "URL", value: getCurrentMCPURL(), copyable: false },
+            { label: "Auth", value: "OAuth", copyable: false },
+          ],
+          steps: [
+            "Run opencode mcp add and follow the interactive prompts.",
+            "When asked for Name, enter ditto. For Type, select Remote (SSE). For URL, paste the Ditto MCP URL.",
+            "Run opencode mcp auth ditto to authenticate with OAuth.",
+            "Confirm Ditto appears in opencode mcp list.",
+          ],
+          codeLabel: "Copy OpenCode CLI command",
+          code: opencodeCliCommand(),
+          lang: "bash",
+          advanced: {
+            title: "Advanced: bearer-token fallback",
+            description:
+              "Use this only if OAuth is unavailable or you need a long-lived service token. Add the Authorization header when prompted during mcp add.",
+            codeLabel: "Copy OpenCode CLI token command",
+            code: opencodeCliTokenCommand(),
+            lang: "bash",
+            needsApiKey: true,
+            suggestedKeyName: "opencode-cli",
+          },
+        },
       ],
-      advanced: {
-        title: "Advanced: local JSON config",
-        description:
-          "Use this only if OAuth is unavailable or you want a token-backed config at ~/Library/Application Support/Claude/claude_desktop_config.json.",
-        codeLabel: "Copy Claude Desktop JSON",
-        code: cursorConfig(),
-        lang: "json",
-        needsApiKey: true,
-        suggestedKeyName: "claude-desktop",
-      },
     },
     {
       id: "cursor",
       label: "Cursor",
-      description:
-        "Add Ditto as a remote MCP server in Cursor. Use OAuth when Cursor prompts for authentication.",
       icon: SiCursor,
-      docsUrl: "https://cursor.com/docs/mcp",
-      fields: [{ label: "URL", value: getCurrentMCPURL() }],
-      guidance: [
-        { label: "Server name", value: "ditto", copyable: false },
+      surfaces: [
         {
-          label: "Transport",
-          value: "Streamable HTTP",
-          copyable: false,
-        },
-        { label: "Auth", value: "OAuth", copyable: false },
-      ],
-      steps: [
-        "Open Cursor Settings > MCP.",
-        "Add a new remote MCP server named Ditto.",
-        "Paste the Ditto MCP URL and complete the OAuth prompt.",
-      ],
-      advanced: {
-        title: "Advanced: token JSON config",
-        description:
-          "Use this only if OAuth is unavailable or you need a token-backed config file.",
-        codeLabel: "Copy Cursor JSON",
-        code: cursorConfig(),
-        lang: "json",
-        needsApiKey: true,
-        suggestedKeyName: "cursor",
-      },
-    },
-    {
-      id: "codex-cli",
-      label: "Codex CLI",
-      description:
-        "Register Ditto once in the CLI and authenticate via OAuth. Codex shares this MCP config with the IDE extension.",
-      icon: SiOpenai,
-      docsUrl: "https://developers.openai.com/codex/mcp",
-      fields: [],
-      guidance: [
-        { label: "Server name", value: "ditto", copyable: false },
-        { label: "URL", value: getCurrentMCPURL(), copyable: false },
-        { label: "Auth", value: "OAuth (PKCE)", copyable: false },
-      ],
-      steps: [
-        "Run the commands below to register Ditto and sign in.",
-        "If you previously registered with a bearer token, run codex mcp remove ditto first — Codex skips the OAuth handshake when an Authorization header is already configured.",
-        "Confirm Ditto appears in codex mcp list.",
-      ],
-      codeLabel: "Copy Codex CLI command",
-      code: codexCliCommand(),
-      lang: "bash",
-      advanced: {
-        title: "Advanced: bearer-token fallback",
-        description:
-          "Use this only if OAuth is unavailable or you need a long-lived service token. The env var is inlined on the same shell line — no separate export.",
-        codeLabel: "Copy Codex CLI token command",
-        code: codexCliTokenCommand(),
-        lang: "bash",
-        needsApiKey: true,
-        suggestedKeyName: "codex-cli",
-      },
-    },
-    {
-      id: "codex-app",
-      label: "Codex App",
-      description:
-        "The Codex app does not yet support OAuth for custom MCP servers — connect with a bearer token. Use the Codex CLI tab for OAuth.",
-      icon: SiOpenai,
-      docsUrl: "https://developers.openai.com/codex/app/settings",
-      fields: [
-        { label: "Name", value: "Ditto" },
-        { label: "URL", value: getCurrentMCPURL() },
-        { label: "Header key", value: "Authorization" },
-        {
-          label: "Header value",
-          value: bearerHeaderValue(),
-          secret: !props.apiKey,
+          id: "cursor",
+          surfaceLabel: "Cursor",
+          label: "Cursor",
+          description:
+            "Add Ditto as a remote MCP server in Cursor. Use OAuth when Cursor prompts for authentication.",
+          docsUrl: "https://cursor.com/docs/mcp",
+          fields: [{ label: "URL", value: getCurrentMCPURL() }],
+          guidance: [
+            { label: "Server name", value: "ditto", copyable: false },
+            {
+              label: "Transport",
+              value: "Streamable HTTP",
+              copyable: false,
+            },
+            { label: "Auth", value: "OAuth", copyable: false },
+          ],
+          steps: [
+            "Open Cursor Settings > MCP.",
+            "Add a new remote MCP server named Ditto.",
+            "Paste the Ditto MCP URL and complete the OAuth prompt.",
+          ],
+          advanced: {
+            title: "Advanced: token JSON config",
+            description:
+              "Use this only if OAuth is unavailable or you need a token-backed config file.",
+            codeLabel: "Copy Cursor JSON",
+            code: cursorConfig(),
+            lang: "json",
+            needsApiKey: true,
+            suggestedKeyName: "cursor",
+          },
         },
       ],
-      guidance: [
-        {
-          label: "Transport",
-          value: "Streamable HTTP",
-          hint: "Select this option in the segmented control.",
-          copyable: false,
-        },
-      ],
-      steps: [
-        "Open Codex Settings with Cmd + ,.",
-        "Choose Integrations & MCP > Add custom MCP. Name it Ditto, select Streamable HTTP, and paste the URL.",
-        "Under Headers, add Key Authorization with the Bearer value below, then click Save.",
-      ],
-      needsApiKey: true,
-      suggestedKeyName: "codex-app",
-      advanced: {
-        title: "Advanced: config.toml",
-        description:
-          "Edit Codex's config.toml directly instead of the app form. The bearer token is inlined — no separate env var.",
-        codeLabel: "Copy config.toml snippet",
-        code: codexConfig(),
-        lang: "toml",
-        needsApiKey: true,
-        suggestedKeyName: "codex-app",
-      },
     },
     {
       id: "antigravity",
       label: "Antigravity",
-      description:
-        "Antigravity uses serverUrl for remote MCP servers, but the auth header is the same.",
       icon: SiGemini,
-      docsUrl: "https://antigravity.google/docs/mcp",
-      fields: [],
-      guidance: [
+      surfaces: [
         {
-          label: "Config path",
-          value: "~/.gemini/antigravity/mcp_config.json",
-          copyable: false,
+          id: "antigravity",
+          surfaceLabel: "Antigravity",
+          label: "Antigravity",
+          description:
+            "Antigravity uses serverUrl for remote MCP servers, but the auth header is the same.",
+          docsUrl: "https://antigravity.google/docs/mcp",
+          fields: [],
+          guidance: [
+            {
+              label: "Config path",
+              value: "~/.gemini/antigravity/mcp_config.json",
+              copyable: false,
+            },
+            { label: "serverUrl", value: getCurrentMCPURL(), copyable: false },
+            { label: "Header key", value: "Authorization", copyable: false },
+            {
+              label: "Header value",
+              value: bearerHeaderValue(),
+              secret: !props.apiKey,
+              copyable: false,
+            },
+          ],
+          steps: [
+            "Open the Antigravity MCP config file.",
+            "Paste the JSON below.",
+            "Restart Antigravity.",
+          ],
+          codeLabel: "Copy Antigravity JSON",
+          code: antigravityConfig(),
+          lang: "json",
+          needsApiKey: true,
+          suggestedKeyName: "antigravity",
         },
-        { label: "serverUrl", value: getCurrentMCPURL(), copyable: false },
-        { label: "Header key", value: "Authorization", copyable: false },
-        {
-          label: "Header value",
-          value: bearerHeaderValue(),
-          secret: !props.apiKey,
-          copyable: false,
-        },
       ],
-      steps: [
-        "Open the Antigravity MCP config file.",
-        "Paste the JSON below.",
-        "Restart Antigravity.",
-      ],
-      codeLabel: "Copy Antigravity JSON",
-      code: antigravityConfig(),
-      lang: "json",
-      needsApiKey: true,
-      suggestedKeyName: "antigravity",
-    },
-    {
-      id: "opencode",
-      label: "OpenCode CLI",
-      description:
-        "Register Ditto in OpenCode CLI and authenticate via OAuth. OpenCode manages the MCP server configuration automatically.",
-      icon: SiOpencode,
-      docsUrl: "https://opencode.ai/docs/cli/#add",
-      fields: [],
-      guidance: [
-        { label: "Server name", value: "ditto", copyable: false },
-        { label: "Type", value: "Remote (SSE)", copyable: false },
-        { label: "URL", value: getCurrentMCPURL(), copyable: false },
-        { label: "Auth", value: "OAuth", copyable: false },
-      ],
-      steps: [
-        "Run opencode mcp add and follow the interactive prompts.",
-        "When asked for Name, enter ditto. For Type, select Remote (SSE). For URL, paste the Ditto MCP URL.",
-        "Run opencode mcp auth ditto to authenticate with OAuth.",
-        "Confirm Ditto appears in opencode mcp list.",
-      ],
-      codeLabel: "Copy OpenCode CLI command",
-      code: opencodeCliCommand(),
-      lang: "bash",
-      advanced: {
-        title: "Advanced: bearer-token fallback",
-        description:
-          "Use this only if OAuth is unavailable or you need a long-lived service token. Add the Authorization header when prompted during mcp add.",
-        codeLabel: "Copy OpenCode CLI token command",
-        code: opencodeCliTokenCommand(),
-        lang: "bash",
-        needsApiKey: true,
-        suggestedKeyName: "opencode-cli",
-      },
     },
   ]
 
-  const activeIntegration = () =>
-    integrations().find((integration) => integration.id === activeId()) ??
-    integrations()[0]
+  const activeProvider = () =>
+    providers().find((provider) => provider.id === activeProviderId()) ??
+    providers()[0]
+
+  // The active surface within the active provider, defaulting to the first.
+  const activeIntegration = () => {
+    const provider = activeProvider()
+    const selectedId = surfaceByProvider()[provider.id]
+    return (
+      provider.surfaces.find((surface) => surface.id === selectedId) ??
+      provider.surfaces[0]
+    )
+  }
+
+  const selectSurface = (surfaceId: string) =>
+    setSurfaceByProvider((prev) => ({
+      ...prev,
+      [activeProvider().id]: surfaceId,
+    }))
 
   const handleInlineCreate = (suggestedName: string) => {
     track("mcp_keys", {
       action: "create",
-      context: `setup_${activeId()}`,
+      context: `setup_${activeIntegration().id}`,
     })
     props.onCreateKeyInline?.(suggestedName)
   }
@@ -697,31 +771,58 @@ opencode mcp list`
         </Show>
 
         <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-          <For each={integrations()}>
-            {(integration) => (
+          <For each={providers()}>
+            {(provider) => (
               <button
                 type="button"
+                aria-pressed={activeProvider().id === provider.id}
                 class={cn(
-                  "flex min-w-max items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium transition-colors",
-                  activeId() === integration.id
+                  "flex min-w-max items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  activeProvider().id === provider.id
                     ? "border-primary bg-primary/10 text-primary"
                     : "border-border bg-background hover:bg-muted"
                 )}
-                onClick={() => setActiveId(integration.id)}
+                onClick={() => setActiveProviderId(provider.id)}
               >
-                <Dynamic component={integration.icon} class="h-4 w-4" />
-                {integration.label}
+                <Dynamic component={provider.icon} class="h-4 w-4" />
+                {provider.label}
               </button>
             )}
           </For>
         </div>
 
         <div class="space-y-4 rounded-lg border bg-muted/20 p-4">
+          <Show when={activeProvider().surfaces.length > 1}>
+            <div
+              role="group"
+              aria-label={`${activeProvider().label} surface`}
+              class="inline-flex max-w-full overflow-x-auto rounded-lg bg-muted p-0.5"
+            >
+              <For each={activeProvider().surfaces}>
+                {(surface) => (
+                  <button
+                    type="button"
+                    aria-pressed={activeIntegration().id === surface.id}
+                    class={cn(
+                      "min-w-max rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      activeIntegration().id === surface.id
+                        ? "bg-background text-foreground shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                    onClick={() => selectSurface(surface.id)}
+                  >
+                    {surface.surfaceLabel}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0 space-y-1">
               <div class="flex items-center gap-2">
                 <Dynamic
-                  component={activeIntegration().icon}
+                  component={activeProvider().icon}
                   class="h-5 w-5 text-foreground"
                 />
                 <h4 class="text-sm font-semibold">
