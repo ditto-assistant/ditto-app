@@ -328,6 +328,13 @@ const simulatorKeyStorageProviders = [
     docsUrl: "https://aistudio.google.com/app/apikey",
   },
   {
+    id: "desearch",
+    displayName: "Desearch",
+    category: "search",
+    keyType: "authorization",
+    docsUrl: "https://www.desearch.ai/docs/guide/apis/api-keys",
+  },
+  {
     id: "brave-search",
     displayName: "Brave Search",
     category: "search",

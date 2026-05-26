@@ -2,10 +2,8 @@
 # Works for the native Capacitor app on iOS and Android.
 
 env:
-
   DITTO_TEST_EMAIL: ${DITTO_TEST_EMAIL}
   DITTO_TEST_PASSWORD: ${DITTO_TEST_PASSWORD}
-
 
 ---
 - waitForAnimationToEnd
