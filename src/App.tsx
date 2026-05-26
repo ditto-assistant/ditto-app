@@ -104,7 +104,8 @@ function App() {
     // iOS uses dvh which handles keyboard automatically
     let timeoutId: ReturnType<typeof setTimeout> | null = null
     const updateHeight = () => {
-      const vh = window.innerHeight * 0.01
+      const viewportHeight = window.visualViewport?.height ?? window.innerHeight
+      const vh = viewportHeight * 0.01
       document.documentElement.style.setProperty("--vh", `${vh}px`)
     }
     if (isAndroid) {

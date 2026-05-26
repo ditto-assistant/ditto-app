@@ -1,0 +1,51 @@
+# Native Mobile Keyboard + Agent Thread Focus Test
+# Runs against the Capacitor app on iOS Simulator or Android Emulator.
+#
+# Run after installing the app:
+# maestro test .maestro/flows/native-keyboard-agent-thread.yaml
+
+appId: ai.heyditto.assistant
+tags:
+  - keyboard
+  - native
+  - ios
+  - android
+
+---
+- launchApp:
+    appId: ai.heyditto.assistant
+
+- runFlow:
+    file: _login-current-app.yaml
+
+- extendedWaitUntil:
+    visible:
+      text: "Message Ditto"
+    timeout: 15000
+
+- takeScreenshot: native-keyboard-01-app-open
+
+# The installed app should focus the composer on open. If focus is missing,
+# this text will not land in the textarea.
+- inputText: "Autofocus check"
+
+- assertVisible:
+    text: "Autofocus check"
+
+- eraseText: 15
+
+- takeScreenshot: native-keyboard-02-autofocus
+
+# Jump from the welcome surface into an agent thread. The composer should stay
+# focused after the view changes, so immediate input lands in the new thread.
+- tapOn:
+    text: "Open Main Agent chat"
+
+- waitForAnimationToEnd
+
+- inputText: "Agent jump focus check"
+
+- assertVisible:
+    text: "Agent jump focus check"
+
+- takeScreenshot: native-keyboard-03-agent-thread-focus
