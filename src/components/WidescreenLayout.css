@@ -376,6 +376,7 @@
   ):not(.widescreen-sidebar-loading) {
   padding: 0;
   overflow: hidden;
+  overflow-y: auto;
   flex: 1;
   min-height: 0;
   height: 0;
