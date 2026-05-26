@@ -187,12 +187,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     silenceCheckTimer = null
   }
 
-  function resetToolResultGraceTimer() {
+  function resetToolResultGraceTimer(): void {
     if (toolResultGraceTimer) clearTimeout(toolResultGraceTimer)
     toolResultGraceTimer = null
   }
 
-  function startToolResultGraceTimer() {
+  function startToolResultGraceTimer(): void {
     resetToolResultGraceTimer()
     toolResultGraceTimer = setTimeout(() => {
       if (state() === "tool_calling") {
@@ -277,6 +277,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
 
       case "tool_call":
+        resetToolResultGraceTimer()
         setState("tool_calling")
         setActiveToolCall({
           id: (data.id as string) ?? "",

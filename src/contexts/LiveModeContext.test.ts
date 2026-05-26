@@ -238,7 +238,7 @@ describe("LiveModeProvider websocket setup", () => {
   function receiveMessage(
     socket: MockWebSocket,
     data: Record<string, unknown>
-  ) {
+  ): void {
     socket.onmessage?.({
       data: JSON.stringify(data),
     } as MessageEvent)
@@ -379,5 +379,51 @@ describe("LiveModeProvider websocket setup", () => {
     })
 
     expect(liveMode().state()).toBe("listening")
+  })
+
+  it("stays tool_calling when a new tool_call arrives before the prior grace timer fires", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const liveMode = renderLiveModeProvider()
+
+      await liveMode().startLiveMode()
+      const socket = openSocket()
+
+      receiveMessage(socket, {
+        type: "tool_call",
+        id: "tool-1",
+        name: "search_memories",
+        args: {},
+      })
+      receiveMessage(socket, {
+        type: "tool_result",
+        id: "tool-1",
+        result: "done",
+      })
+      receiveMessage(socket, {
+        type: "tool_call",
+        id: "tool-2",
+        name: "search_memories",
+        args: {},
+      })
+
+      expect(liveMode().state()).toBe("tool_calling")
+
+      vi.advanceTimersByTime(700)
+
+      expect(liveMode().state()).toBe("tool_calling")
+
+      receiveMessage(socket, {
+        type: "tool_result",
+        id: "tool-2",
+        result: "done",
+      })
+      vi.advanceTimersByTime(700)
+
+      expect(liveMode().state()).toBe("listening")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
