@@ -6,6 +6,7 @@ export type LiveModeVadGateEvent =
 export class LiveModeVadGate {
   private readonly maxBufferedFrames: number
   private bufferedFrames: Float32Array[] = []
+  private speechStarted = false
   private speechActive = false
 
   constructor(maxBufferedFrames: number) {
@@ -30,6 +31,7 @@ export class LiveModeVadGate {
   startSpeech(): LiveModeVadGateEvent[] {
     if (this.speechActive) return []
 
+    this.speechStarted = false
     this.speechActive = true
     const events: LiveModeVadGateEvent[] = [{ type: "activity_start" }]
     for (const frame of this.bufferedFrames) {
@@ -40,6 +42,8 @@ export class LiveModeVadGate {
   }
 
   endSpeech(): LiveModeVadGateEvent[] {
+    this.speechStarted = false
+
     if (!this.speechActive) {
       this.bufferedFrames = []
       return []
@@ -52,11 +56,37 @@ export class LiveModeVadGate {
 
   discardBufferedFrames(): void {
     this.bufferedFrames = []
+    this.speechStarted = false
+  }
+
+  markSpeechStarted(): void {
+    this.speechStarted = true
+  }
+
+  commitPendingSpeech(): LiveModeVadGateEvent[] {
+    if (this.speechActive) return this.reset()
+
+    if (!this.speechStarted || this.bufferedFrames.length === 0) {
+      this.bufferedFrames = []
+      this.speechStarted = false
+      return []
+    }
+
+    const events: LiveModeVadGateEvent[] = [{ type: "activity_start" }]
+    for (const frame of this.bufferedFrames) {
+      events.push({ type: "audio", frame })
+    }
+    events.push({ type: "activity_end" })
+
+    this.bufferedFrames = []
+    this.speechStarted = false
+    return events
   }
 
   reset(): LiveModeVadGateEvent[] {
     const events = this.endSpeech()
     this.bufferedFrames = []
+    this.speechStarted = false
     this.speechActive = false
     return events
   }

@@ -58,6 +58,30 @@ class MockAudioContext {
   )
 }
 
+type MockVadOptions = {
+  submitUserSpeechOnPause: boolean
+  getStream: () => Promise<MediaStream>
+  onFrameProcessed: (
+    probabilities: unknown,
+    frame: Float32Array
+  ) => void | Promise<void>
+  onSpeechStart: () => void | Promise<void>
+  onSpeechRealStart: () => void | Promise<void>
+  onSpeechEnd: () => void | Promise<void>
+}
+
+type MockVad = {
+  start: ReturnType<typeof vi.fn>
+  pause: ReturnType<typeof vi.fn>
+  destroy: ReturnType<typeof vi.fn>
+}
+
+let lastAudioTracks: Array<{
+  enabled: boolean
+  stop: ReturnType<typeof vi.fn>
+}>
+let lastMockVad: MockVad | null = null
+
 function createMockMediaStream(): MediaStream {
   const tracks = [
     {
@@ -65,6 +89,7 @@ function createMockMediaStream(): MediaStream {
       stop: vi.fn(),
     },
   ]
+  lastAudioTracks = tracks
 
   return {
     getAudioTracks: () => tracks,
@@ -84,6 +109,40 @@ function renderLiveModeAudio(): () => ReturnType<typeof useLiveModeAudio> {
   return () => audio
 }
 
+function frame(value: number): Float32Array {
+  return new Float32Array([value, value])
+}
+
+function mockSuccessfulVad(): () => MockVadOptions {
+  let options!: MockVadOptions
+
+  mocks.micVadNew.mockImplementation(async (newOptions: MockVadOptions) => {
+    options = newOptions
+    lastMockVad = {
+      start: vi.fn(async () => {
+        await options.getStream()
+      }),
+      pause: vi.fn(async () => {}),
+      destroy: vi.fn(async () => {}),
+    }
+    return lastMockVad
+  })
+
+  return () => options
+}
+
+function createCaptureHandlers() {
+  const events: string[] = []
+  return {
+    events,
+    handlers: {
+      onAudioChunk: vi.fn(() => events.push("audio")),
+      onActivityStart: vi.fn(() => events.push("start")),
+      onActivityEnd: vi.fn(() => events.push("end")),
+    },
+  }
+}
+
 describe("useLiveModeAudio", () => {
   let getUserMedia: ReturnType<typeof vi.fn>
   let rafCallbacks: Map<number, FrameRequestCallback>
@@ -94,6 +153,8 @@ describe("useLiveModeAudio", () => {
     rafCallbacks = new Map()
     nextFrameId = 1
     MockAudioContext.instances = []
+    lastAudioTracks = []
+    lastMockVad = null
 
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
@@ -150,6 +211,70 @@ describe("useLiveModeAudio", () => {
         description: "Using continuous audio capture for this session.",
       }
     )
+  })
+
+  it("commits pending VAD speech when muted after speech start", async () => {
+    const getVadOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const { events, handlers } = createCaptureHandlers()
+
+    const captureMode = await audio().startCapture(handlers)
+    getVadOptions().onFrameProcessed({}, frame(0.1))
+    getVadOptions().onSpeechStart()
+
+    audio().toggleMute()
+
+    expect(captureMode).toBe("client_vad")
+    expect(getVadOptions().submitUserSpeechOnPause).toBe(true)
+    expect(events).toEqual(["start", "audio", "end"])
+    expect(lastMockVad?.pause).toHaveBeenCalledOnce()
+    expect(lastAudioTracks[0].enabled).toBe(false)
+  })
+
+  it("ends active VAD speech when muted during speech", async () => {
+    const getVadOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const { events, handlers } = createCaptureHandlers()
+
+    await audio().startCapture(handlers)
+    getVadOptions().onFrameProcessed({}, frame(0.1))
+    getVadOptions().onSpeechStart()
+    getVadOptions().onSpeechRealStart()
+    events.length = 0
+
+    audio().toggleMute()
+
+    expect(events).toEqual(["end"])
+    expect(lastMockVad?.pause).toHaveBeenCalledOnce()
+    expect(lastAudioTracks[0].enabled).toBe(false)
+  })
+
+  it("mutes idle VAD capture without sending activity markers", async () => {
+    mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const { events, handlers } = createCaptureHandlers()
+
+    await audio().startCapture(handlers)
+
+    audio().toggleMute()
+
+    expect(events).toEqual([])
+    expect(lastMockVad?.pause).toHaveBeenCalledOnce()
+    expect(lastAudioTracks[0].enabled).toBe(false)
+  })
+
+  it("resumes VAD capture when unmuted", async () => {
+    mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+
+    await audio().startCapture({
+      onAudioChunk: vi.fn(),
+    })
+
+    audio().toggleMute()
+    audio().toggleMute()
+
+    expect(lastMockVad?.start).toHaveBeenCalledTimes(2)
   })
 
   it("does not restart the analyser frame after capture stops", async () => {

@@ -174,7 +174,7 @@ export function useLiveModeAudio(): LiveModeAudio {
       redemptionMs: 600,
       preSpeechPadMs: LIVE_MODE_VAD_PRE_SPEECH_PAD_MS,
       minSpeechMs: 250,
-      submitUserSpeechOnPause: false,
+      submitUserSpeechOnPause: true,
       processorType: "auto",
       getStream: requestCaptureStream,
       pauseStream: async (stream) => {
@@ -199,7 +199,10 @@ export function useLiveModeAudio(): LiveModeAudio {
       onVADMisfire: () => {
         vadGate?.discardBufferedFrames()
       },
-      onSpeechStart: () => {},
+      onSpeechStart: () => {
+        if (isMuted()) return
+        vadGate?.markSpeechStarted()
+      },
     })
 
     await micVad.start()
@@ -366,8 +369,14 @@ export function useLiveModeAudio(): LiveModeAudio {
     setIsMuted(newMuted)
 
     if (newMuted) {
-      emitVadGateEvents(vadGate?.reset() ?? [])
+      emitVadGateEvents(vadGate?.commitPendingSpeech() ?? [])
       setAmplitude(0)
+      const vad = micVad
+      if (vad) {
+        void vad.pause().catch(() => {})
+      }
+    } else if (micVad) {
+      void micVad.start().catch(() => {})
     }
 
     if (captureStream) {

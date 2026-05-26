@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
     playPCM: vi.fn(),
     flushPlayback: vi.fn(),
     amplitude: () => 0,
-    isMuted: () => false,
+    isMuted: vi.fn(() => false),
     toggleMute: vi.fn(),
   },
   userQuery: {
@@ -129,6 +129,8 @@ beforeEach(() => {
   mocks.audio.stopCapture.mockReset()
   mocks.audio.playPCM.mockReset()
   mocks.audio.flushPlayback.mockReset()
+  mocks.audio.isMuted.mockReset()
+  mocks.audio.isMuted.mockReturnValue(false)
   mocks.audio.toggleMute.mockReset()
   mocks.userQuery.data = undefined
   mocks.userQuery.isLoading = false
@@ -226,6 +228,22 @@ describe("queuePendingLiveClientMessage", () => {
 })
 
 describe("LiveModeProvider websocket setup", () => {
+  function openSocket(): MockWebSocket {
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    return socket
+  }
+
+  function receiveMessage(
+    socket: MockWebSocket,
+    data: Record<string, unknown>
+  ): void {
+    socket.onmessage?.({
+      data: JSON.stringify(data),
+    } as MessageEvent)
+  }
+
   it("adds activity_detection query param for client VAD capture", async () => {
     const liveMode = renderLiveModeProvider()
 
@@ -247,5 +265,165 @@ describe("LiveModeProvider websocket setup", () => {
     expect(webSockets).toHaveLength(1)
     const url = new URL(webSockets[0].url)
     expect(url.searchParams.has("activity_detection")).toBe(false)
+  })
+
+  it("does not change live conversation state when toggling mic mute", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+    openSocket()
+    mocks.audio.isMuted.mockReturnValue(true)
+
+    liveMode().toggleMute()
+
+    expect(mocks.audio.toggleMute).toHaveBeenCalledOnce()
+    expect(liveMode().state()).toBe("listening")
+  })
+
+  it("plays assistant audio while the mic is muted", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+    const socket = openSocket()
+    mocks.audio.isMuted.mockReturnValue(true)
+
+    receiveMessage(socket, { type: "audio", data: "pcm-data" })
+
+    expect(mocks.audio.playPCM).toHaveBeenCalledWith("pcm-data")
+    expect(liveMode().state()).toBe("speaking")
+  })
+
+  it("returns to listening after assistant audio ends while the mic is muted", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const liveMode = renderLiveModeProvider()
+
+      await liveMode().startLiveMode()
+      const socket = openSocket()
+      mocks.audio.isMuted.mockReturnValue(true)
+
+      receiveMessage(socket, { type: "audio", data: "pcm-data" })
+      vi.advanceTimersByTime(300)
+
+      expect(liveMode().state()).toBe("listening")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("returns to listening after assistant transcript completion while muted", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+    const socket = openSocket()
+    mocks.audio.isMuted.mockReturnValue(true)
+
+    receiveMessage(socket, { type: "audio", data: "pcm-data" })
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "Here is the answer.",
+    })
+
+    expect(liveMode().state()).toBe("listening")
+  })
+
+  it("leaves tool calling state after a tool result if no audio follows", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const liveMode = renderLiveModeProvider()
+
+      await liveMode().startLiveMode()
+      const socket = openSocket()
+
+      receiveMessage(socket, {
+        type: "tool_call",
+        id: "tool-1",
+        name: "search_memories",
+        args: {},
+      })
+      receiveMessage(socket, {
+        type: "tool_result",
+        id: "tool-1",
+        result: "done",
+      })
+
+      expect(liveMode().state()).toBe("tool_calling")
+
+      vi.advanceTimersByTime(700)
+
+      expect(liveMode().state()).toBe("listening")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("leaves tool calling state when assistant transcript arrives without audio", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+    const socket = openSocket()
+
+    receiveMessage(socket, {
+      type: "tool_call",
+      id: "tool-1",
+      name: "search_memories",
+      args: {},
+    })
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "I found it.",
+    })
+
+    expect(liveMode().state()).toBe("listening")
+  })
+
+  it("stays tool_calling when a new tool_call arrives before the prior grace timer fires", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const liveMode = renderLiveModeProvider()
+
+      await liveMode().startLiveMode()
+      const socket = openSocket()
+
+      receiveMessage(socket, {
+        type: "tool_call",
+        id: "tool-1",
+        name: "search_memories",
+        args: {},
+      })
+      receiveMessage(socket, {
+        type: "tool_result",
+        id: "tool-1",
+        result: "done",
+      })
+      receiveMessage(socket, {
+        type: "tool_call",
+        id: "tool-2",
+        name: "search_memories",
+        args: {},
+      })
+
+      expect(liveMode().state()).toBe("tool_calling")
+
+      vi.advanceTimersByTime(700)
+
+      expect(liveMode().state()).toBe("tool_calling")
+
+      receiveMessage(socket, {
+        type: "tool_result",
+        id: "tool-2",
+        result: "done",
+      })
+      vi.advanceTimersByTime(700)
+
+      expect(liveMode().state()).toBe("listening")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
