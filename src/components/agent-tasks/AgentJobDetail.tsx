@@ -132,7 +132,15 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       <Show when={props.job.status === "completed"}>
         <button
           type="button"
-          onClick={() => setRightPaneTab("files")}
+          onClick={() => {
+            setRightPaneTab("files")
+            // Signal the Files view to switch to Projects filter
+            window.dispatchEvent(
+              new CustomEvent("ditto:set-artifact-filter", {
+                detail: { filter: "projects" },
+              })
+            )
+          }}
           class="flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.08] px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-white/[0.04]"
         >
           <Briefcase class="h-4 w-4" />

@@ -2669,6 +2669,18 @@ export const ArtifactsWorkspace: Component<{
   const filter = () => workspaceState().filter
   const setFilter = (value: ArtifactFilter) =>
     updateWorkspaceState({ filter: value })
+
+  // Listen for external filter change requests (e.g. from Agent Tasks "View project")
+  if (typeof window !== "undefined") {
+    const handleFilterEvent = (e: Event) => {
+      const detail = (e as CustomEvent).detail
+      if (detail?.filter) setFilter(detail.filter as ArtifactFilter)
+    }
+    window.addEventListener("ditto:set-artifact-filter", handleFilterEvent)
+    onCleanup(() =>
+      window.removeEventListener("ditto:set-artifact-filter", handleFilterEvent)
+    )
+  }
   const viewMode = () => workspaceState().viewMode
   const setViewMode = (value: ViewMode) =>
     updateWorkspaceState({ viewMode: value })
