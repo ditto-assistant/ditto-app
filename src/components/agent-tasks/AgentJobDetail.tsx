@@ -109,19 +109,6 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         <CollapsibleText text={props.job.prompt} />
       </CollapsibleSection>
 
-      {/* Running indicator - removed, status shown in header badge */}
-      <Show when={false && isRunning()}>
-        <div class="flex items-center gap-2 rounded-xl border border-amber-400/20 bg-amber-400/5 px-4 py-3">
-          <div class="h-2 w-2 animate-pulse rounded-full bg-amber-400" />
-          <span class="text-[13px] text-amber-300/85">Agent is working...</span>
-          <Show when={props.job.runtimeSeconds > 0}>
-            <span class="ml-auto text-[11px] text-muted-foreground">
-              {formatRuntime(props.job.runtimeSeconds)}
-            </span>
-          </Show>
-        </div>
-      </Show>
-
       {/* Event Log */}
       <AgentEventLog
         events={eventsQuery.data?.events ?? []}

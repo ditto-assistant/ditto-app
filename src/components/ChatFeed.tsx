@@ -501,58 +501,60 @@ const FilesSurface: Component<{
               </span>
             </Show>
           </button>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              class={cn(
-                "ml-1 flex h-8 min-w-0 max-w-[15rem] items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2.5",
-                "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
-                "focus:outline-none focus:ring-2 focus:ring-primary/35"
-              )}
-              aria-label="Select file workspace"
-            >
-              <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span class="truncate">
-                {workspaceName(filesSurfaceWorkspaceId())}
-              </span>
-              <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent class="w-60">
-              <DropdownMenuItem
-                onClick={() => setFilesSurfaceWorkspaceId(null)}
-                class="flex cursor-pointer items-center justify-between gap-2"
-              >
-                <span class="min-w-0 truncate">All conversations</span>
-                <Check
-                  class={cn(
-                    "h-4 w-4 shrink-0 text-primary",
-                    filesSurfaceWorkspaceId() === null
-                      ? "opacity-100"
-                      : "opacity-0"
-                  )}
-                />
-              </DropdownMenuItem>
-              <For each={props.sessions}>
-                {(session) => (
-                  <DropdownMenuItem
-                    onClick={() => setFilesSurfaceWorkspaceId(session.id)}
-                    class="flex cursor-pointer items-center justify-between gap-2"
-                  >
-                    <span class="min-w-0 truncate">
-                      {workspaceName(session.id)}
-                    </span>
-                    <Check
-                      class={cn(
-                        "h-4 w-4 shrink-0 text-primary",
-                        filesSurfaceWorkspaceId() === session.id
-                          ? "opacity-100"
-                          : "opacity-0"
-                      )}
-                    />
-                  </DropdownMenuItem>
+          <Show when={mobileFilesTab() === "files"}>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                class={cn(
+                  "ml-1 hidden h-8 min-w-0 max-w-[15rem] items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2.5 sm:flex",
+                  "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
+                  "focus:outline-none focus:ring-2 focus:ring-primary/35"
                 )}
-              </For>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                aria-label="Select file workspace"
+              >
+                <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span class="truncate">
+                  {workspaceName(filesSurfaceWorkspaceId())}
+                </span>
+                <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent class="w-60">
+                <DropdownMenuItem
+                  onClick={() => setFilesSurfaceWorkspaceId(null)}
+                  class="flex cursor-pointer items-center justify-between gap-2"
+                >
+                  <span class="min-w-0 truncate">All conversations</span>
+                  <Check
+                    class={cn(
+                      "h-4 w-4 shrink-0 text-primary",
+                      filesSurfaceWorkspaceId() === null
+                        ? "opacity-100"
+                        : "opacity-0"
+                    )}
+                  />
+                </DropdownMenuItem>
+                <For each={props.sessions}>
+                  {(session) => (
+                    <DropdownMenuItem
+                      onClick={() => setFilesSurfaceWorkspaceId(session.id)}
+                      class="flex cursor-pointer items-center justify-between gap-2"
+                    >
+                      <span class="min-w-0 truncate">
+                        {workspaceName(session.id)}
+                      </span>
+                      <Check
+                        class={cn(
+                          "h-4 w-4 shrink-0 text-primary",
+                          filesSurfaceWorkspaceId() === session.id
+                            ? "opacity-100"
+                            : "opacity-0"
+                        )}
+                      />
+                    </DropdownMenuItem>
+                  )}
+                </For>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </Show>
         </div>
       </div>
       <div class="main-surface-body">

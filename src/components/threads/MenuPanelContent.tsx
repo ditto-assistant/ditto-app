@@ -34,7 +34,12 @@ import {
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
-import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
+import {
+  rightPaneTab,
+  rightSidebarOpen,
+  setRightPaneTab,
+  setRightSidebarOpen,
+} from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
@@ -114,10 +119,21 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const openArtifacts = () => {
     if (isSurfaceSwitchDisabled("files")) return
     track("artifacts", { action: "view", entry: "sidebar_nav" })
-    setActiveThreadId(null, { invalidateConversations: false })
-    setRightSidebarOpen(false)
-    requestFiles()
-    if (!props.persistent) props.onClose()
+    if (props.persistent) {
+      // Widescreen: toggle right pane Files tab
+      if (rightSidebarOpen() && rightPaneTab() === "files") {
+        setRightSidebarOpen(false)
+      } else {
+        setRightPaneTab("files")
+        setRightSidebarOpen(true)
+      }
+    } else {
+      // Mobile: switch main surface
+      setActiveThreadId(null, { invalidateConversations: false })
+      setRightSidebarOpen(false)
+      requestFiles()
+      props.onClose()
+    }
   }
 
   const primaryActions = (): SidebarAction[] => [
@@ -133,7 +149,9 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       label: "Files",
       icon: Briefcase,
       onClick: openArtifacts,
-      selected: mainSurface() === "files",
+      selected: props.persistent
+        ? rightSidebarOpen() && rightPaneTab() === "files"
+        : mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
       disabledReason: streamLockReason,
       badge: runningJobCount(),
