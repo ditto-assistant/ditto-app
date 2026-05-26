@@ -31,6 +31,7 @@ import {
   setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
+import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
@@ -95,6 +96,15 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
           setRightSidebarOpen(true)
         })
       })
+    }
+  })
+
+  // Redirect mobile "files" surface to right pane on widescreen
+  createEffect(() => {
+    if (mainSurface() === "files") {
+      setMainSurface("new-chat")
+      setRightPaneTab("files")
+      setRightSidebarOpen(true)
     }
   })
 
