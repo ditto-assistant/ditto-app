@@ -4893,15 +4893,14 @@ ${instruction}`
                   {threadTitle()}
                 </p>
               </Show>
-              <div class="artifact-filter-controls grid w-full min-w-0 grid-cols-6 gap-1.5 md:flex md:flex-1 md:items-center md:overflow-x-auto">
+              <div class="artifact-filter-controls flex w-full min-w-0 gap-1.5 overflow-x-auto md:flex-1 md:items-center">
                 <For each={filterOptions}>
                   {(option) => (
                     <button
                       type="button"
                       onClick={() => setFilter(option.id)}
                       class={cn(
-                        "col-span-2 h-10 min-w-0 rounded-md border px-1 text-[11px] font-medium transition-colors md:col-span-1 md:h-8 md:shrink-0 md:px-2.5 md:text-xs",
-                        option.id === "audio" && "col-start-2",
+                        "h-8 shrink-0 rounded-md border px-2.5 text-xs font-medium transition-colors",
                         filter() === option.id
                           ? "border-construction-gold/50 bg-accent text-foreground shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
@@ -4912,7 +4911,7 @@ ${instruction}`
                   )}
                 </For>
               </div>
-              <div class="flex shrink-0 items-center gap-1">
+              <div class="hidden shrink-0 items-center gap-1 sm:flex">
                 <button
                   type="button"
                   onClick={() => openNewDocumentPrompt()}
@@ -4921,7 +4920,7 @@ ${instruction}`
                   title={shortcuts.newDoc}
                 >
                   <FilePlus2 class="h-4 w-4" />
-                  <span class="hidden sm:inline">New doc</span>
+                  <span>New doc</span>
                 </button>
               </div>
             </div>
