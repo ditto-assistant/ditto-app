@@ -7098,17 +7098,22 @@ const ArtifactBody: Component<{
       <Match when={isHtmlWrappedArtifact(props.artifact, props.content)}>
         {(() => {
           const { user: bodyAuthUser } = useAuth()
-          const meta = props.artifact.metadata as
-            | Record<string, unknown>
-            | undefined
-          const serviceUrl = meta?.serviceUrl as string | undefined
+          // Memoize serviceUrl so iframe doesn't reload on every query refetch
+          const serviceUrl = createMemo(() => {
+            const m = props.artifact.metadata as
+              | Record<string, unknown>
+              | undefined
+            return (m?.serviceUrl as string | undefined) || undefined
+          })
+          const meta = () =>
+            props.artifact.metadata as Record<string, unknown> | undefined
           return (
             <div class="flex h-full flex-col">
               <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
                 <span class="text-[11px] font-medium text-muted-foreground">
-                  {serviceUrl ? "Live App" : "HTML Preview"}
+                  {serviceUrl() ? "Live App" : "HTML Preview"}
                 </span>
-                <Show when={serviceUrl}>
+                <Show when={serviceUrl()}>
                   <div class="ml-auto">
                     <DropdownMenu>
                       <DropdownMenuTrigger
@@ -7120,7 +7125,7 @@ const ArtifactBody: Component<{
                       <DropdownMenuContent>
                         <DropdownMenuItem
                           onClick={() => {
-                            navigator.clipboard.writeText(serviceUrl!)
+                            navigator.clipboard.writeText(serviceUrl()!)
                             toast.success("App link copied")
                           }}
                         >
@@ -7130,7 +7135,7 @@ const ArtifactBody: Component<{
                         <DropdownMenuItem
                           onClick={async () => {
                             const uid = bodyAuthUser()?.uid
-                            const projectDir = meta?.projectDir as
+                            const projectDir = meta()?.projectDir as
                               | string
                               | undefined
                             if (!uid || !projectDir) return
@@ -7162,11 +7167,13 @@ const ArtifactBody: Component<{
                           onClick={async () => {
                             const uid = bodyAuthUser()?.uid
                             if (!uid) return
-                            const match = serviceUrl!.match(
+                            const match = serviceUrl()!.match(
                               /(ditto-app-[a-f0-9]+)/
                             )
                             if (!match) return
-                            const pDir = meta?.projectDir as string | undefined
+                            const pDir = meta()?.projectDir as
+                              | string
+                              | undefined
                             try {
                               await deleteAgentApp(uid, match[1])
                               toast.success("App taken offline")
@@ -7227,13 +7234,13 @@ const ArtifactBody: Component<{
               <iframe
                 sandbox="allow-scripts allow-same-origin allow-forms"
                 class="flex-1 border-0 bg-white"
-                src={serviceUrl || undefined}
+                src={serviceUrl() || undefined}
                 srcdoc={
-                  serviceUrl
+                  serviceUrl()
                     ? undefined
                     : extractHtmlFromCodeBlock(props.content)
                 }
-                title={serviceUrl ? "Live App" : "HTML Preview"}
+                title={serviceUrl() ? "Live App" : "HTML Preview"}
               />
             </div>
           )
