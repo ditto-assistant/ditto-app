@@ -5636,7 +5636,28 @@ ${instruction}`
                             </Button>
                           )}
                         </Show>
-                        <Show when={!isReaderMode()}>
+                        <Show
+                          when={
+                            !isReaderMode() &&
+                            !(
+                              (selectedArtifact() ?? artifact).path.includes(
+                                "/"
+                              ) &&
+                              ![
+                                "messages",
+                                "bookmarks",
+                                "notes",
+                                "memories",
+                                "docs",
+                                "workspace",
+                              ].includes(
+                                (selectedArtifact() ?? artifact).path
+                                  .split("/")[0]
+                                  .toLowerCase()
+                              )
+                            )
+                          }
+                        >
                           <Button
                             size="sm"
                             variant={
@@ -6060,7 +6081,28 @@ ${instruction}`
                         </div>
                       </Show>
                       {handlePromptPopover(artifact)}
-                      <Show when={!isReaderMode()}>
+                      <Show
+                        when={
+                          !isReaderMode() &&
+                          !(
+                            (selectedArtifact() ?? artifact).path.includes(
+                              "/"
+                            ) &&
+                            ![
+                              "messages",
+                              "bookmarks",
+                              "notes",
+                              "memories",
+                              "docs",
+                              "workspace",
+                            ].includes(
+                              (selectedArtifact() ?? artifact).path
+                                .split("/")[0]
+                                .toLowerCase()
+                            )
+                          )
+                        }
+                      >
                         <ArtifactHeaderAction
                           label={
                             confirmDeleteId() === artifact.id
