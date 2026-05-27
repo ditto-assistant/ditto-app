@@ -10,7 +10,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
@@ -41,13 +40,11 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     isFetching,
     deleteThread,
   } = useThreads()
-  const { streamingAssistant } = useConversationHistory()
   const { showConfirmationDialog } = useConfirmationDialog()
   const modal = useModal()
-  const navigationLocked = createMemo(() => !!streamingAssistant())
+  const navigationLocked = createMemo(() => false)
   const chatSurfaceIsSelected = createMemo(() => mainSurface() === "chat")
-  const newAgentTitle = () =>
-    navigationLocked() ? "Wait for the current response to finish" : "New agent"
+  const newAgentTitle = () => "New agent"
   const isSwitchDisabled = (sessionId: string | null) =>
     navigationLocked() && activeThreadId() !== sessionId
 
