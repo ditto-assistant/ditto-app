@@ -31,6 +31,7 @@ import {
   Search,
   SendHorizonal,
   SplitSquareHorizontal,
+  Terminal,
   Trash2,
   Undo2,
   Volume2,
@@ -365,6 +366,47 @@ const isPdfArtifact = (artifact: AgentArtifact) =>
   artifact.fileType.toLowerCase() === "pdf" ||
   artifactExtension(artifact) === "pdf"
 
+export const isHtmlArtifact = (artifact: AgentArtifact) => {
+  const contentType = artifact.contentType.toLowerCase().split(";")[0]?.trim()
+  const fileType = artifact.fileType.toLowerCase()
+  const extension = artifactExtension(artifact)
+  return (
+    contentType === "text/html" ||
+    contentType === "application/xhtml+xml" ||
+    fileType === "html" ||
+    fileType === "htm" ||
+    extension === "html" ||
+    extension === "htm"
+  )
+}
+
+export const htmlDocumentSourceFromMarkdown = (markdown: string) => {
+  const trimmed = markdown.trim()
+  if (!trimmed) return ""
+
+  const fenced = /^```(?:html|htm)\s*\r?\n([\s\S]*?)\r?\n```\s*$/i.exec(trimmed)
+  const candidate = (fenced?.[1] ?? trimmed).trim()
+  if (
+    /^<!doctype\s+html\b/i.test(candidate) ||
+    /^<html[\s>]/i.test(candidate)
+  ) {
+    return candidate
+  }
+  return fenced ? candidate : ""
+}
+
+const htmlPreviewSourceForArtifact = (
+  artifact: AgentArtifact,
+  content: string
+) => {
+  if (isHtmlArtifact(artifact)) return content
+  if (!isMarkdownArtifact(artifact)) return ""
+  return htmlDocumentSourceFromMarkdown(content)
+}
+
+const canPreviewArtifactAsHtml = (artifact: AgentArtifact, content: string) =>
+  isHtmlArtifact(artifact) || !!htmlPreviewSourceForArtifact(artifact, content)
+
 const isAudioArtifact = (artifact: AgentArtifact) => {
   const contentType = artifact.contentType.toLowerCase()
   const fileType = artifact.fileType.toLowerCase()
@@ -416,31 +458,38 @@ const getAttachmentOpenURL = (attachment?: AgentArtifactAttachment | null) =>
   attachment?.url || attachment?.fileURL || attachment?.previewURL || ""
 
 const shouldShowLineCount = (artifact: AgentArtifact) =>
-  !isBookmarkArtifact(artifact) && isMarkdownArtifact(artifact)
+  !isBookmarkArtifact(artifact) &&
+  (isMarkdownArtifact(artifact) || isHtmlArtifact(artifact))
 
 const canReadArtifactContent = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact)
+  isMarkdownArtifact(artifact) || isHtmlArtifact(artifact)
 
 const shouldShowViewerPath = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact) && !!artifact.path
+  (isMarkdownArtifact(artifact) || isHtmlArtifact(artifact)) && !!artifact.path
 
 const shouldShowDocumentChrome = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact)
+  isMarkdownArtifact(artifact) || isHtmlArtifact(artifact)
 
 const canCopyArtifactValue = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact)
+  isMarkdownArtifact(artifact) || isHtmlArtifact(artifact)
 
 const canDownloadMarkdownArtifact = (artifact: AgentArtifact) =>
   isMarkdownArtifact(artifact)
 
 const canPublishArtifact = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact) || isImageArtifact(artifact)
+  isMarkdownArtifact(artifact) ||
+  isImageArtifact(artifact) ||
+  isHtmlArtifact(artifact)
+
+const codeViewLabelForArtifact = (artifact: AgentArtifact) =>
+  isHtmlArtifact(artifact) ? "HTML code" : "Markdown code"
 
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
     return BookmarkCheck
   if (isAudioArtifact(artifact)) return Volume2
   if (isImageArtifact(artifact)) return FileImage
+  if (isHtmlArtifact(artifact)) return Globe
   if (artifact.fileType === "markdown") return FileText
   return File
 }
@@ -452,6 +501,7 @@ const getArtifactKindLabel = (artifact: AgentArtifact) => {
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
   if (isAudioArtifact(artifact)) return "Audio"
+  if (isHtmlArtifact(artifact)) return "HTML"
   if (artifact.artifactType === "attachment") {
     return artifact.fileType === "markdown"
       ? "Markdown attachment"
@@ -2665,7 +2715,7 @@ export const ArtifactsWorkspace: Component<{
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
-        return { fileType: "markdown" }
+        return {}
       case "image_generation":
       case "audio":
         return {}
@@ -3285,7 +3335,7 @@ export const ArtifactsWorkspace: Component<{
       case "all":
         return true
       case "markdown":
-        return artifact.fileType === "markdown"
+        return isMarkdownArtifact(artifact) || isHtmlArtifact(artifact)
       case "image_generation":
         return isImageArtifact(artifact)
       case "audio":
@@ -3632,6 +3682,12 @@ export const ArtifactsWorkspace: Component<{
       setDraftTitle(read.artifact.title)
       setDraftPath(read.artifact.path)
       setDraftContent(read.content)
+      if (
+        artifactChanged &&
+        canPreviewArtifactAsHtml(read.artifact, read.content)
+      ) {
+        setViewMode("preview")
+      }
       setDraftSourceArtifactId(artifact.id)
       setDraftSourceSignature(nextSourceSignature)
       setLastSavedDraftSignature(nextSourceSignature)
@@ -5354,6 +5410,32 @@ ${instruction}`
                           "flex h-8 w-fit shrink-0 items-center gap-0.5 rounded-md border border-border bg-muted/20 px-0.5 md:gap-1 md:p-1"
                         )}
                       >
+                        <Show
+                          when={canPreviewArtifactAsHtml(
+                            artifact,
+                            draftContent()
+                          )}
+                        >
+                          <ArtifactHeaderAction
+                            label={
+                              viewMode() === "edit"
+                                ? "Preview web page"
+                                : "View code"
+                            }
+                            onClick={() =>
+                              setViewMode(
+                                viewMode() === "edit" ? "preview" : "edit"
+                              )
+                            }
+                          >
+                            <Show
+                              when={viewMode() === "edit"}
+                              fallback={<Terminal class="h-4 w-4" />}
+                            >
+                              <Globe class="h-4 w-4" />
+                            </Show>
+                          </ArtifactHeaderAction>
+                        </Show>
                         <Show when={!isReaderMode() && artifact.editable}>
                           <ArtifactHeaderAction
                             label={shortcuts.undo}
@@ -5372,9 +5454,16 @@ ${instruction}`
                         </Show>
                         <Show when={canCopyArtifactValue(artifact)}>
                           <ArtifactHeaderAction
-                            label="Copy markdown"
+                            label={
+                              isHtmlArtifact(artifact)
+                                ? "Copy HTML"
+                                : "Copy markdown"
+                            }
                             onClick={() =>
-                              handleCopy(draftContent(), "Markdown")
+                              handleCopy(
+                                draftContent(),
+                                isHtmlArtifact(artifact) ? "HTML" : "Markdown"
+                              )
                             }
                             disabled={readQuery.isLoading && !draftContent()}
                             class="hidden md:inline-flex"
@@ -5620,11 +5709,18 @@ ${instruction}`
                                   readQuery.isLoading && !draftContent()
                                 }
                                 onSelect={() =>
-                                  handleCopy(draftContent(), "Markdown")
+                                  handleCopy(
+                                    draftContent(),
+                                    isHtmlArtifact(artifact)
+                                      ? "HTML"
+                                      : "Markdown"
+                                  )
                                 }
                               >
                                 <Copy class="h-4 w-4" />
-                                Copy markdown
+                                {isHtmlArtifact(artifact)
+                                  ? "Copy HTML"
+                                  : "Copy markdown"}
                               </DropdownMenuItem>
                             </Show>
                             <Show when={selectedShare()?.published}>
@@ -5705,9 +5801,11 @@ ${instruction}`
                       readLoading={readQuery.isLoading || readQuery.isFetching}
                       readError={readQuery.error}
                       viewMode={
-                        artifact.editable && !isReaderMode()
-                          ? "edit"
-                          : viewMode()
+                        canPreviewArtifactAsHtml(artifact, draftContent())
+                          ? viewMode()
+                          : artifact.editable && !isReaderMode()
+                            ? "edit"
+                            : viewMode()
                       }
                       content={draftContent()}
                       attachment={selectedRead()?.attachment}
@@ -6455,6 +6553,81 @@ const ArtifactAudioPreview: Component<{
   )
 }
 
+const ArtifactCodePreview: Component<{
+  content: string
+  artifact: AgentArtifact
+  readerMode?: boolean
+}> = (props) => (
+  <div
+    class={cn(
+      "h-full min-h-0 overflow-auto overscroll-contain bg-background",
+      props.readerMode ? "p-3" : "px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6"
+    )}
+    style={{
+      "touch-action": "pan-y",
+      "-webkit-overflow-scrolling": "touch",
+    }}
+  >
+    <div class="mx-auto w-full max-w-5xl">
+      <div class="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+        <Terminal class="h-3.5 w-3.5" />
+        {codeViewLabelForArtifact(props.artifact)}
+      </div>
+      <pre class="min-h-[18rem] overflow-auto rounded-md border border-border bg-card p-4 text-left font-mono text-xs leading-6 text-foreground shadow-inner">
+        <code>{props.content}</code>
+      </pre>
+      <div
+        class={cn("shrink-0 bg-background", props.readerMode ? "h-8" : "h-40")}
+        aria-hidden="true"
+      />
+    </div>
+  </div>
+)
+
+const ArtifactHtmlPreview: Component<{
+  content: string
+  loading: boolean
+  error: Error | null
+  openURL: string
+  filename: string
+}> = (props) => {
+  const hasInlineContent = () => props.content.trim().length > 0
+
+  return (
+    <Switch>
+      <Match when={props.loading && !hasInlineContent()}>
+        <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+          <Loader2 class="h-5 w-5 animate-spin" />
+          Loading HTML artifact
+        </div>
+      </Match>
+      <Match when={props.error && !hasInlineContent() && !props.openURL}>
+        <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+          <AlertCircle class="h-8 w-8 text-destructive" />
+          <div>
+            <p class="text-sm font-medium">HTML did not load</p>
+            <p class="mt-1 max-w-sm text-xs text-muted-foreground">
+              The artifact metadata is available, but Ditto could not fetch the
+              HTML body or a browser-loadable file URL.
+            </p>
+          </div>
+        </div>
+      </Match>
+      <Match when={hasInlineContent() || props.openURL}>
+        <div class="flex h-full min-h-0 flex-col bg-background">
+          <iframe
+            title={props.filename}
+            class="h-full min-h-0 w-full flex-1 border-0 bg-white"
+            sandbox="allow-popups allow-popups-to-escape-sandbox"
+            src={hasInlineContent() ? undefined : props.openURL}
+            srcdoc={hasInlineContent() ? props.content : undefined}
+          />
+        </div>
+      </Match>
+    </Switch>
+  )
+}
+
 const ArtifactBody: Component<{
   artifact: AgentArtifact
   readLoading: boolean
@@ -6489,11 +6662,32 @@ const ArtifactBody: Component<{
   const audioOpenURL = () =>
     getAttachmentOpenURL(props.attachment) || openURL() || audioURL()
   const audioFilename = () => props.attachment?.filename || filename()
+  const htmlPreviewSource = () =>
+    htmlPreviewSourceForArtifact(props.artifact, props.content)
+  const showHtmlCodeView = () =>
+    canPreviewArtifactAsHtml(props.artifact, props.content) &&
+    props.viewMode === "edit"
 
   return (
     <Switch>
       <Match when={isBookmarkArtifact(props.artifact)}>
         <BookmarkArtifactBody artifact={props.artifact} />
+      </Match>
+      <Match when={showHtmlCodeView()}>
+        <ArtifactCodePreview
+          artifact={props.artifact}
+          content={props.content}
+          readerMode={props.readerMode}
+        />
+      </Match>
+      <Match when={isHtmlArtifact(props.artifact) || htmlPreviewSource()}>
+        <ArtifactHtmlPreview
+          content={htmlPreviewSource()}
+          loading={props.readLoading}
+          error={props.readError}
+          openURL={openURL()}
+          filename={filename()}
+        />
       </Match>
       <Match
         when={

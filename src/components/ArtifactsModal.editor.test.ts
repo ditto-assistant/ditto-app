@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   editableElementToMarkdown,
+  htmlDocumentSourceFromMarkdown,
+  isHtmlArtifact,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
   shouldIncludeArtifactInSavedList,
@@ -98,6 +100,68 @@ describe("shouldIncludeArtifactInSavedList", () => {
   it("keeps source image artifacts visible in the saved list", () => {
     expect(shouldIncludeArtifactInSavedList(artifact("original"), null)).toBe(
       true
+    )
+  })
+})
+
+describe("isHtmlArtifact", () => {
+  it("detects HTML artifacts by content type, file type, and extension", () => {
+    expect(
+      isHtmlArtifact(
+        artifact("html-content-type", {
+          path: "reports/datadog.html",
+          contentType: "text/html; charset=utf-8",
+          fileType: "unknown",
+        })
+      )
+    ).toBe(true)
+    expect(
+      isHtmlArtifact(
+        artifact("html-file-type", {
+          path: "reports/datadog",
+          contentType: "",
+          fileType: "html",
+        })
+      )
+    ).toBe(true)
+    expect(
+      isHtmlArtifact(
+        artifact("html-extension", {
+          path: "reports/datadog.htm",
+          contentType: "",
+          fileType: "attachment",
+        })
+      )
+    ).toBe(true)
+    expect(isHtmlArtifact(artifact("image"))).toBe(false)
+  })
+})
+
+describe("htmlDocumentSourceFromMarkdown", () => {
+  it("extracts a complete fenced HTML document for web preview", () => {
+    expect(
+      htmlDocumentSourceFromMarkdown(
+        [
+          "```html",
+          "<!DOCTYPE html>",
+          '<html lang="en">',
+          "<body>Hello</body>",
+          "</html>",
+          "```",
+        ].join("\n")
+      )
+    ).toContain("<body>Hello</body>")
+  })
+
+  it("uses raw HTML documents directly", () => {
+    expect(
+      htmlDocumentSourceFromMarkdown("<html><body>Direct page</body></html>")
+    ).toBe("<html><body>Direct page</body></html>")
+  })
+
+  it("does not treat normal markdown with inline HTML as a web page", () => {
+    expect(htmlDocumentSourceFromMarkdown("# Title\n\n<div>Note</div>")).toBe(
+      ""
     )
   })
 })
