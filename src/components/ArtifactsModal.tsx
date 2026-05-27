@@ -4911,7 +4911,7 @@ ${instruction}`
                   )}
                 </For>
               </div>
-              <div class="hidden shrink-0 items-center gap-1 sm:flex">
+              <div class="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
                   onClick={() => openNewDocumentPrompt()}

@@ -241,13 +241,7 @@ const TopBar: Component = () => {
             </Show>
           </TopBarButtonGroup>
 
-          <Show
-            when={
-              !isWidescreen() &&
-              mainSurface() === "files" &&
-              !filesSurfaceSelectionTitle()
-            }
-          >
+          <Show when={false}>
             <div class="absolute left-1/2 top-1/2 z-10 min-w-0 -translate-x-1/2 -translate-y-1/2">
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -410,31 +404,7 @@ const TopBar: Component = () => {
           <TopBarButtonGroup>
             <Show
               when={mainSurface() !== "files"}
-              fallback={
-                <Show
-                  when={
-                    !isWidescreen() &&
-                    mainSurface() === "files" &&
-                    !filesSurfaceSelectionTitle()
-                  }
-                  fallback={<span aria-hidden="true" class="h-8 w-8" />}
-                >
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    class="h-8 gap-1.5 rounded-md px-2.5 text-xs font-medium"
-                    aria-label="New doc"
-                    onClick={() => {
-                      window.dispatchEvent(
-                        new CustomEvent("ditto:open-new-artifact-document")
-                      )
-                    }}
-                  >
-                    <FilePlus2 class="h-4 w-4 text-primary" />
-                    <span>New doc</span>
-                  </Button>
-                </Show>
-              }
+              fallback={<span aria-hidden="true" class="h-8 w-8" />}
             >
               <TopBarIconButton
                 icon={Briefcase}

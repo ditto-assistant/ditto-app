@@ -492,7 +492,7 @@ const FilesSurface: Component<{
             <DropdownMenu>
               <DropdownMenuTrigger
                 class={cn(
-                  "ml-1 hidden h-8 min-w-0 max-w-[15rem] items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2.5 sm:flex",
+                  "ml-1 flex h-8 min-w-0 max-w-[15rem] items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2.5",
                   "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
                   "focus:outline-none focus:ring-2 focus:ring-primary/35"
                 )}
