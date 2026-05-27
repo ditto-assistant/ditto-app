@@ -33,13 +33,16 @@ import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
+  type AgentChatEvent,
+  type AgentChatHistory,
   type AgentChatSocket,
+  cancelAgentChatMessage,
   connectAgentChat,
+  editQueuedAgentChatMessage,
+  enqueueAgentChatMessage,
   listAgentChatMessages,
   listAgentChatQueueSummaries,
   subscribeAgentChat,
-  updateAgentChatMessageStatusOverSocket,
-  updateQueuedAgentChatMessageOverSocket,
 } from "@/api/agentChat"
 import {
   type ArtifactPresentedEventData,
@@ -490,7 +493,10 @@ export default function SendMessage(props: SendMessageProps) {
     setMentionQuery("")
   }
 
-  const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
+  const handleArtifactPresented = (
+    data: ArtifactPresentedEventData,
+    sessionId?: string | null
+  ) => {
     const rawArtifact =
       data.artifact && typeof data.artifact === "object"
         ? (data.artifact as Record<string, unknown>)
@@ -511,6 +517,7 @@ export default function SendMessage(props: SendMessageProps) {
       artifact?.agentId ||
       (typeof rawArtifact?.agentId === "string" ? rawArtifact.agentId : "") ||
       (parsedUri?.kind === "artifact" ? parsedUri.agentId : undefined) ||
+      sessionId ||
       activeThreadId() ||
       "main"
 
@@ -557,7 +564,8 @@ export default function SendMessage(props: SendMessageProps) {
               : undefined,
           instruction:
             typeof data.message === "string" ? data.message : undefined,
-        }
+        },
+        sessionId
       )
     }
 
@@ -688,25 +696,30 @@ export default function SendMessage(props: SendMessageProps) {
     agentChatSocket()?.close()
   })
 
-  const sendAgentChatSocketEvent = async (
-    sendEvent: (socket: AgentChatSocket) => boolean
-  ) => {
-    let socket = agentChatSocket()
-    let sent = socket ? sendEvent(socket) : false
-    if (!sent) {
-      socket = await openAgentChatSocket()
-      sent = socket ? sendEvent(socket) : false
-    }
-    return sent
-  }
-
   const refreshAgentQueue = (agentId: string) => {
     queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
     queryClient.invalidateQueries({
       queryKey: ["agent-chat-messages", agentId],
     })
   }
-  const refreshActiveAgentQueue = () => refreshAgentQueue(activeAgentId())
+  const upsertAgentQueueMessage = (agentId: string, event: AgentChatEvent) => {
+    queryClient.setQueryData(
+      ["agent-chat-messages", agentId],
+      (oldData: AgentChatHistory | undefined) => {
+        const items = oldData?.items ?? []
+        const messageID = event.messageID || event.id
+        const nextItems = items
+          .filter((item) => {
+            const itemID = item.messageID || item.id
+            if (messageID && itemID === messageID) return false
+            return item.clientMessageID !== event.clientMessageID
+          })
+          .concat(event)
+          .sort((a, b) => a.sequence - b.sequence)
+        return { items: nextItems }
+      }
+    )
+  }
 
   // Check stream status using query with placeholder data (non-blocking).
   // Only disabled when this device is streaming for the active agent.
@@ -760,7 +773,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (isThreadWaitingForResponse(agentId)) {
       cancelledAgentIds.add(agentId)
       cancelPrompt(agentId)
-      const restoredData = rollbackOptimisticMessage()
+      const restoredData = rollbackOptimisticMessage(agentId)
       if (restoredData) {
         setMessage(restoredData.messageText)
         setImages(restoredData.images)
@@ -997,21 +1010,11 @@ export default function SendMessage(props: SendMessageProps) {
           originalFilename,
         }))
       )
-      const sent = await sendAgentChatSocketEvent((socket) =>
-        socket.send(
-          JSON.stringify({
-            type: "enqueue",
-            agentID: targetAgentId,
-            clientMessageID: crypto.randomUUID(),
-            content: input.find((item) => item.type === "text")?.content ?? "",
-            metadata: { input },
-          })
-        )
-      )
-      if (!sent) {
-        toast.error("Agent connection is not ready")
-        return
-      }
+      const queuedMessage = await enqueueAgentChatMessage(targetAgentId, {
+        clientMessageID: crypto.randomUUID(),
+        content: input.find((item) => item.type === "text")?.content ?? "",
+        metadata: { input },
+      })
       setMessage("")
       blobUrlsRef.forEach((url) => {
         URL.revokeObjectURL(url)
@@ -1020,6 +1023,7 @@ export default function SendMessage(props: SendMessageProps) {
       setImages([])
       setDocuments([])
       setAudios([])
+      upsertAgentQueueMessage(targetAgentId, queuedMessage)
       refreshAgentQueue(targetAgentId)
       toast.success("Queued for this agent")
     } catch (error) {
@@ -1040,21 +1044,16 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     try {
-      const sent = await sendAgentChatSocketEvent((socket) =>
-        updateQueuedAgentChatMessageOverSocket(
-          socket,
-          activeAgentId(),
-          messageID,
-          { content }
-        )
+      const targetAgentId = activeAgentId()
+      const updatedMessage = await editQueuedAgentChatMessage(
+        targetAgentId,
+        messageID,
+        { content }
       )
-      if (!sent) {
-        toast.error("Agent connection is not ready")
-        return
-      }
       setEditingQueueMessageID("")
       setEditingQueueMessageText("")
-      refreshActiveAgentQueue()
+      upsertAgentQueueMessage(targetAgentId, updatedMessage)
+      refreshAgentQueue(targetAgentId)
       toast.success("Queued message updated")
     } catch (error) {
       console.error("Failed to update queued message:", error)
@@ -1064,19 +1063,13 @@ export default function SendMessage(props: SendMessageProps) {
 
   const cancelQueuedMessage = async (messageID: string) => {
     try {
-      const sent = await sendAgentChatSocketEvent((socket) =>
-        updateAgentChatMessageStatusOverSocket(
-          socket,
-          activeAgentId(),
-          messageID,
-          "canceled"
-        )
+      const targetAgentId = activeAgentId()
+      const updatedMessage = await cancelAgentChatMessage(
+        targetAgentId,
+        messageID
       )
-      if (!sent) {
-        toast.error("Agent connection is not ready")
-        return
-      }
-      refreshActiveAgentQueue()
+      upsertAgentQueueMessage(targetAgentId, updatedMessage)
+      refreshAgentQueue(targetAgentId)
       toast.success("Queued message canceled")
     } catch (error) {
       console.error("Failed to cancel queued message:", error)
@@ -1147,7 +1140,7 @@ export default function SendMessage(props: SendMessageProps) {
       blurTextareaOnMobile()
 
       const restoreInputAfterError = (): "full" | "text" | "none" => {
-        const restoredData = rollbackOptimisticMessage()
+        const restoredData = rollbackOptimisticMessage(targetThreadId)
         if (restoredData) {
           setMessage(restoredData.messageText)
           setImages(restoredData.images)
@@ -1166,12 +1159,15 @@ export default function SendMessage(props: SendMessageProps) {
 
       // Store rollback data IMMEDIATELY (before any async ops like upload)
       // This enables rollback even if user stops during upload phase
-      setRollbackData({
-        messageText,
-        images: [...images()],
-        documents: [...documents()],
-        audios: [...audios()],
-      })
+      setRollbackData(
+        {
+          messageText,
+          images: [...images()],
+          documents: [...documents()],
+          audios: [...audios()],
+        },
+        targetThreadId
+      )
 
       try {
         const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
@@ -1271,15 +1267,18 @@ export default function SendMessage(props: SendMessageProps) {
         await prompt({
           input,
           sessionId: targetThreadId,
-          textCallback: updateOptimisticResponse,
+          textCallback: (chunk) =>
+            updateOptimisticResponse(chunk, targetThreadId),
           onPairID: (id) => {
-            finalizeOptimisticMessage(id)
+            finalizeOptimisticMessage(id, targetThreadId)
           },
-          onImagePartial: setImagePartial,
+          onImagePartial: (toolCallId, index, b64) => {
+            setImagePartial(toolCallId, index, b64, targetThreadId)
+          },
           onImageCompleted: (toolCallId, url, title) => {
-            setImageCompleted(toolCallId, url, title)
+            setImageCompleted(toolCallId, url, title, {}, targetThreadId)
           },
-          onToolCalls: addToolCalls,
+          onToolCalls: (toolCalls) => addToolCalls(toolCalls, targetThreadId),
           onToolCallProgress: (toolCallData) => {
             // Handle image previews from tool call progress
             if (toolCallData.type === "image_preview") {
@@ -1287,28 +1286,29 @@ export default function SendMessage(props: SendMessageProps) {
               const index = Number(toolCallData.index ?? 0)
               const b64 = String(toolCallData.b64 || "")
               if (!Number.isNaN(index) && b64) {
-                setImagePartial(tcId, index, b64)
+                setImagePartial(tcId, index, b64, targetThreadId)
               }
             } else {
               // Handle regular tool call argument streaming
-              addToolCallProgress(toolCallData)
+              addToolCallProgress(toolCallData, targetThreadId)
             }
           },
           onToolCallCompleted: (id, name) => {
-            addToolCallCompleted(id, name)
+            addToolCallCompleted(id, name, targetThreadId)
           },
           onToolResult: (toolResult) => {
-            addToolResult(toolResult)
+            addToolResult(toolResult, targetThreadId)
           },
-          onArtifactPresented: handleArtifactPresented,
+          onArtifactPresented: (data) =>
+            handleArtifactPresented(data, targetThreadId),
           onReasoningContent: (content) => {
-            addReasoningContent(content)
+            addReasoningContent(content, targetThreadId)
           },
           onReasoningComplete: () => {
-            setReasoningComplete()
+            setReasoningComplete(targetThreadId)
           },
           onSeedMemories: (seedMemories) => {
-            addSeedMemories(seedMemories)
+            addSeedMemories(seedMemories, targetThreadId)
           },
         })
 
@@ -1316,7 +1316,7 @@ export default function SendMessage(props: SendMessageProps) {
         setAgentLocalStreamActive(targetAgentId, false)
         setThreadWaitingForResponse(targetAgentId, false)
         scheduleTextareaFocus()
-        setRollbackData(null)
+        setRollbackData(null, targetThreadId)
 
         // Refetch user to update balance display after token spend
         if (!user.isLoading) {

@@ -138,10 +138,69 @@ const mockDispatchMemoryUpdated = vi.fn()
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
+const mockConnectAgentChat = vi.fn(async () => ({
+  send: vi.fn(() => true),
+  close: vi.fn(),
+}))
+const mockSubscribeAgentChat = vi.fn()
+const mockListAgentChatMessages = vi.fn(async () => ({ items: [] }))
+const mockListAgentChatQueueSummaries = vi.fn(async () => ({ items: [] }))
+let mockAgentChatMessagesData: {
+  items: Array<{
+    type: string
+    id: string
+    messageID: string
+    clientMessageID: string
+    status: string
+    sequence: number
+    agentID: string
+    role: string
+    content: string
+    metadata: Record<string, unknown> | null
+    createdAt: string
+    updatedAt: string
+  }>
+} = { items: [] }
+let mockAgentChatQueueSummaryData: {
+  items: Array<{
+    agentID: string
+    agentTitle: string
+    queuedCount: number
+    runningCount: number
+    lastActivityAt: string
+  }>
+} = { items: [] }
+const mockEnqueueAgentChatMessage = vi.fn(
+  async (
+    agentId: string,
+    input: {
+      clientMessageID: string
+      content: string
+      metadata?: Record<string, unknown>
+    }
+  ) => ({
+    type: "message",
+    id: input.clientMessageID,
+    messageID: input.clientMessageID,
+    clientMessageID: input.clientMessageID,
+    status: "queued",
+    sequence: mockEnqueueAgentChatMessage.mock.calls.length,
+    agentID: agentId,
+    role: "user",
+    content: input.content,
+    metadata: input.metadata ?? null,
+    createdAt: "",
+    updatedAt: "",
+  })
+)
+const mockEditQueuedAgentChatMessage = vi.fn()
+const mockCancelAgentChatMessage = vi.fn()
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockQueryClient = {
   invalidateQueries: vi.fn(),
   setQueryData: vi.fn(),
+  getQueryData: vi.fn(),
+  cancelQueries: vi.fn(),
 }
 
 const mockUploadImage = vi.fn(
@@ -335,6 +394,28 @@ vi.mock("@/api/LLM", () => ({
     mockGetStreamStatus(...args),
 }))
 
+vi.mock("@/api/agentChat", () => ({
+  connectAgentChat: (...args: Parameters<typeof mockConnectAgentChat>) =>
+    mockConnectAgentChat(...args),
+  subscribeAgentChat: (...args: Parameters<typeof mockSubscribeAgentChat>) =>
+    mockSubscribeAgentChat(...args),
+  listAgentChatMessages: (
+    ...args: Parameters<typeof mockListAgentChatMessages>
+  ) => mockListAgentChatMessages(...args),
+  listAgentChatQueueSummaries: (
+    ...args: Parameters<typeof mockListAgentChatQueueSummaries>
+  ) => mockListAgentChatQueueSummaries(...args),
+  enqueueAgentChatMessage: (
+    ...args: Parameters<typeof mockEnqueueAgentChatMessage>
+  ) => mockEnqueueAgentChatMessage(...args),
+  editQueuedAgentChatMessage: (
+    ...args: Parameters<typeof mockEditQueuedAgentChatMessage>
+  ) => mockEditQueuedAgentChatMessage(...args),
+  cancelAgentChatMessage: (
+    ...args: Parameters<typeof mockCancelAgentChatMessage>
+  ) => mockCancelAgentChatMessage(...args),
+}))
+
 vi.mock("@/api/userContent", () => ({
   uploadImage: (...args: Parameters<typeof mockUploadImage>) =>
     mockUploadImage(...args),
@@ -442,14 +523,44 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
   ),
 }))
 
-// Mock @tanstack/solid-query — useQuery is called for stream status polling
+// Mock @tanstack/solid-query — SendMessage uses useQuery for queue state and
+// stream status polling.
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => mockQueryClient,
-  useQuery: () => ({
-    data: { isStreaming: false },
-    isLoading: false,
-    isPlaceholderData: true,
-  }),
+  useQuery: (
+    optionsFactory:
+      | (() => {
+          queryKey?: unknown
+        })
+      | {
+          queryKey?: unknown
+        }
+  ) => {
+    const options =
+      typeof optionsFactory === "function" ? optionsFactory() : optionsFactory
+    const queryKey = Array.isArray(options.queryKey)
+      ? options.queryKey
+      : [options.queryKey]
+    if (queryKey[0] === "agent-chat-queue-summary") {
+      return {
+        data: mockAgentChatQueueSummaryData,
+        isLoading: false,
+        isPlaceholderData: false,
+      }
+    }
+    if (queryKey[0] === "agent-chat-messages") {
+      return {
+        data: mockAgentChatMessagesData,
+        isLoading: false,
+        isPlaceholderData: false,
+      }
+    }
+    return {
+      data: { isStreaming: false },
+      isLoading: false,
+      isPlaceholderData: true,
+    }
+  },
 }))
 
 // Mock UI components to keep renders lightweight
@@ -587,8 +698,10 @@ vi.mock("lucide-solid", () => ({
   Loader2: () => <span data-testid="icon-loader" />,
   Mic: () => <span data-testid="icon-mic" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
+  Pencil: () => <span data-testid="icon-pencil" />,
   SendHorizonal: () => <span data-testid="icon-send" />,
   Square: () => <span data-testid="icon-square" />,
+  Trash2: () => <span data-testid="icon-trash" />,
   X: () => <span data-testid="icon-x" />,
 }))
 
@@ -698,6 +811,38 @@ beforeEach(() => {
   )
   mockEnsureAIDataConsent.mockResolvedValue(true)
   mockPrompt.mockResolvedValue("response")
+  mockAgentChatMessagesData = { items: [] }
+  mockAgentChatQueueSummaryData = { items: [] }
+  mockListAgentChatMessages.mockResolvedValue({ items: [] })
+  mockListAgentChatQueueSummaries.mockResolvedValue({ items: [] })
+  mockEditQueuedAgentChatMessage.mockResolvedValue({
+    type: "message",
+    id: "queued-1",
+    messageID: "queued-1",
+    clientMessageID: "client-queued-1",
+    status: "queued",
+    sequence: 1,
+    agentID: "agent-b",
+    role: "user",
+    content: "edited queued message",
+    metadata: null,
+    createdAt: "",
+    updatedAt: "",
+  })
+  mockCancelAgentChatMessage.mockResolvedValue({
+    type: "message",
+    id: "queued-1",
+    messageID: "queued-1",
+    clientMessageID: "client-queued-1",
+    status: "canceled",
+    sequence: 1,
+    agentID: "agent-b",
+    role: "user",
+    content: "queued original",
+    metadata: null,
+    createdAt: "",
+    updatedAt: "",
+  })
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
     downloadURL: `https://example.com/${file.name}`,
@@ -1178,7 +1323,8 @@ describe("SendMessage", () => {
           images: [],
           documents: [],
           audios: [],
-        })
+        }),
+        null
       )
 
       // 3. Creates optimistic message
@@ -1205,7 +1351,7 @@ describe("SendMessage", () => {
       })
 
       // 7. Clears rollback data after successful completion
-      expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+      expect(mockSetRollbackData).toHaveBeenLastCalledWith(null, null)
     })
 
     it("allows sending in the active agent when another agent is waiting", async () => {
@@ -1225,12 +1371,196 @@ describe("SendMessage", () => {
 
       const promptCall = mockPrompt.mock.calls[0]![0] as unknown as {
         sessionId?: string | null
+        textCallback: (chunk: string) => void
+        onPairID: (pairID: string) => void
       }
       expect(promptCall.sessionId).toBe("agent-b")
+      promptCall.textCallback("agent b chunk")
+      promptCall.onPairID("agent-b-pair")
+      expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith(
+        "agent b chunk",
+        "agent-b"
+      )
+      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith(
+        "agent-b-pair",
+        "agent-b"
+      )
       expect(mockSetThreadWaitingForResponse).toHaveBeenCalledWith(
         "agent-b",
         true
       )
+    })
+
+    it("queues active-agent follow-ups through the acknowledged v5 endpoint", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockIsThreadWaitingForResponse.mockImplementation(
+        (threadId?: string | null) => threadId === "agent-b"
+      )
+      mockMessage[1]("queued follow-up")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.keyDown(textarea, { key: "Enter" })
+
+      await vi.waitFor(() => {
+        expect(mockEnqueueAgentChatMessage).toHaveBeenCalled()
+      })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockEnqueueAgentChatMessage).toHaveBeenCalledWith(
+        "agent-b",
+        expect.objectContaining({
+          content: "queued follow-up",
+          metadata: {
+            input: [{ type: "text", content: "queued follow-up" }],
+          },
+        })
+      )
+      expect(mockQueryClient.setQueryData).toHaveBeenCalledWith(
+        ["agent-chat-messages", "agent-b"],
+        expect.any(Function)
+      )
+      expect(mockSetMessage).toHaveBeenCalledWith("")
+      expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
+    })
+
+    it("keeps accepting repeated queued follow-ups for the same waiting agent", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockIsThreadWaitingForResponse.mockImplementation(
+        (threadId?: string | null) => threadId === "agent-b"
+      )
+      renderSendMessage()
+
+      const submit = mockRegisterSubmitCallback.mock.calls.at(-1)?.[0] as
+        | (() => Promise<void>)
+        | undefined
+      expect(submit).toBeDefined()
+
+      for (let index = 0; index < 8; index += 1) {
+        mockMessage[1](`queued follow-up ${index}`)
+        await submit?.()
+      }
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockEnqueueAgentChatMessage).toHaveBeenCalledTimes(8)
+      expect(
+        mockEnqueueAgentChatMessage.mock.calls.map(([, input]) => input.content)
+      ).toEqual([
+        "queued follow-up 0",
+        "queued follow-up 1",
+        "queued follow-up 2",
+        "queued follow-up 3",
+        "queued follow-up 4",
+        "queued follow-up 5",
+        "queued follow-up 6",
+        "queued follow-up 7",
+      ])
+    })
+
+    it("shows queued follow-up text and lets users edit it", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockAgentChatQueueSummaryData = {
+        items: [
+          {
+            agentID: "agent-b",
+            agentTitle: "Agent B",
+            queuedCount: 1,
+            runningCount: 0,
+            lastActivityAt: "",
+          },
+        ],
+      }
+      mockAgentChatMessagesData = {
+        items: [
+          {
+            type: "message",
+            id: "queued-1",
+            messageID: "queued-1",
+            clientMessageID: "client-queued-1",
+            status: "queued",
+            sequence: 1,
+            agentID: "agent-b",
+            role: "user",
+            content: "queued original",
+            metadata: null,
+            createdAt: "",
+            updatedAt: "",
+          },
+        ],
+      }
+      renderSendMessage()
+
+      expect(screen.getByText("queued original")).toBeInTheDocument()
+
+      fireEvent.click(screen.getByLabelText("Edit queued message"))
+      const input = screen.getByDisplayValue(
+        "queued original"
+      ) as HTMLInputElement
+      fireEvent.input(input, {
+        target: { value: "edited queued message" },
+      })
+      fireEvent.click(screen.getByText("Save"))
+
+      await vi.waitFor(() => {
+        expect(mockEditQueuedAgentChatMessage).toHaveBeenCalledWith(
+          "agent-b",
+          "queued-1",
+          { content: "edited queued message" }
+        )
+      })
+      expect(mockQueryClient.setQueryData).toHaveBeenCalledWith(
+        ["agent-chat-messages", "agent-b"],
+        expect.any(Function)
+      )
+      expect(toast.success).toHaveBeenCalledWith("Queued message updated")
+    })
+
+    it("lets users cancel a queued follow-up", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockAgentChatQueueSummaryData = {
+        items: [
+          {
+            agentID: "agent-b",
+            agentTitle: "Agent B",
+            queuedCount: 1,
+            runningCount: 0,
+            lastActivityAt: "",
+          },
+        ],
+      }
+      mockAgentChatMessagesData = {
+        items: [
+          {
+            type: "message",
+            id: "queued-1",
+            messageID: "queued-1",
+            clientMessageID: "client-queued-1",
+            status: "queued",
+            sequence: 1,
+            agentID: "agent-b",
+            role: "user",
+            content: "queued original",
+            metadata: null,
+            createdAt: "",
+            updatedAt: "",
+          },
+        ],
+      }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Cancel queued message"))
+
+      await vi.waitFor(() => {
+        expect(mockCancelAgentChatMessage).toHaveBeenCalledWith(
+          "agent-b",
+          "queued-1"
+        )
+      })
+      expect(mockQueryClient.setQueryData).toHaveBeenCalledWith(
+        ["agent-chat-messages", "agent-b"],
+        expect.any(Function)
+      )
+      expect(toast.success).toHaveBeenCalledWith("Queued message canceled")
     })
 
     it("returns focus to the composer after sending on desktop", async () => {
@@ -2435,8 +2765,11 @@ describe("SendMessage", () => {
         string,
         unknown
       >
-      // The textCallback should be updateOptimisticResponse
-      expect(promptArgs.textCallback).toBe(mockUpdateOptimisticResponse)
+      ;(promptArgs.textCallback as (chunk: string) => void)("streamed")
+      expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith(
+        "streamed",
+        null
+      )
     })
 
     it("onPairID calls finalizeOptimisticMessage", async () => {
@@ -2458,7 +2791,10 @@ describe("SendMessage", () => {
       >
       promptArgs.onPairID("pair-123")
 
-      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith("pair-123")
+      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith(
+        "pair-123",
+        null
+      )
     })
 
     it("onToolCalls delegates to addToolCalls", async () => {
@@ -2480,7 +2816,7 @@ describe("SendMessage", () => {
       const toolCalls = [{ id: "tc-1", name: "search", args: "{}" }]
       promptArgs.onToolCalls(toolCalls)
 
-      expect(mockAddToolCalls).toHaveBeenCalledWith(toolCalls)
+      expect(mockAddToolCalls).toHaveBeenCalledWith(toolCalls, null)
     })
 
     it("onToolCallProgress routes image_preview to setImagePartial", async () => {
@@ -2509,7 +2845,8 @@ describe("SendMessage", () => {
       expect(mockSetImagePartial).toHaveBeenCalledWith(
         "tc-img-1",
         0,
-        "base64data"
+        "base64data",
+        null
       )
     })
 
@@ -2532,7 +2869,7 @@ describe("SendMessage", () => {
       const progressData = { type: "args_delta", id: "tc-1", delta: '{"q":' }
       promptArgs.onToolCallProgress(progressData)
 
-      expect(mockAddToolCallProgress).toHaveBeenCalledWith(progressData)
+      expect(mockAddToolCallProgress).toHaveBeenCalledWith(progressData, null)
       expect(mockSetImagePartial).not.toHaveBeenCalled()
     })
 
@@ -2575,7 +2912,8 @@ describe("SendMessage", () => {
         expect.objectContaining({
           artifactId: "artifact-1",
           fileURL: "https://storage.example.com/generated-cat.png",
-        })
+        }),
+        null
       )
     })
 
@@ -2597,7 +2935,10 @@ describe("SendMessage", () => {
       >
       promptArgs.onReasoningContent("thinking about...")
 
-      expect(mockAddReasoningContent).toHaveBeenCalledWith("thinking about...")
+      expect(mockAddReasoningContent).toHaveBeenCalledWith(
+        "thinking about...",
+        null
+      )
     })
   })
 
