@@ -143,8 +143,6 @@ Each rule file contains:
 - Is any UI state duplicated when it could be derived with a function or `createMemo()`?
 - Does an async handler read a signal after `await` when it needed the value from the time the action started?
 - Are signal-held arrays and objects replaced immutably instead of mutated in place?
-- Does a `createEffect` attach DOM listeners, observers, timers, or subscriptions? Register cleanup with `onCleanup()`; returning a function from the effect body is not Solid cleanup.
-- For long scrollable feeds backed by async query data, keep same-thread content stable through transient loading/reset churn and restore by a visible item anchor. Height deltas and scroll ratios are fallback math, not the primary invariant.
 
 ## Full Compiled Document
 

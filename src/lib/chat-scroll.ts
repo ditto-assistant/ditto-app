@@ -204,3 +204,91 @@ export const restoreChatScrollStateAfterFrames = (
 
   run(frames)
 }
+
+/** True when the user is reading mid-history and scroll should not jump. */
+export const shouldPreserveChatScroll = (
+  snapshot: ChatScrollSnapshot | null
+): snapshot is ChatScrollSnapshot =>
+  !!snapshot && !snapshot.wasAtBottom && snapshot.maxScroll > 300
+
+/** Restore a mid-history reading position after layout/DOM changes. */
+export const restoreReaderScrollAfterLayout = (
+  snapshot: ChatScrollSnapshot | null,
+  options: RestoreOptions & { frames?: number } = {}
+) => {
+  if (!shouldPreserveChatScroll(snapshot)) return
+  restoreChatScrollStateAfterFrames(snapshot, {
+    ...options,
+    mode: "anchor-only",
+  })
+}
+
+/**
+ * Run a layout mutation and restore the user's reading anchor when they were
+ * not pinned to the bottom. Skips restore when already at bottom.
+ */
+export const preserveChatScrollThroughLayoutChange = (
+  action: () => void,
+  options: RestoreOptions = {}
+) => {
+  const snapshot = captureChatScrollState(options.container ?? options.selector)
+  action()
+  restoreReaderScrollAfterLayout(snapshot, options)
+}
+
+export const scrollChatFeedToBottom = (
+  containerOrSelector?: HTMLElement | string | null
+) => {
+  const container = resolveContainer(containerOrSelector)
+  if (!container) return
+  container.scrollTop = Math.max(
+    0,
+    container.scrollHeight - container.clientHeight
+  )
+}
+
+const GESTURE_BUFFER_VALUE = "clamp(320px, 50vh, 640px)"
+
+/** Expand streaming gesture buffer instantly (no expand animation). */
+export const expandGestureBuffer = (listContainer: HTMLElement) => {
+  listContainer.style.setProperty("transition", "none")
+  listContainer.style.setProperty("--gesture-buffer", GESTURE_BUFFER_VALUE)
+  requestAnimationFrame(() => {
+    listContainer.style.removeProperty("transition")
+  })
+}
+
+interface CollapseGestureBufferOptions {
+  /** Skip the padding-bottom animation (reduced motion preference). */
+  instant?: boolean
+}
+
+/**
+ * Collapse the streaming gesture buffer.
+ *
+ * With `overflow-anchor: auto` re-enabled on the scroll container, the browser
+ * natively keeps the viewport stable as the bottom padding shrinks. We do not
+ * issue any imperative scroll commands here — no RAF loops, no ratio restore,
+ * no snapshot capture. The browser picks an anchor element in the viewport and
+ * maintains its position as the layout changes.
+ *
+ * - Bottom-pinned users: the browser keeps the bottom in view naturally.
+ * - Mid-history readers: the browser keeps their reading anchor stable.
+ * - Reduced-motion users: instant collapse, no animation.
+ */
+export const collapseGestureBuffer = (
+  listContainer: HTMLElement,
+  options: CollapseGestureBufferOptions = {}
+): (() => void) => {
+  if (options.instant) {
+    listContainer.style.setProperty("transition", "none")
+    listContainer.style.setProperty("--gesture-buffer", "0px")
+    requestAnimationFrame(() => {
+      listContainer.style.removeProperty("transition")
+    })
+    return () => {}
+  }
+
+  listContainer.style.setProperty("--gesture-buffer", "0px")
+  return () => {}
+}

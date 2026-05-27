@@ -52,6 +52,16 @@ import {
 } from "@/hooks/useConversationHistory"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import { useThreads } from "@/hooks/useThreads"
+import {
+  expandFrozenMessage,
+  messageHeightFreezes,
+} from "@/lib/message-height-preservation"
+import {
+  collapseGestureBuffer,
+  expandGestureBuffer,
+  scrollChatFeedToBottom,
+} from "@/lib/chat-scroll"
+import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
@@ -90,6 +100,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // on the thread ID changing and clear once isFetchingNextPage settles.
   const [switchingThread, setSwitchingThread] = createSignal(false)
   let switchTimer: ReturnType<typeof setTimeout> | undefined
+  let pendingScrollTimeout: ReturnType<typeof setTimeout> | undefined
+
+  onCleanup(() => {
+    clearTimeout(switchTimer)
+    clearTimeout(pendingScrollTimeout)
+  })
+
   createEffect(
     on(
       () => activeThreadId(),
@@ -103,29 +120,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       }
     )
   )
-  // Clear switching state once the query settles (data swapped to new thread)
-  // and scroll to bottom so the user sees the most recent messages
+  // Clear switching state once the query settles (data swapped to new thread).
+  // Scroll-to-bottom is handled by CustomScrollToBottom scrollOnReady.
   createEffect(
     on(
       () => messages(),
       () => {
-        const pendingId = streamingAssistant()?.pendingMessageId
-        if (pendingId && !isLoading()) {
-          scrollPendingMessageIntoView(pendingId)
-        }
-
         if (switchingThread()) {
           clearTimeout(switchTimer)
           setSwitchingThread(false)
-          // Scroll to bottom after messages render
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              const el = document.querySelector(
-                ".messages-scroll-view"
-              ) as HTMLElement
-              if (el) el.scrollTop = el.scrollHeight
-            })
-          })
         }
       }
     )
@@ -142,12 +145,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     fetchNextPage()
   }
 
+  const prefersReducedMotion = useReducedMotion()
+
   function scrollPendingMessageIntoView(
     pendingId: string,
-    behavior: ScrollBehavior = "auto"
+    behavior?: ScrollBehavior
   ) {
     const runId = ++pendingMessageScrollRun
     let attempts = 0
+    const resolvedBehavior =
+      behavior ?? (prefersReducedMotion() ? "auto" : "smooth")
 
     const run = () => {
       if (runId !== pendingMessageScrollRun) return
@@ -162,7 +169,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       if (!scrollContainer || !userMessage) {
         attempts += 1
         if (attempts <= 12) {
-          setTimeout(() => requestAnimationFrame(run), 50)
+          pendingScrollTimeout = setTimeout(
+            () => requestAnimationFrame(run),
+            50
+          )
         }
         return
       }
@@ -176,9 +186,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       const scrollNeeded = currentBottomFromTop - desiredBottomFromTop
 
       if (scrollNeeded > 0) {
+        const maxScroll = Math.max(
+          0,
+          scrollContainer.scrollHeight - scrollContainer.clientHeight
+        )
         scrollContainer.scrollTo({
-          top: scrollContainer.scrollTop + scrollNeeded,
-          behavior,
+          top: Math.min(scrollContainer.scrollTop + scrollNeeded, maxScroll),
+          behavior: resolvedBehavior,
         })
       }
     }
@@ -215,24 +229,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const hasContentRaw = createMemo(() => messages().length > 0)
 
-  // One-way latch: once content appears for a thread, hasContent stays true
-  // until the thread changes. Prevents transient query.isLoading flickers
-  // (e.g., Solid Query reconcile, token refresh, refetch race) from
-  // unmounting the entire message list via <Switch><Match> and resetting
-  // scrollTop to 0.
-  const [hasContentLatch, setHasContentLatch] = createSignal(false)
+  // One-way latch: once the feed has loaded content for this thread, stays true
+  // until the thread changes. Prevents list unmount flicker and stops scrollOnReady
+  // from re-firing during optimistic cache updates. See: #752
+  const [feedReadyLatch, setFeedReadyLatch] = createSignal(false)
   createEffect(
     on(
       () => activeThreadId() ?? "main",
-      () => setHasContentLatch(false)
+      () => setFeedReadyLatch(false)
     )
   )
   createEffect(() => {
     if (hasContentRaw() && !isLoading()) {
-      setHasContentLatch(true)
+      setFeedReadyLatch(true)
     }
   })
-  const hasContent = () => hasContentLatch() || hasContentRaw()
+  const hasContent = () => feedReadyLatch() || hasContentRaw()
   const showLoadingSkeleton = createMemo(
     () =>
       switchingThread() ||
@@ -250,37 +262,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     on(showHome, (showing, prev) => {
       if (prev === true && showing === false) {
         requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            const el = document.querySelector(
-              ".messages-scroll-view"
-            ) as HTMLElement
-            if (el) el.scrollTop = el.scrollHeight
-          })
+          requestAnimationFrame(() => scrollChatFeedToBottom())
         })
       }
     })
   )
 
-  // One-way latch: once content is ready, scrollOnReady stays true.
-  // This prevents false→true re-triggers during optimistic message updates
-  // (e.g. addOptimisticMessage calling queryClient.setQueryData) from
-  // scrolling the feed back to the top. See: #752
-  const [hasEverHadContent, setHasEverHadContent] = createSignal(false)
-  createEffect(
-    on(
-      () => activeThreadId() ?? "main",
-      () => {
-        setHasEverHadContent(false)
-      }
-    )
-  )
-  createEffect(() => {
-    if (hasContent() && !isLoading() && !hasEverHadContent()) {
-      setHasEverHadContent(true)
-    }
-  })
-
-  // Scroll to bottom when switching threads
+  // Slide-up scroll when switching threads mid-stream (bottom scroll is handled
+  // by the switchingThread effect once the new thread's messages render).
   createEffect(
     on(
       () => activeThreadId(),
@@ -289,17 +278,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           const pendingId = streamingAssistant()?.pendingMessageId
           if (pendingId) {
             scrollPendingMessageIntoView(pendingId)
-            return
           }
-          // Wait for DOM to update with new thread's messages, then scroll to bottom
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              const el = document.querySelector(
-                ".messages-scroll-view"
-              ) as HTMLElement
-              if (el) el.scrollTop = el.scrollHeight
-            })
-          })
         }
       }
     )
@@ -314,13 +293,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           requestAnimationFrame(() => {
             const el = document.querySelector(
               ".messages-scroll-view"
-            ) as HTMLElement
-            if (el) {
-              el.scrollTo({
-                top: el.scrollHeight,
-                behavior: "smooth",
-              })
-            }
+            ) as HTMLElement | null
+            const behavior = prefersReducedMotion() ? "auto" : "smooth"
+            el?.scrollTo({ top: el.scrollHeight, behavior })
           })
         }
       }
@@ -365,14 +340,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <CustomScrollToBottom
             class="messages-container"
             scrollViewClassName="messages-scroll-view"
-            scrollOnReady={hasEverHadContent() && !showHome()}
+            scrollOnReady={feedReadyLatch() && !showHome()}
+            resetKey={activeThreadId() ?? "main"}
             style={{
               // opacity: messagesVisible() ? 1 : 0,
               transition: UI_CONSTANTS.OPACITY_TRANSITION,
             }}
             role="log"
             aria-label="Chat messages"
-            scrollStabilityKey={activeThreadId() ?? "main"}
           >
             <Switch>
               <Match when={showLoadingSkeleton()}>
@@ -804,8 +779,12 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
+  let collapseCleanup: (() => void) | undefined
+  const prefersReducedMotion = useReducedMotion()
 
-  // Activate gesture buffer on stream start, collapse on stream end
+  // Gesture buffer: extra space below the feed during streaming so users can
+  // scroll the latest exchange above the sticky composer. Collapse after stream
+  // end; smooth animation when pinned to bottom, instant + anchor preserve when reading history.
   createEffect(
     on(
       () => props.isStreaming,
@@ -813,28 +792,21 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         if (!containerRef) return
 
         if (isStreaming) {
-          // Stream started: activate buffer instantly (no transition)
           if (collapseTimer) {
             clearTimeout(collapseTimer)
             collapseTimer = undefined
           }
-          containerRef.style.setProperty("transition", "none")
-          containerRef.style.setProperty(
-            "--gesture-buffer",
-            "clamp(320px, 50vh, 640px)"
-          )
-          // Re-enable transition after buffer is applied
-          requestAnimationFrame(() => {
-            if (containerRef) {
-              containerRef.style.removeProperty("transition")
-            }
-          })
+          collapseCleanup?.()
+          collapseCleanup = undefined
+          expandGestureBuffer(containerRef)
         } else if (wasStreaming) {
-          // Stream ended: collapse smoothly after finalization settles
           collapseTimer = setTimeout(() => {
             collapseTimer = undefined
             if (!containerRef) return
-            containerRef.style.setProperty("--gesture-buffer", "0px")
+            collapseCleanup?.()
+            collapseCleanup = collapseGestureBuffer(containerRef, {
+              instant: prefersReducedMotion() === true,
+            })
           }, 600)
         }
       }
@@ -843,6 +815,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
 
   onCleanup(() => {
     if (collapseTimer) clearTimeout(collapseTimer)
+    collapseCleanup?.()
   })
 
   return (
@@ -946,8 +919,27 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return msg.output || []
   })
 
+  const heightFreeze = () => messageHeightFreezes[props.message.id]
+
   return (
-    <div class="message-pair" data-message-id={props.message.id}>
+    <div
+      class={cn(
+        "message-pair",
+        heightFreeze()?.overflow &&
+          !heightFreeze()?.expanded &&
+          "message-pair-height-frozen"
+      )}
+      data-message-id={props.message.id}
+      data-streaming={isPending() ? "true" : undefined}
+      style={
+        heightFreeze() && !heightFreeze()?.expanded
+          ? {
+              "max-height": `${heightFreeze()!.height}px`,
+              overflow: "hidden",
+            }
+          : undefined
+      }
+    >
       {/* User message - always from cache (stable DOM) */}
       <Show when={props.message.input && props.message.input.length > 0}>
         <ChatMessage
@@ -998,6 +990,18 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             id: props.message.id,
           }}
         />
+      </Show>
+
+      <Show when={heightFreeze()?.overflow && !heightFreeze()?.expanded}>
+        <button
+          type="button"
+          class="message-pair-expand"
+          onClick={() => expandFrozenMessage(props.message.id)}
+          aria-label="Show full message"
+        >
+          <span>Show more</span>
+          <ChevronDown class="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
       </Show>
     </div>
   )

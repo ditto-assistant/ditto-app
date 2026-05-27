@@ -6,6 +6,10 @@ import {
   DEFAULT_CHAT_SCROLL_SELECTOR,
   restoreChatScrollState,
 } from "@/lib/chat-scroll"
+import {
+  captureMessageHeightFreezes,
+  finalizeMessageHeightFreezes,
+} from "@/lib/message-height-preservation"
 
 let transitionTimeoutId: ReturnType<typeof setTimeout> | null = null
 
@@ -43,6 +47,7 @@ export function withScrollPreservation(
       // skip programmatic restore and let the browser keep whatever position
       // it had after reflow.
       const snapshot = captureChatScrollState(scrollSelector)
+      captureMessageHeightFreezes(scrollSelector)
 
       action()
 
@@ -62,6 +67,8 @@ export function withScrollPreservation(
               selector: scrollSelector,
               mode: "ratio",
             })
+
+            finalizeMessageHeightFreezes(scrollSelector)
 
             // Clear timeout reference after restoration
             transitionTimeoutId = setTimeout(() => {

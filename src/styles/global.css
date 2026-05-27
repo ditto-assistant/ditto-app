@@ -138,8 +138,8 @@ html.dark body {
 
 /* iOS: Use dvh which properly adjusts for keyboard */
 body.platform-ios .app {
-  height: 100dvh;
   height: 100svh; /* Fallback for older iOS */
+  height: 100dvh;
 }
 
 /* Android: Use vh with JS-calculated fallback - dvh is unreliable on Android */
