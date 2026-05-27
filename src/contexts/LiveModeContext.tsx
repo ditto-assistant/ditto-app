@@ -11,6 +11,7 @@ import {
 import { toast } from "sonner-solid"
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
 import { useThreads } from "@/hooks/useThreads"
@@ -112,6 +113,7 @@ interface LiveModeProviderProps {
 
 export function LiveModeProvider(props: LiveModeProviderProps) {
   const auth = useAuth()
+  const aiDataConsent = useAIDataConsent()
   const audio = useLiveModeAudio()
   const userQuery = useUser()
   const queryClient = useQueryClient()
@@ -139,6 +141,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
   let sessionStartedAt = 0
+  let startLiveModeInFlight = false
 
   // Track last audio received time to detect silence after tool responses
   let lastAudioTime = 0
@@ -319,10 +322,31 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   async function startLiveMode() {
-    if (isActive()) return
+    if (isActive() || startLiveModeInFlight) return
+    startLiveModeInFlight = true
 
-    const token = await auth.getToken()
+    let consentGranted: boolean
+    try {
+      consentGranted = await aiDataConsent.ensureAIDataConsent("live_voice")
+    } catch (error) {
+      startLiveModeInFlight = false
+      throw error
+    }
+    if (!consentGranted) {
+      startLiveModeInFlight = false
+      toast.info("AI processing permission is required before live voice.")
+      return
+    }
+
+    let token: string | undefined
+    try {
+      token = await auth.getToken()
+    } catch (error) {
+      startLiveModeInFlight = false
+      throw error
+    }
     if (!token) {
+      startLiveModeInFlight = false
       toast.error("Please sign in to use live mode")
       return
     }
@@ -429,6 +453,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         err instanceof Error ? err.message : "Failed to start live mode"
       toast.error(message)
       cleanupSession()
+    } finally {
+      startLiveModeInFlight = false
     }
   }
 

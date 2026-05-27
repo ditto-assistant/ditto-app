@@ -9,6 +9,7 @@ import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
+import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
@@ -17,7 +18,10 @@ import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
   const modal = useModal()
-  const { showTOS, setShowTOS } = useTOSCheck()
+  const tosCheck = useTOSCheck()
+  const showTOS = tosCheck.showTOS
+  const setShowTOS = tosCheck.setShowTOS
+  const aiDataConsent = useAIDataConsent()
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -110,6 +114,20 @@ export default function HomeScreen() {
         }
       }
     }
+  })
+
+  createEffect(() => {
+    if (
+      showTOS() ||
+      tosCheck.loading ||
+      !tosCheck.hasAccepted ||
+      aiDataConsent.isLoading() ||
+      aiDataConsent.hasAccepted()
+    ) {
+      return
+    }
+
+    void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
   })
 
   const handleCameraOpen = () => {
