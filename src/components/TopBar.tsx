@@ -180,7 +180,11 @@ const TopBar: Component = () => {
         class={cn(
           "top-bar w-full",
           "px-3 h-[var(--header-height)] flex items-center relative z-10",
-          showSettingsTopBarTitle() && "border-b border-border"
+          showSettingsTopBarTitle() && "border-b border-border",
+          !isWidescreen() &&
+            mainSurface() === "files" &&
+            filesSurfaceSelectionTitle() &&
+            "hidden"
         )}
         style={{
           background: "var(--header-background, var(--background))",
