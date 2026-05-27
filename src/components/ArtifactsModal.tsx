@@ -5822,77 +5822,167 @@ ${instruction}`
                           </div>
                         </Show>
                       </div>
-                      <Button
-                        size="sm"
-                        variant={
-                          selectedShare()?.published ? "outline" : "ghost"
+                      {(() => {
+                        const fresh2 = () => selectedArtifact() ?? artifact
+                        const meta2 = () =>
+                          (fresh2().metadata as
+                            | Record<string, unknown>
+                            | undefined) ?? undefined
+                        const systemFolders2 = new Set([
+                          "messages",
+                          "bookmarks",
+                          "notes",
+                          "memories",
+                          "docs",
+                          "workspace",
+                        ])
+                        const pDir2 = () => {
+                          const d = meta2()?.projectDir as string | undefined
+                          if (d) return d
+                          const parts = fresh2().path.split("/")
+                          if (
+                            parts.length >= 2 &&
+                            !systemFolders2.has(parts[0].toLowerCase())
+                          )
+                            return parts[0]
+                          return undefined
                         }
-                        class={cn(
-                          "h-8 min-w-0 shrink-0 px-1.5 text-xs md:h-7 md:px-2",
-                          !canPublishArtifact(artifact) && "opacity-45",
-                          selectedShare()?.published &&
-                            "border-primary/40 bg-primary/10 text-primary"
-                        )}
-                        onClick={() => {
-                          const url = selectedPublicUrl()
-                          if (usesMobilePublishedCopyAction() && url) {
-                            void handleCopy(url, "Public link")
-                            return
-                          }
-                          void toggleArtifactShare(artifact)
-                        }}
-                        disabled={
-                          !canPublishArtifact(artifact) || shareIsBusy()
-                        }
-                        aria-label={
-                          usesMobilePublishedCopyAction()
-                            ? "Copy link"
-                            : selectedShare()?.published
-                              ? "Unpublish"
-                              : "Publish"
-                        }
-                      >
-                        <Show
-                          when={shareIsBusy()}
-                          fallback={
-                            <Show
-                              when={usesMobilePublishedCopyAction()}
-                              fallback={
-                                <Globe
-                                  class={cn(
-                                    "h-4 w-4",
+                        const pUrl2 = () =>
+                          meta2()?.serviceUrl as string | undefined
+
+                        return (
+                          <Show
+                            when={pDir2()}
+                            fallback={
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant={
                                     selectedShare()?.published
-                                      ? "text-emerald-500"
-                                      : "text-primary"
+                                      ? "outline"
+                                      : "ghost"
+                                  }
+                                  class={cn(
+                                    "h-8 min-w-0 shrink-0 px-1.5 text-xs md:h-7 md:px-2",
+                                    !canPublishArtifact(artifact) &&
+                                      "opacity-45",
+                                    selectedShare()?.published &&
+                                      "border-primary/40 bg-primary/10 text-primary"
                                   )}
-                                />
-                              }
-                            >
-                              <Link2 class="h-4 w-4 text-emerald-500" />
-                            </Show>
-                          }
-                        >
-                          <Loader2 class="h-4 w-4 animate-spin" />
-                        </Show>
-                        <span class="hidden md:inline">
-                          {selectedShare()?.published ? "Unpublish" : "Publish"}
-                        </span>
-                      </Button>
-                      <Show when={selectedPublicUrl()}>
-                        {(url) => (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            class="hidden h-8 min-w-0 px-1 text-xs transition-all md:inline-flex md:h-7 md:shrink-0 md:px-2"
-                            onClick={() =>
-                              void handleCopy(url(), "Public link")
+                                  onClick={() => {
+                                    const url = selectedPublicUrl()
+                                    if (
+                                      usesMobilePublishedCopyAction() &&
+                                      url
+                                    ) {
+                                      void handleCopy(url, "Public link")
+                                      return
+                                    }
+                                    void toggleArtifactShare(artifact)
+                                  }}
+                                  disabled={
+                                    !canPublishArtifact(artifact) ||
+                                    shareIsBusy()
+                                  }
+                                >
+                                  <Show
+                                    when={shareIsBusy()}
+                                    fallback={
+                                      <Globe
+                                        class={cn(
+                                          "h-4 w-4",
+                                          selectedShare()?.published
+                                            ? "text-emerald-500"
+                                            : "text-primary"
+                                        )}
+                                      />
+                                    }
+                                  >
+                                    <Loader2 class="h-4 w-4 animate-spin" />
+                                  </Show>
+                                  <span class="hidden md:inline">
+                                    {selectedShare()?.published
+                                      ? "Unpublish"
+                                      : "Publish"}
+                                  </span>
+                                </Button>
+                                <Show when={selectedPublicUrl()}>
+                                  {(url) => (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      class="hidden h-8 min-w-0 px-1 text-xs transition-all md:inline-flex md:h-7 md:shrink-0 md:px-2"
+                                      onClick={() =>
+                                        void handleCopy(url(), "Public link")
+                                      }
+                                    >
+                                      <Link2 class="h-4 w-4" />
+                                      <span>Copy link</span>
+                                    </Button>
+                                  )}
+                                </Show>
+                              </>
                             }
                           >
-                            <Link2 class="h-4 w-4" />
-                            <span>Copy link</span>
-                          </Button>
-                        )}
-                      </Show>
+                            <Show when={pUrl2()}>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(pUrl2()!)
+                                  toast.success("App URL copied")
+                                }}
+                              >
+                                <Link2 class="h-4 w-4" />
+                                <span class="hidden md:inline">Copy link</span>
+                              </Button>
+                            </Show>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              class={cn(
+                                "h-8 min-w-0 px-2 text-xs md:h-7",
+                                pUrl2()
+                                  ? "border-green-500/40 bg-green-500/10 text-green-400"
+                                  : "border-muted-foreground/30 text-muted-foreground"
+                              )}
+                              onClick={async () => {
+                                const dir = pDir2()
+                                if (!dir) return
+                                const uid = authUser()?.uid
+                                if (!uid) return
+                                try {
+                                  const result = await redeployAgentApp(
+                                    uid,
+                                    dir
+                                  )
+                                  toast.success(
+                                    `Published! ${result.serviceUrl}`
+                                  )
+                                  invalidateAllArtifactQueries()
+                                } catch (err) {
+                                  toast.error(
+                                    `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                  )
+                                }
+                              }}
+                            >
+                              <Globe
+                                class={cn(
+                                  "h-4 w-4",
+                                  pUrl2()
+                                    ? "text-green-400"
+                                    : "text-muted-foreground"
+                                )}
+                              />
+                              <span class="hidden md:inline">
+                                {pUrl2() ? "Live" : "Publish"}
+                              </span>
+                            </Button>
+                          </Show>
+                        )
+                      })()}
                       <Show when={canDownloadMarkdownArtifact(artifact)}>
                         <div class="relative md:hidden">
                           <Tooltip>
