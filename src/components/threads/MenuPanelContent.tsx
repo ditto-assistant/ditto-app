@@ -36,8 +36,10 @@ import {
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import {
   rightPaneTab,
+  rightSidebarFullscreen,
   rightSidebarOpen,
   setRightPaneTab,
+  setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
@@ -120,12 +122,18 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (isSurfaceSwitchDisabled("files")) return
     track("artifacts", { action: "view", entry: "sidebar_nav" })
     if (props.persistent) {
-      // Widescreen: toggle right pane Files tab
-      if (rightSidebarOpen() && rightPaneTab() === "files") {
+      // Widescreen: toggle fullscreen files view
+      if (
+        rightSidebarOpen() &&
+        rightPaneTab() === "files" &&
+        rightSidebarFullscreen()
+      ) {
+        setRightSidebarFullscreen(false)
         setRightSidebarOpen(false)
       } else {
         setRightPaneTab("files")
         setRightSidebarOpen(true)
+        setRightSidebarFullscreen(true)
       }
     } else {
       // Mobile: switch main surface
@@ -150,7 +158,9 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       icon: Briefcase,
       onClick: openArtifacts,
       selected: props.persistent
-        ? rightSidebarOpen() && rightPaneTab() === "files"
+        ? rightSidebarOpen() &&
+          rightPaneTab() === "files" &&
+          rightSidebarFullscreen()
         : mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
       disabledReason: streamLockReason,
