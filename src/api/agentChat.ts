@@ -1,0 +1,138 @@
+import { z } from "zod"
+import { getAPIBaseURL } from "@/firebaseConfig"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+
+const MetadataSchema = z.record(z.string(), z.unknown()).optional().nullable()
+const DateStringSchema = z.string().optional().default("")
+
+export const AgentChatEventSchema = z.object({
+  type: z.string(),
+  id: z.string().optional().default(""),
+  clientMessageID: z.string().optional().default(""),
+  messageID: z.string().optional().default(""),
+  status: z.string().optional().default(""),
+  sequence: z.number().optional().default(0),
+  agentID: z.string().optional().default(""),
+  agentTitle: z.string().optional().default(""),
+  role: z.string().optional().default(""),
+  content: z.string().optional().default(""),
+  metadata: MetadataSchema,
+  error: z.string().optional().default(""),
+  createdAt: DateStringSchema,
+  updatedAt: DateStringSchema,
+})
+
+export const AgentChatHistorySchema = z.object({
+  items: z.array(AgentChatEventSchema),
+})
+
+export const AgentChatQueueSummarySchema = z.object({
+  agentID: z.string(),
+  agentTitle: z.string().optional().default(""),
+  queuedCount: z.number().optional().default(0),
+  runningCount: z.number().optional().default(0),
+  lastActivityAt: DateStringSchema,
+})
+
+export const AgentChatQueueSummaryListSchema = z.object({
+  items: z.array(AgentChatQueueSummarySchema),
+})
+
+export type AgentChatEvent = z.infer<typeof AgentChatEventSchema>
+export type AgentChatHistory = z.infer<typeof AgentChatHistorySchema>
+export type AgentChatQueueSummary = z.infer<typeof AgentChatQueueSummarySchema>
+
+export interface EnqueueAgentMessageInput {
+  clientMessageID: string
+  content: string
+  metadata?: Record<string, unknown>
+}
+
+export interface AgentChatSocket {
+  send: (value: string) => void
+  close: () => void
+}
+
+export function agentChatWebSocketURL(agentId: string, token?: string) {
+  const baseURL = new URL(getAPIBaseURL())
+  baseURL.protocol = baseURL.protocol === "https:" ? "wss:" : "ws:"
+  baseURL.pathname = "/api/v5/agents/chat/ws"
+  const params = new URLSearchParams()
+  params.set("agentID", agentId || "main")
+  if (token) params.set("token", token)
+  baseURL.search = params.toString()
+  return baseURL.toString()
+}
+
+export function connectAgentChat(
+  agentId: string,
+  token: string,
+  onEvent: (event: AgentChatEvent) => void,
+  onError?: (error: Event) => void
+): AgentChatSocket {
+  const socket = new WebSocket(agentChatWebSocketURL(agentId, token))
+  socket.onmessage = (message) => {
+    const parsed = AgentChatEventSchema.safeParse(JSON.parse(message.data))
+    if (parsed.success) onEvent(parsed.data)
+  }
+  socket.onerror = (error) => onError?.(error)
+  return socket
+}
+
+export function subscribeAgentChat(socket: AgentChatSocket, agentId: string) {
+  socket.send(JSON.stringify({ type: "subscribe", agentID: agentId || "main" }))
+}
+
+export function enqueueAgentChatMessage(
+  agentId: string,
+  input: EnqueueAgentMessageInput
+) {
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/agents/${encodeURIComponent(agentId || "main")}/chat/messages`,
+    AgentChatEventSchema,
+    {
+      method: "POST",
+      body: input,
+    }
+  )
+}
+
+export function listAgentChatMessages(agentId: string) {
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/agents/${encodeURIComponent(agentId || "main")}/chat/messages`,
+    AgentChatHistorySchema
+  )
+}
+
+export function claimAgentChatMessage(agentId: string) {
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/agents/${encodeURIComponent(agentId || "main")}/chat/messages/claim`,
+    AgentChatEventSchema,
+    { method: "POST", body: {} }
+  )
+}
+
+export function updateAgentChatMessageStatus(
+  agentId: string,
+  messageID: string,
+  status: "completed" | "failed" | "canceled"
+) {
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/agents/${encodeURIComponent(
+        agentId || "main"
+      )}/chat/messages/${encodeURIComponent(messageID)}`,
+    AgentChatEventSchema,
+    { method: "PATCH", body: { status } }
+  )
+}
+
+export function listAgentChatQueueSummaries() {
+  return fetchDittoAPIOrThrow(
+    "/api/v5/agents/chat/queue-summary",
+    AgentChatQueueSummaryListSchema
+  )
+}
