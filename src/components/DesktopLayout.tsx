@@ -118,15 +118,6 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     }
   })
 
-  // Redirect mobile "files" surface to right pane on widescreen
-  createEffect(() => {
-    if (mainSurface() === "files") {
-      setMainSurface("new-chat")
-      setRightPaneTab("files")
-      setRightSidebarOpen(true)
-    }
-  })
-
   // Right sidebar resize handlers
   const handleResizeStart = (e: MouseEvent) => {
     e.preventDefault()
