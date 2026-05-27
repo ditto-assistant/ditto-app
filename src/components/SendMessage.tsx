@@ -300,6 +300,7 @@ export default function SendMessage(props: SendMessageProps) {
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
+  let submitCancelled = false
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   const { enterKeyBehavior } = useEnterKeyBehavior()
@@ -578,6 +579,7 @@ export default function SendMessage(props: SendMessageProps) {
   const handleStopGeneration = () => {
     if (isArtifactAssistantStreamActive()) return
     if (isWaitingForResponse()) {
+      submitCancelled = true
       cancelPrompt()
       const restoredData = rollbackOptimisticMessage()
       if (restoredData) {
@@ -788,6 +790,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
 
     submitInFlight = true
+    submitCancelled = false
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
@@ -838,6 +841,12 @@ export default function SendMessage(props: SendMessageProps) {
             documents: documents(),
             audios: audios(),
           })
+
+        if (submitCancelled) {
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+          return
+        }
 
         // Clear local message state (backend will clear draft automatically after prompt send)
         setMessage("")
@@ -977,6 +986,12 @@ export default function SendMessage(props: SendMessageProps) {
         // Invalidate conversation count so frontend stays in sync
         dispatchMemoryUpdated({ action: "created" })
       } catch (error) {
+        if (submitCancelled) {
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+          return
+        }
+
         if (isPaymentRequiredError(error)) {
           track("payment_required", { context: "send_message" })
           toast.error("Add an OpenRouter key to continue", {
@@ -1052,6 +1067,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
     } finally {
       submitInFlight = false
+      submitCancelled = false
     }
   }
 

@@ -2171,6 +2171,54 @@ describe("SendMessage", () => {
       })
     })
 
+    it("does not prompt after stopping while uploads are in flight", async () => {
+      const { container } = renderSendMessage()
+      const pdfInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      const pendingFile = createTestFile("cancel-me.pdf", "application/pdf")
+      const deferred = createDeferred<
+        | {
+            downloadURL: string
+            filename: string
+            contentType: string
+          }
+        | Error
+      >()
+
+      mockUploadFile.mockImplementation(() => deferred.promise)
+
+      Object.defineProperty(pdfInput, "files", {
+        value: createMockFileList([pendingFile]),
+        writable: true,
+      })
+      fireEvent.input(pdfInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(screen.getByRole("status")).toHaveTextContent("cancel-me.pdf")
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+
+      expect(mockCancelPrompt).toHaveBeenCalled()
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+
+      deferred.resolve({
+        downloadURL: "https://example.com/cancel-me.pdf",
+        filename: "cancel-me.pdf",
+        contentType: "application/pdf",
+      })
+
+      await vi.waitFor(() => {
+        expect(screen.queryByRole("status")).not.toBeInTheDocument()
+        expect(mockPrompt).not.toHaveBeenCalled()
+      })
+    })
+
     it("rolls back when every upload fails", async () => {
       const { container } = renderSendMessage()
       const pdfInput = container.querySelector(
