@@ -71,22 +71,22 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
   const { count: runningJobCount } = useRunningJobCount()
 
-  // Auto-open agent tasks when jobs are running.
-  // If files are open in center pane, switch its Tasks tab instead of the right sidebar.
+  // Auto-open agent tasks only when count transitions from 0 → positive.
+  // Avoids re-triggering on every poll cycle while jobs are already running.
+  let prevRunningCount = 0
   createEffect(() => {
-    if (runningJobCount() > 0) {
+    const count = runningJobCount()
+    if (count > 0 && prevRunningCount === 0) {
       const filesInCenter = document.querySelector(
         '[data-main-surface="files"]'
       )
       if (filesInCenter) {
-        // Files are in center pane — switch to its Tasks tab
         window.dispatchEvent(
           new CustomEvent("ditto:set-files-tab", {
             detail: { tab: "agent-tasks" },
           })
         )
       } else {
-        // Chat is in center — open right sidebar agent tasks
         setRightPaneTab("agent-tasks")
         if (!rightSidebarOpen()) {
           const scrollEl = document.querySelector(
@@ -102,6 +102,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         }
       }
     }
+    prevRunningCount = count
   })
 
   // Widescreen keeps artifact inspection attached to the chat instead of
