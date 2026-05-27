@@ -568,18 +568,12 @@ body.platform-native .settings-apps-content {
   }
 
   .artifact-filter-controls {
-    width: 100%;
-    max-width: 100%;
-    justify-items: stretch;
-    overflow: hidden;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   .artifact-filter-controls button {
     justify-content: center;
-    min-height: 40px;
-    width: 100%;
-    max-width: 100%;
-    overflow: hidden;
   }
 
   .artifact-file-column > .space-y-3 {
