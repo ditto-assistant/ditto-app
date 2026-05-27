@@ -15,7 +15,8 @@ export function AgentJobsList() {
   const detailQuery = useAgentJobDetail(selectedJobId)
   const { deleteJob, cancelJob } = useAgentJobActions()
 
-  // Auto-select the latest running/pending job when one starts
+  // Auto-select a running job only when one first appears (not on every poll)
+  let lastAutoSelectedId: string | undefined
   createEffect(
     on(
       () => query.data?.jobs,
@@ -24,7 +25,12 @@ export function AgentJobsList() {
         const running = jobs.find(
           (j) => j.status === "running" || j.status === "pending"
         )
-        if (running && running.id !== selectedJobId()) {
+        if (
+          running &&
+          running.id !== selectedJobId() &&
+          running.id !== lastAutoSelectedId
+        ) {
+          lastAutoSelectedId = running.id
           setSelectedJobId(running.id)
         }
       }
@@ -39,18 +45,9 @@ export function AgentJobsList() {
     if (selectedJobId() === jobId) setSelectedJobId(undefined)
   }
 
-  // Keyed by job ID so the detail view fully remounts when switching jobs
-  // (prevents stale events from previous job showing briefly)
-  const selectedJobKey = () => {
-    const id = selectedJobId()
-    const job = selectedJob()
-    return id && job && job.id === id ? job : undefined
-  }
-
   return (
     <Show
-      keyed
-      when={selectedJobKey()}
+      when={selectedJobId() && selectedJob()}
       fallback={
         <JobListView
           query={query}
@@ -61,14 +58,12 @@ export function AgentJobsList() {
         />
       }
     >
-      {(job) => (
-        <AgentJobDetail
-          job={job}
-          onBack={() => setSelectedJobId(undefined)}
-          onDelete={handleDelete}
-          onCancel={cancelJob}
-        />
-      )}
+      <AgentJobDetail
+        job={selectedJob()!}
+        onBack={() => setSelectedJobId(undefined)}
+        onDelete={handleDelete}
+        onCancel={cancelJob}
+      />
     </Show>
   )
 }
