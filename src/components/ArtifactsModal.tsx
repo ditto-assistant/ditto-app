@@ -3430,7 +3430,9 @@ export const ArtifactsWorkspace: Component<{
     filteredItems().length === 0 &&
     (artifactsQuery.isLoading ||
       (filter() === "markdown" && htmlArtifactsQuery.isLoading))
-  const listHasError = () => artifactsQuery.error || htmlArtifactsQuery.error
+  const listHasError = () =>
+    artifactsQuery.error ||
+    (filter() === "markdown" ? htmlArtifactsQuery.error : null)
   const listIsFetchingMore = () =>
     artifactsQuery.isFetchingNextPage ||
     (filter() === "markdown" && htmlArtifactsQuery.isFetchingNextPage)
