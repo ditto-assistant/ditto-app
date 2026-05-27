@@ -19,6 +19,11 @@ interface ComposeContextType {
   handleSubmit: () => void
   isWaitingForResponse: Accessor<boolean>
   setIsWaitingForResponse: (isWaiting: boolean) => void
+  isThreadWaitingForResponse: (threadId?: string | null) => boolean
+  setThreadWaitingForResponse: (
+    threadId: string | null | undefined,
+    isWaiting: boolean
+  ) => void
   registerSubmitCallback: (callback: () => void) => void
   registerBeforeSubmitCallback: (
     callback: (() => string | null | undefined) | null
@@ -34,13 +39,18 @@ interface ComposeContextType {
 
 const ComposeContext = createContext<ComposeContextType | undefined>(undefined)
 
+const normalizeComposeThreadID = (threadId?: string | null) =>
+  threadId || "main"
+
 export function ComposeProvider(props: { children: JSX.Element }) {
   const { activeThreadId } = useThreads()
   const draftAgentId = createMemo(() => activeThreadId() ?? "main")
   // Don't destructure promptData - access via object to maintain getter reactivity
   const promptStorage = usePromptStorage(draftAgentId)
   const [isOpen, setIsOpen] = createSignal(false)
-  const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
+  const [waitingByAgentId, setWaitingByAgentId] = createSignal<
+    Record<string, boolean>
+  >({})
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
   const [isInitialized, setIsInitialized] = createSignal(false)
@@ -96,6 +106,28 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     debouncedSave(newMessage)
   }
 
+  const isThreadWaitingForResponse = (threadId?: string | null) =>
+    !!waitingByAgentId()[normalizeComposeThreadID(threadId)]
+
+  const setThreadWaitingForResponse = (
+    threadId: string | null | undefined,
+    isWaiting: boolean
+  ) => {
+    const key = normalizeComposeThreadID(threadId)
+    setWaitingByAgentId((prev) => {
+      if (isWaiting) return { ...prev, [key]: true }
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }
+
+  const isWaitingForResponse = () => isThreadWaitingForResponse(draftAgentId())
+
+  const setIsWaitingForResponse = (isWaiting: boolean) => {
+    setThreadWaitingForResponse(draftAgentId(), isWaiting)
+  }
+
   // Store submit callback
   let submitCallback: (() => void) | null = null
   let beforeSubmitCallback: (() => string | null | undefined) | null = null
@@ -136,6 +168,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         handleSubmit,
         isWaitingForResponse,
         setIsWaitingForResponse,
+        isThreadWaitingForResponse,
+        setThreadWaitingForResponse,
         registerSubmitCallback,
         registerBeforeSubmitCallback,
         beforeSubmit: () => beforeSubmitCallback?.(),

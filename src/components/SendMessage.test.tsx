@@ -43,6 +43,13 @@ const mockRegisterReturnFocusCallback = vi.fn()
 const mockSetIsWaitingForResponse = vi.fn((v: boolean) =>
   mockIsWaitingForResponse[1](v)
 )
+const mockIsThreadWaitingForResponse = vi.fn((_threadId?: string | null) =>
+  mockIsWaitingForResponse[0]()
+)
+const mockSetThreadWaitingForResponse = vi.fn(
+  (_threadId: string | null | undefined, v: boolean) =>
+    mockSetIsWaitingForResponse(v)
+)
 
 const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
@@ -183,6 +190,8 @@ vi.mock("@/contexts/ComposeContext", () => ({
     appendToMessage: mockAppendToMessage,
     isWaitingForResponse: mockIsWaitingForResponse[0],
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
+    isThreadWaitingForResponse: mockIsThreadWaitingForResponse,
+    setThreadWaitingForResponse: mockSetThreadWaitingForResponse,
     registerSubmitCallback: mockRegisterSubmitCallback,
     beforeSubmit: mockBeforeSubmit,
     isOpen: mockIsOpen[0],
@@ -684,6 +693,9 @@ beforeEach(() => {
   // Reset mock implementations
   mockRollbackOptimisticMessage.mockReturnValue(null)
   mockBeforeSubmit.mockReturnValue(undefined)
+  mockIsThreadWaitingForResponse.mockImplementation(
+    (_threadId?: string | null) => mockIsWaitingForResponse[0]()
+  )
   mockEnsureAIDataConsent.mockResolvedValue(true)
   mockPrompt.mockResolvedValue("response")
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
@@ -1194,6 +1206,31 @@ describe("SendMessage", () => {
 
       // 7. Clears rollback data after successful completion
       expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+    })
+
+    it("allows sending in the active agent when another agent is waiting", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockIsThreadWaitingForResponse.mockImplementation(
+        (threadId?: string | null) => threadId === "agent-a"
+      )
+      mockMessage[1]("Hello from agent B")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const promptCall = mockPrompt.mock.calls[0]![0] as unknown as {
+        sessionId?: string | null
+      }
+      expect(promptCall.sessionId).toBe("agent-b")
+      expect(mockSetThreadWaitingForResponse).toHaveBeenCalledWith(
+        "agent-b",
+        true
+      )
     })
 
     it("returns focus to the composer after sending on desktop", async () => {
