@@ -177,11 +177,11 @@ export function useLiveModeAudio(): LiveModeAudio {
       submitUserSpeechOnPause: true,
       processorType: "auto",
       getStream: requestCaptureStream,
-      pauseStream: async (stream) => {
-        stream.getTracks().forEach((track) => track.stop())
+      pauseStream: async (stream: MediaStream) => {
+        stream.getTracks().forEach((track: MediaStreamTrack) => track.stop())
       },
       resumeStream: requestCaptureStream,
-      onFrameProcessed: (_probabilities, frame) => {
+      onFrameProcessed: (_probabilities: unknown, frame: Float32Array) => {
         if (isMuted()) {
           setAmplitude(0)
           return
