@@ -212,6 +212,22 @@ describe("useReadAloud", () => {
     expect(readAloud().duration()).toBe(8.75)
   })
 
+  it("does not request read-aloud audio when AI data consent is denied", async () => {
+    const { readAloud, audio } = renderReadAloud()
+    mocks.ensureAIDataConsent.mockResolvedValue(false)
+
+    await waitFor(() => {
+      expect(readAloud().audioRef()).toBe(audio)
+    })
+    await readAloud().play("pair-1", "response")
+
+    expect(mocks.requestReadAloud).not.toHaveBeenCalled()
+    expect(mocks.requestReadAloudStreaming).not.toHaveBeenCalled()
+    expect(readAloud().error()).toBe(
+      "AI processing permission is required before read aloud."
+    )
+  })
+
   it("resets timing state on stop", async () => {
     const { readAloud, audio } = renderReadAloud()
 

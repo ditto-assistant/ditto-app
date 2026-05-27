@@ -299,6 +299,7 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
+  let submitInFlight = false
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   const { enterKeyBehavior } = useEnterKeyBehavior()
@@ -768,7 +769,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
-    if (isWaitingForResponse()) return
+    if (isWaitingForResponse() || submitInFlight) return
     if (
       message() === "" &&
       images().length === 0 &&
@@ -786,8 +787,16 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
-    const consentGranted = await ensureAIDataConsent("chat_send")
+    submitInFlight = true
+    let consentGranted: boolean
+    try {
+      consentGranted = await ensureAIDataConsent("chat_send")
+    } catch (error) {
+      submitInFlight = false
+      throw error
+    }
     if (!consentGranted) {
+      submitInFlight = false
       toast.info("AI processing permission is required before sending.")
       return
     }
@@ -1042,6 +1051,8 @@ export default function SendMessage(props: SendMessageProps) {
           user.refetch()
         }
       }
+    } finally {
+      submitInFlight = false
     }
   }
 

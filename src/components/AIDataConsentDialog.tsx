@@ -102,7 +102,6 @@ export default function AIDataConsentDialog(props: AIDataConsentDialogProps) {
               href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={(event) => event.currentTarget.blur()}
             >
               Privacy Policy
             </a>{" "}

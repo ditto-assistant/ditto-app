@@ -93,6 +93,7 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
       }),
     onSuccess: (data) => {
       const userId = user()?.uid
+      // useDittoQuery appends the authenticated user id to the configured key.
       queryClient.setQueryData(
         [AI_DATA_CONSENT_QUERY_KEY, AI_DATA_CONSENT_VERSION, userId],
         data

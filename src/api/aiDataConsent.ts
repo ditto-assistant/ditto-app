@@ -33,14 +33,14 @@ export type AcceptAIDataConsentInput = {
 
 export function aiDataConsentAcknowledgementKey(
   version = AI_DATA_CONSENT_VERSION
-) {
+): string {
   return `${AI_DATA_CONSENT_ACKNOWLEDGEMENT_KEY_PREFIX}:${version}`
 }
 
 function getMetadataString(
   metadata: Record<string, unknown> | undefined,
   key: string
-) {
+): string | null {
   const value = metadata?.[key]
   return typeof value === "string" ? value : null
 }
@@ -81,11 +81,11 @@ export function aiDataConsentStatusFromAcknowledgements(
 
 export function hasAcceptedCurrentAIDataConsent(
   status: AIDataConsentStatus | undefined | null
-) {
+): boolean {
   return status?.accepted === true && status.version === AI_DATA_CONSENT_VERSION
 }
 
-export async function getAIDataConsentStatus() {
+export async function getAIDataConsentStatus(): Promise<AIDataConsentStatus> {
   const response = await fetchDittoAPIOrThrow(
     "/api/v5/user-acknowledgements",
     UserAcknowledgementsResponseSchema
@@ -93,7 +93,9 @@ export async function getAIDataConsentStatus() {
   return aiDataConsentStatusFromAcknowledgements(response.acknowledgements)
 }
 
-export async function acceptAIDataConsent(input: AcceptAIDataConsentInput) {
+export async function acceptAIDataConsent(
+  input: AcceptAIDataConsentInput
+): Promise<AIDataConsentStatus> {
   const acceptedAt = new Date().toISOString()
   const acknowledgement = await fetchDittoAPIOrThrow(
     "/api/v5/user-acknowledgements",

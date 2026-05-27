@@ -276,6 +276,17 @@ describe("LiveModeProvider websocket setup", () => {
     expect(url.searchParams.has("activity_detection")).toBe(false)
   })
 
+  it("does not start capture or open a websocket when AI data consent is denied", async () => {
+    mocks.ensureAIDataConsent.mockResolvedValue(false)
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+
+    expect(mocks.audio.startCapture).not.toHaveBeenCalled()
+    expect(webSockets).toHaveLength(0)
+    expect(liveMode().isActive()).toBe(false)
+  })
+
   it("does not change live conversation state when toggling mic mute", async () => {
     const liveMode = renderLiveModeProvider()
 

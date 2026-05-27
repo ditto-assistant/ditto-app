@@ -1113,6 +1113,23 @@ describe("SendMessage", () => {
       })
       expect(mockPrompt).not.toHaveBeenCalled()
     })
+
+    it("does not submit when AI data consent is denied", async () => {
+      mockEnsureAIDataConsent.mockResolvedValue(false)
+      mockMessage[1]("hello")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.info).toHaveBeenCalledWith(
+          "AI processing permission is required before sending."
+        )
+      })
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(true)
+    })
   })
 
   // --------------------------------------------------------------------------

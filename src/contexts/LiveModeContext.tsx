@@ -141,6 +141,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
   let sessionStartedAt = 0
+  let startLiveModeInFlight = false
 
   // Track last audio received time to detect silence after tool responses
   let lastAudioTime = 0
@@ -321,16 +322,31 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   async function startLiveMode() {
-    if (isActive()) return
+    if (isActive() || startLiveModeInFlight) return
+    startLiveModeInFlight = true
 
-    const consentGranted = await aiDataConsent.ensureAIDataConsent("live_voice")
+    let consentGranted: boolean
+    try {
+      consentGranted = await aiDataConsent.ensureAIDataConsent("live_voice")
+    } catch (error) {
+      startLiveModeInFlight = false
+      throw error
+    }
     if (!consentGranted) {
+      startLiveModeInFlight = false
       toast.info("AI processing permission is required before live voice.")
       return
     }
 
-    const token = await auth.getToken()
+    let token: string | undefined
+    try {
+      token = await auth.getToken()
+    } catch (error) {
+      startLiveModeInFlight = false
+      throw error
+    }
     if (!token) {
+      startLiveModeInFlight = false
       toast.error("Please sign in to use live mode")
       return
     }
@@ -437,6 +453,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         err instanceof Error ? err.message : "Failed to start live mode"
       toast.error(message)
       cleanupSession()
+    } finally {
+      startLiveModeInFlight = false
     }
   }
 

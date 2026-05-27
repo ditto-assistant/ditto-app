@@ -216,6 +216,8 @@ let simulatorTOSAccepted = false
 let simulatorUserAcknowledgements: Array<{
   acknowledgementKey: string
   metadata?: Record<string, unknown>
+  createdAt?: string
+  updatedAt?: string
 }> = []
 
 let simulatorBookmarks = [
@@ -1079,9 +1081,16 @@ const handleSimulatorRequest = (
     const body = options.body as
       | { acknowledgementKey?: string; metadata?: Record<string, unknown> }
       | undefined
+    const acknowledgementKey = body?.acknowledgementKey ?? ""
+    const existingAcknowledgement = simulatorUserAcknowledgements.find(
+      (item) => item.acknowledgementKey === acknowledgementKey
+    )
+    const now = new Date().toISOString()
     const acknowledgement = {
-      acknowledgementKey: body?.acknowledgementKey ?? "",
+      acknowledgementKey,
       metadata: body?.metadata ?? {},
+      createdAt: existingAcknowledgement?.createdAt ?? now,
+      updatedAt: now,
     }
     simulatorUserAcknowledgements = [
       ...simulatorUserAcknowledgements.filter(
