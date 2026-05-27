@@ -379,10 +379,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
       () => {
         if (containerRef && expanded() && snappedToBottom()) {
           requestAnimationFrame(() => {
-            containerRef?.scrollTo({
-              top: containerRef.scrollHeight,
-              behavior: "smooth",
-            })
+            containerRef?.scrollTo({ top: containerRef.scrollHeight })
           })
         }
         if (containerRef && expanded() && !snappedToBottom()) {

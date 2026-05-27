@@ -121,19 +121,30 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         <button
           type="button"
           onClick={() => {
-            // Signal the Files view to switch to Projects filter
-            window.dispatchEvent(
-              new CustomEvent("ditto:set-artifact-filter", {
-                detail: { filter: "projects" },
-              })
+            // Open files view first, then set filter after it mounts
+            const filesInCenter = document.querySelector(
+              '[data-main-surface="files"]'
             )
-            if (rightSidebarOpen()) {
-              // Widescreen with right pane — switch its Files tab
+            if (filesInCenter) {
+              // Files already in center — switch its tab to files
+              window.dispatchEvent(
+                new CustomEvent("ditto:set-files-tab", {
+                  detail: { tab: "files" },
+                })
+              )
+            } else if (rightSidebarOpen()) {
               setRightPaneTab("files")
             } else {
-              // Narrow/fullscreen — open Files as main surface
               requestFiles()
             }
+            // Delay filter event so the Files view has time to mount
+            setTimeout(() => {
+              window.dispatchEvent(
+                new CustomEvent("ditto:set-artifact-filter", {
+                  detail: { filter: "projects" },
+                })
+              )
+            }, 100)
           }}
           class="flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.08] px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-white/[0.04]"
         >
