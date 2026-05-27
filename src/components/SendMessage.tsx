@@ -31,6 +31,15 @@ import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
+  type AgentChatSocket,
+  claimAgentChatMessage,
+  connectAgentChat,
+  enqueueAgentChatMessage,
+  listAgentChatQueueSummaries,
+  subscribeAgentChat,
+  updateAgentChatMessageStatus,
+} from "@/api/agentChat"
+import {
   type ArtifactPresentedEventData,
   cancelPrompt,
   getStreamStatus,
@@ -419,7 +428,7 @@ export default function SendMessage(props: SendMessageProps) {
     setSettingsSurfaceTab("usage")
     requestSettings()
   }
-  const { user: authUser, isLoading: isAuthLoading } = useAuth()
+  const { user: authUser, isLoading: isAuthLoading, getToken } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
   const { gate, isSimulator } = useSimulatorGate()
@@ -561,6 +570,63 @@ export default function SendMessage(props: SendMessageProps) {
   // Different from isWaitingForResponse which is UI state (loading indicator)
   // Query polling should continue when !isLocalStreamActive (other device may be streaming)
   const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
+  const [isDrainingAgentQueue, setIsDrainingAgentQueue] = createSignal(false)
+  const [agentChatSocket, setAgentChatSocket] =
+    createSignal<AgentChatSocket | null>(null)
+  const activeAgentId = () => activeThreadId() || "main"
+  const agentQueueSummaryQuery = useQuery(() => ({
+    queryKey: ["agent-chat-queue-summary"],
+    queryFn: () => listAgentChatQueueSummaries(),
+    enabled: !!authUser()?.uid,
+    refetchInterval: 5000,
+  }))
+  const activeAgentQueueCount = createMemo(() => {
+    const summary = agentQueueSummaryQuery.data?.items?.find(
+      (item) => item.agentID === activeAgentId()
+    )
+    return summary?.queuedCount ?? 0
+  })
+
+  createEffect(
+    on(
+      () => authUser()?.uid,
+      async (uid) => {
+        agentChatSocket()?.close()
+        setAgentChatSocket(null)
+        if (!uid) return
+        const token =
+          typeof getToken === "function"
+            ? await getToken()
+            : await authUser()?.getIdToken?.()
+        if (!token) return
+        const socket = connectAgentChat(
+          activeAgentId(),
+          token,
+          (event) => {
+            if (event.type === "message" || event.type === "subscribed") {
+              queryClient.invalidateQueries({
+                queryKey: ["agent-chat-queue-summary"],
+              })
+            }
+          },
+          () => {
+            setAgentChatSocket(null)
+          }
+        )
+        setAgentChatSocket(socket)
+      }
+    )
+  )
+
+  createEffect(() => {
+    const socket = agentChatSocket()
+    if (!socket) return
+    subscribeAgentChat(socket, activeAgentId())
+  })
+
+  onCleanup(() => {
+    agentChatSocket()?.close()
+  })
   // Check stream status using query with placeholder data (non-blocking)
   // Only disabled when THIS device is streaming (has SSE connection)
   // Other devices need to keep polling to detect stream completion
@@ -800,9 +866,82 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const queueFollowupMessage = async () => {
+    const userID = authUser()?.uid
+    if (!userID) {
+      toast.error("Please log in to send a message")
+      return
+    }
+    const messageText = message()
+    if (
+      messageText === "" &&
+      images().length === 0 &&
+      documents().length === 0 &&
+      audios().length === 0
+    )
+      return
+    try {
+      const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
+        await uploadFiles({
+          images: images(),
+          documents: documents(),
+          audios: audios(),
+        })
+      const hasAttachments =
+        uploadedImageURIs.length > 0 ||
+        uploadedDocURIs.length > 0 ||
+        uploadedAudioURIs.length > 0
+      const defaultText = "Please see the attached files in this message"
+      const input: PromptV2Content[] = []
+      if (messageText.trim().length > 0) {
+        input.push({ type: "text", content: messageText })
+      } else if (hasAttachments) {
+        input.push({ type: "text", content: defaultText })
+      }
+      input.push(
+        ...uploadedImageURIs.map((u) => ({
+          type: "image" as const,
+          content: u,
+        })),
+        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType,
+          content: url,
+          originalFilename,
+        })),
+        ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType as AudioMimeType,
+          content: url,
+          originalFilename,
+        }))
+      )
+      await enqueueAgentChatMessage(activeAgentId(), {
+        clientMessageID: crypto.randomUUID(),
+        content: input.find((item) => item.type === "text")?.content ?? "",
+        metadata: { input },
+      })
+      setMessage("")
+      blobUrlsRef.forEach((url) => {
+        URL.revokeObjectURL(url)
+      })
+      blobUrlsRef.clear()
+      setImages([])
+      setDocuments([])
+      setAudios([])
+      queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
+      toast.success("Queued for this agent")
+    } catch (error) {
+      console.error("Failed to queue follow-up message:", error)
+      toast.error("Failed to queue message")
+    }
+  }
+
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
-    if (isWaitingForResponse() || submitInFlight) return
+    if (isWaitingForResponse()) {
+      await queueFollowupMessage()
+      return
+    }
+    if (submitInFlight) return
     if (
       message() === "" &&
       images().length === 0 &&
@@ -1101,6 +1240,88 @@ export default function SendMessage(props: SendMessageProps) {
       submitCancelled = false
     }
   }
+
+  const drainActiveAgentQueue = async () => {
+    if (isWaitingForResponse() || isDrainingAgentQueue()) return
+    if (activeAgentQueueCount() <= 0) return
+    const agentId = activeAgentId()
+    setIsDrainingAgentQueue(true)
+    try {
+      const claimed = await claimAgentChatMessage(agentId)
+      if (!claimed?.messageID) return
+      const metadata = claimed.metadata as
+        | { input?: PromptV2Content[] }
+        | undefined
+      const input =
+        Array.isArray(metadata?.input) && metadata.input.length > 0
+          ? metadata.input
+          : ([{ type: "text", content: claimed.content }] as PromptV2Content[])
+      setIsWaitingForResponse(true)
+      setIsLocalStreamActive(true)
+      addOptimisticMessage(input, agentId)
+      await prompt({
+        input,
+        sessionId: agentId,
+        textCallback: updateOptimisticResponse,
+        onPairID: (id) => {
+          finalizeOptimisticMessage(id)
+        },
+        onImagePartial: setImagePartial,
+        onImageCompleted: (toolCallId, url, title) => {
+          setImageCompleted(toolCallId, url, title)
+        },
+        onToolCalls: addToolCalls,
+        onToolCallProgress: (toolCallData) => {
+          if (toolCallData.type === "image_preview") {
+            const tcId = String(toolCallData.id || "")
+            const index = Number(toolCallData.index ?? 0)
+            const b64 = String(toolCallData.b64 || "")
+            if (!Number.isNaN(index) && b64) {
+              setImagePartial(tcId, index, b64)
+            }
+          } else {
+            addToolCallProgress(toolCallData)
+          }
+        },
+        onToolCallCompleted: (id, name) => {
+          addToolCallCompleted(id, name)
+        },
+        onToolResult: (toolResult) => {
+          addToolResult(toolResult)
+        },
+        onArtifactPresented: handleArtifactPresented,
+        onReasoningContent: (content) => {
+          addReasoningContent(content)
+        },
+        onReasoningComplete: () => {
+          setReasoningComplete()
+        },
+        onSeedMemories: (seedMemories) => {
+          addSeedMemories(seedMemories)
+        },
+      })
+      await updateAgentChatMessageStatus(
+        agentId,
+        claimed.messageID,
+        "completed"
+      )
+      dispatchMemoryUpdated({ action: "created" })
+    } catch (error) {
+      console.error("Failed to drain queued agent message:", error)
+      toast.error("Failed to run queued message")
+    } finally {
+      setIsLocalStreamActive(false)
+      setIsWaitingForResponse(false)
+      setIsDrainingAgentQueue(false)
+      queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
+    }
+  }
+
+  createEffect(() => {
+    if (isWaitingForResponse() || isDrainingAgentQueue()) return
+    if (activeAgentQueueCount() <= 0) return
+    void drainActiveAgentQueue()
+  })
 
   // Cleanup blob URLs when component unmounts
   onCleanup(() => {
@@ -1877,7 +2098,11 @@ export default function SendMessage(props: SendMessageProps) {
                   onBlur={() => setIsTextareaFocused(false)}
                   placeholder={
                     isWaitingForResponse()
-                      ? "Ditto is typing..."
+                      ? message().trim().length > 0
+                        ? "Queue a follow-up..."
+                        : activeAgentQueueCount() > 0
+                          ? `${activeAgentQueueCount()} queued for this agent`
+                          : "Ditto is typing..."
                       : "Message Ditto"
                   }
                   disabled={isUploading()}
@@ -2158,7 +2383,9 @@ export default function SendMessage(props: SendMessageProps) {
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Show
-                          when={isWaitingForResponse()}
+                          when={
+                            isWaitingForResponse() && message().trim() === ""
+                          }
                           fallback={
                             <Button
                               variant="ghost"
@@ -2174,7 +2401,9 @@ export default function SendMessage(props: SendMessageProps) {
                                   ? "Signing in..."
                                   : isUploading()
                                     ? "Uploading files..."
-                                    : "Send message"
+                                    : isWaitingForResponse()
+                                      ? "Queue message"
+                                      : "Send message"
                               }
                               class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                               onPointerDown={handleSendPointerDown}
@@ -2202,8 +2431,15 @@ export default function SendMessage(props: SendMessageProps) {
                           </Match>
                           <Match when={isAuthLoading()}>Signing in...</Match>
                           <Match when={isUploading()}>Uploading files...</Match>
-                          <Match when={isWaitingForResponse()}>
+                          <Match
+                            when={
+                              isWaitingForResponse() && message().trim() === ""
+                            }
+                          >
                             Stop generation
+                          </Match>
+                          <Match when={isWaitingForResponse()}>
+                            Queue message
                           </Match>
                         </Switch>
                       </TooltipContent>
