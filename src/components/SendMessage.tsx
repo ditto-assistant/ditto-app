@@ -596,7 +596,7 @@ export default function SendMessage(props: SendMessageProps) {
             ? await getToken()
             : await authUser()?.getIdToken?.()
         if (!token) return
-        const socket = connectAgentChat(
+        const socket = await connectAgentChat(
           activeAgentId(),
           token,
           (event) => {
