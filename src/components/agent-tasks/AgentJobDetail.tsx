@@ -11,7 +11,8 @@ import {
 import { createSignal, Show } from "solid-js"
 import type { AgentJob } from "@/api/agentJobs"
 import { useAgentJobEvents } from "@/hooks/useAgentJobs"
-import { setRightPaneTab } from "@/hooks/useArtifactViewer"
+import { rightSidebarOpen, setRightPaneTab } from "@/hooks/useArtifactViewer"
+import { requestFiles } from "@/hooks/useHomeScreen"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
 import { AgentEventLog } from "./AgentEventLog"
@@ -120,13 +121,19 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         <button
           type="button"
           onClick={() => {
-            setRightPaneTab("files")
             // Signal the Files view to switch to Projects filter
             window.dispatchEvent(
               new CustomEvent("ditto:set-artifact-filter", {
                 detail: { filter: "projects" },
               })
             )
+            if (rightSidebarOpen()) {
+              // Widescreen with right pane — switch its Files tab
+              setRightPaneTab("files")
+            } else {
+              // Narrow/fullscreen — open Files as main surface
+              requestFiles()
+            }
           }}
           class="flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.08] px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-white/[0.04]"
         >
