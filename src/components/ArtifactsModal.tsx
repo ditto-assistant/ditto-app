@@ -60,7 +60,7 @@ import {
   deleteAgentArtifact,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
-import { deleteAgentApp } from "@/api/agentJobs"
+import { deleteAgentApp, redeployAgentApp } from "@/api/agentJobs"
 import type { ContentV2 } from "@/api/getMemories"
 import {
   type ArtifactPresentedEventData,
@@ -411,6 +411,7 @@ interface ProjectGroup {
   projectDir: string
   fileCount: number
   created: string
+  serviceUrl: string
   entrypointArtifact: AgentArtifact | undefined
 }
 
@@ -461,11 +462,15 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
         projectDir: dir,
         fileCount: 0,
         created: projectCreated || artifact.createdAt || "",
+        serviceUrl: "",
         entrypointArtifact: undefined,
       }
       groups.set(dir, group)
     }
     group.fileCount++
+    if (!group.serviceUrl && meta?.serviceUrl) {
+      group.serviceUrl = meta.serviceUrl as string
+    }
 
     // Match entrypoint artifact
     const entrypointPath = `${dir}/${group.entrypoint}`
@@ -4558,38 +4563,21 @@ ${instruction}`
     let deleted = 0
 
     // Delete any deployed Cloud Run app service for this project
-    // Try metadata serviceUrl first, then try by project type
-    let appDeleted = false
+    const uid = authUser()?.uid
     for (const a of artifacts) {
       const meta = a.metadata as Record<string, unknown> | undefined
-      if (!meta) continue
+      if (!meta?.serviceUrl) continue
 
-      // Method 1: serviceUrl in metadata
-      if (meta.serviceUrl) {
-        const match = (meta.serviceUrl as string).match(/(ditto-app-[a-f0-9]+)/)
-        if (match) {
-          try {
-            await deleteAgentApp(a.userId || "", match[1])
-            toast.success("App service deleted")
-            appDeleted = true
-          } catch {
-            // non-fatal
-          }
-          break
+      const match = (meta.serviceUrl as string).match(/(ditto-app-[a-f0-9]+)/)
+      if (match && uid) {
+        try {
+          await deleteAgentApp(uid, match[1])
+          toast.success("App service deleted")
+        } catch {
+          // non-fatal
         }
       }
-
-      // Method 2: project is type "app" — try common service name patterns
-      if (!appDeleted && meta.projectType === "app") {
-        // The service name is ditto-app-{first 8 chars of job ID}
-        // We don't have the job ID, but we can try deleting by checking
-        // if there's a ditto-app- service that matches
-        // For now, log that cleanup may be needed
-        console.warn(
-          `Project ${folderPath} is type "app" but has no serviceUrl — manual Cloud Run cleanup may be needed`
-        )
-        break
-      }
+      break
     }
 
     for (const artifact of artifacts) {
@@ -4606,6 +4594,22 @@ ${instruction}`
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
     toast.success(`Deleted ${deleted} artifacts from ${folderPath}`)
+  }
+
+  const handleRedeployProject = async (projectDir: string) => {
+    const uid = authUser()?.uid
+    if (!uid) return
+    try {
+      const result = await redeployAgentApp(uid, projectDir)
+      toast.success(`Published! ${result.serviceUrl}`)
+      // Invalidate artifacts to refresh serviceUrl metadata
+      queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+    } catch (err) {
+      console.error("Redeploy failed:", err)
+      toast.error(
+        `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+      )
+    }
   }
 
   const currentHandle = createMemo<string>((previous) => {
@@ -4895,6 +4899,7 @@ ${instruction}`
                         })
                       }}
                       onDeleteProject={handleDeleteFolder}
+                      onRedeployProject={handleRedeployProject}
                     />
                   }
                 >
@@ -7024,9 +7029,11 @@ function ProjectCardList(props: {
   artifacts: AgentArtifact[]
   onSelectArtifact: (artifact: AgentArtifact) => void
   onDeleteProject?: (folderPath: string) => void
+  onRedeployProject?: (projectDir: string) => Promise<void>
 }) {
   const projects = createMemo(() => groupArtifactsByProject(props.artifacts))
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
+  const [redeploying, setRedeploying] = createSignal<string | null>(null)
 
   return (
     <Show
@@ -7070,11 +7077,49 @@ function ProjectCardList(props: {
                   <Show when={project.created}>
                     <span>{project.created}</span>
                   </Show>
+                  <Show when={project.serviceUrl}>
+                    <span class="flex items-center gap-1 rounded bg-green-500/10 px-1.5 py-0.5 text-green-400">
+                      <Globe class="h-2.5 w-2.5" />
+                      Live
+                    </span>
+                  </Show>
                   <span class="ml-auto rounded bg-primary/10 px-1.5 py-0.5 text-primary">
                     {project.entrypoint}
                   </span>
                 </div>
               </button>
+              <Show when={props.onRedeployProject && project.serviceUrl}>
+                <button
+                  type="button"
+                  class={cn(
+                    "absolute right-2 bottom-2 flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium transition-all",
+                    redeploying() === project.projectDir
+                      ? "bg-primary/20 text-primary"
+                      : "text-transparent hover:bg-primary/10 hover:text-primary group-hover:text-muted-foreground/60"
+                  )}
+                  disabled={redeploying() !== null}
+                  title="Publish latest changes"
+                  onClick={async (e) => {
+                    e.stopPropagation()
+                    setRedeploying(project.projectDir)
+                    try {
+                      await props.onRedeployProject!(project.projectDir)
+                    } finally {
+                      setRedeploying(null)
+                    }
+                  }}
+                >
+                  <Show
+                    when={redeploying() === project.projectDir}
+                    fallback={<RefreshCw class="h-3 w-3" />}
+                  >
+                    <Loader2 class="h-3 w-3 animate-spin" />
+                  </Show>
+                  {redeploying() === project.projectDir
+                    ? "Publishing..."
+                    : "Publish"}
+                </button>
+              </Show>
               <Show when={props.onDeleteProject}>
                 <button
                   type="button"

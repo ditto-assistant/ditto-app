@@ -146,3 +146,34 @@ export async function deleteAgentApp(
     }
   )
 }
+
+export interface RedeployResult {
+  status: string
+  serviceName: string
+  serviceUrl: string
+}
+
+export async function redeployAgentApp(
+  userId: string,
+  projectDir: string
+): Promise<RedeployResult> {
+  const { getAuth } = await import("firebase/auth")
+  const user = getAuth().currentUser
+  if (!user) throw new Error("Not authenticated")
+  const token = await user.getIdToken()
+  const resp = await fetch(
+    `${import.meta.env.VITE_API_URL || ""}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    }
+  )
+  if (!resp.ok) {
+    const body = await resp.text().catch(() => "")
+    throw new Error(`Redeploy failed (${resp.status}): ${body}`)
+  }
+  return resp.json()
+}
