@@ -383,55 +383,83 @@ export const isHtmlArtifact = (artifact: AgentArtifact): boolean => {
 const isFullHtmlDocument = (value: string) =>
   /^<!doctype\s+html\b/i.test(value) || /^<html[\s>]/i.test(value)
 
-const FENCED_HTML_BLOCK_PATTERN = /```(?:html|htm)\s*\r?\n([\s\S]*?)\r?\n```/i
+const FENCED_HTML_BLOCK_PATTERN = /```(?:html|htm)\s*\r?\n([\s\S]*?)\r?\n```/gi
 
-export const htmlDocumentSourceFromMarkdown = (markdown: string): string => {
+const previewableHtmlFromCandidate = (
+  candidate: string,
+  fromFencedBlock: boolean
+): string => {
+  const normalized = candidate.trim()
+  if (!normalized) return ""
+  if (isFullHtmlDocument(normalized)) return normalized
+  // Fenced ```html blocks are intentional web previews (sandboxed iframe),
+  // even when they are fragments rather than full documents.
+  return fromFencedBlock ? normalized : ""
+}
+
+export type MarkdownHtmlPreviewSegment =
+  | { type: "markdown"; content: string }
+  | { type: "html"; content: string }
+
+export const htmlPreviewSegmentsFromMarkdown = (
+  markdown: string
+): MarkdownHtmlPreviewSegment[] => {
   const trimmed = markdown.trim()
-  if (!trimmed) return ""
-
-  const previewableFromCandidate = (
-    candidate: string,
-    fromFencedBlock: boolean
-  ): string => {
-    const normalized = candidate.trim()
-    if (!normalized) return ""
-    if (isFullHtmlDocument(normalized)) return normalized
-    // Fenced ```html blocks are intentional web previews (sandboxed iframe),
-    // even when they are fragments rather than full documents.
-    return fromFencedBlock ? normalized : ""
-  }
+  if (!trimmed) return []
 
   const wholeFileFenced =
     /^```(?:html|htm)\s*\r?\n([\s\S]*?)\r?\n```\s*$/i.exec(trimmed)
   if (wholeFileFenced) {
-    return previewableFromCandidate(wholeFileFenced[1], true)
+    const html = previewableHtmlFromCandidate(wholeFileFenced[1], true)
+    return html ? [{ type: "html", content: html }] : []
   }
 
-  const wholeFilePreview = previewableFromCandidate(trimmed, false)
-  if (wholeFilePreview) return wholeFilePreview
+  const wholeFilePreview = previewableHtmlFromCandidate(trimmed, false)
+  if (wholeFilePreview) return [{ type: "html", content: wholeFilePreview }]
 
-  const embeddedFenced = FENCED_HTML_BLOCK_PATTERN.exec(trimmed)
-  if (embeddedFenced) {
-    return previewableFromCandidate(embeddedFenced[1], true)
+  const segments: MarkdownHtmlPreviewSegment[] = []
+  let lastIndex = 0
+  let foundHtml = false
+  FENCED_HTML_BLOCK_PATTERN.lastIndex = 0
+  let match = FENCED_HTML_BLOCK_PATTERN.exec(markdown)
+  while (match) {
+    const html = previewableHtmlFromCandidate(match[1], true)
+    if (!html) {
+      match = FENCED_HTML_BLOCK_PATTERN.exec(markdown)
+      continue
+    }
+    foundHtml = true
+    const before = markdown.slice(lastIndex, match.index)
+    if (before.trim()) {
+      segments.push({ type: "markdown", content: before })
+    }
+    segments.push({ type: "html", content: html })
+    lastIndex = match.index + match[0].length
+    match = FENCED_HTML_BLOCK_PATTERN.exec(markdown)
   }
-
-  return ""
+  if (!foundHtml) return []
+  const after = markdown.slice(lastIndex)
+  if (after.trim()) {
+    segments.push({ type: "markdown", content: after })
+  }
+  return segments
 }
 
-const htmlPreviewSourceForArtifact = (
-  artifact: AgentArtifact,
-  content: string
-): string => {
-  if (isHtmlArtifact(artifact)) return content
-  if (!isMarkdownArtifact(artifact)) return ""
-  return htmlDocumentSourceFromMarkdown(content)
+export const htmlDocumentSourceFromMarkdown = (markdown: string): string => {
+  const firstHtml = htmlPreviewSegmentsFromMarkdown(markdown).find(
+    (segment) => segment.type === "html"
+  )
+  return firstHtml?.type === "html" ? firstHtml.content : ""
 }
 
 const canPreviewArtifactAsHtml = (
   artifact: AgentArtifact,
   content: string
 ): boolean =>
-  isHtmlArtifact(artifact) || !!htmlPreviewSourceForArtifact(artifact, content)
+  isHtmlArtifact(artifact) ||
+  htmlPreviewSegmentsFromMarkdown(content).some(
+    (segment) => segment.type === "html"
+  )
 
 const isAudioArtifact = (artifact: AgentArtifact) => {
   const contentType = artifact.contentType.toLowerCase()
@@ -6661,6 +6689,75 @@ const ArtifactCodePreview: Component<{
   </div>
 )
 
+const ArtifactEmbeddedHtmlFrame: Component<{
+  content: string
+  title: string
+  class?: string
+}> = (props) => (
+  <iframe
+    title={props.title}
+    class={cn(
+      "w-full min-h-[360px] rounded-md border border-border bg-white",
+      props.class
+    )}
+    sandbox="allow-popups allow-popups-to-escape-sandbox"
+    srcdoc={props.content}
+  />
+)
+
+const ArtifactMarkdownHtmlPreview: Component<{
+  segments: MarkdownHtmlPreviewSegment[]
+  filename: string
+  readerMode?: boolean
+  resolveArtifactImageURL?: ArtifactImageURLResolver
+}> = (props) => (
+  <div
+    class={cn(
+      "h-full min-h-0 overflow-auto overscroll-contain bg-background",
+      props.readerMode ? "p-3" : "px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6"
+    )}
+    style={{
+      "touch-action": "pan-y",
+      "-webkit-overflow-scrolling": "touch",
+    }}
+  >
+    <div
+      class={cn(
+        "mx-auto w-full max-w-3xl space-y-6",
+        props.readerMode ? "px-1 pb-6 pt-1" : "lg:max-w-none"
+      )}
+    >
+      <For each={props.segments}>
+        {(segment, index) => (
+          <Switch>
+            <Match when={segment().type === "markdown"}>
+              <MarkdownRenderer class="artifact-markdown-preview">
+                {rewriteArtifactImageMarkdown(
+                  segment().content,
+                  props.resolveArtifactImageURL
+                )}
+              </MarkdownRenderer>
+            </Match>
+            <Match when={segment().type === "html"}>
+              <ArtifactEmbeddedHtmlFrame
+                content={segment().content}
+                title={`${props.filename} (${index() + 1})`}
+              />
+            </Match>
+          </Switch>
+        )}
+      </For>
+      <div
+        class={cn(
+          "shrink-0 bg-background",
+          props.readerMode ? "h-8" : "h-40 sm:h-44"
+        )}
+        aria-hidden="true"
+      />
+    </div>
+  </div>
+)
+
 const ArtifactHtmlPreview: Component<{
   content: string
   loading: boolean
@@ -6759,8 +6856,12 @@ const ArtifactBody: Component<{
   const audioOpenURL = () =>
     getAttachmentOpenURL(props.attachment) || openURL() || audioURL()
   const audioFilename = () => props.attachment?.filename || filename()
-  const htmlPreviewSource = () =>
-    htmlPreviewSourceForArtifact(props.artifact, props.content)
+  const markdownHtmlSegments = () =>
+    isMarkdownArtifact(props.artifact)
+      ? htmlPreviewSegmentsFromMarkdown(props.content)
+      : []
+  const hasMarkdownHtmlPreviews = () =>
+    markdownHtmlSegments().some((segment) => segment.type === "html")
   const showHtmlCodeView = () =>
     canPreviewArtifactAsHtml(props.artifact, props.content) &&
     props.viewMode === "edit"
@@ -6777,17 +6878,22 @@ const ArtifactBody: Component<{
           readerMode={props.readerMode}
         />
       </Match>
-      <Match when={isHtmlArtifact(props.artifact) || htmlPreviewSource()}>
+      <Match when={isHtmlArtifact(props.artifact)}>
         <ArtifactHtmlPreview
-          content={htmlPreviewSource()}
+          content={props.content}
           loading={props.readLoading}
           error={props.readError}
           openURL={openURL()}
           filename={filename()}
           contentTruncated={props.contentTruncated}
-          preferInlineHtmlPreview={
-            !isHtmlArtifact(props.artifact) && !!htmlPreviewSource()
-          }
+        />
+      </Match>
+      <Match when={hasMarkdownHtmlPreviews() && !showHtmlCodeView()}>
+        <ArtifactMarkdownHtmlPreview
+          segments={markdownHtmlSegments()}
+          filename={filename()}
+          readerMode={props.readerMode}
+          resolveArtifactImageURL={props.resolveArtifactImageURL}
         />
       </Match>
       <Match

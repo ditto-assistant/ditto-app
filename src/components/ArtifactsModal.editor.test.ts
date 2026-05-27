@@ -3,6 +3,7 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   editableElementToMarkdown,
   htmlDocumentSourceFromMarkdown,
+  htmlPreviewSegmentsFromMarkdown,
   isHtmlArtifact,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
@@ -190,6 +191,53 @@ describe("htmlDocumentSourceFromMarkdown", () => {
         ].join("\n")
       )
     ).toContain("<h1>Hello, world!</h1>")
+  })
+})
+
+describe("htmlPreviewSegmentsFromMarkdown", () => {
+  it("splits markdown into prose and multiple sandboxed HTML previews", () => {
+    const segments = htmlPreviewSegmentsFromMarkdown(
+      [
+        "# Report",
+        "",
+        "Intro paragraph.",
+        "",
+        "```html",
+        "<div>Chart A</div>",
+        "```",
+        "",
+        "## Section 2",
+        "",
+        "```html",
+        "<!doctype html>",
+        "<html><body><p>Chart B</p></body></html>",
+        "```",
+        "",
+        "Closing notes.",
+      ].join("\n")
+    )
+
+    expect(segments).toHaveLength(5)
+    expect(segments[0]).toEqual({
+      type: "markdown",
+      content: expect.stringContaining("# Report"),
+    })
+    expect(segments[1]).toEqual({
+      type: "html",
+      content: "<div>Chart A</div>",
+    })
+    expect(segments[2]).toEqual({
+      type: "markdown",
+      content: expect.stringContaining("## Section 2"),
+    })
+    expect(segments[3]).toEqual({
+      type: "html",
+      content: expect.stringContaining("<p>Chart B</p>"),
+    })
+    expect(segments[4]).toEqual({
+      type: "markdown",
+      content: expect.stringContaining("Closing notes."),
+    })
   })
 })
 
