@@ -165,12 +165,12 @@ describe("htmlDocumentSourceFromMarkdown", () => {
     )
   })
 
-  it("does not treat fenced HTML fragments as full web pages", () => {
+  it("extracts fenced HTML blocks for sandboxed web preview", () => {
     expect(
       htmlDocumentSourceFromMarkdown(
         ["```html", "<div>Note</div>", "```"].join("\n")
       )
-    ).toBe("")
+    ).toBe("<div>Note</div>")
   })
 })
 

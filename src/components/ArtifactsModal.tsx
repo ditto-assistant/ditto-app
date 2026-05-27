@@ -392,7 +392,9 @@ export const htmlDocumentSourceFromMarkdown = (markdown: string): string => {
   ) {
     return candidate
   }
-  return ""
+  // Fenced ```html blocks are intentional web previews (sandboxed iframe), even
+  // when they are fragments rather than full documents.
+  return fenced ? candidate : ""
 }
 
 const htmlPreviewSourceForArtifact = (
