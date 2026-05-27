@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Code,
   Copy,
   Download,
   ExternalLink,
@@ -399,7 +400,16 @@ const previewableHtmlFromCandidate = (
 
 export type MarkdownHtmlPreviewSegment =
   | { type: "markdown"; content: string }
-  | { type: "html"; content: string }
+  | { type: "html"; content: string; fenceSource: string }
+
+const markdownArtifactUsesEmbeddedHtmlPreviews = (
+  artifact: AgentArtifact,
+  content: string
+) =>
+  isMarkdownArtifact(artifact) &&
+  htmlPreviewSegmentsFromMarkdown(content).some(
+    (segment) => segment.type === "html"
+  )
 
 export const htmlPreviewSegmentsFromMarkdown = (
   markdown: string
@@ -411,11 +421,21 @@ export const htmlPreviewSegmentsFromMarkdown = (
     /^```(?:html|htm)\s*\r?\n([\s\S]*?)\r?\n```\s*$/i.exec(trimmed)
   if (wholeFileFenced) {
     const html = previewableHtmlFromCandidate(wholeFileFenced[1], true)
-    return html ? [{ type: "html", content: html }] : []
+    return html
+      ? [
+          {
+            type: "html",
+            content: html,
+            fenceSource: wholeFileFenced[0],
+          },
+        ]
+      : []
   }
 
   const wholeFilePreview = previewableHtmlFromCandidate(trimmed, false)
-  if (wholeFilePreview) return [{ type: "html", content: wholeFilePreview }]
+  if (wholeFilePreview) {
+    return [{ type: "html", content: wholeFilePreview, fenceSource: trimmed }]
+  }
 
   const segments: MarkdownHtmlPreviewSegment[] = []
   let lastIndex = 0
@@ -433,7 +453,11 @@ export const htmlPreviewSegmentsFromMarkdown = (
     if (before.trim()) {
       segments.push({ type: "markdown", content: before })
     }
-    segments.push({ type: "html", content: html })
+    segments.push({
+      type: "html",
+      content: html,
+      fenceSource: match[0],
+    })
     lastIndex = match.index + match[0].length
     match = FENCED_HTML_BLOCK_PATTERN.exec(markdown)
   }
@@ -3788,6 +3812,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftContent(read.content)
       if (
         artifactChanged &&
+        isHtmlArtifact(read.artifact) &&
         canPreviewArtifactAsHtml(read.artifact, read.content)
       ) {
         setViewMode("preview")
@@ -5515,10 +5540,16 @@ ${instruction}`
                         )}
                       >
                         <Show
-                          when={canPreviewArtifactAsHtml(
-                            artifact,
-                            draftContent()
-                          )}
+                          when={
+                            canPreviewArtifactAsHtml(
+                              artifact,
+                              draftContent()
+                            ) &&
+                            !markdownArtifactUsesEmbeddedHtmlPreviews(
+                              artifact,
+                              draftContent()
+                            )
+                          }
                         >
                           <ArtifactHeaderAction
                             label={
@@ -6696,14 +6727,67 @@ const ArtifactEmbeddedHtmlFrame: Component<{
 }> = (props) => (
   <iframe
     title={props.title}
-    class={cn(
-      "w-full min-h-[360px] rounded-md border border-border bg-white",
-      props.class
-    )}
+    class={cn("w-full min-h-[360px] border-0 bg-white", props.class)}
     sandbox="allow-popups allow-popups-to-escape-sandbox"
     srcdoc={props.content}
   />
 )
+
+const ArtifactEmbeddedHtmlBlock: Component<{
+  content: string
+  title: string
+}> = (props) => {
+  const [view, setView] = createSignal<"preview" | "code">("preview")
+
+  return (
+    <div class="overflow-hidden rounded-md border border-border bg-card shadow-sm">
+      <div class="flex items-center justify-between gap-2 border-b border-border bg-muted/30 px-2 py-1.5">
+        <span class="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+          HTML
+        </span>
+        <div
+          class="flex items-center gap-0.5 rounded-md border border-border bg-background p-0.5"
+          role="group"
+          aria-label="HTML preview mode"
+        >
+          <ArtifactHeaderAction
+            label="Preview web page"
+            onClick={() => setView("preview")}
+            class={cn(
+              "h-7 w-7",
+              view() === "preview" && "bg-accent text-foreground shadow-sm"
+            )}
+          >
+            <Globe class="h-3.5 w-3.5" />
+          </ArtifactHeaderAction>
+          <ArtifactHeaderAction
+            label="View code"
+            onClick={() => setView("code")}
+            class={cn(
+              "h-7 w-7",
+              view() === "code" && "bg-accent text-foreground shadow-sm"
+            )}
+          >
+            <Code class="h-3.5 w-3.5" />
+          </ArtifactHeaderAction>
+        </div>
+      </div>
+      <Show
+        when={view() === "preview"}
+        fallback={
+          <pre class="max-h-[32rem] overflow-auto p-4 text-left font-mono text-xs leading-6 text-foreground">
+            <code>{props.content}</code>
+          </pre>
+        }
+      >
+        <ArtifactEmbeddedHtmlFrame
+          content={props.content}
+          title={props.title}
+        />
+      </Show>
+    </div>
+  )
+}
 
 const ArtifactMarkdownHtmlPreview: Component<{
   segments: MarkdownHtmlPreviewSegment[]
@@ -6739,7 +6823,7 @@ const ArtifactMarkdownHtmlPreview: Component<{
               </MarkdownRenderer>
             </Match>
             <Match when={segment().type === "html"}>
-              <ArtifactEmbeddedHtmlFrame
+              <ArtifactEmbeddedHtmlBlock
                 content={segment().content}
                 title={`${props.filename} (${index() + 1})`}
               />
@@ -6863,8 +6947,7 @@ const ArtifactBody: Component<{
   const hasMarkdownHtmlPreviews = () =>
     markdownHtmlSegments().some((segment) => segment.type === "html")
   const showHtmlCodeView = () =>
-    canPreviewArtifactAsHtml(props.artifact, props.content) &&
-    props.viewMode === "edit"
+    isHtmlArtifact(props.artifact) && props.viewMode === "edit"
 
   return (
     <Switch>
@@ -6888,7 +6971,7 @@ const ArtifactBody: Component<{
           contentTruncated={props.contentTruncated}
         />
       </Match>
-      <Match when={hasMarkdownHtmlPreviews() && !showHtmlCodeView()}>
+      <Match when={hasMarkdownHtmlPreviews()}>
         <ArtifactMarkdownHtmlPreview
           segments={markdownHtmlSegments()}
           filename={filename()}

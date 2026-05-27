@@ -225,6 +225,7 @@ describe("htmlPreviewSegmentsFromMarkdown", () => {
     expect(segments[1]).toEqual({
       type: "html",
       content: "<div>Chart A</div>",
+      fenceSource: expect.stringContaining("```html"),
     })
     expect(segments[2]).toEqual({
       type: "markdown",
@@ -233,6 +234,7 @@ describe("htmlPreviewSegmentsFromMarkdown", () => {
     expect(segments[3]).toEqual({
       type: "html",
       content: expect.stringContaining("<p>Chart B</p>"),
+      fenceSource: expect.stringContaining("```html"),
     })
     expect(segments[4]).toEqual({
       type: "markdown",
