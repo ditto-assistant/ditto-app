@@ -98,7 +98,7 @@ export default function AIDataConsentDialog(props: AIDataConsentDialogProps) {
           <p class="text-xs leading-5 text-muted-foreground">
             See the{" "}
             <a
-              class="font-medium text-link hover:text-link/90"
+              class="font-medium text-primary underline-offset-4 transition-colors hover:text-primary/90 focus:outline-none focus-visible:underline"
               href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
               target="_blank"
               rel="noopener noreferrer"
