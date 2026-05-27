@@ -56,6 +56,7 @@ import { toast } from "sonner-solid"
 import {
   type AgentArtifact,
   type AgentArtifactAttachment,
+  type AgentArtifactListResult,
   AgentArtifactSchema,
   deleteAgentArtifact,
   readAgentArtifact,
@@ -120,6 +121,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
 import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
@@ -4631,7 +4633,25 @@ ${instruction}`
     try {
       await deleteAgentApp(uid, match[1])
       toast.success("App taken offline")
-      queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+      // Clear serviceUrl from cached artifact metadata so Live badge disappears
+      queryClient.setQueriesData<
+        AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
+      >({ queryKey: ["agent-artifacts"], exact: false }, (current) => {
+        if (!current) return current
+        const clearServiceUrl = (page: AgentArtifactListResult) => ({
+          ...page,
+          items: page.items.map((a) => {
+            const m = a.metadata as Record<string, unknown> | undefined
+            if (m?.projectDir !== projectDir) return a
+            const { serviceUrl: _removed, ...rest } = m
+            return { ...a, metadata: rest }
+          }),
+        })
+        if ("pages" in current) {
+          return { ...current, pages: current.pages.map(clearServiceUrl) }
+        }
+        return clearServiceUrl(current)
+      })
     } catch (err) {
       console.error("Unpublish failed:", err)
       toast.error(
@@ -6887,12 +6907,46 @@ const ArtifactBody: Component<{
                               /(ditto-app-[a-f0-9]+)/
                             )
                             if (!match) return
+                            const pDir = meta?.projectDir as string | undefined
                             try {
                               await deleteAgentApp(uid, match[1])
                               toast.success("App taken offline")
-                              queryClient.invalidateQueries({
-                                queryKey: ["agent-artifacts"],
-                              })
+                              // Clear serviceUrl from cache
+                              queryClient.setQueriesData<
+                                | AgentArtifactListResult
+                                | InfiniteData<AgentArtifactListResult>
+                              >(
+                                {
+                                  queryKey: ["agent-artifacts"],
+                                  exact: false,
+                                },
+                                (current) => {
+                                  if (!current) return current
+                                  const clear = (
+                                    page: AgentArtifactListResult
+                                  ) => ({
+                                    ...page,
+                                    items: page.items.map((a) => {
+                                      const m = a.metadata as
+                                        | Record<string, unknown>
+                                        | undefined
+                                      if (pDir && m?.projectDir !== pDir)
+                                        return a
+                                      if (!m?.serviceUrl) return a
+                                      const { serviceUrl: _removed, ...rest } =
+                                        m
+                                      return { ...a, metadata: rest }
+                                    }),
+                                  })
+                                  if ("pages" in current) {
+                                    return {
+                                      ...current,
+                                      pages: current.pages.map(clear),
+                                    }
+                                  }
+                                  return clear(current)
+                                }
+                              )
                             } catch (err) {
                               toast.error(
                                 `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
