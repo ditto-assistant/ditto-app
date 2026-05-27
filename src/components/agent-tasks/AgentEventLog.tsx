@@ -336,7 +336,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
   const [showScrollBtn, setShowScrollBtn] = createSignal(false)
-  const [expanded, setExpanded] = createSignal(props.isRunning)
+  const [expanded, setExpanded] = createSignal(true)
 
   const filteredEvents = createMemo(() =>
     props.events.filter((e) => !isNoiseEvent(e))
