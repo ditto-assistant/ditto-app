@@ -1251,13 +1251,20 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
 
   return (
     <For each={messageIds()}>
-      {(messageId) => (
-        <MessageRow
-          message={messagesById().get(messageId)!}
-          streamingAssistant={props.streamingAssistant}
-          userAvatarSrc={props.userAvatarSrc}
-        />
-      )}
+      {(messageId) => {
+        const message = createMemo(() => messagesById().get(messageId))
+        return (
+          <Show when={message()}>
+            {(resolvedMessage) => (
+              <MessageRow
+                message={resolvedMessage()}
+                streamingAssistant={props.streamingAssistant}
+                userAvatarSrc={props.userAvatarSrc}
+              />
+            )}
+          </Show>
+        )
+      }}
     </For>
   )
 }
