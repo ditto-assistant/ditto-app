@@ -4491,6 +4491,11 @@ ${instruction}`
     void handleSave({ auto: true })
   }
 
+  const navigateBackToBrowser = () => {
+    flushAutosave()
+    setWorkspaceScreen("browser")
+  }
+
   createEffect(() => {
     if (
       !isDirty() ||
@@ -5132,6 +5137,7 @@ ${instruction}`
                     variant="outline"
                     class="mb-1 h-8"
                     onClick={() => {
+                      flushAutosave()
                       if (props.onOpenWorkspace) {
                         props.onOpenWorkspace()
                         return
@@ -5234,7 +5240,7 @@ ${instruction}`
                           size="sm"
                           variant="ghost"
                           class="-ml-2 mr-1 h-8 shrink-0 px-2"
-                          onClick={() => setWorkspaceScreen("browser")}
+                          onClick={() => navigateBackToBrowser()}
                         >
                           <ArrowLeft class="h-4 w-4" />
                           <span>Back</span>
@@ -5372,7 +5378,7 @@ ${instruction}`
                             size="sm"
                             variant="ghost"
                             class="h-8 min-w-0 px-1 text-xs md:hidden"
-                            onClick={() => setWorkspaceScreen("browser")}
+                            onClick={() => navigateBackToBrowser()}
                           >
                             <ArrowLeft class="h-4 w-4" />
                             <span>Back</span>
@@ -5592,7 +5598,7 @@ ${instruction}`
                           size="sm"
                           variant="ghost"
                           class="h-8 min-w-0 px-1 text-xs md:hidden"
-                          onClick={() => setWorkspaceScreen("browser")}
+                          onClick={() => navigateBackToBrowser()}
                         >
                           <ArrowLeft class="h-4 w-4" />
                           <span>Back</span>
@@ -6815,6 +6821,7 @@ const ArtifactBody: Component<{
       {/* HTML preview for .html.md artifacts */}
       <Match when={isHtmlWrappedArtifact(props.artifact, props.content)}>
         {(() => {
+          const { user: bodyAuthUser } = useAuth()
           const meta = props.artifact.metadata as
             | Record<string, unknown>
             | undefined
@@ -6826,16 +6833,79 @@ const ArtifactBody: Component<{
                   {serviceUrl ? "Live App" : "HTML Preview"}
                 </span>
                 <Show when={serviceUrl}>
-                  <button
-                    type="button"
-                    class="ml-auto text-[11px] font-medium text-primary hover:underline"
-                    onClick={() => {
-                      navigator.clipboard.writeText(serviceUrl!)
-                      toast.success("App link copied to clipboard")
-                    }}
-                  >
-                    Copy link
-                  </button>
+                  <div class="ml-auto">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        as="button"
+                        class="flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        <MoreHorizontal class="h-3.5 w-3.5" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent>
+                        <DropdownMenuItem
+                          onClick={() => {
+                            navigator.clipboard.writeText(serviceUrl!)
+                            toast.success("App link copied")
+                          }}
+                        >
+                          <ExternalLink class="h-4 w-4" />
+                          Copy app URL
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={async () => {
+                            const uid = bodyAuthUser()?.uid
+                            const projectDir = meta?.projectDir as
+                              | string
+                              | undefined
+                            if (!uid || !projectDir) return
+                            try {
+                              const result = await redeployAgentApp(
+                                uid,
+                                projectDir
+                              )
+                              toast.success(`Published! ${result.serviceUrl}`)
+                              queryClient.invalidateQueries({
+                                queryKey: ["agent-artifacts"],
+                              })
+                            } catch (err) {
+                              toast.error(
+                                `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                              )
+                            }
+                          }}
+                        >
+                          <RefreshCw class="h-4 w-4" />
+                          Publish changes
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onClick={async () => {
+                            const uid = bodyAuthUser()?.uid
+                            if (!uid) return
+                            const match = serviceUrl!.match(
+                              /(ditto-app-[a-f0-9]+)/
+                            )
+                            if (!match) return
+                            try {
+                              await deleteAgentApp(uid, match[1])
+                              toast.success("App taken offline")
+                              queryClient.invalidateQueries({
+                                queryKey: ["agent-artifacts"],
+                              })
+                            } catch (err) {
+                              toast.error(
+                                `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                              )
+                            }
+                          }}
+                        >
+                          <X class="h-4 w-4" />
+                          Take offline
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                 </Show>
               </div>
               <iframe

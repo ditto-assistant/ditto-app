@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 // --- Schemas ---
@@ -139,7 +140,7 @@ export async function deleteAgentApp(
   if (!user) return
   const token = await user.getIdToken()
   await fetch(
-    `${import.meta.env.VITE_API_URL || ""}/api/v2/users/${userId}/agent/apps/${serviceName}`,
+    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${serviceName}`,
     {
       method: "DELETE",
       headers: { Authorization: `Bearer ${token}` },
@@ -162,7 +163,7 @@ export async function redeployAgentApp(
   if (!user) throw new Error("Not authenticated")
   const token = await user.getIdToken()
   const resp = await fetch(
-    `${import.meta.env.VITE_API_URL || ""}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy`,
+    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy`,
     {
       method: "POST",
       headers: {
