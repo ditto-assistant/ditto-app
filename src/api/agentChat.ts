@@ -38,6 +38,10 @@ export const AgentChatQueueSummaryListSchema = z.object({
   items: z.array(AgentChatQueueSummarySchema),
 })
 
+const AgentChatWSSessionSchema = z.object({
+  ticket: z.string(),
+})
+
 export type AgentChatEvent = z.infer<typeof AgentChatEventSchema>
 export type AgentChatHistory = z.infer<typeof AgentChatHistorySchema>
 export type AgentChatQueueSummary = z.infer<typeof AgentChatQueueSummarySchema>
@@ -53,26 +57,29 @@ export interface AgentChatSocket {
   close: () => void
 }
 
-export function agentChatWebSocketURL(agentId: string) {
+export function agentChatWebSocketURL(agentId: string, ticket: string) {
   const baseURL = new URL(getAPIBaseURL())
   baseURL.protocol = baseURL.protocol === "https:" ? "wss:" : "ws:"
   baseURL.pathname = "/api/v5/agents/chat/ws"
   const params = new URLSearchParams()
   params.set("agentID", agentId || "main")
+  params.set("ticket", ticket)
   baseURL.search = params.toString()
   return baseURL.toString()
 }
 
-export function connectAgentChat(
+export async function connectAgentChat(
   agentId: string,
-  token: string,
+  _token: string,
   onEvent: (event: AgentChatEvent) => void,
   onError?: (error: Event) => void
-): AgentChatSocket {
-  const socket = new WebSocket(agentChatWebSocketURL(agentId), [
-    "ditto-agent-chat",
-    `firebase-token.${token}`,
-  ])
+): Promise<AgentChatSocket> {
+  const session = await fetchDittoAPIOrThrow(
+    "/api/v5/agents/chat/ws-session",
+    AgentChatWSSessionSchema,
+    { method: "POST", body: {} }
+  )
+  const socket = new WebSocket(agentChatWebSocketURL(agentId, session.ticket))
   socket.onmessage = (message) => {
     const parsed = AgentChatEventSchema.safeParse(JSON.parse(message.data))
     if (parsed.success) onEvent(parsed.data)
