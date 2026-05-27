@@ -7469,16 +7469,17 @@ function ProjectCardList(props: {
       <div class="grid gap-3 sm:grid-cols-2">
         <For each={projects()}>
           {(project) => (
-            <div class="group relative flex flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30">
-              <button
-                type="button"
-                class="flex flex-1 flex-col gap-2 text-left"
-                onClick={() => {
-                  if (project.entrypointArtifact) {
-                    props.onSelectArtifact(project.entrypointArtifact)
-                  }
-                }}
-              >
+            <div
+              class="group relative flex cursor-pointer flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                if (project.entrypointArtifact) {
+                  props.onSelectArtifact(project.entrypointArtifact)
+                }
+              }}
+            >
+              <div class="flex flex-1 flex-col gap-2 text-left">
                 <div class="flex items-center gap-2">
                   <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
                   <span class="truncate text-sm font-semibold text-foreground">
@@ -7505,11 +7506,11 @@ function ProjectCardList(props: {
                     {project.entrypoint}
                   </span>
                 </div>
-              </button>
+              </div>
               <DropdownMenu>
                 <DropdownMenuTrigger
                   as="button"
-                  class="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-md text-transparent transition-all hover:bg-muted hover:text-foreground group-hover:text-muted-foreground/40"
+                  class="absolute right-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/40 transition-all hover:bg-muted hover:text-foreground"
                   onClick={(e: MouseEvent) => e.stopPropagation()}
                 >
                   <Show
