@@ -638,7 +638,13 @@ const titleFromPath = (path: string, fallback = "") => {
 }
 
 const artifactDisplayPath = (artifact: AgentArtifact) =>
-  artifact.path || artifact.originalFilename || artifact.title || "Untitled"
+  stripMdWrapper(
+    artifact.path || artifact.originalFilename || artifact.title || "Untitled"
+  )
+
+/** Strip trailing .md from double-extension paths like foo.py.md → foo.py */
+const stripMdWrapper = (name: string): string =>
+  /\.\w+\.md$/i.test(name) ? name.replace(/\.md$/i, "") : name
 
 const buildArtifactTree = (
   items: SavedItem[],
@@ -6445,7 +6451,10 @@ const SavedItemListItem: Component<{
         </Show>
         <div class="min-w-0 flex-1">
           <p class="truncate text-sm font-semibold leading-5">
-            <Show when={isBookmark()} fallback={artifact().title}>
+            <Show
+              when={isBookmark()}
+              fallback={stripMdWrapper(artifact().title)}
+            >
               {getBookmarkTitle(artifact())}
             </Show>
           </p>
