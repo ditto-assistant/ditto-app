@@ -454,6 +454,7 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
         "memories",
         "docs",
         "workspace",
+        "generated-images",
       ])
       const parts = artifact.path.split("/")
       if (parts.length >= 2 && !systemFolders.has(parts[0].toLowerCase())) {
@@ -5485,6 +5486,7 @@ ${instruction}`
                             "memories",
                             "docs",
                             "workspace",
+                            "generated-images",
                           ])
                           // Detect project file by metadata OR by non-system folder path
                           const projDir = () => {
@@ -5875,6 +5877,7 @@ ${instruction}`
                           "memories",
                           "docs",
                           "workspace",
+                          "generated-images",
                         ])
                         const pDir2 = () => {
                           const d = meta2()?.projectDir as string | undefined
