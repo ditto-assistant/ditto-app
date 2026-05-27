@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
       | undefined,
     isLoading: false,
   },
+  ensureAIDataConsent: vi.fn(async () => true),
   track: vi.fn(),
 }))
 
@@ -38,6 +39,12 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ uid: "user-1" }),
     getToken: mocks.getToken,
+  }),
+}))
+
+vi.mock("@/hooks/useAIDataConsent", () => ({
+  useAIDataConsent: () => ({
+    ensureAIDataConsent: mocks.ensureAIDataConsent,
   }),
 }))
 
@@ -134,6 +141,8 @@ beforeEach(() => {
   mocks.audio.toggleMute.mockReset()
   mocks.userQuery.data = undefined
   mocks.userQuery.isLoading = false
+  mocks.ensureAIDataConsent.mockReset()
+  mocks.ensureAIDataConsent.mockResolvedValue(true)
   mocks.track.mockReset()
 })
 
@@ -265,6 +274,17 @@ describe("LiveModeProvider websocket setup", () => {
     expect(webSockets).toHaveLength(1)
     const url = new URL(webSockets[0].url)
     expect(url.searchParams.has("activity_detection")).toBe(false)
+  })
+
+  it("does not start capture or open a websocket when AI data consent is denied", async () => {
+    mocks.ensureAIDataConsent.mockResolvedValue(false)
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+
+    expect(mocks.audio.startCapture).not.toHaveBeenCalled()
+    expect(webSockets).toHaveLength(0)
+    expect(liveMode().isActive()).toBe(false)
   })
 
   it("does not change live conversation state when toggling mic mute", async () => {

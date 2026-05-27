@@ -131,6 +131,7 @@ const mockDispatchMemoryUpdated = vi.fn()
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
+const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockQueryClient = {
   invalidateQueries: vi.fn(),
   setQueryData: vi.fn(),
@@ -216,6 +217,12 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: mockAuthUser[0],
     isLoading: mockIsAuthLoading[0],
+  }),
+}))
+
+vi.mock("@/hooks/useAIDataConsent", () => ({
+  useAIDataConsent: () => ({
+    ensureAIDataConsent: mockEnsureAIDataConsent,
   }),
 }))
 
@@ -669,6 +676,7 @@ beforeEach(() => {
   // Reset mock implementations
   mockRollbackOptimisticMessage.mockReturnValue(null)
   mockBeforeSubmit.mockReturnValue(undefined)
+  mockEnsureAIDataConsent.mockResolvedValue(true)
   mockPrompt.mockResolvedValue("response")
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
@@ -1104,6 +1112,23 @@ describe("SendMessage", () => {
         )
       })
       expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("does not submit when AI data consent is denied", async () => {
+      mockEnsureAIDataConsent.mockResolvedValue(false)
+      mockMessage[1]("hello")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.info).toHaveBeenCalledWith(
+          "AI processing permission is required before sending."
+        )
+      })
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(true)
     })
   })
 
@@ -2143,6 +2168,54 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(mockPrompt).toHaveBeenCalled()
+      })
+    })
+
+    it("does not prompt after stopping while uploads are in flight", async () => {
+      const { container } = renderSendMessage()
+      const pdfInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      const pendingFile = createTestFile("cancel-me.pdf", "application/pdf")
+      const deferred = createDeferred<
+        | {
+            downloadURL: string
+            filename: string
+            contentType: string
+          }
+        | Error
+      >()
+
+      mockUploadFile.mockImplementation(() => deferred.promise)
+
+      Object.defineProperty(pdfInput, "files", {
+        value: createMockFileList([pendingFile]),
+        writable: true,
+      })
+      fireEvent.input(pdfInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(screen.getByRole("status")).toHaveTextContent("cancel-me.pdf")
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+
+      expect(mockCancelPrompt).toHaveBeenCalled()
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+
+      deferred.resolve({
+        downloadURL: "https://example.com/cancel-me.pdf",
+        filename: "cancel-me.pdf",
+        contentType: "application/pdf",
+      })
+
+      await vi.waitFor(() => {
+        expect(screen.queryByRole("status")).not.toBeInTheDocument()
+        expect(mockPrompt).not.toHaveBeenCalled()
       })
     })
 

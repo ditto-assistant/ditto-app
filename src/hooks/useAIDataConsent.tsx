@@ -1,0 +1,182 @@
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import {
+  Accessor,
+  createContext,
+  createSignal,
+  JSX,
+  useContext,
+} from "solid-js"
+import {
+  acceptAIDataConsent,
+  AI_DATA_CONSENT_VERSION,
+  AIDataConsentStatus,
+  aiDataConsentStatusFromAcknowledgements,
+  AIDataConsentSurface,
+  hasAcceptedCurrentAIDataConsent,
+} from "@/api/aiDataConsent"
+import { UserAcknowledgementsResponseSchema } from "@/api/modelCuration"
+import AIDataConsentDialog from "@/components/AIDataConsentDialog"
+import { useAuth } from "@/hooks/useAuth"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+export const AI_DATA_CONSENT_QUERY_KEY = "aiDataConsent"
+
+const EMPTY_AI_DATA_CONSENT_STATUS: AIDataConsentStatus = {
+  accepted: false,
+  version: null,
+  acceptedAt: null,
+}
+
+interface ConsentRequest {
+  surface: AIDataConsentSurface
+  passive: boolean
+}
+
+interface AIDataConsentContextValue {
+  status: Accessor<AIDataConsentStatus>
+  isLoading: Accessor<boolean>
+  hasAccepted: Accessor<boolean>
+  ensureAIDataConsent: (
+    surface: AIDataConsentSurface,
+    options?: { passive?: boolean }
+  ) => Promise<boolean>
+}
+
+const AIDataConsentContext = createContext<
+  AIDataConsentContextValue | undefined
+>(undefined)
+
+export function AIDataConsentProvider(props: { children: JSX.Element }) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const statusQuery = useDittoQuery({
+    queryKey: [AI_DATA_CONSENT_QUERY_KEY, AI_DATA_CONSENT_VERSION],
+    url: "/api/v5/user-acknowledgements",
+    schema: UserAcknowledgementsResponseSchema,
+    transform: (response) =>
+      aiDataConsentStatusFromAcknowledgements(response.acknowledgements),
+    fallback: EMPTY_AI_DATA_CONSENT_STATUS,
+    staleTime: 30 * 1000,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  })
+
+  const [request, setRequest] = createSignal<ConsentRequest | null>(null)
+  const [error, setError] = createSignal<string | null>(null)
+  const [passivePromptShown, setPassivePromptShown] = createSignal(false)
+  let activePromise: Promise<boolean> | null = null
+  let resolveActive: ((accepted: boolean) => void) | null = null
+
+  const status = () => statusQuery.data ?? EMPTY_AI_DATA_CONSENT_STATUS
+  const hasAccepted = () => hasAcceptedCurrentAIDataConsent(statusQuery.data)
+  const isLoading = () => statusQuery.isLoading || statusQuery.isPending
+
+  const acceptMutation = useMutation<
+    AIDataConsentStatus,
+    Error,
+    ConsentRequest
+  >(() => ({
+    mutationFn: (currentRequest) =>
+      acceptAIDataConsent({
+        version: AI_DATA_CONSENT_VERSION,
+        metadata: {
+          surface: currentRequest.surface,
+          passive: currentRequest.passive,
+          copyVersion: AI_DATA_CONSENT_VERSION,
+          // This marketplace consent exists to satisfy app-store privacy
+          // review requirements (Apple App Review and comparable Google Play
+          // disclosure expectations). It is separate from per-model data
+          // retention acknowledgements, which warn about provider storage or
+          // training policy after the user has already allowed AI processing.
+          requirement: "app_store_ai_data_sharing_consent",
+        },
+      }),
+    onSuccess: (data) => {
+      const userId = user()?.uid
+      // useDittoQuery appends the authenticated user id to the configured key.
+      queryClient.setQueryData(
+        [AI_DATA_CONSENT_QUERY_KEY, AI_DATA_CONSENT_VERSION, userId],
+        data
+      )
+      queryClient.invalidateQueries({
+        queryKey: [AI_DATA_CONSENT_QUERY_KEY, AI_DATA_CONSENT_VERSION],
+      })
+    },
+  }))
+
+  const closeRequest = (accepted: boolean) => {
+    setRequest(null)
+    setError(null)
+    resolveActive?.(accepted)
+    activePromise = null
+    resolveActive = null
+  }
+
+  const ensureAIDataConsent: AIDataConsentContextValue["ensureAIDataConsent"] =
+    async (surface, options = {}) => {
+      if (hasAccepted()) return true
+
+      const refreshed = await statusQuery.refetch().catch(() => null)
+      if (hasAcceptedCurrentAIDataConsent(refreshed?.data)) return true
+
+      const passive = options.passive === true
+      if (passive && passivePromptShown()) return false
+      if (passive) setPassivePromptShown(true)
+
+      if (activePromise) return activePromise
+
+      setError(null)
+      setRequest({ surface, passive })
+      activePromise = new Promise<boolean>((resolve) => {
+        resolveActive = resolve
+      })
+      return activePromise
+    }
+
+  const handleAccept = async () => {
+    const currentRequest = request()
+    if (!currentRequest) return
+    setError(null)
+    try {
+      await acceptMutation.mutateAsync(currentRequest)
+      closeRequest(true)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to save consent. Please try again."
+      )
+    }
+  }
+
+  const value: AIDataConsentContextValue = {
+    status,
+    isLoading,
+    hasAccepted,
+    ensureAIDataConsent,
+  }
+
+  return (
+    <AIDataConsentContext.Provider value={value}>
+      {props.children}
+      <AIDataConsentDialog
+        open={request() !== null}
+        surface={request()?.surface ?? "chat_send"}
+        isAccepting={acceptMutation.isPending}
+        error={error()}
+        onAccept={handleAccept}
+        onCancel={() => closeRequest(false)}
+      />
+    </AIDataConsentContext.Provider>
+  )
+}
+
+export function useAIDataConsent() {
+  const context = useContext(AIDataConsentContext)
+  if (!context) {
+    throw new Error(
+      "useAIDataConsent must be used within AIDataConsentProvider"
+    )
+  }
+  return context
+}
