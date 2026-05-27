@@ -1,0 +1,180 @@
+import { z } from "zod"
+import { getAPIBaseURL } from "@/lib/apiBase"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+
+// --- Schemas ---
+
+export const AgentJobStatusSchema = z.enum([
+  "pending",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+])
+export type AgentJobStatus = z.infer<typeof AgentJobStatusSchema>
+
+export const AgentJobSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  workspaceId: z.string(),
+  status: AgentJobStatusSchema,
+  prompt: z.string(),
+  model: z.string(),
+  billingMode: z.string(),
+  timeoutSeconds: z.number(),
+  tools: z
+    .array(z.string())
+    .nullable()
+    .transform((v) => v ?? []),
+  repoUrl: z.string().nullable().optional(),
+  output: z.string().nullable().optional(),
+  errorMessage: z.string().nullable().optional(),
+  errorCode: z.string().nullable().optional(),
+  modelCalls: z.number(),
+  inputTokens: z.number(),
+  outputTokens: z.number(),
+  totalTokens: z.number(),
+  estimatedCostMillicents: z.number(),
+  runtimeSeconds: z.number(),
+  workspaceArchiveUrl: z.string().nullable().optional(),
+  createdAt: z.string(),
+  startedAt: z.string().nullable().optional(),
+  completedAt: z.string().nullable().optional(),
+  updatedAt: z.string(),
+})
+export type AgentJob = z.infer<typeof AgentJobSchema>
+
+export const AgentJobListResponseSchema = z.object({
+  jobs: z
+    .array(AgentJobSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+  total: z.number(),
+})
+export type AgentJobListResponse = z.infer<typeof AgentJobListResponseSchema>
+
+export const AgentJobEventSchema = z.object({
+  id: z.number(),
+  jobId: z.string(),
+  eventType: z.string(),
+  payload: z.record(z.string(), z.unknown()),
+  createdAt: z.string(),
+})
+export type AgentJobEvent = z.infer<typeof AgentJobEventSchema>
+
+export const AgentJobEventsResponseSchema = z.object({
+  events: z
+    .array(AgentJobEventSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+// --- API Functions ---
+
+export async function listAgentJobs(
+  userId: string,
+  options?: { status?: string; limit?: number; offset?: number }
+): Promise<AgentJobListResponse> {
+  const params = new URLSearchParams()
+  if (options?.status) params.set("status", options.status)
+  if (options?.limit) params.set("limit", String(options.limit))
+  if (options?.offset) params.set("offset", String(options.offset))
+  const qs = params.toString()
+  const url = `/api/v2/users/${userId}/agent/jobs${qs ? `?${qs}` : ""}`
+  return fetchDittoAPIOrThrow(url, AgentJobListResponseSchema)
+}
+
+export async function getAgentJob(
+  userId: string,
+  jobId: string
+): Promise<AgentJob> {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${userId}/agent/jobs/${jobId}`,
+    AgentJobSchema
+  )
+}
+
+export async function deleteAgentJob(
+  userId: string,
+  jobId: string
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `/api/v2/users/${userId}/agent/jobs/${jobId}`,
+    z.any(),
+    { method: "DELETE" }
+  )
+}
+
+export async function cancelAgentJob(
+  userId: string,
+  jobId: string
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `/api/v2/users/${userId}/agent/jobs/${jobId}/cancel`,
+    z.object({ status: z.string() }),
+    { method: "POST" }
+  )
+}
+
+export async function listAgentJobEvents(
+  userId: string,
+  jobId: string,
+  since?: number
+): Promise<AgentJobEvent[]> {
+  const params = new URLSearchParams()
+  if (since !== undefined) params.set("since", String(since))
+  const qs = params.toString()
+  const res = await fetchDittoAPIOrThrow(
+    `/api/v2/users/${userId}/agent/jobs/${jobId}/events${qs ? `?${qs}` : ""}`,
+    AgentJobEventsResponseSchema
+  )
+  return res.events
+}
+
+export async function deleteAgentApp(
+  userId: string,
+  serviceName: string
+): Promise<void> {
+  const { getAuth } = await import("firebase/auth")
+  const user = getAuth().currentUser
+  if (!user) return
+  const token = await user.getIdToken()
+  await fetch(
+    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${serviceName}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  )
+}
+
+export interface RedeployResult {
+  status: string
+  serviceName: string
+  serviceUrl: string
+}
+
+export async function redeployAgentApp(
+  userId: string,
+  projectDir: string
+): Promise<RedeployResult> {
+  const { getAuth } = await import("firebase/auth")
+  const user = getAuth().currentUser
+  if (!user) throw new Error("Not authenticated")
+  const token = await user.getIdToken()
+  const resp = await fetch(
+    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    }
+  )
+  if (!resp.ok) {
+    const body = await resp.text().catch(() => "")
+    throw new Error(`Redeploy failed (${resp.status}): ${body}`)
+  }
+  return resp.json()
+}

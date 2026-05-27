@@ -85,6 +85,37 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 
   const handleScroll = checkOverflow
 
+  // Preserve scroll position across layout reflows (e.g. sidebar content changes
+  // that resize the main content area). Without this, the browser resets scrollTop
+  // to 0 when the container width changes.
+  createEffect(() => {
+    const el = scrollContainerRef
+    if (!el) return
+    let savedScrollTop = el.scrollTop
+    let savedClientWidth = el.clientWidth
+    const onScroll = () => {
+      savedScrollTop = el.scrollTop
+    }
+    el.addEventListener("scroll", onScroll, { passive: true })
+
+    const widthObserver = new ResizeObserver(() => {
+      const newWidth = el.clientWidth
+      if (newWidth !== savedClientWidth && savedScrollTop > 0) {
+        // Width changed (layout reflow) — restore scroll
+        requestAnimationFrame(() => {
+          el.scrollTop = savedScrollTop
+        })
+      }
+      savedClientWidth = newWidth
+    })
+    widthObserver.observe(el)
+
+    onCleanup(() => {
+      el.removeEventListener("scroll", onScroll)
+      widthObserver.disconnect()
+    })
+  })
+
   createEffect(() => {
     const el = scrollContainerRef
     if (!el) return

@@ -4,6 +4,7 @@ import {
   GripVertical,
   Maximize2,
   Minimize2,
+  Terminal,
 } from "lucide-solid"
 import {
   createEffect,
@@ -15,6 +16,7 @@ import {
   untrack,
 } from "solid-js"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
+import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import { MenuPanelContent } from "@/components/threads/MenuPanelContent"
 import { useTheme } from "@/components/theme-provider"
@@ -22,14 +24,17 @@ import Spinner from "@/components/ui/Spinner"
 import {
   requestArtifactViewer,
   requestArtifactWorkspaceMode,
+  rightPaneTab,
   rightSidebarFullscreen,
   rightSidebarOpen,
+  setRightPaneTab,
   setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
+import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
-import { useThreads } from "@/hooks/useThreads"
+
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
@@ -48,7 +53,6 @@ interface DesktopLayoutProps {
 export default function DesktopLayout(props: DesktopLayoutProps) {
   const { effectiveTheme } = useTheme()
   const modal = useModal()
-  const { activeThreadId, sessions } = useThreads()
 
   // Right sidebar state
   const [sidebarWidth, setSidebarWidth] = createSignal(760)
@@ -65,13 +69,41 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   )
 
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
-  const activeFilesAgentName = () => {
-    const activeId = activeThreadId()
-    if (!activeId) return "Main Agent"
-    return (
-      sessions().find((session) => session.id === activeId)?.title || "Agent"
-    )
-  }
+  const { count: runningJobCount } = useRunningJobCount()
+
+  // Auto-open agent tasks only when count transitions from 0 → positive.
+  // Avoids re-triggering on every poll cycle while jobs are already running.
+  let prevRunningCount = 0
+  createEffect(() => {
+    const count = runningJobCount()
+    if (count > 0 && prevRunningCount === 0) {
+      const filesInCenter = document.querySelector(
+        '[data-main-surface="files"]'
+      )
+      if (filesInCenter) {
+        window.dispatchEvent(
+          new CustomEvent("ditto:set-files-tab", {
+            detail: { tab: "agent-tasks" },
+          })
+        )
+      } else {
+        setRightPaneTab("agent-tasks")
+        if (!rightSidebarOpen()) {
+          const scrollEl = document.querySelector(
+            ".messages-scroll-view"
+          ) as HTMLElement | null
+          const savedScroll = scrollEl?.scrollTop ?? 0
+          setRightSidebarOpen(true)
+          if (scrollEl) {
+            requestAnimationFrame(() => {
+              scrollEl.scrollTop = savedScroll
+            })
+          }
+        }
+      }
+    }
+    prevRunningCount = count
+  })
 
   // Widescreen keeps artifact inspection attached to the chat instead of
   // opening a fullscreen modal.
@@ -302,18 +334,39 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
               >
                 <Show when={rightSidebarOpen()}>
                   <div class="widescreen-sidebar-view-header">
-                    <div class="flex min-w-0 flex-1 items-center gap-2.5">
-                      <Briefcase class="h-4 w-4 text-primary" />
-                      <div class="flex min-w-0 flex-1 items-center gap-2">
-                        <span class="shrink-0 text-sm font-semibold">
-                          Files
-                        </span>
-                        <span class="inline-flex h-7 min-w-0 max-w-[14rem] items-center rounded-md border border-border bg-muted/20 px-2 font-serif text-xs font-bold text-foreground">
-                          <span class="min-w-0 truncate">
-                            {activeFilesAgentName()}
+                    <div class="flex min-w-0 flex-1 items-center gap-1">
+                      {/* Tabs */}
+                      <button
+                        type="button"
+                        class={cn(
+                          "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
+                          rightPaneTab() === "files"
+                            ? "bg-muted text-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                        onClick={() => setRightPaneTab("files")}
+                      >
+                        <Briefcase class="h-3.5 w-3.5" />
+                        Files
+                      </button>
+                      <button
+                        type="button"
+                        class={cn(
+                          "relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
+                          rightPaneTab() === "agent-tasks"
+                            ? "bg-muted text-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                        onClick={() => setRightPaneTab("agent-tasks")}
+                      >
+                        <Terminal class="h-3.5 w-3.5" />
+                        Agent Tasks
+                        <Show when={runningJobCount() > 0}>
+                          <span class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
+                            {runningJobCount()}
                           </span>
-                        </span>
-                      </div>
+                        </Show>
+                      </button>
                     </div>
                     <div class="flex items-center gap-1">
                       <button
@@ -337,7 +390,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         type="button"
                         class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                         onClick={closeSidebar}
-                        aria-label="Close files sidebar"
+                        aria-label="Close sidebar"
                       >
                         <ChevronRight class="h-4 w-4" />
                       </button>
@@ -346,17 +399,24 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                 </Show>
 
                 <Show when={rightSidebarOpen()}>
-                  <SidebarErrorBoundary context="artifacts">
-                    <Suspense
-                      fallback={
-                        <div class="widescreen-sidebar-loading">
-                          <Spinner size="lg" />
-                        </div>
-                      }
-                    >
-                      <ArtifactsWorkspace context="sidebar" />
-                    </Suspense>
-                  </SidebarErrorBoundary>
+                  <Show when={rightPaneTab() === "files"}>
+                    <SidebarErrorBoundary context="artifacts">
+                      <Suspense
+                        fallback={
+                          <div class="widescreen-sidebar-loading">
+                            <Spinner size="lg" />
+                          </div>
+                        }
+                      >
+                        <ArtifactsWorkspace context="sidebar" />
+                      </Suspense>
+                    </SidebarErrorBoundary>
+                  </Show>
+                  <Show when={rightPaneTab() === "agent-tasks"}>
+                    <div class="min-h-0 flex-1 overflow-y-auto bg-background">
+                      <AgentJobsList />
+                    </div>
+                  </Show>
                 </Show>
               </div>
             </aside>

@@ -22,10 +22,13 @@ import {
   ChevronUp,
   FolderOpen,
   Loader2,
+  Terminal,
 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
+import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
+import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
@@ -37,6 +40,7 @@ import {
   setFilesSurfaceWorkspaceId,
 } from "@/hooks/useFilesSurfaceSelection"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import SubjectSurface from "@/components/SubjectSurface"
 import { LazyShow } from "@/lib/LazyShow"
 import {
@@ -256,6 +260,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showSubject = createMemo(() => mainSurface() === "subject")
+  const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
 
   // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
@@ -336,6 +341,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <SubjectSurface />
         </Match>
 
+        <Match when={showAgentTasks()}>
+          <AgentTasksSurface />
+        </Match>
+
         <Match when={true}>
           <CustomScrollToBottom
             class="messages-container"
@@ -414,7 +423,23 @@ const FilesSurface: Component<{
   sessions: Session[]
 }> = (props) => {
   const [searchQuery, setSearchQuery] = createSignal("")
+  const [mobileFilesTab, setMobileFilesTab] = createSignal<
+    "files" | "agent-tasks"
+  >("files")
+  const { count: runningJobCount } = useRunningJobCount()
   onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
+
+  // Listen for external tab switch (e.g. from DesktopLayout auto-opening agent tasks)
+  createEffect(() => {
+    const handler = (e: Event) => {
+      const tab = (e as CustomEvent).detail?.tab
+      if (tab === "files" || tab === "agent-tasks") {
+        setMobileFilesTab(tab)
+      }
+    }
+    window.addEventListener("ditto:set-files-tab", handler)
+    onCleanup(() => window.removeEventListener("ditto:set-files-tab", handler))
+  })
 
   const workspaceName = (threadId: string | null) => {
     if (!threadId) return "All conversations"
@@ -431,78 +456,114 @@ const FilesSurface: Component<{
       data-main-surface="files"
     >
       <div class="main-surface-header main-surface-header-files">
-        <div class="main-surface-title flex items-center gap-2.5 min-w-0">
-          <Briefcase class="h-4 w-4 shrink-0 text-primary" />
-          <div class="min-w-0 shrink-0">
-            <span class="block truncate text-sm font-medium leading-tight text-foreground">
-              Files
-            </span>
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              class={cn(
-                "ml-1 flex h-8 min-w-0 max-w-[15rem] items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2.5",
-                "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
-                "focus:outline-none focus:ring-2 focus:ring-primary/35"
-              )}
-              aria-label="Select file workspace"
-            >
-              <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span class="truncate">
-                {workspaceName(filesSurfaceWorkspaceId())}
+        <div class="main-surface-title flex items-center gap-1 min-w-0">
+          <button
+            type="button"
+            class={cn(
+              "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition-colors",
+              mobileFilesTab() === "files"
+                ? "bg-muted text-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+            onClick={() => setMobileFilesTab("files")}
+          >
+            <Briefcase class="h-3.5 w-3.5" />
+            Files
+          </button>
+          <button
+            type="button"
+            class={cn(
+              "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition-colors",
+              mobileFilesTab() === "agent-tasks"
+                ? "bg-muted text-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+            onClick={() => setMobileFilesTab("agent-tasks")}
+          >
+            <Terminal class="h-3.5 w-3.5" />
+            Tasks
+            <Show when={runningJobCount() > 0}>
+              <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
+                {runningJobCount()}
               </span>
-              <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent class="w-60">
-              <DropdownMenuItem
-                onClick={() => setFilesSurfaceWorkspaceId(null)}
-                class="flex cursor-pointer items-center justify-between gap-2"
-              >
-                <span class="min-w-0 truncate">All conversations</span>
-                <Check
-                  class={cn(
-                    "h-4 w-4 shrink-0 text-primary",
-                    filesSurfaceWorkspaceId() === null
-                      ? "opacity-100"
-                      : "opacity-0"
-                  )}
-                />
-              </DropdownMenuItem>
-              <For each={props.sessions}>
-                {(session) => (
-                  <DropdownMenuItem
-                    onClick={() => setFilesSurfaceWorkspaceId(session.id)}
-                    class="flex cursor-pointer items-center justify-between gap-2"
-                  >
-                    <span class="min-w-0 truncate">
-                      {workspaceName(session.id)}
-                    </span>
-                    <Check
-                      class={cn(
-                        "h-4 w-4 shrink-0 text-primary",
-                        filesSurfaceWorkspaceId() === session.id
-                          ? "opacity-100"
-                          : "opacity-0"
-                      )}
-                    />
-                  </DropdownMenuItem>
+            </Show>
+          </button>
+          <Show when={mobileFilesTab() === "files"}>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                class={cn(
+                  "ml-1 flex h-8 shrink items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2.5",
+                  "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
+                  "focus:outline-none focus:ring-2 focus:ring-primary/35"
                 )}
-              </For>
-            </DropdownMenuContent>
-          </DropdownMenu>
+                aria-label="Select file workspace"
+              >
+                <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span class="truncate">
+                  {workspaceName(filesSurfaceWorkspaceId())}
+                </span>
+                <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent class="w-60">
+                <DropdownMenuItem
+                  onClick={() => setFilesSurfaceWorkspaceId(null)}
+                  class="flex cursor-pointer items-center justify-between gap-2"
+                >
+                  <span class="min-w-0 truncate">All conversations</span>
+                  <Check
+                    class={cn(
+                      "h-4 w-4 shrink-0 text-primary",
+                      filesSurfaceWorkspaceId() === null
+                        ? "opacity-100"
+                        : "opacity-0"
+                    )}
+                  />
+                </DropdownMenuItem>
+                <For each={props.sessions}>
+                  {(session) => (
+                    <DropdownMenuItem
+                      onClick={() => setFilesSurfaceWorkspaceId(session.id)}
+                      class="flex cursor-pointer items-center justify-between gap-2"
+                    >
+                      <span class="min-w-0 truncate">
+                        {workspaceName(session.id)}
+                      </span>
+                      <Check
+                        class={cn(
+                          "h-4 w-4 shrink-0 text-primary",
+                          filesSurfaceWorkspaceId() === session.id
+                            ? "opacity-100"
+                            : "opacity-0"
+                        )}
+                      />
+                    </DropdownMenuItem>
+                  )}
+                </For>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </Show>
         </div>
       </div>
       <div class="main-surface-body">
-        <ArtifactsWorkspace
-          context="modal"
-          variant="workspace"
-          agentId={filesSurfaceWorkspaceId()}
-          threadTitle={workspaceName(filesSurfaceWorkspaceId())}
-          searchQuery={searchQuery()}
-          onSearchQueryChange={setSearchQuery}
-          hideBrowserTitle
-          browserPaneWidth="w-[420px]"
-        />
+        <Show
+          when={mobileFilesTab() === "files"}
+          fallback={
+            <div class="h-full overflow-y-auto">
+              <AgentJobsList />
+            </div>
+          }
+        >
+          <ArtifactsWorkspace
+            context="modal"
+            variant="workspace"
+            agentId={filesSurfaceWorkspaceId()}
+            threadTitle={workspaceName(filesSurfaceWorkspaceId())}
+            searchQuery={searchQuery()}
+            onSearchQueryChange={setSearchQuery}
+            hideBrowserTitle
+            browserPaneWidth="w-[420px]"
+          />
+        </Show>
       </div>
     </section>
   )
