@@ -4027,7 +4027,7 @@ They want to make changes to this project using the coding agent.
 
 IMPORTANT: Use the execute_agent_job tool to run a code task for this request. The agent will modify the project files directly. Do NOT try to edit the artifact inline — use the agent tool instead.
 
-The file being viewed: ${artifact.path}
+The file being viewed: ${stripMdWrapper(artifact.path)}
 Current file content (for context):
 ${content.slice(0, 2000)}${content.length > 2000 ? "\n... [truncated]" : ""}
 
@@ -4062,8 +4062,8 @@ ${JSON.stringify(
   {
     artifactId: artifact.id,
     agentId: artifact.agentId || agentId(),
-    path: artifact.path,
-    title: artifact.title,
+    path: stripMdWrapper(artifact.path),
+    title: stripMdWrapper(artifact.title),
     baseRevision: revision,
   },
   null,
