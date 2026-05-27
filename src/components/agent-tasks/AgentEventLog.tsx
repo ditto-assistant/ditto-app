@@ -342,6 +342,21 @@ export function AgentEventLog(props: AgentEventLogProps) {
     props.events.filter((e) => !isNoiseEvent(e))
   )
 
+  // Scroll to bottom on initial load
+  createEffect(
+    on(
+      () => expanded() && filteredEvents().length > 0,
+      (ready) => {
+        if (ready && containerRef) {
+          requestAnimationFrame(() => {
+            containerRef?.scrollTo({ top: containerRef.scrollHeight })
+          })
+        }
+      }
+    )
+  )
+
+  // Auto-scroll when new events arrive (if near bottom)
   createEffect(
     on(
       () => filteredEvents().length,
