@@ -77,7 +77,18 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     if (runningJobCount() > 0) {
       setRightPaneTab("agent-tasks")
       if (!rightSidebarOpen()) {
+        // Save chat scroll position before opening sidebar (layout reflow resets it)
+        const scrollEl = document.querySelector(
+          ".messages-scroll-view"
+        ) as HTMLElement | null
+        const savedScroll = scrollEl?.scrollTop ?? 0
         setRightSidebarOpen(true)
+        // Restore after the layout settles
+        if (scrollEl) {
+          requestAnimationFrame(() => {
+            scrollEl.scrollTop = savedScroll
+          })
+        }
       }
     }
   })
