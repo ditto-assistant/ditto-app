@@ -9,8 +9,7 @@ import {
   SquarePen,
   X,
 } from "lucide-solid"
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
-
+import { createSignal, For, Match, Show, Switch } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
 import {
@@ -23,7 +22,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
   requestFiles,
@@ -65,7 +63,6 @@ const { modKey } = getPlatformInfo()
  * the mobile ThreadDrawer and the desktop left sidebar.
  */
 export function MenuPanelContent(props: MenuPanelContentProps) {
-  const { streamingAssistant } = useConversationHistory()
   const { setActiveThreadId } = useThreads()
   const { count: runningJobCount } = useRunningJobCount()
 
@@ -74,13 +71,10 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     HTMLElement | undefined
   >(undefined)
   let quickSearchButtonRef: HTMLButtonElement | undefined
-  const navigationLocked = createMemo(() => !!streamingAssistant())
-  const isSurfaceSwitchDisabled = (surface: ReturnType<typeof mainSurface>) =>
-    navigationLocked() && mainSurface() !== surface
-  const streamLockReason = "Wait for the current response to finish"
+  const isSurfaceSwitchDisabled = (_surface: ReturnType<typeof mainSurface>) =>
+    false
 
   const handleSettings = () => {
-    if (isSurfaceSwitchDisabled("settings")) return
     track("settings", { action: "view", entry: "drawer" })
     requestSettings()
     if (!props.persistent) props.onClose()
@@ -104,7 +98,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   }
 
   const openNewChat = () => {
-    if (isSurfaceSwitchDisabled("new-chat")) return
     track("threads", { action: "new_chat", entry: "sidebar_nav" })
     setActiveThreadId(null)
     requestNewChat()
@@ -112,7 +105,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   }
 
   const openArtifacts = () => {
-    if (isSurfaceSwitchDisabled("files")) return
     track("artifacts", { action: "view", entry: "sidebar_nav" })
     // Switch main surface to files (center=browser, right=preview)
     setActiveThreadId(null, { invalidateConversations: false })
@@ -128,7 +120,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       onClick: openNewChat,
       selected: mainSurface() === "new-chat",
       disabled: isSurfaceSwitchDisabled("new-chat"),
-      disabledReason: streamLockReason,
     },
     {
       label: "Files",
@@ -136,7 +127,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       onClick: openArtifacts,
       selected: mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
-      disabledReason: streamLockReason,
       badge: runningJobCount(),
     },
   ]
@@ -250,11 +240,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                 )}
                 aria-label="Settings"
                 disabled={isSurfaceSwitchDisabled("settings")}
-                title={
-                  isSurfaceSwitchDisabled("settings")
-                    ? streamLockReason
-                    : "Settings"
-                }
+                title="Settings"
               >
                 <Settings class="h-4 w-4" />
                 <Show when={!props.compact}>

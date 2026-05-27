@@ -141,6 +141,25 @@ export function listAgentChatMessages(agentId: string) {
   )
 }
 
+export function editQueuedAgentChatMessage(
+  agentId: string,
+  messageID: string,
+  input: { content: string; metadata?: Record<string, unknown> }
+) {
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/agents/${encodeURIComponent(
+        agentId || "main"
+      )}/chat/messages/${encodeURIComponent(messageID)}`,
+    AgentChatEventSchema,
+    { method: "PATCH", body: input }
+  )
+}
+
+export function cancelAgentChatMessage(agentId: string, messageID: string) {
+  return updateAgentChatMessageStatus(agentId, messageID, "canceled")
+}
+
 export function claimAgentChatMessage(agentId: string) {
   return fetchDittoAPIOrThrow(
     () =>

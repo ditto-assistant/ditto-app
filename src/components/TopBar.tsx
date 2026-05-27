@@ -43,7 +43,6 @@ import {
   requestArtifactWorkspaceMode,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
   filesSurfaceSelection,
@@ -64,7 +63,6 @@ const TopBar: Component = () => {
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
   const { setMobileDrawerOpen } = useSettingsSidebar()
   const modal = useModal()
-  const { streamingAssistant } = useConversationHistory()
   const { activeThreadId, setActiveThreadId, sessions, setEditingSession } =
     useThreads()
   const [searchOpen, setSearchOpen] = createSignal(false)
@@ -84,11 +82,7 @@ const TopBar: Component = () => {
       sessions().find((session) => session.id === threadId)?.title || "Agent"
     )
   }
-  const navigationLocked = createMemo(() => !!streamingAssistant())
-  const streamLockReason = "Wait for the current response to finish"
-
   const handleBackToMain = () => {
-    if (navigationLocked() && activeThreadId() !== null) return
     track("threads", { action: "new_chat", entry: "topbar_back" })
     setActiveThreadId(null)
     requestNewChat()
@@ -127,7 +121,6 @@ const TopBar: Component = () => {
   createHotkey(
     "Mod+,",
     () => {
-      if (navigationLocked() && mainSurface() !== "settings") return
       track("settings", { action: "view", entry: "keyboard_shortcut" })
       if (isWidescreen()) {
         requestSettings()
@@ -140,7 +133,6 @@ const TopBar: Component = () => {
   createHotkey(
     "Alt+N",
     () => {
-      if (navigationLocked() && mainSurface() !== "new-chat") return
       track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
       setEditingSession(null)
       setActiveThreadId(null)
@@ -328,28 +320,14 @@ const TopBar: Component = () => {
                         {/* Back to home — absolute, anchored to the badge */}
                         <button
                           onClick={() => {
-                            if (
-                              navigationLocked() &&
-                              mainSurface() !== "new-chat"
-                            )
-                              return
                             requestNewChat()
                           }}
-                          disabled={
-                            navigationLocked() && mainSurface() !== "new-chat"
-                          }
                           class={cn(
                             "absolute right-[calc(100%+0.5rem)] p-1.5 rounded-full transition-colors",
-                            navigationLocked() && mainSurface() !== "new-chat"
-                              ? "cursor-not-allowed opacity-45 grayscale"
-                              : "hover:bg-muted"
+                            "hover:bg-muted"
                           )}
                           aria-label="Back to new chat"
-                          title={
-                            navigationLocked() && mainSurface() !== "new-chat"
-                              ? streamLockReason
-                              : "Back to new chat"
-                          }
+                          title="Back to new chat"
                         >
                           <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                         </button>
@@ -374,13 +352,8 @@ const TopBar: Component = () => {
                       size="icon"
                       class="h-7 w-7 rounded-full"
                       onClick={handleBackToMain}
-                      disabled={navigationLocked() && activeThreadId() !== null}
                       aria-label="Back to new chat"
-                      title={
-                        navigationLocked() && activeThreadId() !== null
-                          ? streamLockReason
-                          : "Back to new chat"
-                      }
+                      title="Back to new chat"
                     >
                       <ArrowLeft class="h-3.5 w-3.5 text-primary" />
                     </Button>
