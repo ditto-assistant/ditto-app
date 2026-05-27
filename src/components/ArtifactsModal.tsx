@@ -5422,7 +5422,7 @@ ${instruction}`
                     fallback={
                       <div
                         class={cn(
-                          "relative grid min-w-0 shrink-0 grid-cols-5 items-center gap-1 md:-mx-1 md:flex md:gap-1.5 md:overflow-visible md:px-1",
+                          "relative flex min-w-0 shrink-0 items-center gap-1 md:-mx-1 md:gap-1.5 md:overflow-visible md:px-1",
                           isSidebarContext() &&
                             "md:mx-0 md:w-full md:flex-wrap md:justify-start md:px-0"
                         )}
@@ -5442,7 +5442,7 @@ ${instruction}`
                           <Button
                             size="sm"
                             variant="ghost"
-                            class="h-8 min-w-0 px-1 text-xs md:h-7 md:shrink-0 md:px-2"
+                            class="hidden h-8 min-w-0 px-1 text-xs md:inline-flex md:h-7 md:shrink-0 md:px-2"
                             onClick={() => openDownload(artifact)}
                             aria-label="Open"
                           >
@@ -5454,7 +5454,7 @@ ${instruction}`
                           <Button
                             size="sm"
                             variant="outline"
-                            class="h-8 min-w-0 px-1 text-xs md:h-7 md:shrink-0 md:px-2"
+                            class="hidden h-8 min-w-0 px-1 text-xs md:inline-flex md:h-7 md:shrink-0 md:px-2"
                             onClick={() => openSourceMemory(artifact)}
                             disabled={isSourcePairLoading(
                               artifact.sourcePairID
