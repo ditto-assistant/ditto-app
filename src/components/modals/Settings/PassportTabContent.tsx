@@ -22,7 +22,7 @@ import {
 import { toast } from "sonner-solid"
 import {
   commitPassportImport,
-  exportPassportZip,
+  downloadPassportExport,
   getPassportExportEstimate,
   getPassportJob,
   listPassportVendors,
@@ -31,6 +31,8 @@ import {
   PassportSample,
   PassportVendor,
   PassportVendorID,
+  pollPassportJob,
+  startPassportExport,
   uploadPassportImport,
 } from "@/api/passport"
 import { Button } from "@/components/ui/button"
@@ -415,6 +417,7 @@ function ExportPassportCard() {
   )
   const [loadingEstimate, setLoadingEstimate] = createSignal(true)
   const [exporting, setExporting] = createSignal(false)
+  const [exportStatus, setExportStatus] = createSignal("")
   const [exportError, setExportError] = createSignal<string | null>(null)
 
   createEffect(() => {
@@ -443,22 +446,37 @@ function ExportPassportCard() {
     const est = estimate()
     setExporting(true)
     setExportError(null)
-    track("passport", {
-      action: "export_downloaded",
-      memories: est?.memories ?? 0,
-      size_bytes: est?.approx_bytes ?? 0,
-    })
+    const fail = (msg: string) => {
+      setExportError(msg)
+      toast.error("Export failed: " + msg)
+    }
     try {
-      const result = await exportPassportZip()
-      if (result.err) {
-        const msg = result.err.message
-        setExportError(msg)
-        toast.error("Export failed: " + msg)
-        return
+      // The backend runs the build + sign + upload as an observable job. Start
+      // it, poll its state, then download the finished artifact.
+      setExportStatus("Starting export…")
+      const started = await startPassportExport()
+      if (started.err) return fail(started.err.message)
+
+      setExportStatus("Building your signed passport…")
+      const polled = await pollPassportJob(started.ok.id)
+      if (polled.err) return fail(polled.err.message)
+      if (polled.ok.status !== "done") {
+        return fail(polled.ok.error || "Export failed.")
       }
+
+      setExportStatus("Downloading…")
+      const dl = await downloadPassportExport(started.ok.id)
+      if (dl.err) return fail(dl.err.message)
+
+      track("passport", {
+        action: "export_downloaded",
+        memories: est?.memories ?? 0,
+        size_bytes: polled.ok.output_bytes || est?.approx_bytes || 0,
+      })
       toast.success("Passport downloaded.")
     } finally {
       setExporting(false)
+      setExportStatus("")
     }
   }
 
@@ -523,7 +541,7 @@ function ExportPassportCard() {
               }
             >
               <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-              Preparing download…
+              {exportStatus() || "Preparing download…"}
             </Show>
           </Button>
         </div>

@@ -44,16 +44,27 @@ export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
     enabled: true,
   },
   claude: {
-    hint: "Drop your Claude project files bundle.",
-    accept: ".zip,application/zip,.md,text/markdown",
-    instructions: "Claude project export coming soon.",
-    enabled: false,
+    hint: "Drop your Claude data export ZIP.",
+    accept:
+      ".zip,application/zip,application/x-zip-compressed,.json,application/json",
+    instructions:
+      "Settings → Privacy → Export data in Claude. You'll get an email with a ZIP (conversations + projects) — drop it here.",
+    enabled: true,
   },
   gemini: {
-    hint: "Drop your Gemini / Google Workspace Takeout archive.",
-    accept: ".zip,application/zip",
-    instructions: "Google Takeout export coming soon.",
-    enabled: false,
+    hint: "Drop your Google Takeout (Gemini Apps) ZIP.",
+    accept: ".zip,application/zip,application/x-zip-compressed",
+    instructions:
+      "Google Takeout → deselect all → select 'My Activity', set the Gemini Apps format to JSON, export, and drop the ZIP here.",
+    enabled: true,
+  },
+  markdown: {
+    hint: "Drop a .zip of your Markdown / text notes.",
+    accept:
+      ".zip,application/zip,application/x-zip-compressed,.md,text/markdown",
+    instructions:
+      "Zip up any folder of .md/.txt notes — an Obsidian vault, a Logseq graph, a Notion Markdown export, or plain notes — and drop it here. Each note becomes a memory.",
+    enabled: true,
   },
 }
 

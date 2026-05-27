@@ -12,6 +12,7 @@ export const PassportVendorIDSchema = z.enum([
   "gemini",
   "paste",
   "ditto",
+  "markdown",
 ])
 export type PassportVendorID = z.infer<typeof PassportVendorIDSchema>
 
@@ -27,10 +28,15 @@ export const PassportJobStatusSchema = z.enum([
   "parsing",
   "preview_ready",
   "committing",
+  // export jobs use "running" while the signed zip is built and uploaded
+  "running",
   "done",
   "error",
 ])
 export type PassportJobStatus = z.infer<typeof PassportJobStatusSchema>
+
+export const PassportJobKindSchema = z.enum(["import", "export"])
+export type PassportJobKind = z.infer<typeof PassportJobKindSchema>
 
 export const PassportSampleSchema = z.object({
   session_id: z.string().optional().default(""),
@@ -51,7 +57,13 @@ export type PassportCounts = z.infer<typeof PassportCountsSchema>
 
 export const PassportJobSchema = z.object({
   id: z.string(),
-  vendor: PassportVendorIDSchema,
+  // import | export. Optional + default keeps older import-only responses valid.
+  kind: PassportJobKindSchema.optional().default("import"),
+  // export jobs carry an empty vendor; keep the enum for imports but tolerate "".
+  vendor: z
+    .union([PassportVendorIDSchema, z.literal("")])
+    .optional()
+    .default(""),
   status: PassportJobStatusSchema,
   counts: PassportCountsSchema,
   imported: z.number().int().nonnegative(),
@@ -62,6 +74,8 @@ export const PassportJobSchema = z.object({
   errors: z.number().int().nonnegative(),
   error: z.string().optional().default(""),
   sample: z.array(PassportSampleSchema).optional().default([]),
+  // size of a finished export artifact (export jobs only)
+  output_bytes: z.number().int().nonnegative().optional().default(0),
   created_at: z.coerce.date(),
   updated_at: z.coerce.date(),
 })
@@ -165,7 +179,7 @@ export async function uploadPassportImport(
       return {
         err: new ResponseValidationError(
           "Invalid passport response: malformed JSON",
-          { cause: parseErr, bodyText: text }
+          { cause: parseErr }
         ),
       }
     }
@@ -229,16 +243,66 @@ export function getPassportExportEstimate(): Promise<
 }
 
 /**
- * Downloads a signed passport.zip for the authenticated user via POST.
+ * Starts an asynchronous, signed passport export. The backend runs the build +
+ * sign + upload as an observable Cloud Run Job (or in-process locally) and
+ * returns the job in `running`. Poll {@link pollPassportJob} and, once the
+ * status is `done`, fetch the file with {@link downloadPassportExport}.
  *
- * Uses parseDittoErrorResponse so 429 / 503 / 413 etc. surface as the
- * proper typed errors (with Retry-After / message extraction) instead of
- * an opaque DittoHTTPError string.
+ * Manual fetch (rather than fetchDittoAPI) so 429 / 503 / 413 surface as typed
+ * Ditto errors with Retry-After extraction.
  */
-export async function exportPassportZip(): Promise<Result<void>> {
+export async function startPassportExport(): Promise<Result<PassportJob>> {
   try {
     const url = `${getAPIBaseURL()}/api/v5/passport/export`
     const response = await fetchWithDittoHeaders(url, { method: "POST" })
+    if (response.status === 401) {
+      return { err: new AuthRequiredError() }
+    }
+    const text = await response.text()
+    if (!response.ok) {
+      return { err: parseDittoErrorResponse(response, text) }
+    }
+    let raw: unknown
+    try {
+      raw = JSON.parse(text)
+    } catch (parseErr) {
+      return {
+        err: new ResponseValidationError(
+          "Invalid passport response: malformed JSON",
+          { cause: parseErr }
+        ),
+      }
+    }
+    const parsed = PassportJobSchema.safeParse(raw)
+    if (!parsed.success) {
+      return {
+        err: new ResponseValidationError(
+          `Invalid passport response: ${parsed.error.message}`,
+          { cause: parsed.error }
+        ),
+      }
+    }
+    return { ok: parsed.data }
+  } catch (error) {
+    return {
+      err: error instanceof Error ? error : new Error("Unknown export error"),
+    }
+  }
+}
+
+/**
+ * Downloads the signed passport.zip produced by a completed export job and
+ * triggers a browser save. Call only after the job reaches `done`.
+ *
+ * Uses parseDittoErrorResponse so 404 / 409 (not ready) / 503 surface as typed
+ * errors instead of an opaque HTTP string.
+ */
+export async function downloadPassportExport(
+  jobID: string
+): Promise<Result<void>> {
+  try {
+    const url = `${getAPIBaseURL()}/api/v5/passport/export/${encodeURIComponent(jobID)}/download`
+    const response = await fetchWithDittoHeaders(url, { method: "GET" })
     if (response.status === 401) {
       return { err: new AuthRequiredError() }
     }
@@ -254,6 +318,23 @@ export async function exportPassportZip(): Promise<Result<void>> {
       err: error instanceof Error ? error : new Error("Unknown export error"),
     }
   }
+}
+
+/**
+ * Convenience orchestration: start an export, poll until done, then download.
+ * Components that want to surface progress should instead call
+ * {@link startPassportExport}, poll with {@link pollPassportJob}, and finish
+ * with {@link downloadPassportExport}.
+ */
+export async function exportPassportZip(): Promise<Result<void>> {
+  const started = await startPassportExport()
+  if (started.err) return { err: started.err }
+  const polled = await pollPassportJob(started.ok.id)
+  if (polled.err) return { err: polled.err }
+  if (polled.ok.status !== "done") {
+    return { err: new Error(polled.ok.error || "passport export failed") }
+  }
+  return downloadPassportExport(started.ok.id)
 }
 
 /**
@@ -279,7 +360,7 @@ export async function getPassportVerificationKey(
       return {
         err: new ResponseValidationError(
           "Invalid verification key response: malformed JSON",
-          { cause: parseErr, bodyText: text }
+          { cause: parseErr }
         ),
       }
     }
