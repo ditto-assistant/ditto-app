@@ -380,21 +380,42 @@ export const isHtmlArtifact = (artifact: AgentArtifact): boolean => {
   )
 }
 
+const isFullHtmlDocument = (value: string) =>
+  /^<!doctype\s+html\b/i.test(value) || /^<html[\s>]/i.test(value)
+
+const FENCED_HTML_BLOCK_PATTERN = /```(?:html|htm)\s*\r?\n([\s\S]*?)\r?\n```/i
+
 export const htmlDocumentSourceFromMarkdown = (markdown: string): string => {
   const trimmed = markdown.trim()
   if (!trimmed) return ""
 
-  const fenced = /^```(?:html|htm)\s*\r?\n([\s\S]*?)\r?\n```\s*$/i.exec(trimmed)
-  const candidate = (fenced?.[1] ?? trimmed).trim()
-  if (
-    /^<!doctype\s+html\b/i.test(candidate) ||
-    /^<html[\s>]/i.test(candidate)
-  ) {
-    return candidate
+  const previewableFromCandidate = (
+    candidate: string,
+    fromFencedBlock: boolean
+  ): string => {
+    const normalized = candidate.trim()
+    if (!normalized) return ""
+    if (isFullHtmlDocument(normalized)) return normalized
+    // Fenced ```html blocks are intentional web previews (sandboxed iframe),
+    // even when they are fragments rather than full documents.
+    return fromFencedBlock ? normalized : ""
   }
-  // Fenced ```html blocks are intentional web previews (sandboxed iframe), even
-  // when they are fragments rather than full documents.
-  return fenced ? candidate : ""
+
+  const wholeFileFenced =
+    /^```(?:html|htm)\s*\r?\n([\s\S]*?)\r?\n```\s*$/i.exec(trimmed)
+  if (wholeFileFenced) {
+    return previewableFromCandidate(wholeFileFenced[1], true)
+  }
+
+  const wholeFilePreview = previewableFromCandidate(trimmed, false)
+  if (wholeFilePreview) return wholeFilePreview
+
+  const embeddedFenced = FENCED_HTML_BLOCK_PATTERN.exec(trimmed)
+  if (embeddedFenced) {
+    return previewableFromCandidate(embeddedFenced[1], true)
+  }
+
+  return ""
 }
 
 const htmlPreviewSourceForArtifact = (

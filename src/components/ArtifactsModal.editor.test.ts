@@ -172,6 +172,25 @@ describe("htmlDocumentSourceFromMarkdown", () => {
       )
     ).toBe("<div>Note</div>")
   })
+
+  it("extracts fenced HTML from markdown with a leading heading", () => {
+    expect(
+      htmlDocumentSourceFromMarkdown(
+        [
+          "# HTML Hello World",
+          "",
+          "```html",
+          "<!doctype html>",
+          '<html lang="en">',
+          "  <body>",
+          "    <h1>Hello, world!</h1>",
+          "  </body>",
+          "</html>",
+          "```",
+        ].join("\n")
+      )
+    ).toContain("<h1>Hello, world!</h1>")
+  })
 })
 
 describe("markdownToEditableHtml — blank line handling", () => {
