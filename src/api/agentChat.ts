@@ -53,13 +53,12 @@ export interface AgentChatSocket {
   close: () => void
 }
 
-export function agentChatWebSocketURL(agentId: string, token?: string) {
+export function agentChatWebSocketURL(agentId: string) {
   const baseURL = new URL(getAPIBaseURL())
   baseURL.protocol = baseURL.protocol === "https:" ? "wss:" : "ws:"
   baseURL.pathname = "/api/v5/agents/chat/ws"
   const params = new URLSearchParams()
   params.set("agentID", agentId || "main")
-  if (token) params.set("token", token)
   baseURL.search = params.toString()
   return baseURL.toString()
 }
@@ -70,7 +69,10 @@ export function connectAgentChat(
   onEvent: (event: AgentChatEvent) => void,
   onError?: (error: Event) => void
 ): AgentChatSocket {
-  const socket = new WebSocket(agentChatWebSocketURL(agentId, token))
+  const socket = new WebSocket(agentChatWebSocketURL(agentId), [
+    "ditto-agent-chat",
+    `firebase-token.${token}`,
+  ])
   socket.onmessage = (message) => {
     const parsed = AgentChatEventSchema.safeParse(JSON.parse(message.data))
     if (parsed.success) onEvent(parsed.data)
