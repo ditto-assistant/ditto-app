@@ -164,6 +164,14 @@ describe("htmlDocumentSourceFromMarkdown", () => {
       ""
     )
   })
+
+  it("does not treat fenced HTML fragments as full web pages", () => {
+    expect(
+      htmlDocumentSourceFromMarkdown(
+        ["```html", "<div>Note</div>", "```"].join("\n")
+      )
+    ).toBe("")
+  })
 })
 
 describe("markdownToEditableHtml — blank line handling", () => {

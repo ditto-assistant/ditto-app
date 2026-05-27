@@ -366,7 +366,7 @@ const isPdfArtifact = (artifact: AgentArtifact) =>
   artifact.fileType.toLowerCase() === "pdf" ||
   artifactExtension(artifact) === "pdf"
 
-export const isHtmlArtifact = (artifact: AgentArtifact) => {
+export const isHtmlArtifact = (artifact: AgentArtifact): boolean => {
   const contentType = artifact.contentType.toLowerCase().split(";")[0]?.trim()
   const fileType = artifact.fileType.toLowerCase()
   const extension = artifactExtension(artifact)
@@ -380,7 +380,7 @@ export const isHtmlArtifact = (artifact: AgentArtifact) => {
   )
 }
 
-export const htmlDocumentSourceFromMarkdown = (markdown: string) => {
+export const htmlDocumentSourceFromMarkdown = (markdown: string): string => {
   const trimmed = markdown.trim()
   if (!trimmed) return ""
 
@@ -392,19 +392,22 @@ export const htmlDocumentSourceFromMarkdown = (markdown: string) => {
   ) {
     return candidate
   }
-  return fenced ? candidate : ""
+  return ""
 }
 
 const htmlPreviewSourceForArtifact = (
   artifact: AgentArtifact,
   content: string
-) => {
+): string => {
   if (isHtmlArtifact(artifact)) return content
   if (!isMarkdownArtifact(artifact)) return ""
   return htmlDocumentSourceFromMarkdown(content)
 }
 
-const canPreviewArtifactAsHtml = (artifact: AgentArtifact, content: string) =>
+const canPreviewArtifactAsHtml = (
+  artifact: AgentArtifact,
+  content: string
+): boolean =>
   isHtmlArtifact(artifact) || !!htmlPreviewSourceForArtifact(artifact, content)
 
 const isAudioArtifact = (artifact: AgentArtifact) => {
@@ -481,8 +484,23 @@ const canPublishArtifact = (artifact: AgentArtifact) =>
   isImageArtifact(artifact) ||
   isHtmlArtifact(artifact)
 
-const codeViewLabelForArtifact = (artifact: AgentArtifact) =>
+const codeViewLabelForArtifact = (artifact: AgentArtifact): string =>
   isHtmlArtifact(artifact) ? "HTML code" : "Markdown code"
+
+const mergeArtifactLists = (
+  primary: AgentArtifact[],
+  secondary: AgentArtifact[]
+): AgentArtifact[] => {
+  if (secondary.length === 0) return primary
+  const seen = new Set(primary.map((artifact) => artifact.id))
+  const merged = [...primary]
+  for (const artifact of secondary) {
+    if (seen.has(artifact.id)) continue
+    seen.add(artifact.id)
+    merged.push(artifact)
+  }
+  return merged
+}
 
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
@@ -2715,7 +2733,7 @@ export const ArtifactsWorkspace: Component<{
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
-        return {}
+        return { fileType: "markdown" }
       case "image_generation":
       case "audio":
         return {}
@@ -2736,11 +2754,28 @@ export const ArtifactsWorkspace: Component<{
     artifactListFilters,
     artifactPageSize
   )
-  const loadedArtifacts = createMemo(() =>
-    artifactsQuery.isPending
-      ? []
-      : (artifactsQuery.data?.pages.flatMap((page) => page.items) ?? [])
+  const htmlArtifactsQuery = useAgentArtifactsInfinite(
+    agentId,
+    () => ({ fileType: "html" }),
+    artifactPageSize,
+    { enabled: () => filter() === "markdown" }
   )
+  const loadedArtifacts = createMemo(() => {
+    if (artifactsQuery.isPending) return []
+    const primary =
+      artifactsQuery.data?.pages.flatMap((page) => page.items) ?? []
+    if (filter() !== "markdown") return primary
+    if (htmlArtifactsQuery.isPending) return primary
+    const html =
+      htmlArtifactsQuery.data?.pages.flatMap((page) => page.items) ?? []
+    return mergeArtifactLists(primary, html)
+  })
+  const refetchArtifactLists = () => {
+    void artifactsQuery.refetch()
+    if (filter() === "markdown") {
+      void htmlArtifactsQuery.refetch()
+    }
+  }
   const selectedArtifactFromList = createMemo(() => {
     const artifacts = loadedArtifacts()
     const id = selectedArtifactId()
@@ -3390,10 +3425,17 @@ export const ArtifactsWorkspace: Component<{
   )
 
   const listIsLoading = () =>
-    filteredItems().length === 0 && artifactsQuery.isLoading
-  const listHasError = () => artifactsQuery.error
-  const listIsFetchingMore = () => artifactsQuery.isFetchingNextPage
-  const listHasNextPage = () => !!artifactsQuery.hasNextPage
+    filteredItems().length === 0 &&
+    (artifactsQuery.isLoading ||
+      (filter() === "markdown" && htmlArtifactsQuery.isLoading))
+  const listHasError = () => artifactsQuery.error || htmlArtifactsQuery.error
+  const listIsFetchingMore = () =>
+    artifactsQuery.isFetchingNextPage ||
+    (filter() === "markdown" && htmlArtifactsQuery.isFetchingNextPage)
+  const listHasNextPage = () =>
+    filter() === "markdown"
+      ? !!artifactsQuery.hasNextPage || !!htmlArtifactsQuery.hasNextPage
+      : !!artifactsQuery.hasNextPage
   const folderIsExpanded = (path: string) =>
     !!searchQuery().trim() || expandedFolders()[path] === true
   const toggleFolder = (path: string) => {
@@ -3403,8 +3445,17 @@ export const ArtifactsWorkspace: Component<{
     }))
   }
   const fetchNextArtifactsPage = () => {
-    if (!listHasNextPage() || artifactsQuery.isFetchingNextPage) return
-    void artifactsQuery.fetchNextPage()
+    if (!listHasNextPage()) return
+    if (artifactsQuery.hasNextPage && !artifactsQuery.isFetchingNextPage) {
+      void artifactsQuery.fetchNextPage()
+    }
+    if (
+      filter() === "markdown" &&
+      htmlArtifactsQuery.hasNextPage &&
+      !htmlArtifactsQuery.isFetchingNextPage
+    ) {
+      void htmlArtifactsQuery.fetchNextPage()
+    }
   }
   const handleListScroll = () => {
     rememberListScroll()
@@ -4108,7 +4159,7 @@ ${instruction}`
   ) => {
     const parsedArtifact = AgentArtifactSchema.safeParse(data.artifact)
     if (!parsedArtifact.success) {
-      void artifactsQuery.refetch()
+      refetchArtifactLists()
       return
     }
 
@@ -4118,7 +4169,7 @@ ${instruction}`
       previewURL: data.previewURL || parsedArtifact.data.previewURL,
     }
     if (!isImageArtifact(artifact)) {
-      void artifactsQuery.refetch()
+      refetchArtifactLists()
       return
     }
 
@@ -4143,7 +4194,7 @@ ${instruction}`
       setFilter("image_generation")
       setSelectedArtifactId(artifact.id)
     }
-    void artifactsQuery.refetch()
+    refetchArtifactLists()
   }
 
   const appendStreamingToolCalls = (toolCalls: ToolCallInfo[]) => {
@@ -4714,7 +4765,7 @@ ${instruction}`
                     type="button"
                     class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
                     onClick={() => {
-                      artifactsQuery.refetch()
+                      refetchArtifactLists()
                     }}
                   >
                     <RefreshCw class="h-3 w-3" />
@@ -5800,6 +5851,7 @@ ${instruction}`
                       artifact={artifact}
                       readLoading={readQuery.isLoading || readQuery.isFetching}
                       readError={readQuery.error}
+                      contentTruncated={selectedIsTruncated()}
                       viewMode={
                         canPreviewArtifactAsHtml(artifact, draftContent())
                           ? viewMode()
@@ -6590,12 +6642,20 @@ const ArtifactHtmlPreview: Component<{
   error: Error | null
   openURL: string
   filename: string
+  contentTruncated?: boolean
+  preferInlineHtmlPreview?: boolean
 }> = (props) => {
   const hasInlineContent = () => props.content.trim().length > 0
+  const shouldUseInlineSrcdoc = () => {
+    if (!hasInlineContent()) return false
+    if (!props.openURL) return true
+    if (props.contentTruncated) return false
+    return props.preferInlineHtmlPreview === true
+  }
 
   return (
     <Switch>
-      <Match when={props.loading && !hasInlineContent()}>
+      <Match when={props.loading && !hasInlineContent() && !props.openURL}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
           Loading HTML artifact
@@ -6619,9 +6679,20 @@ const ArtifactHtmlPreview: Component<{
             title={props.filename}
             class="h-full min-h-0 w-full flex-1 border-0 bg-white"
             sandbox="allow-popups allow-popups-to-escape-sandbox"
-            src={hasInlineContent() ? undefined : props.openURL}
-            srcdoc={hasInlineContent() ? props.content : undefined}
+            src={shouldUseInlineSrcdoc() ? undefined : props.openURL}
+            srcdoc={shouldUseInlineSrcdoc() ? props.content : undefined}
           />
+        </div>
+      </Match>
+      <Match when={true}>
+        <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+          <AlertCircle class="h-8 w-8 text-destructive" />
+          <div>
+            <p class="text-sm font-medium">No HTML content available</p>
+            <p class="mt-1 max-w-sm text-xs text-muted-foreground">
+              This HTML artifact has no content or URL to display.
+            </p>
+          </div>
         </div>
       </Match>
     </Switch>
@@ -6648,6 +6719,7 @@ const ArtifactBody: Component<{
   onSelectImageVersion?: (artifact: AgentArtifact) => void
   twoPane: boolean
   readerMode?: boolean
+  contentTruncated?: boolean
 }> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
   const previewURL = () =>
@@ -6687,6 +6759,10 @@ const ArtifactBody: Component<{
           error={props.readError}
           openURL={openURL()}
           filename={filename()}
+          contentTruncated={props.contentTruncated}
+          preferInlineHtmlPreview={
+            !isHtmlArtifact(props.artifact) && !!htmlPreviewSource()
+          }
         />
       </Match>
       <Match
