@@ -33,7 +33,6 @@ import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   type AgentChatSocket,
   connectAgentChat,
-  enqueueAgentChatMessage,
   listAgentChatQueueSummaries,
   subscribeAgentChat,
 } from "@/api/agentChat"
@@ -915,11 +914,20 @@ export default function SendMessage(props: SendMessageProps) {
           originalFilename,
         }))
       )
-      await enqueueAgentChatMessage(activeAgentId(), {
-        clientMessageID: crypto.randomUUID(),
-        content: input.find((item) => item.type === "text")?.content ?? "",
-        metadata: { input },
-      })
+      const socket = agentChatSocket()
+      if (!socket) {
+        toast.error("Agent connection is not ready")
+        return
+      }
+      socket.send(
+        JSON.stringify({
+          type: "enqueue",
+          agentID: activeAgentId(),
+          clientMessageID: crypto.randomUUID(),
+          content: input.find((item) => item.type === "text")?.content ?? "",
+          metadata: { input },
+        })
+      )
       setMessage("")
       blobUrlsRef.forEach((url) => {
         URL.revokeObjectURL(url)
