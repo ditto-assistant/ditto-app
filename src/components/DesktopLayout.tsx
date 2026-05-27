@@ -71,22 +71,34 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
   const { count: runningJobCount } = useRunningJobCount()
 
-  // Auto-open agent tasks tab when jobs are running
+  // Auto-open agent tasks when jobs are running.
+  // If files are open in center pane, switch its Tasks tab instead of the right sidebar.
   createEffect(() => {
     if (runningJobCount() > 0) {
-      setRightPaneTab("agent-tasks")
-      if (!rightSidebarOpen()) {
-        // Save chat scroll position before opening sidebar (layout reflow resets it)
-        const scrollEl = document.querySelector(
-          ".messages-scroll-view"
-        ) as HTMLElement | null
-        const savedScroll = scrollEl?.scrollTop ?? 0
-        setRightSidebarOpen(true)
-        // Restore after the layout settles
-        if (scrollEl) {
-          requestAnimationFrame(() => {
-            scrollEl.scrollTop = savedScroll
+      const filesInCenter = document.querySelector(
+        '[data-main-surface="files"]'
+      )
+      if (filesInCenter) {
+        // Files are in center pane — switch to its Tasks tab
+        window.dispatchEvent(
+          new CustomEvent("ditto:set-files-tab", {
+            detail: { tab: "agent-tasks" },
           })
+        )
+      } else {
+        // Chat is in center — open right sidebar agent tasks
+        setRightPaneTab("agent-tasks")
+        if (!rightSidebarOpen()) {
+          const scrollEl = document.querySelector(
+            ".messages-scroll-view"
+          ) as HTMLElement | null
+          const savedScroll = scrollEl?.scrollTop ?? 0
+          setRightSidebarOpen(true)
+          if (scrollEl) {
+            requestAnimationFrame(() => {
+              scrollEl.scrollTop = savedScroll
+            })
+          }
         }
       }
     }

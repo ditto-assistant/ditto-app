@@ -429,6 +429,18 @@ const FilesSurface: Component<{
   const { count: runningJobCount } = useRunningJobCount()
   onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
 
+  // Listen for external tab switch (e.g. from DesktopLayout auto-opening agent tasks)
+  createEffect(() => {
+    const handler = (e: Event) => {
+      const tab = (e as CustomEvent).detail?.tab
+      if (tab === "files" || tab === "agent-tasks") {
+        setMobileFilesTab(tab)
+      }
+    }
+    window.addEventListener("ditto:set-files-tab", handler)
+    onCleanup(() => window.removeEventListener("ditto:set-files-tab", handler))
+  })
+
   const workspaceName = (threadId: string | null) => {
     if (!threadId) return "All conversations"
     return (
