@@ -7442,7 +7442,7 @@ function ProjectCardList(props: {
                     {project.description}
                   </p>
                 </Show>
-                <div class="flex items-center gap-3 text-[10px] text-muted-foreground/70">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground/70">
                   <span>{project.fileCount} files</span>
                   <Show when={project.created}>
                     <span>{project.created}</span>
@@ -7453,7 +7453,7 @@ function ProjectCardList(props: {
                       Live
                     </span>
                   </Show>
-                  <span class="ml-auto rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                  <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
                     {project.entrypoint}
                   </span>
                 </div>
