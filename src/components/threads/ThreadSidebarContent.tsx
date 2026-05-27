@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/solid-query"
 import { Bot, Home, LoaderCircle, Plus } from "lucide-solid"
 import { createMemo, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import { listAgentChatQueueSummaries } from "@/api/agentChat"
 import { Session } from "@/api/sessions"
 import { ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
@@ -17,6 +19,7 @@ import {
   requestMainAgent,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
+import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -40,6 +43,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     isFetching,
     deleteThread,
   } = useThreads()
+  const { user } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
   const modal = useModal()
   const navigationLocked = createMemo(() => false)
@@ -62,6 +66,21 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const externalSessions = createMemo(() =>
     filteredSessions().filter((s) => s.type === "external")
   )
+  const agentQueueSummaryQuery = useQuery(() => ({
+    queryKey: ["agent-chat-queue-summary"],
+    queryFn: () => listAgentChatQueueSummaries(),
+    enabled: !!user()?.uid,
+    refetchInterval: 5000,
+  }))
+  const queueSummariesByAgent = createMemo(() => {
+    const summaries = new Map()
+    for (const item of agentQueueSummaryQuery.data?.items ?? []) {
+      summaries.set(item.agentID, item)
+    }
+    return summaries
+  })
+  const queueSummaryForAgent = (agentID: string) =>
+    queueSummariesByAgent().get(agentID || "main")
 
   const focusMenuTrigger = () => {
     document
@@ -167,6 +186,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             compact={props.compact}
             selected={chatSurfaceIsSelected() && activeThreadId() === null}
             disabled={isSwitchDisabled(null)}
+            queuedCount={queueSummaryForAgent("main")?.queuedCount ?? 0}
+            runningCount={queueSummaryForAgent("main")?.runningCount ?? 0}
             onSwitch={() => handleSwitch(null)}
           />
 
@@ -235,6 +256,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                 }
                 compact={props.compact}
                 disabled={isSwitchDisabled(session.id)}
+                queuedCount={queueSummaryForAgent(session.id)?.queuedCount ?? 0}
+                runningCount={
+                  queueSummaryForAgent(session.id)?.runningCount ?? 0
+                }
                 onSwitch={() => handleSwitch(session.id)}
                 onEdit={() => handleEdit(session)}
                 onDelete={() => handleDelete(session)}
@@ -279,6 +304,12 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                   variant="external"
                   compact={props.compact}
                   disabled={isSwitchDisabled(session.id)}
+                  queuedCount={
+                    queueSummaryForAgent(session.id)?.queuedCount ?? 0
+                  }
+                  runningCount={
+                    queueSummaryForAgent(session.id)?.runningCount ?? 0
+                  }
                   onSwitch={() => handleSwitch(session.id)}
                   onEdit={() => handleEdit(session)}
                   onDelete={() => handleDelete(session)}
@@ -404,8 +435,12 @@ function MainAgentItem(props: {
   compact?: boolean
   selected: boolean
   disabled: boolean
+  queuedCount?: number
+  runningCount?: number
   onSwitch: () => void
 }) {
+  const pendingCount = () =>
+    (props.queuedCount ?? 0) + (props.runningCount ?? 0)
   const renderItem = () => (
     <div
       class={cn(
@@ -449,8 +484,22 @@ function MainAgentItem(props: {
           >
             Main Agent
           </div>
-          <div class="text-xs text-muted-foreground">All conversations</div>
+          <div class="text-xs text-muted-foreground">
+            <Show when={pendingCount() > 0} fallback="All conversations">
+              {pendingCount()} queued
+            </Show>
+          </div>
         </div>
+      </Show>
+      <Show when={props.compact && pendingCount() > 0}>
+        <span class="absolute right-0 top-0 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-medium leading-4 text-primary-foreground">
+          {pendingCount()}
+        </span>
+      </Show>
+      <Show when={!props.compact && pendingCount() > 0}>
+        <span class="rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-primary">
+          {pendingCount()}
+        </span>
       </Show>
     </div>
   )

@@ -53,7 +53,7 @@ export interface EnqueueAgentMessageInput {
 }
 
 export interface AgentChatSocket {
-  send: (value: string) => void
+  send: (value: string) => boolean
   close: () => void
 }
 
@@ -94,18 +94,22 @@ export async function connectAgentChat(
     if (parsed.success) onEvent(parsed.data)
   }
   socket.onerror = (error) => onError?.(error)
-  socket.onclose = () => {
+  socket.onclose = (event) => {
     isOpen = false
+    pendingSends.length = 0
+    onError?.(event)
   }
   return {
     send: (value: string) => {
       if (isOpen && socket.readyState === WebSocket.OPEN) {
         socket.send(value)
-        return
+        return true
       }
       if (socket.readyState === WebSocket.CONNECTING) {
         pendingSends.push(value)
+        return true
       }
+      return false
     },
     close: () => {
       pendingSends.length = 0
@@ -116,6 +120,39 @@ export async function connectAgentChat(
 
 export function subscribeAgentChat(socket: AgentChatSocket, agentId: string) {
   socket.send(JSON.stringify({ type: "subscribe", agentID: agentId || "main" }))
+}
+
+export function updateQueuedAgentChatMessageOverSocket(
+  socket: AgentChatSocket,
+  agentId: string,
+  messageID: string,
+  input: { content: string; metadata?: Record<string, unknown> }
+) {
+  return socket.send(
+    JSON.stringify({
+      type: "update",
+      agentID: agentId || "main",
+      messageID,
+      content: input.content,
+      metadata: input.metadata,
+    })
+  )
+}
+
+export function updateAgentChatMessageStatusOverSocket(
+  socket: AgentChatSocket,
+  agentId: string,
+  messageID: string,
+  status: "completed" | "failed" | "canceled"
+) {
+  return socket.send(
+    JSON.stringify({
+      type: "status",
+      agentID: agentId || "main",
+      messageID,
+      status,
+    })
+  )
 }
 
 export function enqueueAgentChatMessage(

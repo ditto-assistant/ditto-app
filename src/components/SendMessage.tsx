@@ -34,12 +34,12 @@ import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   type AgentChatSocket,
-  cancelAgentChatMessage,
   connectAgentChat,
-  editQueuedAgentChatMessage,
   listAgentChatMessages,
   listAgentChatQueueSummaries,
   subscribeAgentChat,
+  updateAgentChatMessageStatusOverSocket,
+  updateQueuedAgentChatMessageOverSocket,
 } from "@/api/agentChat"
 import {
   type ArtifactPresentedEventData,
@@ -575,6 +575,7 @@ export default function SendMessage(props: SendMessageProps) {
   const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
   const [agentChatSocket, setAgentChatSocket] =
     createSignal<AgentChatSocket | null>(null)
+  let agentChatSocketGeneration = 0
   const activeAgentId = () => activeThreadId() || "main"
   const agentQueueSummaryQuery = useQuery(() => ({
     queryKey: ["agent-chat-queue-summary"],
@@ -582,11 +583,14 @@ export default function SendMessage(props: SendMessageProps) {
     enabled: !!authUser()?.uid,
     refetchInterval: 5000,
   }))
-  const activeAgentQueueCount = createMemo(() => {
-    const summary = agentQueueSummaryQuery.data?.items?.find(
+  const activeAgentQueueSummary = createMemo(() =>
+    agentQueueSummaryQuery.data?.items?.find(
       (item) => item.agentID === activeAgentId()
     )
-    return summary?.queuedCount ?? 0
+  )
+  const activeAgentQueueCount = createMemo(() => {
+    const summary = activeAgentQueueSummary()
+    return (summary?.queuedCount ?? 0) + (summary?.runningCount ?? 0)
   })
   const agentQueueMessagesQuery = useQuery(() => ({
     queryKey: ["agent-chat-messages", activeAgentId()],
@@ -602,39 +606,56 @@ export default function SendMessage(props: SendMessageProps) {
   const [editingQueueMessageID, setEditingQueueMessageID] = createSignal("")
   const [editingQueueMessageText, setEditingQueueMessageText] = createSignal("")
 
+  const openAgentChatSocket = async () => {
+    const uid = authUser()?.uid
+    if (!uid) return null
+    const token =
+      typeof getToken === "function"
+        ? await getToken()
+        : await authUser()?.getIdToken?.()
+    if (!token) return null
+    const generation = ++agentChatSocketGeneration
+    let socket: AgentChatSocket | null = null
+    socket = await connectAgentChat(
+      activeAgentId(),
+      token,
+      (event) => {
+        if (event.type === "message" || event.type === "subscribed") {
+          queryClient.invalidateQueries({
+            queryKey: ["agent-chat-queue-summary"],
+          })
+          queryClient.invalidateQueries({
+            queryKey: ["agent-chat-messages", activeAgentId()],
+          })
+          if (event.status === "completed") {
+            dispatchMemoryUpdated({ action: "created" })
+          }
+        }
+      },
+      () => {
+        if (agentChatSocket() === socket) {
+          setAgentChatSocket(null)
+        }
+      }
+    )
+    if (generation !== agentChatSocketGeneration) {
+      socket.close()
+      return null
+    }
+    setAgentChatSocket(socket)
+    subscribeAgentChat(socket, activeAgentId())
+    return socket
+  }
+
   createEffect(
     on(
       () => authUser()?.uid,
       async (uid) => {
+        agentChatSocketGeneration++
         agentChatSocket()?.close()
         setAgentChatSocket(null)
         if (!uid) return
-        const token =
-          typeof getToken === "function"
-            ? await getToken()
-            : await authUser()?.getIdToken?.()
-        if (!token) return
-        const socket = await connectAgentChat(
-          activeAgentId(),
-          token,
-          (event) => {
-            if (event.type === "message" || event.type === "subscribed") {
-              queryClient.invalidateQueries({
-                queryKey: ["agent-chat-queue-summary"],
-              })
-              queryClient.invalidateQueries({
-                queryKey: ["agent-chat-messages", activeAgentId()],
-              })
-              if (event.status === "completed") {
-                dispatchMemoryUpdated({ action: "created" })
-              }
-            }
-          },
-          () => {
-            setAgentChatSocket(null)
-          }
-        )
-        setAgentChatSocket(socket)
+        await openAgentChatSocket()
       }
     )
   )
@@ -648,6 +669,26 @@ export default function SendMessage(props: SendMessageProps) {
   onCleanup(() => {
     agentChatSocket()?.close()
   })
+
+  const sendAgentChatSocketEvent = async (
+    sendEvent: (socket: AgentChatSocket) => boolean
+  ) => {
+    let socket = agentChatSocket()
+    let sent = socket ? sendEvent(socket) : false
+    if (!sent) {
+      socket = await openAgentChatSocket()
+      sent = socket ? sendEvent(socket) : false
+    }
+    return sent
+  }
+
+  const refreshActiveAgentQueue = () => {
+    queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
+    queryClient.invalidateQueries({
+      queryKey: ["agent-chat-messages", activeAgentId()],
+    })
+  }
+
   // Check stream status using query with placeholder data (non-blocking)
   // Only disabled when THIS device is streaming (has SSE connection)
   // Other devices need to keep polling to detect stream completion
@@ -935,20 +976,21 @@ export default function SendMessage(props: SendMessageProps) {
           originalFilename,
         }))
       )
-      const socket = agentChatSocket()
-      if (!socket) {
+      const sent = await sendAgentChatSocketEvent((socket) =>
+        socket.send(
+          JSON.stringify({
+            type: "enqueue",
+            agentID: activeAgentId(),
+            clientMessageID: crypto.randomUUID(),
+            content: input.find((item) => item.type === "text")?.content ?? "",
+            metadata: { input },
+          })
+        )
+      )
+      if (!sent) {
         toast.error("Agent connection is not ready")
         return
       }
-      socket.send(
-        JSON.stringify({
-          type: "enqueue",
-          agentID: activeAgentId(),
-          clientMessageID: crypto.randomUUID(),
-          content: input.find((item) => item.type === "text")?.content ?? "",
-          metadata: { input },
-        })
-      )
       setMessage("")
       blobUrlsRef.forEach((url) => {
         URL.revokeObjectURL(url)
@@ -957,10 +999,7 @@ export default function SendMessage(props: SendMessageProps) {
       setImages([])
       setDocuments([])
       setAudios([])
-      queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
-      queryClient.invalidateQueries({
-        queryKey: ["agent-chat-messages", activeAgentId()],
-      })
+      refreshActiveAgentQueue()
       toast.success("Queued for this agent")
     } catch (error) {
       console.error("Failed to queue follow-up message:", error)
@@ -980,12 +1019,21 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     try {
-      await editQueuedAgentChatMessage(activeAgentId(), messageID, { content })
+      const sent = await sendAgentChatSocketEvent((socket) =>
+        updateQueuedAgentChatMessageOverSocket(
+          socket,
+          activeAgentId(),
+          messageID,
+          { content }
+        )
+      )
+      if (!sent) {
+        toast.error("Agent connection is not ready")
+        return
+      }
       setEditingQueueMessageID("")
       setEditingQueueMessageText("")
-      queryClient.invalidateQueries({
-        queryKey: ["agent-chat-messages", activeAgentId()],
-      })
+      refreshActiveAgentQueue()
       toast.success("Queued message updated")
     } catch (error) {
       console.error("Failed to update queued message:", error)
@@ -995,11 +1043,19 @@ export default function SendMessage(props: SendMessageProps) {
 
   const cancelQueuedMessage = async (messageID: string) => {
     try {
-      await cancelAgentChatMessage(activeAgentId(), messageID)
-      queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
-      queryClient.invalidateQueries({
-        queryKey: ["agent-chat-messages", activeAgentId()],
-      })
+      const sent = await sendAgentChatSocketEvent((socket) =>
+        updateAgentChatMessageStatusOverSocket(
+          socket,
+          activeAgentId(),
+          messageID,
+          "canceled"
+        )
+      )
+      if (!sent) {
+        toast.error("Agent connection is not ready")
+        return
+      }
+      refreshActiveAgentQueue()
       toast.success("Queued message canceled")
     } catch (error) {
       console.error("Failed to cancel queued message:", error)
@@ -2031,11 +2087,18 @@ export default function SendMessage(props: SendMessageProps) {
                 )}
               </Show>
 
-              <Show when={activeAgentQueuedMessages().length > 0}>
+              <Show
+                when={
+                  activeAgentQueueCount() > 0 ||
+                  activeAgentQueuedMessages().length > 0
+                }
+              >
                 <div class="mb-2 rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm">
                   <div class="mb-2 flex items-center justify-between gap-2">
                     <span class="text-xs font-medium text-muted-foreground">
-                      {activeAgentQueuedMessages().length} queued for this agent
+                      {activeAgentQueueCount() ||
+                        activeAgentQueuedMessages().length}{" "}
+                      queued for this agent
                     </span>
                     <Button
                       type="button"
@@ -2051,92 +2114,101 @@ export default function SendMessage(props: SendMessageProps) {
                       Refresh
                     </Button>
                   </div>
-                  <div class="flex max-h-36 flex-col gap-1 overflow-y-auto">
-                    <For each={activeAgentQueuedMessages()}>
-                      {(queuedMessage) => (
-                        <div class="flex items-start gap-2 rounded border border-border/70 bg-background/70 px-2 py-1.5">
-                          <Show
-                            when={
-                              editingQueueMessageID() === queuedMessage.id &&
-                              queuedMessage.status === "queued"
-                            }
-                            fallback={
-                              <>
-                                <div class="min-w-0 flex-1">
-                                  <div class="truncate text-sm">
-                                    {queuedMessage.content}
-                                  </div>
-                                  <div class="text-[11px] text-muted-foreground">
-                                    {queuedMessage.status}
-                                  </div>
-                                </div>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  class="h-7 w-7"
-                                  disabled={queuedMessage.status !== "queued"}
-                                  onClick={() =>
-                                    startEditQueuedMessage(
-                                      queuedMessage.id,
-                                      queuedMessage.content
-                                    )
-                                  }
-                                  aria-label="Edit queued message"
-                                >
-                                  <Pencil class="h-3.5 w-3.5" />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  class="h-7 w-7 text-destructive hover:text-destructive"
-                                  disabled={queuedMessage.status !== "queued"}
-                                  onClick={() =>
-                                    cancelQueuedMessage(queuedMessage.id)
-                                  }
-                                  aria-label="Cancel queued message"
-                                >
-                                  <Trash2 class="h-3.5 w-3.5" />
-                                </Button>
-                              </>
-                            }
-                          >
-                            <input
-                              class="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"
-                              value={editingQueueMessageText()}
-                              onInput={(event) =>
-                                setEditingQueueMessageText(
-                                  event.currentTarget.value
-                                )
+                  <Show
+                    when={activeAgentQueuedMessages().length > 0}
+                    fallback={
+                      <div class="rounded border border-border/70 bg-background/70 px-2 py-1.5 text-sm text-muted-foreground">
+                        Loading queue
+                      </div>
+                    }
+                  >
+                    <div class="flex max-h-36 flex-col gap-1 overflow-y-auto">
+                      <For each={activeAgentQueuedMessages()}>
+                        {(queuedMessage) => (
+                          <div class="flex items-start gap-2 rounded border border-border/70 bg-background/70 px-2 py-1.5">
+                            <Show
+                              when={
+                                editingQueueMessageID() === queuedMessage.id &&
+                                queuedMessage.status === "queued"
                               }
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter") {
-                                  event.preventDefault()
-                                  saveQueuedMessageEdit(queuedMessage.id)
-                                }
-                                if (event.key === "Escape") {
-                                  setEditingQueueMessageID("")
-                                  setEditingQueueMessageText("")
-                                }
-                              }}
-                            />
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              class="h-7 px-2"
-                              onClick={() =>
-                                saveQueuedMessageEdit(queuedMessage.id)
+                              fallback={
+                                <>
+                                  <div class="min-w-0 flex-1">
+                                    <div class="line-clamp-2 text-sm">
+                                      {queuedMessage.content}
+                                    </div>
+                                    <div class="text-[11px] text-muted-foreground">
+                                      {queuedMessage.status}
+                                    </div>
+                                  </div>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-7 w-7"
+                                    disabled={queuedMessage.status !== "queued"}
+                                    onClick={() =>
+                                      startEditQueuedMessage(
+                                        queuedMessage.id,
+                                        queuedMessage.content
+                                      )
+                                    }
+                                    aria-label="Edit queued message"
+                                  >
+                                    <Pencil class="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-7 w-7 text-destructive hover:text-destructive"
+                                    disabled={queuedMessage.status !== "queued"}
+                                    onClick={() =>
+                                      cancelQueuedMessage(queuedMessage.id)
+                                    }
+                                    aria-label="Cancel queued message"
+                                  >
+                                    <Trash2 class="h-3.5 w-3.5" />
+                                  </Button>
+                                </>
                               }
                             >
-                              Save
-                            </Button>
-                          </Show>
-                        </div>
-                      )}
-                    </For>
-                  </div>
+                              <input
+                                class="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+                                value={editingQueueMessageText()}
+                                onInput={(event) =>
+                                  setEditingQueueMessageText(
+                                    event.currentTarget.value
+                                  )
+                                }
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter") {
+                                    event.preventDefault()
+                                    saveQueuedMessageEdit(queuedMessage.id)
+                                  }
+                                  if (event.key === "Escape") {
+                                    setEditingQueueMessageID("")
+                                    setEditingQueueMessageText("")
+                                  }
+                                }}
+                              />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                class="h-7 px-2"
+                                onClick={() =>
+                                  saveQueuedMessageEdit(queuedMessage.id)
+                                }
+                              >
+                                Save
+                              </Button>
+                            </Show>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
                 </div>
               </Show>
 

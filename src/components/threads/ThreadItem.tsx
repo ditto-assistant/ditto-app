@@ -16,12 +16,16 @@ interface ThreadItemProps {
   variant?: "chat" | "external"
   compact?: boolean
   disabled?: boolean
+  queuedCount?: number
+  runningCount?: number
   onSwitch: () => void
   onEdit: () => void
   onDelete: () => void
 }
 
 export function ThreadItem(props: ThreadItemProps) {
+  const pendingCount = () =>
+    (props.queuedCount ?? 0) + (props.runningCount ?? 0)
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
     const now = new Date()
@@ -94,9 +98,24 @@ export function ThreadItem(props: ThreadItemProps) {
             {props.session.title || "Untitled Agent"}
           </div>
           <div class="text-xs text-muted-foreground">
-            {formatDate(props.session.updatedAt)}
+            <Show
+              when={pendingCount() > 0}
+              fallback={formatDate(props.session.updatedAt)}
+            >
+              {pendingCount()} queued
+            </Show>
           </div>
         </div>
+      </Show>
+      <Show when={props.compact && pendingCount() > 0}>
+        <span class="absolute right-0 top-0 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-medium leading-4 text-primary-foreground">
+          {pendingCount()}
+        </span>
+      </Show>
+      <Show when={!props.compact && pendingCount() > 0}>
+        <span class="rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-primary">
+          {pendingCount()}
+        </span>
       </Show>
       <div class={cn("flex gap-0.5 shrink-0", props.compact && "hidden")}>
         <Show when={props.variant !== "external"}>
