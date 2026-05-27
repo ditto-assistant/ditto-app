@@ -4602,12 +4602,34 @@ ${instruction}`
     try {
       const result = await redeployAgentApp(uid, projectDir)
       toast.success(`Published! ${result.serviceUrl}`)
-      // Invalidate artifacts to refresh serviceUrl metadata
       queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
     } catch (err) {
       console.error("Redeploy failed:", err)
       toast.error(
         `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+      )
+    }
+  }
+
+  const handleUnpublishProject = async (
+    projectDir: string,
+    serviceUrl: string
+  ) => {
+    const uid = authUser()?.uid
+    if (!uid) return
+    const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
+    if (!match) {
+      toast.error("Could not determine service name")
+      return
+    }
+    try {
+      await deleteAgentApp(uid, match[1])
+      toast.success("App taken offline")
+      queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+    } catch (err) {
+      console.error("Unpublish failed:", err)
+      toast.error(
+        `Unpublish failed: ${err instanceof Error ? err.message : "Unknown error"}`
       )
     }
   }
@@ -4900,6 +4922,7 @@ ${instruction}`
                       }}
                       onDeleteProject={handleDeleteFolder}
                       onRedeployProject={handleRedeployProject}
+                      onUnpublishProject={handleUnpublishProject}
                     />
                   }
                 >
@@ -7030,10 +7053,12 @@ function ProjectCardList(props: {
   onSelectArtifact: (artifact: AgentArtifact) => void
   onDeleteProject?: (folderPath: string) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
+  onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
 }) {
   const projects = createMemo(() => groupArtifactsByProject(props.artifacts))
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
   const [redeploying, setRedeploying] = createSignal<string | null>(null)
+  const [unpublishing, setUnpublishing] = createSignal<string | null>(null)
 
   return (
     <Show
@@ -7088,37 +7113,80 @@ function ProjectCardList(props: {
                   </span>
                 </div>
               </button>
-              <Show when={props.onRedeployProject && project.serviceUrl}>
-                <button
-                  type="button"
-                  class={cn(
-                    "absolute right-2 bottom-2 flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium transition-all",
-                    redeploying() === project.projectDir
-                      ? "bg-primary/20 text-primary"
-                      : "text-transparent hover:bg-primary/10 hover:text-primary group-hover:text-muted-foreground/60"
-                  )}
-                  disabled={redeploying() !== null}
-                  title="Publish latest changes"
-                  onClick={async (e) => {
-                    e.stopPropagation()
-                    setRedeploying(project.projectDir)
-                    try {
-                      await props.onRedeployProject!(project.projectDir)
-                    } finally {
-                      setRedeploying(null)
-                    }
-                  }}
-                >
-                  <Show
-                    when={redeploying() === project.projectDir}
-                    fallback={<RefreshCw class="h-3 w-3" />}
-                  >
-                    <Loader2 class="h-3 w-3 animate-spin" />
+              <Show when={project.serviceUrl}>
+                <div class="absolute right-2 bottom-2 flex items-center gap-1">
+                  <Show when={props.onRedeployProject}>
+                    <button
+                      type="button"
+                      class={cn(
+                        "flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium transition-all",
+                        redeploying() === project.projectDir
+                          ? "bg-primary/20 text-primary"
+                          : "text-transparent hover:bg-primary/10 hover:text-primary group-hover:text-muted-foreground/60"
+                      )}
+                      disabled={
+                        redeploying() !== null || unpublishing() !== null
+                      }
+                      title="Publish latest changes"
+                      onClick={async (e) => {
+                        e.stopPropagation()
+                        setRedeploying(project.projectDir)
+                        try {
+                          await props.onRedeployProject!(project.projectDir)
+                        } finally {
+                          setRedeploying(null)
+                        }
+                      }}
+                    >
+                      <Show
+                        when={redeploying() === project.projectDir}
+                        fallback={<RefreshCw class="h-3 w-3" />}
+                      >
+                        <Loader2 class="h-3 w-3 animate-spin" />
+                      </Show>
+                      {redeploying() === project.projectDir
+                        ? "Publishing..."
+                        : "Publish"}
+                    </button>
                   </Show>
-                  {redeploying() === project.projectDir
-                    ? "Publishing..."
-                    : "Publish"}
-                </button>
+                  <Show when={props.onUnpublishProject}>
+                    <button
+                      type="button"
+                      class={cn(
+                        "flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium transition-all",
+                        unpublishing() === project.projectDir
+                          ? "bg-red-500/20 text-red-400"
+                          : "text-transparent hover:bg-red-500/10 hover:text-red-400 group-hover:text-muted-foreground/60"
+                      )}
+                      disabled={
+                        redeploying() !== null || unpublishing() !== null
+                      }
+                      title="Take app offline"
+                      onClick={async (e) => {
+                        e.stopPropagation()
+                        setUnpublishing(project.projectDir)
+                        try {
+                          await props.onUnpublishProject!(
+                            project.projectDir,
+                            project.serviceUrl
+                          )
+                        } finally {
+                          setUnpublishing(null)
+                        }
+                      }}
+                    >
+                      <Show
+                        when={unpublishing() === project.projectDir}
+                        fallback={<X class="h-3 w-3" />}
+                      >
+                        <Loader2 class="h-3 w-3 animate-spin" />
+                      </Show>
+                      {unpublishing() === project.projectDir
+                        ? "Stopping..."
+                        : "Unpublish"}
+                    </button>
+                  </Show>
+                </div>
               </Show>
               <Show when={props.onDeleteProject}>
                 <button
