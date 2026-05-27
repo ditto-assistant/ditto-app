@@ -47,6 +47,14 @@ vi.mock("sonner-solid", () => ({
   },
 }))
 
+vi.mock("@tanstack/solid-query", () => ({
+  useQuery: () => ({ data: { items: [] } }),
+}))
+
+vi.mock("@/api/agentChat", () => ({
+  listAgentChatQueueSummaries: vi.fn(),
+}))
+
 vi.mock("@/components/ui/tooltip", () => ({
   Tooltip: (props: { children: JSX.Element }) => <>{props.children}</>,
   TooltipTrigger: (props: {
@@ -101,6 +109,12 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
     showConfirmationDialog: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "test-user" }),
   }),
 }))
 
