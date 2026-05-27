@@ -5454,12 +5454,33 @@ ${instruction}`
                           </Button>
                         </Show>
                         {(() => {
+                          const fresh = () => selectedArtifact() ?? artifact
                           const freshMeta = () =>
-                            ((selectedArtifact() ?? artifact).metadata as
+                            (fresh().metadata as
                               | Record<string, unknown>
                               | undefined) ?? undefined
-                          const projDir = () =>
-                            freshMeta()?.projectDir as string | undefined
+                          const systemFolders = new Set([
+                            "messages",
+                            "bookmarks",
+                            "notes",
+                            "memories",
+                            "docs",
+                            "workspace",
+                          ])
+                          // Detect project file by metadata OR by non-system folder path
+                          const projDir = () => {
+                            const fromMeta = freshMeta()?.projectDir as
+                              | string
+                              | undefined
+                            if (fromMeta) return fromMeta
+                            const parts = fresh().path.split("/")
+                            if (
+                              parts.length >= 2 &&
+                              !systemFolders.has(parts[0].toLowerCase())
+                            )
+                              return parts[0]
+                            return undefined
+                          }
                           const projUrl = () =>
                             freshMeta()?.serviceUrl as string | undefined
 
