@@ -63,6 +63,15 @@ interface ToolCallProgressData {
   arguments?: string
 }
 
+interface StreamingEntry {
+  pendingMessageId: string | null
+  pendingSessionId: string | null
+  pendingInput: PromptV2Content[]
+  output: ContentV2[]
+  generatedImagePartial?: string
+  rollbackData: RollbackData | null
+}
+
 // Streaming assistant state - only the assistant response is streaming,
 // the user message is already in the cache
 export interface StreamingAssistant {
@@ -86,50 +95,81 @@ interface ConversationContextType {
   hasUnrevealedPages: Accessor<boolean>
   fetchNextPage: () => void
   refetch: InfiniteQueryResult["refetch"]
-  setRollbackData: (data: RollbackData | null) => void
+  setRollbackData: (
+    data: RollbackData | null,
+    sessionId?: string | null
+  ) => void
   addOptimisticMessage: (
     input: PromptV2Content[],
     sessionId?: string | null
   ) => string
-  updateOptimisticResponse: (responseChunk: string) => void
-  finalizeOptimisticMessage: (finalizedPairId: string) => void
-  rollbackOptimisticMessage: () => RollbackData | null
-  setImagePartial: (toolCallId: string, index: number, b64: string) => void
+  updateOptimisticResponse: (
+    responseChunk: string,
+    sessionId?: string | null
+  ) => void
+  finalizeOptimisticMessage: (
+    finalizedPairId: string,
+    sessionId?: string | null
+  ) => void
+  rollbackOptimisticMessage: (sessionId?: string | null) => RollbackData | null
+  setImagePartial: (
+    toolCallId: string,
+    index: number,
+    b64: string,
+    sessionId?: string | null
+  ) => void
   setImageCompleted: (
     toolCallId: string,
     url: string,
     title: string,
-    metadata?: Record<string, unknown>
+    metadata?: Record<string, unknown>,
+    sessionId?: string | null
   ) => void
-  addToolCalls: (toolCalls: ToolCallInfo[]) => void
-  addToolCallProgress: (toolCallData: ToolCallProgressData) => void
-  addToolCallCompleted: (id: string, name: string) => void
-  addToolResult: (toolResult: { id: string; output: string }) => void
-  addReasoningContent: (reasoningContent: string) => void
-  setReasoningComplete: () => void
-  addSeedMemories: (seedMemories: {
-    memories: Array<{
-      pairID: string
-      parent?: string
-      preview?: string
-      timestamp?: string
-      cosineSim?: number
-      recencyScore?: number
-      frequencyScore?: number
-      compositeScore?: number
-      reranked?: boolean
-      crossEncoderScore?: number
-      rankBefore?: number
-      rankAfter?: number
-    }>
-    retrieval?: {
-      w1Similarity: number
-      w2Recency: number
-      w3Frequency: number
-      predictedIntent: string
-      reranked?: boolean
-    }
-  }) => void
+  addToolCalls: (toolCalls: ToolCallInfo[], sessionId?: string | null) => void
+  addToolCallProgress: (
+    toolCallData: ToolCallProgressData,
+    sessionId?: string | null
+  ) => void
+  addToolCallCompleted: (
+    id: string,
+    name: string,
+    sessionId?: string | null
+  ) => void
+  addToolResult: (
+    toolResult: { id: string; output: string },
+    sessionId?: string | null
+  ) => void
+  addReasoningContent: (
+    reasoningContent: string,
+    sessionId?: string | null
+  ) => void
+  setReasoningComplete: (sessionId?: string | null) => void
+  addSeedMemories: (
+    seedMemories: {
+      memories: Array<{
+        pairID: string
+        parent?: string
+        preview?: string
+        timestamp?: string
+        cosineSim?: number
+        recencyScore?: number
+        frequencyScore?: number
+        compositeScore?: number
+        reranked?: boolean
+        crossEncoderScore?: number
+        rankBefore?: number
+        rankAfter?: number
+      }>
+      retrieval?: {
+        w1Similarity: number
+        w2Recency: number
+        w3Frequency: number
+        predictedIntent: string
+        reranked?: boolean
+      }
+    },
+    sessionId?: string | null
+  ) => void
   cancelPrompt: () => Promise<boolean>
 }
 
@@ -161,6 +201,8 @@ const mergeImageResultMetadata = (
 }
 
 const ConversationContext = createContext<ConversationContextType | null>(null)
+const emptyStreamingArgs = new Map<string, string>()
+let optimisticMessageCounter = 0
 
 export function ConversationProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
@@ -170,46 +212,71 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     sessionId ?? "main"
   const currentConversationSessionId = () => activeThreadId() ?? "main"
 
-  // Streaming assistant store - tracks only the streaming output,
-  // the user message is already in the query cache
-  const [streamingStore, setStreamingStore] = createStore<{
-    pendingMessageId: string | null // temp ID of message in cache
-    pendingSessionId: string | null
-    pendingInput: PromptV2Content[]
-    output: ContentV2[]
-    generatedImagePartial?: string
-    rollbackData: RollbackData | null
-  }>({
+  const emptyStreamingEntry = (sessionId?: string | null): StreamingEntry => ({
     pendingMessageId: null,
-    pendingSessionId: null,
+    pendingSessionId: sessionId ?? null,
     pendingInput: [],
     output: [],
     rollbackData: null,
   })
 
+  // Streaming assistant store - keyed by session so two agents can stream from
+  // this device without overwriting each other's optimistic response.
+  const [streamingStore, setStreamingStore] = createStore<{
+    bySession: Record<string, StreamingEntry>
+  }>({ bySession: {} })
+
+  const streamingEntryFor = (sessionId?: string | null) =>
+    streamingStore.bySession[getConversationSessionId(sessionId)]
+
+  const activeStreamingEntry = () =>
+    streamingStore.bySession[currentConversationSessionId()]
+
   const hasActivePendingMessage = () => {
-    if (!streamingStore.pendingMessageId) return false
-    return (
-      getConversationSessionId(streamingStore.pendingSessionId) ===
-      (activeThreadId() ?? "main")
-    )
+    return !!activeStreamingEntry()?.pendingMessageId
   }
 
   // Signal-backed map for live streaming tool call args
   // Store proxy reactivity may not propagate through <For> + memo chains for deeply nested
   // property mutations, so we use a plain signal that's guaranteed to trigger re-renders.
-  const [streamingArgs, setStreamingArgs] = createSignal<Map<string, string>>(
-    new Map()
-  )
+  const [streamingArgsBySession, setStreamingArgsBySession] = createSignal<
+    Record<string, Map<string, string>>
+  >({})
+  const streamingArgsForSession = (sessionId: string) => () =>
+    streamingArgsBySession()[sessionId] ?? emptyStreamingArgs
+  const setStreamingArgsForSession = (
+    sessionId: string,
+    args: Map<string, string>
+  ) => {
+    setStreamingArgsBySession((prev) => ({ ...prev, [sessionId]: args }))
+  }
+  const clearStreamingArgsForSession = (sessionId: string) => {
+    setStreamingArgsBySession((prev) => {
+      const next = { ...prev }
+      delete next[sessionId]
+      return next
+    })
+  }
+  const updateStreamingEntry = (
+    sessionId: string | null | undefined,
+    updater: (entry: StreamingEntry) => void
+  ) => {
+    const key = getConversationSessionId(sessionId)
+    if (!streamingStore.bySession[key]?.pendingMessageId) return false
+    setStreamingStore("bySession", key, produce(updater))
+    return true
+  }
 
   // Create accessor for consumers
   const streamingAssistant = (): StreamingAssistant | null => {
-    if (!streamingStore.pendingMessageId) return null
+    const sessionId = currentConversationSessionId()
+    const entry = streamingStore.bySession[sessionId]
+    if (!entry?.pendingMessageId) return null
     return {
-      pendingMessageId: streamingStore.pendingMessageId,
-      output: streamingStore.output,
-      generatedImagePartial: streamingStore.generatedImagePartial,
-      streamingArgs,
+      pendingMessageId: entry.pendingMessageId,
+      output: entry.output,
+      generatedImagePartial: entry.generatedImagePartial,
+      streamingArgs: streamingArgsForSession(sessionId),
     }
   }
   let refetchTimer: ReturnType<typeof setTimeout> | undefined
@@ -316,19 +383,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : isQueryPending
           ? []
           : rawMessages()
-    const pendingId = streamingStore.pendingMessageId
+    const streamEntry = streamingStore.bySession[currentSessionId]
+    const pendingId = streamEntry?.pendingMessageId
     if (!pendingId) return items
 
-    const pendingSessionId = getConversationSessionId(
-      streamingStore.pendingSessionId
-    )
-    if (pendingSessionId !== currentSessionId) return items
     if (items.some((item) => item.id === pendingId)) return items
 
     return [
       {
         id: pendingId,
-        input: streamingStore.pendingInput,
+        input: streamEntry.pendingInput,
         output: [],
         timestamp: new Date(),
         score: 0,
@@ -419,8 +483,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   // Store rollback data IMMEDIATELY when send is pressed, before any async ops.
   // This enables rollback even if user stops during upload phase.
-  const setRollbackData = (data: RollbackData | null) => {
-    setStreamingStore("rollbackData", data)
+  const setRollbackData = (
+    data: RollbackData | null,
+    sessionId: string | null = activeThreadId()
+  ) => {
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const currentEntry =
+      streamingEntryFor(sessionId) ?? emptyStreamingEntry(sessionId)
+    setStreamingStore("bySession", cacheSessionId, {
+      ...currentEntry,
+      rollbackData: data,
+    })
   }
 
   // Add a new message to cache immediately (user message is stable, not optimistic)
@@ -431,8 +504,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     sessionId: string | null = activeThreadId()
   ): string => {
     const timestamp = Date.now()
-    const tempPairId = `pending-${timestamp}`
+    const tempPairId = `pending-${timestamp}-${++optimisticMessageCounter}`
     const cacheSessionId = getConversationSessionId(sessionId)
+    const rollbackData =
+      streamingStore.bySession[cacheSessionId]?.rollbackData ?? null
 
     // Create the pending message with user input (stable) and empty output (streaming)
     const pendingMessage: Memory = {
@@ -495,35 +570,33 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       hasHydratedConversationCache ? undefined : { updatedAt: 0 }
     )
 
-    // Initialize streaming state for the assistant response
-    // Note: rollbackData is preserved - it was already set via setRollbackData()
-    setStreamingArgs(new Map())
-    setStreamingStore(
-      produce((state) => {
-        state.pendingMessageId = tempPairId
-        state.pendingSessionId = sessionId
-        state.pendingInput = input
-        state.output = []
-        state.generatedImagePartial = undefined
-        // Don't touch rollbackData - it's already set
-      })
-    )
+    // Initialize streaming state for the assistant response.
+    setStreamingArgsForSession(cacheSessionId, new Map())
+    setStreamingStore("bySession", cacheSessionId, {
+      pendingMessageId: tempPairId,
+      pendingSessionId: sessionId,
+      pendingInput: input,
+      output: [],
+      generatedImagePartial: undefined,
+      rollbackData,
+    })
 
     return tempPairId
   }
 
   // Roll back pending message and return user input data for restoration
-  const rollbackOptimisticMessage = (): RollbackData | null => {
-    const rollbackData = streamingStore.rollbackData
-    const pendingId = streamingStore.pendingMessageId
-    const pendingSessionId = getConversationSessionId(
-      streamingStore.pendingSessionId
-    )
+  const rollbackOptimisticMessage = (
+    sessionId: string | null = activeThreadId()
+  ): RollbackData | null => {
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const entry = streamingStore.bySession[cacheSessionId]
+    const rollbackData = entry?.rollbackData ?? null
+    const pendingId = entry?.pendingMessageId
 
     // Remove pending message from cache
     if (pendingId) {
       queryClient.setQueryData(
-        conversationKeys.list(user()?.uid ?? "", pendingSessionId),
+        conversationKeys.list(user()?.uid ?? "", cacheSessionId),
         (oldData: InfiniteData<ConversationResponse> | undefined) => {
           if (!oldData) return oldData
 
@@ -545,54 +618,49 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
 
     // Clear streaming state
-    setStreamingStore({
-      pendingMessageId: null,
-      pendingSessionId: null,
-      pendingInput: [],
-      output: [],
-      generatedImagePartial: undefined,
-      rollbackData: null,
-    })
+    setStreamingStore("bySession", cacheSessionId, emptyStreamingEntry(null))
+    clearStreamingArgsForSession(cacheSessionId)
 
     return rollbackData
   }
 
   // Update the streaming response
-  const updateOptimisticResponse = (responseChunk: string) => {
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+  const updateOptimisticResponse = (
+    responseChunk: string,
+    sessionId: string | null = activeThreadId()
+  ) => {
+    updateStreamingEntry(sessionId, (state) => {
+      const output = state.output
 
-        const output = state.output
-
-        // If no output yet, create first text content
-        if (output.length === 0) {
-          output.push({ type: "text" as const, content: responseChunk })
-          return
-        }
-
-        const lastItem = output[output.length - 1]
-
-        // If last item is text, append to it
-        if (lastItem?.type === "text") {
-          lastItem.content += responseChunk
-          return
-        }
-
-        // If last item is not text (e.g., tool call), append new text content
+      // If no output yet, create first text content
+      if (output.length === 0) {
         output.push({ type: "text" as const, content: responseChunk })
-      })
-    )
+        return
+      }
+
+      const lastItem = output[output.length - 1]
+
+      // If last item is text, append to it
+      if (lastItem?.type === "text") {
+        lastItem.content += responseChunk
+        return
+      }
+
+      // If last item is not text (e.g., tool call), append new text content
+      output.push({ type: "text" as const, content: responseChunk })
+    })
   }
 
   // Finalize the pending message by updating its ID and output in-place
-  const finalizeOptimisticMessage = (finalizedPairId: string) => {
-    const pendingId = streamingStore.pendingMessageId
-    const pendingSessionId = getConversationSessionId(
-      streamingStore.pendingSessionId
-    )
-    const pendingInput = streamingStore.pendingInput
-    const streamedOutput = streamingStore.output
+  const finalizeOptimisticMessage = (
+    finalizedPairId: string,
+    sessionId: string | null = activeThreadId()
+  ) => {
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const entry = streamingStore.bySession[cacheSessionId]
+    const pendingId = entry?.pendingMessageId
+    const pendingInput = entry?.pendingInput ?? []
+    const streamedOutput = entry?.output ?? []
 
     if (!pendingId) {
       // Rare edge case: no pending message to finalize
@@ -602,7 +670,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         { finalizedPairId, userId: user()?.uid }
       )
       refetchTimer = setTimeout(() => {
-        query.refetch()
+        queryClient.invalidateQueries({
+          queryKey: conversationKeys.list(user()?.uid ?? "", cacheSessionId),
+        })
         refetchTimer = undefined
       }, 1000)
       return
@@ -610,14 +680,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     // Capture scroll before DOM updates — finalize clears streaming state and
     // swaps message rows, which can clamp scrollTop to 0 while reading history.
-    const scrollSnapshot = captureChatScrollState()
+    const shouldPreserveScroll =
+      cacheSessionId === currentConversationSessionId()
+    const scrollSnapshot = shouldPreserveScroll
+      ? captureChatScrollState()
+      : null
 
     // Phase 1: Update the pending message output but KEEP the temp ID.
     // Changing the ID here would cause <For each={messageIds()}> to destroy
     // and recreate the DOM node, which clamps scrollTop and causes a visible
     // jump to the top of the feed. By keeping the temp ID, the <For> sees
     // no change in its items — only the message data (output) updates.
-    const queryKey = conversationKeys.list(user()?.uid ?? "", pendingSessionId)
+    const queryKey = conversationKeys.list(user()?.uid ?? "", cacheSessionId)
 
     queryClient.setQueryData(
       queryKey,
@@ -707,174 +781,174 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             }
           }
         )
-        restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
+        if (scrollSnapshot) {
+          restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
+        }
       })
     })
 
     // Clear streaming state immediately - user message DOM is stable,
     // only the assistant message DOM updates (no destruction/recreation)
-    setStreamingStore({
-      pendingMessageId: null,
-      pendingSessionId: null,
-      pendingInput: [],
-      output: [],
-      generatedImagePartial: undefined,
-      rollbackData: null,
-    })
+    setStreamingStore("bySession", cacheSessionId, emptyStreamingEntry(null))
+    clearStreamingArgsForSession(cacheSessionId)
 
-    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+    if (scrollSnapshot) {
+      restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+    }
   }
 
   // Image generation progressive updates (partial frames)
-  const setImagePartial = (toolCallId: string, _index: number, b64: string) => {
+  const setImagePartial = (
+    toolCallId: string,
+    _index: number,
+    b64: string,
+    sessionId: string | null = activeThreadId()
+  ) => {
     if (!b64) return
     const dataUrl = `data:image/png;base64,${b64}`
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    updateStreamingEntry(sessionId, (state) => {
+      const output = state.output
 
-        const output = state.output
-
-        // Primary: match by tool_call_id
-        if (toolCallId) {
-          for (let i = output.length - 1; i >= 0; i--) {
-            if (
-              output[i].type === "tool_result_image" &&
-              output[i].toolCallResponse?.id === toolCallId
-            ) {
-              if (isFinalImageResultContent(output[i].content)) {
-                state.generatedImagePartial = undefined
-                return
-              }
-              output[i].content = dataUrl
+      // Primary: match by tool_call_id
+      if (toolCallId) {
+        for (let i = output.length - 1; i >= 0; i--) {
+          if (
+            output[i].type === "tool_result_image" &&
+            output[i].toolCallResponse?.id === toolCallId
+          ) {
+            if (isFinalImageResultContent(output[i].content)) {
               state.generatedImagePartial = undefined
               return
             }
-          }
-        }
-
-        // Fallback: most recent (handles race where partial arrives before block created)
-        for (let i = output.length - 1; i >= 0; i--) {
-          if (output[i].type === "tool_result_image") {
-            if (isFinalImageResultContent(output[i].content)) continue
             output[i].content = dataUrl
             state.generatedImagePartial = undefined
             return
           }
         }
+      }
 
-        // Create new block if none exists yet
-        const toolResultImageContent: ContentV2 = {
-          type: "tool_result_image",
-          content: dataUrl,
-          toolCallResponse: {
-            id: toolCallId || "",
-            output: JSON.stringify({ title: "Image" }),
-          },
+      // Fallback: most recent (handles race where partial arrives before block created)
+      for (let i = output.length - 1; i >= 0; i--) {
+        if (output[i].type === "tool_result_image") {
+          if (isFinalImageResultContent(output[i].content)) continue
+          output[i].content = dataUrl
+          state.generatedImagePartial = undefined
+          return
         }
-        output.push(toolResultImageContent)
-        state.generatedImagePartial = undefined
-      })
-    )
+      }
+
+      // Create new block if none exists yet
+      const toolResultImageContent: ContentV2 = {
+        type: "tool_result_image",
+        content: dataUrl,
+        toolCallResponse: {
+          id: toolCallId || "",
+          output: JSON.stringify({ title: "Image" }),
+        },
+      }
+      output.push(toolResultImageContent)
+      state.generatedImagePartial = undefined
+    })
   }
 
   const setImageCompleted = (
     toolCallId: string,
     url: string,
     title: string,
-    metadata: Record<string, unknown> = {}
+    metadata: Record<string, unknown> = {},
+    sessionId: string | null = activeThreadId()
   ) => {
     if (!url || !toolCallId) return
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    updateStreamingEntry(sessionId, (state) => {
+      const output = state.output
 
-        const output = state.output
-
-        // Find and update the tool_result_image block with final image
-        for (let i = output.length - 1; i >= 0; i--) {
-          if (
-            output[i].type === "tool_result_image" &&
-            output[i].toolCallResponse?.id === toolCallId
-          ) {
-            const mergedMetadata = mergeImageResultMetadata(
-              output[i].toolCallResponse?.output,
-              title,
-              metadata
-            )
-            output[i].content = url // Presigned URL (will be replaced with downloadURL on save)
-            output[i].toolCallResponse = {
-              id: toolCallId,
-              output: JSON.stringify(mergedMetadata),
-            }
-            state.generatedImagePartial = undefined
-            return
-          }
-        }
-
-        // If not found, create new tool_result_image block
-        const mergedMetadata = mergeImageResultMetadata(
-          undefined,
-          title,
-          metadata
-        )
-        const toolResultImageContent: ContentV2 = {
-          type: "tool_result_image",
-          content: url,
-          toolCallResponse: {
+      // Find and update the tool_result_image block with final image
+      for (let i = output.length - 1; i >= 0; i--) {
+        if (
+          output[i].type === "tool_result_image" &&
+          output[i].toolCallResponse?.id === toolCallId
+        ) {
+          const mergedMetadata = mergeImageResultMetadata(
+            output[i].toolCallResponse?.output,
+            title,
+            metadata
+          )
+          output[i].content = url // Presigned URL (will be replaced with downloadURL on save)
+          output[i].toolCallResponse = {
             id: toolCallId,
             output: JSON.stringify(mergedMetadata),
-          },
+          }
+          state.generatedImagePartial = undefined
+          return
         }
-        output.push(toolResultImageContent)
-        state.generatedImagePartial = undefined
-      })
-    )
+      }
+
+      // If not found, create new tool_result_image block
+      const mergedMetadata = mergeImageResultMetadata(
+        undefined,
+        title,
+        metadata
+      )
+      const toolResultImageContent: ContentV2 = {
+        type: "tool_result_image",
+        content: url,
+        toolCallResponse: {
+          id: toolCallId,
+          output: JSON.stringify(mergedMetadata),
+        },
+      }
+      output.push(toolResultImageContent)
+      state.generatedImagePartial = undefined
+    })
   }
 
-  const addToolCalls = (toolCalls: ToolCallInfo[]) => {
+  const addToolCalls = (
+    toolCalls: ToolCallInfo[],
+    sessionId: string | null = activeThreadId()
+  ) => {
     if (!toolCalls || toolCalls.length === 0) return
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    updateStreamingEntry(sessionId, (state) => {
+      const output = state.output
 
-        const output = state.output
+      for (const toolCall of toolCalls) {
+        const existingIndex = output.findIndex(
+          (item) =>
+            item.type === "tool_call" && item.toolCall?.id === toolCall.id
+        )
 
-        for (const toolCall of toolCalls) {
-          const existingIndex = output.findIndex(
-            (item) =>
-              item.type === "tool_call" && item.toolCall?.id === toolCall.id
-          )
-
-          if (existingIndex >= 0 && output[existingIndex].toolCall) {
-            // Update existing streaming tool call with final parsed args
-            output[existingIndex].toolCall!.args = toolCall.args
-          } else {
-            // Create new tool call block if it doesn't exist (fallback)
-            const toolCallContent: ContentV2 = {
-              type: "tool_call",
-              content: "",
-              toolCall: {
-                id: toolCall.id,
-                name: toolCall.name,
-                args: toolCall.args,
-              },
-            }
-            output.push(toolCallContent)
+        if (existingIndex >= 0 && output[existingIndex].toolCall) {
+          // Update existing streaming tool call with final parsed args
+          output[existingIndex].toolCall!.args = toolCall.args
+        } else {
+          // Create new tool call block if it doesn't exist (fallback)
+          const toolCallContent: ContentV2 = {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: toolCall.id,
+              name: toolCall.name,
+              args: toolCall.args,
+            },
           }
+          output.push(toolCallContent)
         }
-      })
-    )
+      }
+    })
   }
 
-  const addToolCallProgress = (toolCallData: ToolCallProgressData) => {
+  const addToolCallProgress = (
+    toolCallData: ToolCallProgressData,
+    sessionId: string | null = activeThreadId()
+  ) => {
     if (!toolCallData) return
-    if (!streamingStore.pendingMessageId) return
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const entry = streamingStore.bySession[cacheSessionId]
+    if (!entry?.pendingMessageId) return
 
-    const output = streamingStore.output
+    const output = entry.output
 
     // Find existing block by ID, or fall back to the most recent tool_call block
     let existingIndex = -1
@@ -898,7 +972,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     if (existingIndex >= 0) {
       // Append arguments delta to the signal-backed streaming args map
-      const prev = streamingArgs()
+      const prev =
+        streamingArgsBySession()[cacheSessionId] ?? emptyStreamingArgs
       const currentArgs = prev.get(existingId) || ""
       const newArgs = toolCallData.arguments || ""
 
@@ -908,10 +983,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const updated = currentArgs + newArgs
       const next = new Map(prev)
       next.set(existingId, updated)
-      setStreamingArgs(next)
+      setStreamingArgsForSession(cacheSessionId, next)
 
       // Also update store for persistence (used after streaming completes)
       setStreamingStore(
+        "bySession",
+        cacheSessionId,
         "output",
         existingIndex,
         "toolCall",
@@ -923,265 +1000,257 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       // Seed the streaming args signal
       const initialArgs = toolCallData.arguments || ""
       if (initialArgs) {
-        const next = new Map(streamingArgs())
+        const next = new Map(
+          streamingArgsBySession()[cacheSessionId] ?? emptyStreamingArgs
+        )
         next.set(toolCallData.id!, initialArgs)
-        setStreamingArgs(next)
+        setStreamingArgsForSession(cacheSessionId, next)
       }
-      setStreamingStore(
-        produce((state) => {
-          state.output.push({
-            type: "tool_call" as const,
-            content: "",
-            toolCall: {
-              id: toolCallData.id!,
-              name: toolCallData.name || "",
-              args: "",
-              rawArguments: initialArgs,
-            },
-          })
+      updateStreamingEntry(sessionId, (state) => {
+        state.output.push({
+          type: "tool_call" as const,
+          content: "",
+          toolCall: {
+            id: toolCallData.id!,
+            name: toolCallData.name || "",
+            args: "",
+            rawArguments: initialArgs,
+          },
         })
-      )
+      })
     }
   }
 
-  const addToolCallCompleted = (id: string, name: string) => {
+  const addToolCallCompleted = (
+    id: string,
+    name: string,
+    sessionId: string | null = activeThreadId()
+  ) => {
     if (!id) return
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    updateStreamingEntry(sessionId, (state) => {
+      const output = state.output
 
-        const output = state.output
+      // Find the tool call with matching ID and mark it as completed
+      let toolCallIndex = -1
+      let toolCallArgs: Record<string, unknown> = {}
 
-        // Find the tool call with matching ID and mark it as completed
-        let toolCallIndex = -1
-        let toolCallArgs: Record<string, unknown> = {}
-
-        for (let i = 0; i < output.length; i++) {
-          if (output[i].type === "tool_call" && output[i].toolCall?.id === id) {
-            toolCallIndex = i
-            const toolCall = output[i].toolCall
-            if (toolCall?.rawArguments) {
-              try {
-                toolCallArgs = JSON.parse(toolCall.rawArguments) as Record<
-                  string,
-                  unknown
-                >
-              } catch {
-                // Keep rawArguments if parsing fails
-              }
-            } else if (toolCall?.args) {
-              try {
-                toolCallArgs = JSON.parse(toolCall.args) as Record<
-                  string,
-                  unknown
-                >
-              } catch {
-                // Keep default empty args if stored args are malformed.
-              }
+      for (let i = 0; i < output.length; i++) {
+        if (output[i].type === "tool_call" && output[i].toolCall?.id === id) {
+          toolCallIndex = i
+          const toolCall = output[i].toolCall
+          if (toolCall?.rawArguments) {
+            try {
+              toolCallArgs = JSON.parse(toolCall.rawArguments) as Record<
+                string,
+                unknown
+              >
+            } catch {
+              // Keep rawArguments if parsing fails
             }
-            break
-          }
-        }
-
-        // For create_image tool, create tool_result_image block immediately so partial images can go inside
-        if (name === "create_image" && toolCallIndex >= 0) {
-          const title = (toolCallArgs.title ||
-            toolCallArgs.prompt ||
-            "Image") as string
-          const existingImageResult = output.find(
-            (item) =>
-              item.type === "tool_result_image" &&
-              item.toolCallResponse?.id === id
-          )
-          if (existingImageResult) {
-            existingImageResult.toolCallResponse = {
-              id,
-              output: JSON.stringify(
-                mergeImageResultMetadata(
-                  existingImageResult.toolCallResponse?.output,
-                  title
-                )
-              ),
+          } else if (toolCall?.args) {
+            try {
+              toolCallArgs = JSON.parse(toolCall.args) as Record<
+                string,
+                unknown
+              >
+            } catch {
+              // Keep default empty args if stored args are malformed.
             }
-          } else {
-            const metadata = { title }
-            const toolResultImageContent: ContentV2 = {
-              type: "tool_result_image",
-              content: "", // Finalized by image.completed or artifact.present.
-              toolCallResponse: {
-                id: id,
-                output: JSON.stringify(metadata),
-              },
-            }
-            output.push(toolResultImageContent)
           }
-
-          // Auto-collapse the tool call now that result is created
-          const toolCall = output[toolCallIndex]?.toolCall
-          if (toolCall) {
-            if (!toolCall.args && toolCall.rawArguments) {
-              toolCall.args = toolCall.rawArguments
-            }
-            toolCall.rawArguments = undefined
-          }
+          break
         }
-      })
-    )
-  }
+      }
 
-  const addReasoningContent = (reasoningContent: string) => {
-    if (!reasoningContent) return
-
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
-
-        const output = state.output
-        const lastIndex = output.length - 1
-
-        if (lastIndex >= 0 && output[lastIndex]?.type === "reasoning") {
-          // Append to existing reasoning block
-          output[lastIndex].content += reasoningContent
-          output[lastIndex].isStreaming = true
-        } else {
-          // Create new reasoning block
-          const reasoningContentEntry: ContentV2 = {
-            type: "reasoning",
-            content: reasoningContent,
-            isStreaming: true,
-          }
-          output.push(reasoningContentEntry)
-        }
-      })
-    )
-  }
-
-  const setReasoningComplete = () => {
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
-
-        const output = state.output
-
-        // Find the last reasoning block and mark it as complete
-        for (let i = output.length - 1; i >= 0; i--) {
-          if (output[i].type === "reasoning") {
-            output[i].isStreaming = false
-            break
-          }
-        }
-      })
-    )
-  }
-
-  const addSeedMemories = (seedMemories: {
-    memories: Array<{
-      pairID: string
-      parent?: string
-      preview?: string
-      timestamp?: string
-      cosineSim?: number
-      recencyScore?: number
-      frequencyScore?: number
-      compositeScore?: number
-      reranked?: boolean
-      crossEncoderScore?: number
-      rankBefore?: number
-      rankAfter?: number
-    }>
-    retrieval?: {
-      w1Similarity: number
-      w2Recency: number
-      w3Frequency: number
-      predictedIntent: string
-      reranked?: boolean
-    }
-  }) => {
-    if (!seedMemories?.memories || seedMemories.memories.length === 0) return
-
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
-
-        const output = state.output
-
-        // Create seed memories content part
-        const seedMemoriesContent: ContentV2 = {
-          type: "seed_memories",
-          content: JSON.stringify(seedMemories),
-        }
-
-        // Insert seed memories at the beginning of output (before reasoning/content)
-        output.unshift(seedMemoriesContent)
-      })
-    )
-  }
-
-  const addToolResult = (toolResult: { id: string; output: string }) => {
-    if (!toolResult || !toolResult.id) return
-
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
-
-        const output = state.output
-
-        // Check if this is a tool_result_image (already created)
-        const isImageResult = output.some(
-          (part) =>
-            part.type === "tool_result_image" &&
-            part.toolCallResponse?.id === toolResult.id
+      // For create_image tool, create tool_result_image block immediately so partial images can go inside
+      if (name === "create_image" && toolCallIndex >= 0) {
+        const title = (toolCallArgs.title ||
+          toolCallArgs.prompt ||
+          "Image") as string
+        const existingImageResult = output.find(
+          (item) =>
+            item.type === "tool_result_image" &&
+            item.toolCallResponse?.id === id
         )
-
-        if (isImageResult) {
-          for (let i = output.length - 1; i >= 0; i--) {
-            if (
-              output[i].type === "tool_result_image" &&
-              output[i].toolCallResponse?.id === toolResult.id
-            ) {
-              output[i].toolCallResponse = {
-                id: toolResult.id,
-                output: toolResult.output,
-              }
-              break
-            }
+        if (existingImageResult) {
+          existingImageResult.toolCallResponse = {
+            id,
+            output: JSON.stringify(
+              mergeImageResultMetadata(
+                existingImageResult.toolCallResponse?.output,
+                title
+              )
+            ),
           }
         } else {
-          // Create regular tool_result block
-          const toolResultContent: ContentV2 = {
-            type: "tool_result",
-            content: "",
+          const metadata = { title }
+          const toolResultImageContent: ContentV2 = {
+            type: "tool_result_image",
+            content: "", // Finalized by image.completed or artifact.present.
             toolCallResponse: {
-              id: toolResult.id,
-              output: toolResult.output,
+              id: id,
+              output: JSON.stringify(metadata),
             },
           }
-          output.push(toolResultContent)
+          output.push(toolResultImageContent)
         }
 
-        // Auto-collapse the corresponding tool call
-        for (let i = 0; i < output.length; i++) {
-          const outputItem = output[i]
+        // Auto-collapse the tool call now that result is created
+        const toolCall = output[toolCallIndex]?.toolCall
+        if (toolCall) {
+          if (!toolCall.args && toolCall.rawArguments) {
+            toolCall.args = toolCall.rawArguments
+          }
+          toolCall.rawArguments = undefined
+        }
+      }
+    })
+  }
+
+  const addReasoningContent = (
+    reasoningContent: string,
+    sessionId: string | null = activeThreadId()
+  ) => {
+    if (!reasoningContent) return
+
+    updateStreamingEntry(sessionId, (state) => {
+      const output = state.output
+      const lastIndex = output.length - 1
+
+      if (lastIndex >= 0 && output[lastIndex]?.type === "reasoning") {
+        // Append to existing reasoning block
+        output[lastIndex].content += reasoningContent
+        output[lastIndex].isStreaming = true
+      } else {
+        // Create new reasoning block
+        const reasoningContentEntry: ContentV2 = {
+          type: "reasoning",
+          content: reasoningContent,
+          isStreaming: true,
+        }
+        output.push(reasoningContentEntry)
+      }
+    })
+  }
+
+  const setReasoningComplete = (
+    sessionId: string | null = activeThreadId()
+  ) => {
+    updateStreamingEntry(sessionId, (state) => {
+      const output = state.output
+
+      // Find the last reasoning block and mark it as complete
+      for (let i = output.length - 1; i >= 0; i--) {
+        if (output[i].type === "reasoning") {
+          output[i].isStreaming = false
+          break
+        }
+      }
+    })
+  }
+
+  const addSeedMemories = (
+    seedMemories: {
+      memories: Array<{
+        pairID: string
+        parent?: string
+        preview?: string
+        timestamp?: string
+        cosineSim?: number
+        recencyScore?: number
+        frequencyScore?: number
+        compositeScore?: number
+        reranked?: boolean
+        crossEncoderScore?: number
+        rankBefore?: number
+        rankAfter?: number
+      }>
+      retrieval?: {
+        w1Similarity: number
+        w2Recency: number
+        w3Frequency: number
+        predictedIntent: string
+        reranked?: boolean
+      }
+    },
+    sessionId: string | null = activeThreadId()
+  ) => {
+    if (!seedMemories?.memories || seedMemories.memories.length === 0) return
+
+    updateStreamingEntry(sessionId, (state) => {
+      const output = state.output
+
+      // Create seed memories content part
+      const seedMemoriesContent: ContentV2 = {
+        type: "seed_memories",
+        content: JSON.stringify(seedMemories),
+      }
+
+      // Insert seed memories at the beginning of output (before reasoning/content)
+      output.unshift(seedMemoriesContent)
+    })
+  }
+
+  const addToolResult = (
+    toolResult: { id: string; output: string },
+    sessionId: string | null = activeThreadId()
+  ) => {
+    if (!toolResult || !toolResult.id) return
+
+    updateStreamingEntry(sessionId, (state) => {
+      const output = state.output
+
+      // Check if this is a tool_result_image (already created)
+      const isImageResult = output.some(
+        (part) =>
+          part.type === "tool_result_image" &&
+          part.toolCallResponse?.id === toolResult.id
+      )
+
+      if (isImageResult) {
+        for (let i = output.length - 1; i >= 0; i--) {
           if (
-            outputItem?.type === "tool_call" &&
-            outputItem.toolCall?.id === toolResult.id
+            output[i].type === "tool_result_image" &&
+            output[i].toolCallResponse?.id === toolResult.id
           ) {
-            // Mark tool call as collapsed by removing rawArguments (signals completion)
-            if (outputItem.toolCall) {
-              if (
-                !outputItem.toolCall.args &&
-                outputItem.toolCall.rawArguments
-              ) {
-                outputItem.toolCall.args = outputItem.toolCall.rawArguments
-              }
-              outputItem.toolCall.rawArguments = undefined
+            output[i].toolCallResponse = {
+              id: toolResult.id,
+              output: toolResult.output,
             }
             break
           }
         }
-      })
-    )
+      } else {
+        // Create regular tool_result block
+        const toolResultContent: ContentV2 = {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: toolResult.id,
+            output: toolResult.output,
+          },
+        }
+        output.push(toolResultContent)
+      }
+
+      // Auto-collapse the corresponding tool call
+      for (let i = 0; i < output.length; i++) {
+        const outputItem = output[i]
+        if (
+          outputItem?.type === "tool_call" &&
+          outputItem.toolCall?.id === toolResult.id
+        ) {
+          // Mark tool call as collapsed by removing rawArguments (signals completion)
+          if (outputItem.toolCall) {
+            if (!outputItem.toolCall.args && outputItem.toolCall.rawArguments) {
+              outputItem.toolCall.args = outputItem.toolCall.rawArguments
+            }
+            outputItem.toolCall.rawArguments = undefined
+          }
+          break
+        }
+      }
+    })
   }
 
   // Use accessor functions for query properties to maintain SolidJS reactivity.
