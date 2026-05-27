@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { cn } from "@/lib/utils"
 
 const DATA_CATEGORIES = [
   "messages and prompts",
@@ -41,19 +42,28 @@ export default function AIDataConsentDialog(props: AIDataConsentDialogProps) {
         if (!open && !props.isAccepting) props.onCancel()
       }}
     >
-      <DialogContent class="sm:max-w-[560px]">
-        <DialogHeader>
-          <div class="mb-1 flex h-10 w-10 items-center justify-center rounded-lg border bg-muted/50">
+      <DialogContent
+        class="flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[560px]"
+        style={{
+          "max-height":
+            "calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1.5rem)",
+        }}
+      >
+        <DialogHeader class="shrink-0 px-5 pb-3 pt-5 text-left sm:px-6 sm:pt-6">
+          <div class="mb-2 flex h-10 w-10 items-center justify-center rounded-lg border bg-muted/50">
             <ShieldCheck class="h-5 w-5 text-primary" />
           </div>
           <DialogTitle>Allow AI processing</DialogTitle>
-          <DialogDescription>
+          <DialogDescription class="text-sm leading-6">
             Ditto works by sending selected data to AI services when you ask it
             to respond, transcribe, speak, or use live voice.
           </DialogDescription>
         </DialogHeader>
 
-        <div class="space-y-4 text-sm">
+        <div
+          class="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 pb-4 text-sm sm:px-6"
+          style={{ "-webkit-overflow-scrolling": "touch" }}
+        >
           <div class="rounded-lg border bg-muted/25 p-3">
             <div class="mb-2 flex items-center gap-2 font-medium">
               <FileText class="h-4 w-4 text-muted-foreground" />
@@ -107,12 +117,21 @@ export default function AIDataConsentDialog(props: AIDataConsentDialogProps) {
           </Show>
         </div>
 
-        <DialogFooter>
+        <DialogFooter
+          class={cn(
+            "shrink-0 border-t bg-background px-5 pb-4 pt-3 sm:px-6",
+            "sm:flex-row sm:justify-end"
+          )}
+          style={{
+            "padding-bottom": "calc(1rem + env(safe-area-inset-bottom, 0px))",
+          }}
+        >
           <Button
             type="button"
             variant="outline"
             onClick={props.onCancel}
             disabled={props.isAccepting}
+            class="w-full sm:w-auto"
           >
             Not Now
           </Button>
@@ -120,6 +139,7 @@ export default function AIDataConsentDialog(props: AIDataConsentDialogProps) {
             type="button"
             onClick={props.onAccept}
             disabled={props.isAccepting}
+            class="w-full sm:w-auto"
           >
             {props.isAccepting ? "Saving..." : "Allow AI Processing"}
           </Button>
