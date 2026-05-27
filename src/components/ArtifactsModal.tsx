@@ -77,6 +77,14 @@ import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
 import { Button } from "@/components/ui/button"
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -4604,13 +4612,18 @@ ${instruction}`
     toast.success(`Deleted ${deleted} artifacts from ${folderPath}`)
   }
 
+  const invalidateAllArtifactQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+    queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
+  }
+
   const handleRedeployProject = async (projectDir: string) => {
     const uid = authUser()?.uid
     if (!uid) return
     try {
       const result = await redeployAgentApp(uid, projectDir)
       toast.success(`Published! ${result.serviceUrl}`)
-      queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+      invalidateAllArtifactQueries()
     } catch (err) {
       console.error("Redeploy failed:", err)
       toast.error(
@@ -4652,6 +4665,8 @@ ${instruction}`
         }
         return clearServiceUrl(current)
       })
+      // Also invalidate detail queries so current view refreshes
+      invalidateAllArtifactQueries()
     } catch (err) {
       console.error("Unpublish failed:", err)
       toast.error(
@@ -6887,6 +6902,9 @@ const ArtifactBody: Component<{
                               queryClient.invalidateQueries({
                                 queryKey: ["agent-artifacts"],
                               })
+                              queryClient.invalidateQueries({
+                                queryKey: ["agent-artifact"],
+                              })
                             } catch (err) {
                               toast.error(
                                 `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
@@ -6947,6 +6965,9 @@ const ArtifactBody: Component<{
                                   return clear(current)
                                 }
                               )
+                              queryClient.invalidateQueries({
+                                queryKey: ["agent-artifact"],
+                              })
                             } catch (err) {
                               toast.error(
                                 `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
@@ -7266,7 +7287,7 @@ function ProjectCardList(props: {
                       Copy app URL
                     </DropdownMenuItem>
                   </Show>
-                  <Show when={props.onRedeployProject && project.serviceUrl}>
+                  <Show when={props.onRedeployProject}>
                     <DropdownMenuItem
                       disabled={
                         redeploying() !== null || unpublishing() !== null
@@ -7280,8 +7301,8 @@ function ProjectCardList(props: {
                         }
                       }}
                     >
-                      <RefreshCw class="h-4 w-4" />
-                      Publish changes
+                      <Globe class="h-4 w-4" />
+                      {project.serviceUrl ? "Publish changes" : "Publish"}
                     </DropdownMenuItem>
                   </Show>
                   <Show when={props.onUnpublishProject && project.serviceUrl}>
@@ -7307,27 +7328,15 @@ function ProjectCardList(props: {
                     </DropdownMenuItem>
                   </Show>
                   <Show when={props.onDeleteProject}>
-                    <Show when={project.serviceUrl}>
-                      <DropdownMenuSeparator />
-                    </Show>
+                    <DropdownMenuSeparator />
                     <DropdownMenuItem
                       variant="destructive"
                       onClick={() => {
-                        if (confirmDelete() === project.projectDir) {
-                          props.onDeleteProject?.(project.projectDir)
-                          setConfirmDelete(null)
-                        } else {
-                          setConfirmDelete(project.projectDir)
-                          toast("Click delete again to confirm", {
-                            duration: 3000,
-                          })
-                        }
+                        setConfirmDelete(project.projectDir)
                       }}
                     >
                       <Trash2 class="h-4 w-4" />
-                      {confirmDelete() === project.projectDir
-                        ? "Confirm delete"
-                        : "Delete project"}
+                      Delete project
                     </DropdownMenuItem>
                   </Show>
                 </DropdownMenuContent>
@@ -7336,6 +7345,39 @@ function ProjectCardList(props: {
           )}
         </For>
       </div>
+      <Dialog
+        open={confirmDelete() !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmDelete(null)
+        }}
+      >
+        <DialogContent class="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete project</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete <strong>{confirmDelete()}</strong>{" "}
+              and all its files? This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter class="flex gap-2">
+            <Button variant="outline" onClick={() => setConfirmDelete(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                const dir = confirmDelete()
+                if (dir) {
+                  props.onDeleteProject?.(dir)
+                }
+                setConfirmDelete(null)
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Show>
   )
 }
