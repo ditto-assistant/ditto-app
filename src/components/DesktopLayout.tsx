@@ -31,7 +31,6 @@ import {
   setRightSidebarFullscreen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
-import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
