@@ -34,14 +34,7 @@ import {
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
-import {
-  rightPaneTab,
-  rightSidebarFullscreen,
-  rightSidebarOpen,
-  setRightPaneTab,
-  setRightSidebarFullscreen,
-  setRightSidebarOpen,
-} from "@/hooks/useArtifactViewer"
+import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
@@ -121,27 +114,11 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const openArtifacts = () => {
     if (isSurfaceSwitchDisabled("files")) return
     track("artifacts", { action: "view", entry: "sidebar_nav" })
-    if (props.persistent) {
-      // Widescreen: toggle fullscreen files view
-      if (
-        rightSidebarOpen() &&
-        rightPaneTab() === "files" &&
-        rightSidebarFullscreen()
-      ) {
-        setRightSidebarFullscreen(false)
-        setRightSidebarOpen(false)
-      } else {
-        setRightPaneTab("files")
-        setRightSidebarOpen(true)
-        setRightSidebarFullscreen(true)
-      }
-    } else {
-      // Mobile: switch main surface
-      setActiveThreadId(null, { invalidateConversations: false })
-      setRightSidebarOpen(false)
-      requestFiles()
-      props.onClose()
-    }
+    // Switch main surface to files (center=browser, right=preview)
+    setActiveThreadId(null, { invalidateConversations: false })
+    setRightSidebarOpen(false)
+    requestFiles()
+    if (!props.persistent) props.onClose()
   }
 
   const primaryActions = (): SidebarAction[] => [
@@ -157,11 +134,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       label: "Files",
       icon: Briefcase,
       onClick: openArtifacts,
-      selected: props.persistent
-        ? rightSidebarOpen() &&
-          rightPaneTab() === "files" &&
-          rightSidebarFullscreen()
-        : mainSurface() === "files",
+      selected: mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
       disabledReason: streamLockReason,
       badge: runningJobCount(),
