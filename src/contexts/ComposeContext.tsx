@@ -3,11 +3,14 @@ import {
   Accessor,
   createContext,
   createEffect,
+  createMemo,
   createSignal,
   JSX,
+  on,
   useContext,
 } from "solid-js"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
+import { useThreads } from "@/hooks/useThreads"
 
 interface ComposeContextType {
   message: Accessor<string>
@@ -32,8 +35,10 @@ interface ComposeContextType {
 const ComposeContext = createContext<ComposeContextType | undefined>(undefined)
 
 export function ComposeProvider(props: { children: JSX.Element }) {
+  const { activeThreadId } = useThreads()
+  const draftAgentId = createMemo(() => activeThreadId() ?? "main")
   // Don't destructure promptData - access via object to maintain getter reactivity
-  const promptStorage = usePromptStorage()
+  const promptStorage = usePromptStorage(draftAgentId)
   const [isOpen, setIsOpen] = createSignal(false)
   const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
   // Use local state for better typing performance
@@ -42,7 +47,15 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   // Track if user has typed - prevents draft API response from overwriting user input
   const [userHasTyped, setUserHasTyped] = createSignal(false)
 
-  // Initialize with saved prompt data only once when promptData first loads
+  createEffect(
+    on(draftAgentId, () => {
+      setLocalMessage("")
+      setUserHasTyped(false)
+      setIsInitialized(false)
+    })
+  )
+
+  // Initialize with saved prompt data when promptData first loads.
   // Use createEffect to reactively wait for promptData to be available
   createEffect(() => {
     const data = promptStorage.promptData

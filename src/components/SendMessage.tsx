@@ -632,8 +632,8 @@ export default function SendMessage(props: SendMessageProps) {
   // Only disabled when THIS device is streaming (has SSE connection)
   // Other devices need to keep polling to detect stream completion
   const streamStatusQuery = useQuery(() => ({
-    queryKey: ["stream-status", authUser()?.uid],
-    queryFn: () => getStreamStatus(authUser()!.uid),
+    queryKey: ["stream-status", authUser()?.uid, activeAgentId()],
+    queryFn: () => getStreamStatus(authUser()!.uid, activeAgentId()),
     enabled: !!authUser()?.uid && !isLocalStreamActive(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
     refetchInterval: 4000, // Poll for cross-device stream detection
@@ -678,7 +678,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (isArtifactAssistantStreamActive()) return
     if (isWaitingForResponse()) {
       submitCancelled = true
-      cancelPrompt()
+      cancelPrompt(activeAgentId())
       const restoredData = rollbackOptimisticMessage()
       if (restoredData) {
         setMessage(restoredData.messageText)
