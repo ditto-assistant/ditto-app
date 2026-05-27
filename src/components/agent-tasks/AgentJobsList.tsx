@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js"
+import { createEffect, createSignal, For, on, Show } from "solid-js"
 import { Terminal } from "lucide-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import {
@@ -14,6 +14,22 @@ export function AgentJobsList() {
   const [selectedJobId, setSelectedJobId] = createSignal<string | undefined>()
   const detailQuery = useAgentJobDetail(selectedJobId)
   const { deleteJob, cancelJob } = useAgentJobActions()
+
+  // Auto-select the latest running/pending job when one starts
+  createEffect(
+    on(
+      () => query.data?.jobs,
+      (jobs) => {
+        if (!jobs) return
+        const running = jobs.find(
+          (j) => j.status === "running" || j.status === "pending"
+        )
+        if (running && running.id !== selectedJobId()) {
+          setSelectedJobId(running.id)
+        }
+      }
+    )
+  )
 
   const selectedJob = (): AgentJob | undefined =>
     detailQuery.data as AgentJob | undefined
