@@ -80,12 +80,38 @@ export async function connectAgentChat(
     { method: "POST", body: {} }
   )
   const socket = new WebSocket(agentChatWebSocketURL(agentId, session.ticket))
+  let isOpen = false
+  const pendingSends: string[] = []
+
+  socket.onopen = () => {
+    isOpen = true
+    for (const value of pendingSends.splice(0)) {
+      socket.send(value)
+    }
+  }
   socket.onmessage = (message) => {
     const parsed = AgentChatEventSchema.safeParse(JSON.parse(message.data))
     if (parsed.success) onEvent(parsed.data)
   }
   socket.onerror = (error) => onError?.(error)
-  return socket
+  socket.onclose = () => {
+    isOpen = false
+  }
+  return {
+    send: (value: string) => {
+      if (isOpen && socket.readyState === WebSocket.OPEN) {
+        socket.send(value)
+        return
+      }
+      if (socket.readyState === WebSocket.CONNECTING) {
+        pendingSends.push(value)
+      }
+    },
+    close: () => {
+      pendingSends.length = 0
+      socket.close()
+    },
+  }
 }
 
 export function subscribeAgentChat(socket: AgentChatSocket, agentId: string) {
