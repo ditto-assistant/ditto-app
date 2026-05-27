@@ -5453,40 +5453,111 @@ ${instruction}`
                             <span class="hidden md:inline">Source</span>
                           </Button>
                         </Show>
-                        <Show when={canPublishArtifact(artifact)}>
-                          <Button
-                            size="sm"
-                            variant={
-                              selectedShare()?.published ? "outline" : "ghost"
-                            }
-                            class={cn(
-                              "h-7 min-w-0 px-1 text-xs md:shrink-0 md:px-2",
-                              "h-8 md:h-7",
-                              selectedShare()?.published &&
-                                "border-primary/40 bg-primary/10 text-primary"
-                            )}
-                            onClick={() => {
-                              const url = selectedPublicUrl()
-                              if (usesMobilePublishedCopyAction() && url) {
-                                void handleCopy(url, "Public link")
-                                return
-                              }
-                              void toggleArtifactShare(artifact)
-                            }}
-                            disabled={shareIsBusy()}
-                            aria-label={
-                              usesMobilePublishedCopyAction()
-                                ? "Copy link"
-                                : selectedShare()?.published
-                                  ? "Unpublish"
-                                  : "Publish"
-                            }
-                          >
-                            <Show
-                              when={shareIsBusy()}
-                              fallback={
+                        {(() => {
+                          const meta = artifact.metadata as
+                            | Record<string, unknown>
+                            | undefined
+                          const isProjectFile = !!meta?.projectDir
+                          const projectServiceUrl = meta?.serviceUrl as
+                            | string
+                            | undefined
+                          const projectDir = meta?.projectDir as
+                            | string
+                            | undefined
+
+                          if (isProjectFile) {
+                            return (
+                              <>
+                                <Show when={projectServiceUrl}>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(
+                                        projectServiceUrl!
+                                      )
+                                      toast.success("App URL copied")
+                                    }}
+                                  >
+                                    <Link2 class="h-4 w-4" />
+                                    <span class="hidden md:inline">
+                                      Copy link
+                                    </span>
+                                  </Button>
+                                </Show>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  class={cn(
+                                    "h-8 min-w-0 px-2 text-xs md:h-7",
+                                    projectServiceUrl
+                                      ? "border-green-500/40 bg-green-500/10 text-green-400"
+                                      : "border-muted-foreground/30 text-muted-foreground"
+                                  )}
+                                  onClick={async () => {
+                                    if (!projectDir) return
+                                    const uid = authUser()?.uid
+                                    if (!uid) return
+                                    try {
+                                      const result = await redeployAgentApp(
+                                        uid,
+                                        projectDir
+                                      )
+                                      toast.success(
+                                        `Published! ${result.serviceUrl}`
+                                      )
+                                      invalidateAllArtifactQueries()
+                                    } catch (err) {
+                                      toast.error(
+                                        `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                      )
+                                    }
+                                  }}
+                                >
+                                  <Globe
+                                    class={cn(
+                                      "h-4 w-4",
+                                      projectServiceUrl
+                                        ? "text-green-400"
+                                        : "text-muted-foreground"
+                                    )}
+                                  />
+                                  <span class="hidden md:inline">
+                                    {projectServiceUrl ? "Live" : "Draft"}
+                                  </span>
+                                </Button>
+                              </>
+                            )
+                          }
+
+                          return (
+                            <Show when={canPublishArtifact(artifact)}>
+                              <Button
+                                size="sm"
+                                variant={
+                                  selectedShare()?.published
+                                    ? "outline"
+                                    : "ghost"
+                                }
+                                class={cn(
+                                  "h-7 min-w-0 px-1 text-xs md:shrink-0 md:px-2",
+                                  "h-8 md:h-7",
+                                  selectedShare()?.published &&
+                                    "border-primary/40 bg-primary/10 text-primary"
+                                )}
+                                onClick={() => {
+                                  const url = selectedPublicUrl()
+                                  if (usesMobilePublishedCopyAction() && url) {
+                                    void handleCopy(url, "Public link")
+                                    return
+                                  }
+                                  void toggleArtifactShare(artifact)
+                                }}
+                                disabled={shareIsBusy()}
+                              >
                                 <Show
-                                  when={usesMobilePublishedCopyAction()}
+                                  when={shareIsBusy()}
                                   fallback={
                                     <Globe
                                       class={cn(
@@ -5498,19 +5569,17 @@ ${instruction}`
                                     />
                                   }
                                 >
-                                  <Link2 class="h-4 w-4 text-emerald-500" />
+                                  <Loader2 class="h-4 w-4 animate-spin" />
                                 </Show>
-                              }
-                            >
-                              <Loader2 class="h-4 w-4 animate-spin" />
+                                <span class="hidden md:inline">
+                                  {selectedShare()?.published
+                                    ? "Unpublish"
+                                    : "Publish"}
+                                </span>
+                              </Button>
                             </Show>
-                            <span class="hidden md:inline">
-                              {selectedShare()?.published
-                                ? "Unpublish"
-                                : "Publish"}
-                            </span>
-                          </Button>
-                        </Show>
+                          )
+                        })()}
                         <Show when={selectedPublicUrl()}>
                           {(url) => (
                             <Button
