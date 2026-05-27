@@ -79,6 +79,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
@@ -7113,23 +7114,40 @@ function ProjectCardList(props: {
                   </span>
                 </div>
               </button>
-              <Show when={project.serviceUrl}>
-                <div class="absolute right-2 bottom-2 flex items-center gap-1">
-                  <Show when={props.onRedeployProject}>
-                    <button
-                      type="button"
-                      class={cn(
-                        "flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium transition-all",
-                        redeploying() === project.projectDir
-                          ? "bg-primary/20 text-primary"
-                          : "text-transparent hover:bg-primary/10 hover:text-primary group-hover:text-muted-foreground/60"
-                      )}
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  as="button"
+                  class="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-md text-transparent transition-all hover:bg-muted hover:text-foreground group-hover:text-muted-foreground/40"
+                  onClick={(e: MouseEvent) => e.stopPropagation()}
+                >
+                  <Show
+                    when={
+                      redeploying() === project.projectDir ||
+                      unpublishing() === project.projectDir
+                    }
+                    fallback={<MoreHorizontal class="h-3.5 w-3.5" />}
+                  >
+                    <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
+                  </Show>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <Show when={project.serviceUrl}>
+                    <DropdownMenuItem
+                      onClick={() => {
+                        navigator.clipboard.writeText(project.serviceUrl)
+                        toast.success("App URL copied")
+                      }}
+                    >
+                      <ExternalLink class="h-4 w-4" />
+                      Copy app URL
+                    </DropdownMenuItem>
+                  </Show>
+                  <Show when={props.onRedeployProject && project.serviceUrl}>
+                    <DropdownMenuItem
                       disabled={
                         redeploying() !== null || unpublishing() !== null
                       }
-                      title="Publish latest changes"
-                      onClick={async (e) => {
-                        e.stopPropagation()
+                      onClick={async () => {
                         setRedeploying(project.projectDir)
                         try {
                           await props.onRedeployProject!(project.projectDir)
@@ -7138,32 +7156,17 @@ function ProjectCardList(props: {
                         }
                       }}
                     >
-                      <Show
-                        when={redeploying() === project.projectDir}
-                        fallback={<RefreshCw class="h-3 w-3" />}
-                      >
-                        <Loader2 class="h-3 w-3 animate-spin" />
-                      </Show>
-                      {redeploying() === project.projectDir
-                        ? "Publishing..."
-                        : "Publish"}
-                    </button>
+                      <RefreshCw class="h-4 w-4" />
+                      Publish changes
+                    </DropdownMenuItem>
                   </Show>
-                  <Show when={props.onUnpublishProject}>
-                    <button
-                      type="button"
-                      class={cn(
-                        "flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-medium transition-all",
-                        unpublishing() === project.projectDir
-                          ? "bg-red-500/20 text-red-400"
-                          : "text-transparent hover:bg-red-500/10 hover:text-red-400 group-hover:text-muted-foreground/60"
-                      )}
+                  <Show when={props.onUnpublishProject && project.serviceUrl}>
+                    <DropdownMenuItem
+                      variant="destructive"
                       disabled={
                         redeploying() !== null || unpublishing() !== null
                       }
-                      title="Take app offline"
-                      onClick={async (e) => {
-                        e.stopPropagation()
+                      onClick={async () => {
                         setUnpublishing(project.projectDir)
                         try {
                           await props.onUnpublishProject!(
@@ -7175,46 +7178,36 @@ function ProjectCardList(props: {
                         }
                       }}
                     >
-                      <Show
-                        when={unpublishing() === project.projectDir}
-                        fallback={<X class="h-3 w-3" />}
-                      >
-                        <Loader2 class="h-3 w-3 animate-spin" />
-                      </Show>
-                      {unpublishing() === project.projectDir
-                        ? "Stopping..."
-                        : "Unpublish"}
-                    </button>
+                      <X class="h-4 w-4" />
+                      Take offline
+                    </DropdownMenuItem>
                   </Show>
-                </div>
-              </Show>
-              <Show when={props.onDeleteProject}>
-                <button
-                  type="button"
-                  class={cn(
-                    "absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-md transition-all",
-                    confirmDelete() === project.projectDir
-                      ? "bg-red-500/20 text-red-400"
-                      : "text-transparent hover:bg-red-500/10 hover:text-red-400 group-hover:text-muted-foreground/40"
-                  )}
-                  title={
-                    confirmDelete() === project.projectDir
-                      ? "Click again to confirm"
-                      : "Delete project"
-                  }
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    if (confirmDelete() === project.projectDir) {
-                      props.onDeleteProject?.(project.projectDir)
-                      setConfirmDelete(null)
-                    } else {
-                      setConfirmDelete(project.projectDir)
-                    }
-                  }}
-                >
-                  <Trash2 class="h-3 w-3" />
-                </button>
-              </Show>
+                  <Show when={props.onDeleteProject}>
+                    <Show when={project.serviceUrl}>
+                      <DropdownMenuSeparator />
+                    </Show>
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() => {
+                        if (confirmDelete() === project.projectDir) {
+                          props.onDeleteProject?.(project.projectDir)
+                          setConfirmDelete(null)
+                        } else {
+                          setConfirmDelete(project.projectDir)
+                          toast("Click delete again to confirm", {
+                            duration: 3000,
+                          })
+                        }
+                      }}
+                    >
+                      <Trash2 class="h-4 w-4" />
+                      {confirmDelete() === project.projectDir
+                        ? "Confirm delete"
+                        : "Delete project"}
+                    </DropdownMenuItem>
+                  </Show>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           )}
         </For>
