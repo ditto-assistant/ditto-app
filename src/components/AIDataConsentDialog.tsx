@@ -98,10 +98,11 @@ export default function AIDataConsentDialog(props: AIDataConsentDialogProps) {
           <p class="text-xs leading-5 text-muted-foreground">
             See the{" "}
             <a
-              class="font-medium text-primary underline-offset-4 transition-colors hover:text-primary/90 focus:outline-none focus-visible:underline"
+              class="font-medium text-primary underline-offset-4 transition-colors [-webkit-tap-highlight-color:transparent] hover:text-primary/90 focus:outline-none focus-visible:underline focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
               href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(event) => event.currentTarget.blur()}
             >
               Privacy Policy
             </a>{" "}
