@@ -105,17 +105,6 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         </div>
       </div>
 
-      {/* Task (prompt) */}
-      <CollapsibleSection title="Task" defaultExpanded>
-        <CollapsibleText text={props.job.prompt} />
-      </CollapsibleSection>
-
-      {/* Event Log */}
-      <AgentEventLog
-        events={eventsQuery.data?.events ?? []}
-        isRunning={isRunning()}
-      />
-
       {/* View in Files */}
       <Show when={props.job.status === "completed"}>
         <button
@@ -146,12 +135,23 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               )
             }, 100)
           }}
-          class="flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.08] px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-white/[0.04]"
+          class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20"
         >
           <Briefcase class="h-4 w-4" />
           View project in Files
         </button>
       </Show>
+
+      {/* Task (prompt) */}
+      <CollapsibleSection title="Task" defaultExpanded>
+        <CollapsibleText text={props.job.prompt} />
+      </CollapsibleSection>
+
+      {/* Event Log */}
+      <AgentEventLog
+        events={eventsQuery.data?.events ?? []}
+        isRunning={isRunning()}
+      />
 
       {/* Error */}
       <Show when={props.job.errorMessage}>
