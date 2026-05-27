@@ -342,7 +342,21 @@ export function AgentEventLog(props: AgentEventLogProps) {
     props.events.filter((e) => !isNoiseEvent(e))
   )
 
-  // Scroll to bottom once on initial load
+  // Snapped-to-bottom tracking: starts true, becomes false when user scrolls up,
+  // re-engages when user scrolls back to bottom or clicks the snap button.
+  const [snappedToBottom, setSnappedToBottom] = createSignal(true)
+
+  const checkIsNearBottom = () => {
+    if (!containerRef) return true
+    return (
+      containerRef.scrollHeight -
+        containerRef.scrollTop -
+        containerRef.clientHeight <
+      80
+    )
+  }
+
+  // Scroll to bottom on initial load
   let hasScrolledInitially = false
   createEffect(() => {
     if (
@@ -358,27 +372,21 @@ export function AgentEventLog(props: AgentEventLogProps) {
     }
   })
 
-  // Auto-scroll when new events arrive (if near bottom)
+  // Auto-scroll when new events arrive if snapped to bottom
   createEffect(
     on(
       () => filteredEvents().length,
       () => {
-        if (containerRef && expanded()) {
-          const isNearBottom =
-            containerRef.scrollHeight -
-              containerRef.scrollTop -
-              containerRef.clientHeight <
-            150
-          if (isNearBottom) {
-            requestAnimationFrame(() => {
-              containerRef?.scrollTo({
-                top: containerRef.scrollHeight,
-                behavior: "smooth",
-              })
+        if (containerRef && expanded() && snappedToBottom()) {
+          requestAnimationFrame(() => {
+            containerRef?.scrollTo({
+              top: containerRef.scrollHeight,
+              behavior: "smooth",
             })
-          } else {
-            setShowScrollBtn(true)
-          }
+          })
+        }
+        if (containerRef && expanded() && !snappedToBottom()) {
+          setShowScrollBtn(true)
         }
       }
     )
@@ -386,15 +394,19 @@ export function AgentEventLog(props: AgentEventLogProps) {
 
   const handleScroll = () => {
     if (!containerRef) return
-    const isNearBottom =
-      containerRef.scrollHeight -
-        containerRef.scrollTop -
-        containerRef.clientHeight <
-      100
-    setShowScrollBtn(!isNearBottom)
+    const nearBottom = checkIsNearBottom()
+    if (nearBottom) {
+      setSnappedToBottom(true)
+      setShowScrollBtn(false)
+    } else {
+      setSnappedToBottom(false)
+      setShowScrollBtn(true)
+    }
   }
 
   const scrollToBottom = () => {
+    setSnappedToBottom(true)
+    setShowScrollBtn(false)
     if (containerRef) {
       containerRef.scrollTo({
         top: containerRef.scrollHeight,
