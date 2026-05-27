@@ -312,8 +312,8 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
-  let submitInFlight = false
-  let submitCancelled = false
+  const submitInFlightAgentIds = new Set<string>()
+  const cancelledAgentIds = new Set<string>()
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   const { enterKeyBehavior } = useEnterKeyBehavior()
@@ -419,8 +419,8 @@ export default function SendMessage(props: SendMessageProps) {
     setMessage,
     openComposeModal,
     registerReturnFocusCallback,
-    isWaitingForResponse,
-    setIsWaitingForResponse,
+    isThreadWaitingForResponse,
+    setThreadWaitingForResponse,
     registerSubmitCallback,
     beforeSubmit,
     appendToMessage,
@@ -571,11 +571,29 @@ export default function SendMessage(props: SendMessageProps) {
   // Track if THIS device has an active SSE stream
   // Different from isWaitingForResponse which is UI state (loading indicator)
   // Query polling should continue when !isLocalStreamActive (other device may be streaming)
-  const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
+  const activeAgentId = () => activeThreadId() || "main"
+  const [localStreamAgentIds, setLocalStreamAgentIds] = createSignal<
+    Record<string, boolean>
+  >({})
+  const isAgentLocalStreamActive = (agentId: string) =>
+    !!localStreamAgentIds()[agentId]
+  const setAgentLocalStreamActive = (agentId: string, isActive: boolean) => {
+    setLocalStreamAgentIds((prev) => {
+      if (isActive) return { ...prev, [agentId]: true }
+      const next = { ...prev }
+      delete next[agentId]
+      return next
+    })
+  }
+  const isActiveAgentWaiting = createMemo(() =>
+    isThreadWaitingForResponse(activeAgentId())
+  )
+  const isActiveAgentLocalStreamActive = createMemo(() =>
+    isAgentLocalStreamActive(activeAgentId())
+  )
   const [agentChatSocket, setAgentChatSocket] =
     createSignal<AgentChatSocket | null>(null)
   let agentChatSocketGeneration = 0
-  const activeAgentId = () => activeThreadId() || "main"
   const agentQueueSummaryQuery = useQuery(() => ({
     queryKey: ["agent-chat-queue-summary"],
     queryFn: () => listAgentChatQueueSummaries(),
@@ -624,7 +642,7 @@ export default function SendMessage(props: SendMessageProps) {
             queryKey: ["agent-chat-queue-summary"],
           })
           queryClient.invalidateQueries({
-            queryKey: ["agent-chat-messages", activeAgentId()],
+            queryKey: ["agent-chat-messages", event.agentID || activeAgentId()],
           })
           if (event.status === "completed") {
             dispatchMemoryUpdated({ action: "created" })
@@ -681,20 +699,21 @@ export default function SendMessage(props: SendMessageProps) {
     return sent
   }
 
-  const refreshActiveAgentQueue = () => {
+  const refreshAgentQueue = (agentId: string) => {
     queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
     queryClient.invalidateQueries({
-      queryKey: ["agent-chat-messages", activeAgentId()],
+      queryKey: ["agent-chat-messages", agentId],
     })
   }
+  const refreshActiveAgentQueue = () => refreshAgentQueue(activeAgentId())
 
-  // Check stream status using query with placeholder data (non-blocking)
-  // Only disabled when THIS device is streaming (has SSE connection)
-  // Other devices need to keep polling to detect stream completion
+  // Check stream status using query with placeholder data (non-blocking).
+  // Only disabled when this device is streaming for the active agent.
+  // Other agents and devices still need polling to detect stream completion.
   const streamStatusQuery = useQuery(() => ({
     queryKey: ["stream-status", authUser()?.uid, activeAgentId()],
     queryFn: () => getStreamStatus(authUser()!.uid, activeAgentId()),
-    enabled: !!authUser()?.uid && !isLocalStreamActive(),
+    enabled: !!authUser()?.uid && !isActiveAgentLocalStreamActive(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
     refetchInterval: 4000, // Poll for cross-device stream detection
     refetchIntervalInBackground: false, // Don't poll when tab is hidden
@@ -712,18 +731,18 @@ export default function SendMessage(props: SendMessageProps) {
         if (streamStatusQuery.isPlaceholderData) return
         if (isArtifactAssistantStreamActive()) return
         // Detect active stream (started on this or another device)
-        if (status.isStreaming && !isWaitingForResponse()) {
-          setIsWaitingForResponse(true)
+        if (status.isStreaming && !isActiveAgentWaiting()) {
+          setThreadWaitingForResponse(activeAgentId(), true)
         }
         // Reset state when stream completes (for streams detected via polling)
         // Local streams handle completion via SSE callback, but this also fires
         // which is fine - idempotent state reset
         if (
           !status.isStreaming &&
-          isWaitingForResponse() &&
-          !isLocalStreamActive()
+          isActiveAgentWaiting() &&
+          !isActiveAgentLocalStreamActive()
         ) {
-          setIsWaitingForResponse(false)
+          setThreadWaitingForResponse(activeAgentId(), false)
           // No invalidateQueries here — the message is already in cache via
           // finalizeOptimisticMessage. A full refetch replaces all Memory
           // object references, causing SolidJS For to recreate the entire
@@ -736,9 +755,10 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleStopGeneration = () => {
     if (isArtifactAssistantStreamActive()) return
-    if (isWaitingForResponse()) {
-      submitCancelled = true
-      cancelPrompt(activeAgentId())
+    const agentId = activeAgentId()
+    if (isThreadWaitingForResponse(agentId)) {
+      cancelledAgentIds.add(agentId)
+      cancelPrompt(agentId)
       const restoredData = rollbackOptimisticMessage()
       if (restoredData) {
         setMessage(restoredData.messageText)
@@ -749,8 +769,8 @@ export default function SendMessage(props: SendMessageProps) {
       } else {
         toast.info("Response generation stopped")
       }
-      setIsLocalStreamActive(false)
-      setIsWaitingForResponse(false)
+      setAgentLocalStreamActive(agentId, false)
+      setThreadWaitingForResponse(agentId, false)
       if (!user.isLoading) {
         user.refetch()
       }
@@ -933,6 +953,7 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error("Please log in to send a message")
       return
     }
+    const targetAgentId = activeAgentId()
     const messageText = message()
     if (
       messageText === "" &&
@@ -979,7 +1000,7 @@ export default function SendMessage(props: SendMessageProps) {
         socket.send(
           JSON.stringify({
             type: "enqueue",
-            agentID: activeAgentId(),
+            agentID: targetAgentId,
             clientMessageID: crypto.randomUUID(),
             content: input.find((item) => item.type === "text")?.content ?? "",
             metadata: { input },
@@ -998,7 +1019,7 @@ export default function SendMessage(props: SendMessageProps) {
       setImages([])
       setDocuments([])
       setAudios([])
-      refreshActiveAgentQueue()
+      refreshAgentQueue(targetAgentId)
       toast.success("Queued for this agent")
     } catch (error) {
       console.error("Failed to queue follow-up message:", error)
@@ -1064,11 +1085,12 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
-    if (isWaitingForResponse()) {
+    const sourceAgentId = activeAgentId()
+    if (isThreadWaitingForResponse(sourceAgentId)) {
       await queueFollowupMessage()
       return
     }
-    if (submitInFlight) return
+    if (submitInFlightAgentIds.has(sourceAgentId)) return
     if (
       message() === "" &&
       images().length === 0 &&
@@ -1086,8 +1108,18 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
-    submitInFlight = true
-    submitCancelled = false
+    const reservedSubmitAgentIds = new Set<string>()
+    const reserveSubmitAgent = (agentId: string) => {
+      if (submitInFlightAgentIds.has(agentId)) return false
+      submitInFlightAgentIds.add(agentId)
+      reservedSubmitAgentIds.add(agentId)
+      return true
+    }
+
+    if (!reserveSubmitAgent(sourceAgentId)) return
+    let targetAgentId = sourceAgentId
+    let targetThreadId: string | null | undefined = activeThreadId()
+    cancelledAgentIds.delete(sourceAgentId)
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
@@ -1095,14 +1127,23 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
 
-      setIsWaitingForResponse(true)
-      setIsLocalStreamActive(true)
-      blurTextareaOnMobile()
       const messageText = message()
       const pendingThreadId = beforeSubmit()
-      const targetThreadId =
+      targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+      targetAgentId = targetThreadId || "main"
       const shouldActivateTargetThread = targetThreadId !== activeThreadId()
+
+      if (targetAgentId !== sourceAgentId) {
+        if (!reserveSubmitAgent(targetAgentId)) return
+        submitInFlightAgentIds.delete(sourceAgentId)
+        reservedSubmitAgentIds.delete(sourceAgentId)
+      }
+
+      cancelledAgentIds.delete(targetAgentId)
+      setThreadWaitingForResponse(targetAgentId, true)
+      setAgentLocalStreamActive(targetAgentId, true)
+      blurTextareaOnMobile()
 
       const restoreInputAfterError = (): "full" | "text" | "none" => {
         const restoredData = rollbackOptimisticMessage()
@@ -1139,9 +1180,9 @@ export default function SendMessage(props: SendMessageProps) {
             audios: audios(),
           })
 
-        if (submitCancelled) {
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+        if (cancelledAgentIds.has(targetAgentId)) {
+          setAgentLocalStreamActive(targetAgentId, false)
+          setThreadWaitingForResponse(targetAgentId, false)
           return
         }
 
@@ -1271,8 +1312,8 @@ export default function SendMessage(props: SendMessageProps) {
         })
 
         // Immediately reset waiting state when prompt completes
-        setIsLocalStreamActive(false)
-        setIsWaitingForResponse(false)
+        setAgentLocalStreamActive(targetAgentId, false)
+        setThreadWaitingForResponse(targetAgentId, false)
         scheduleTextareaFocus()
         setRollbackData(null)
 
@@ -1283,9 +1324,9 @@ export default function SendMessage(props: SendMessageProps) {
         // Invalidate conversation count so frontend stays in sync
         dispatchMemoryUpdated({ action: "created" })
       } catch (error) {
-        if (submitCancelled) {
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+        if (cancelledAgentIds.has(targetAgentId)) {
+          setAgentLocalStreamActive(targetAgentId, false)
+          setThreadWaitingForResponse(targetAgentId, false)
           return
         }
 
@@ -1300,8 +1341,8 @@ export default function SendMessage(props: SendMessageProps) {
           })
           setPaymentError(true)
           restoreInputAfterError()
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+          setAgentLocalStreamActive(targetAgentId, false)
+          setThreadWaitingForResponse(targetAgentId, false)
           if (!user.isLoading) {
             user.refetch()
           }
@@ -1355,16 +1396,18 @@ export default function SendMessage(props: SendMessageProps) {
 
           // Rollback optimistic message and restore the user's input
           restoreInputAfterError()
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+          setAgentLocalStreamActive(targetAgentId, false)
+          setThreadWaitingForResponse(targetAgentId, false)
           if (!user.isLoading) {
             user.refetch()
           }
         }
       }
     } finally {
-      submitInFlight = false
-      submitCancelled = false
+      for (const agentId of reservedSubmitAgentIds) {
+        submitInFlightAgentIds.delete(agentId)
+      }
+      cancelledAgentIds.delete(targetAgentId)
     }
   }
 
@@ -1630,7 +1673,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
-    if (isUploading() || isWaitingForResponse()) return
+    if (isUploading() || isActiveAgentWaiting()) return
     const pastedText = event.clipboardData?.getData("text/plain") ?? ""
     if (!pastedText.trim()) return
     const nextLength = nextTextareaValueLength(
@@ -1664,7 +1707,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
-    if (!isUploading() && !isWaitingForResponse()) {
+    if (!isUploading() && !isActiveAgentWaiting()) {
       setIsDragOver(true)
     }
   }
@@ -1677,7 +1720,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
-    if (!isUploading() && !isWaitingForResponse()) {
+    if (!isUploading() && !isActiveAgentWaiting()) {
       setIsDragOver(true)
     }
   }
@@ -1699,7 +1742,7 @@ export default function SendMessage(props: SendMessageProps) {
     event.stopPropagation()
     setIsDragOver(false)
 
-    if (isUploading() || isWaitingForResponse()) {
+    if (isUploading() || isActiveAgentWaiting()) {
       toast.error("Please wait for the current operation to complete")
       return
     }
@@ -2267,7 +2310,7 @@ export default function SendMessage(props: SendMessageProps) {
                   }}
                   onBlur={() => setIsTextareaFocused(false)}
                   placeholder={
-                    isWaitingForResponse()
+                    isActiveAgentWaiting()
                       ? message().trim().length > 0
                         ? "Queue a follow-up..."
                         : activeAgentQueueCount() > 0
@@ -2282,7 +2325,7 @@ export default function SendMessage(props: SendMessageProps) {
                       effectiveTheme() === "light" ? "var(--card)" : undefined,
                     opacity: isUploading()
                       ? 0.6
-                      : isWaitingForResponse()
+                      : isActiveAgentWaiting()
                         ? 0.85
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
@@ -2505,7 +2548,7 @@ export default function SendMessage(props: SendMessageProps) {
                             if (isSimulator) return gate()
                             liveMode.startLiveMode()
                           }}
-                          disabled={isUploading() || isWaitingForResponse()}
+                          disabled={isUploading() || isActiveAgentWaiting()}
                           aria-label="Live mode"
                           class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
@@ -2516,7 +2559,7 @@ export default function SendMessage(props: SendMessageProps) {
                       <TooltipContent>
                         {isUploading()
                           ? "Uploading files..."
-                          : isWaitingForResponse()
+                          : isActiveAgentWaiting()
                             ? "Waiting for response..."
                             : "Live mode"}
                       </TooltipContent>
@@ -2554,7 +2597,7 @@ export default function SendMessage(props: SendMessageProps) {
                       <TooltipTrigger asChild>
                         <Show
                           when={
-                            isWaitingForResponse() && message().trim() === ""
+                            isActiveAgentWaiting() && message().trim() === ""
                           }
                           fallback={
                             <Button
@@ -2571,7 +2614,7 @@ export default function SendMessage(props: SendMessageProps) {
                                   ? "Signing in..."
                                   : isUploading()
                                     ? "Uploading files..."
-                                    : isWaitingForResponse()
+                                    : isActiveAgentWaiting()
                                       ? "Queue message"
                                       : "Send message"
                               }
@@ -2603,12 +2646,12 @@ export default function SendMessage(props: SendMessageProps) {
                           <Match when={isUploading()}>Uploading files...</Match>
                           <Match
                             when={
-                              isWaitingForResponse() && message().trim() === ""
+                              isActiveAgentWaiting() && message().trim() === ""
                             }
                           >
                             Stop generation
                           </Match>
-                          <Match when={isWaitingForResponse()}>
+                          <Match when={isActiveAgentWaiting()}>
                             Queue message
                           </Match>
                         </Switch>
