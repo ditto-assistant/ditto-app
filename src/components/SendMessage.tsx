@@ -32,12 +32,10 @@ import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   type AgentChatSocket,
-  claimAgentChatMessage,
   connectAgentChat,
   enqueueAgentChatMessage,
   listAgentChatQueueSummaries,
   subscribeAgentChat,
-  updateAgentChatMessageStatus,
 } from "@/api/agentChat"
 import {
   type ArtifactPresentedEventData,
@@ -570,7 +568,6 @@ export default function SendMessage(props: SendMessageProps) {
   // Different from isWaitingForResponse which is UI state (loading indicator)
   // Query polling should continue when !isLocalStreamActive (other device may be streaming)
   const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
-  const [isDrainingAgentQueue, setIsDrainingAgentQueue] = createSignal(false)
   const [agentChatSocket, setAgentChatSocket] =
     createSignal<AgentChatSocket | null>(null)
   const activeAgentId = () => activeThreadId() || "main"
@@ -607,6 +604,9 @@ export default function SendMessage(props: SendMessageProps) {
               queryClient.invalidateQueries({
                 queryKey: ["agent-chat-queue-summary"],
               })
+              if (event.status === "completed") {
+                dispatchMemoryUpdated({ action: "created" })
+              }
             }
           },
           () => {
@@ -1240,88 +1240,6 @@ export default function SendMessage(props: SendMessageProps) {
       submitCancelled = false
     }
   }
-
-  const drainActiveAgentQueue = async () => {
-    if (isWaitingForResponse() || isDrainingAgentQueue()) return
-    if (activeAgentQueueCount() <= 0) return
-    const agentId = activeAgentId()
-    setIsDrainingAgentQueue(true)
-    try {
-      const claimed = await claimAgentChatMessage(agentId)
-      if (!claimed?.messageID) return
-      const metadata = claimed.metadata as
-        | { input?: PromptV2Content[] }
-        | undefined
-      const input =
-        Array.isArray(metadata?.input) && metadata.input.length > 0
-          ? metadata.input
-          : ([{ type: "text", content: claimed.content }] as PromptV2Content[])
-      setIsWaitingForResponse(true)
-      setIsLocalStreamActive(true)
-      addOptimisticMessage(input, agentId)
-      await prompt({
-        input,
-        sessionId: agentId,
-        textCallback: updateOptimisticResponse,
-        onPairID: (id) => {
-          finalizeOptimisticMessage(id)
-        },
-        onImagePartial: setImagePartial,
-        onImageCompleted: (toolCallId, url, title) => {
-          setImageCompleted(toolCallId, url, title)
-        },
-        onToolCalls: addToolCalls,
-        onToolCallProgress: (toolCallData) => {
-          if (toolCallData.type === "image_preview") {
-            const tcId = String(toolCallData.id || "")
-            const index = Number(toolCallData.index ?? 0)
-            const b64 = String(toolCallData.b64 || "")
-            if (!Number.isNaN(index) && b64) {
-              setImagePartial(tcId, index, b64)
-            }
-          } else {
-            addToolCallProgress(toolCallData)
-          }
-        },
-        onToolCallCompleted: (id, name) => {
-          addToolCallCompleted(id, name)
-        },
-        onToolResult: (toolResult) => {
-          addToolResult(toolResult)
-        },
-        onArtifactPresented: handleArtifactPresented,
-        onReasoningContent: (content) => {
-          addReasoningContent(content)
-        },
-        onReasoningComplete: () => {
-          setReasoningComplete()
-        },
-        onSeedMemories: (seedMemories) => {
-          addSeedMemories(seedMemories)
-        },
-      })
-      await updateAgentChatMessageStatus(
-        agentId,
-        claimed.messageID,
-        "completed"
-      )
-      dispatchMemoryUpdated({ action: "created" })
-    } catch (error) {
-      console.error("Failed to drain queued agent message:", error)
-      toast.error("Failed to run queued message")
-    } finally {
-      setIsLocalStreamActive(false)
-      setIsWaitingForResponse(false)
-      setIsDrainingAgentQueue(false)
-      queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
-    }
-  }
-
-  createEffect(() => {
-    if (isWaitingForResponse() || isDrainingAgentQueue()) return
-    if (activeAgentQueueCount() <= 0) return
-    void drainActiveAgentQueue()
-  })
 
   // Cleanup blob URLs when component unmounts
   onCleanup(() => {
