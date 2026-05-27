@@ -39,9 +39,18 @@ export function AgentJobsList() {
     if (selectedJobId() === jobId) setSelectedJobId(undefined)
   }
 
+  // Keyed by job ID so the detail view fully remounts when switching jobs
+  // (prevents stale events from previous job showing briefly)
+  const selectedJobKey = () => {
+    const id = selectedJobId()
+    const job = selectedJob()
+    return id && job && job.id === id ? job : undefined
+  }
+
   return (
     <Show
-      when={selectedJobId() && selectedJob()}
+      keyed
+      when={selectedJobKey()}
       fallback={
         <JobListView
           query={query}
@@ -52,12 +61,14 @@ export function AgentJobsList() {
         />
       }
     >
-      <AgentJobDetail
-        job={selectedJob()!}
-        onBack={() => setSelectedJobId(undefined)}
-        onDelete={handleDelete}
-        onCancel={cancelJob}
-      />
+      {(job) => (
+        <AgentJobDetail
+          job={job}
+          onBack={() => setSelectedJobId(undefined)}
+          onDelete={handleDelete}
+          onCancel={cancelJob}
+        />
+      )}
     </Show>
   )
 }
