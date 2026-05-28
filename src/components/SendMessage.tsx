@@ -469,12 +469,12 @@ export default function SendMessage(props: SendMessageProps) {
       .slice(0, 8)
   })
 
-  const handleMentionSelect = (repo: { fullName: string }) => {
+  const handleMentionSelect = (repo: { fullName: string; htmlUrl: string }) => {
     const msg = message()
     const start = mentionStartPos()
     const before = msg.slice(0, start)
     const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
-    setMessage(before + "@" + repo.fullName + " " + after)
+    setMessage(before + repo.htmlUrl + " " + after)
     setMentionActive(false)
     setMentionQuery("")
   }
