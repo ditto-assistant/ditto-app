@@ -16,6 +16,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Github,
   Globe,
   Link2,
   Loader2,
@@ -419,6 +420,8 @@ interface ProjectGroup {
   name: string
   description: string
   entrypoint: string
+  projectType: string // "app" or "code"
+  repos: string[] // GitHub repos for code projects
   projectDir: string
   fileCount: number
   created: string
@@ -438,12 +441,19 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
     let entrypointFile = "index.html"
     let projectCreated = ""
 
+    let projectType = "app"
+    let projectRepos: string[] = []
+
     if (meta?.projectDir) {
       dir = meta.projectDir as string
       projectName = (meta.project as string) || dir
       projectDesc = (meta.projectDescription as string) || ""
       entrypointFile = (meta.entrypoint as string) || "index.html"
       projectCreated = (meta.projectCreated as string) || ""
+      projectType = (meta.projectType as string) || "app"
+      if (Array.isArray(meta.repos)) {
+        projectRepos = meta.repos as string[]
+      }
     } else {
       // Fallback: detect from path — if path has a folder (e.g. "my-project/file.md")
       // Exclude system folders that aren't real projects
@@ -471,6 +481,8 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
         name: projectName || dir,
         description: projectDesc,
         entrypoint: entrypointFile,
+        projectType,
+        repos: projectRepos,
         projectDir: dir,
         fileCount: 0,
         created: projectCreated || artifact.createdAt || "",
@@ -7505,9 +7517,31 @@ function ProjectCardList(props: {
                       Live
                     </span>
                   </Show>
-                  <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
-                    {project.entrypoint}
-                  </span>
+                  <Show
+                    when={
+                      project.projectType === "code" && project.repos.length > 0
+                    }
+                    fallback={
+                      <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                        {project.entrypoint}
+                      </span>
+                    }
+                  >
+                    <For each={project.repos}>
+                      {(repo) => (
+                        <a
+                          href={`https://github.com/${repo}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-muted-foreground hover:text-foreground transition-colors"
+                          onClick={(e: MouseEvent) => e.stopPropagation()}
+                        >
+                          <Github class="h-2.5 w-2.5" />
+                          {repo.split("/").pop()}
+                        </a>
+                      )}
+                    </For>
+                  </Show>
                 </div>
               </div>
               <DropdownMenu>
