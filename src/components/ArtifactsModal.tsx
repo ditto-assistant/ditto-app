@@ -3148,6 +3148,13 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const selectArtifact = (artifact: AgentArtifact, shouldTrack = true) => {
+    // Repo placeholder artifacts open GitHub in a new tab
+    const meta = artifact.metadata as Record<string, unknown> | undefined
+    if (meta?.isRepoPlaceholder && meta?.repoUrl) {
+      window.open(meta.repoUrl as string, "_blank", "noopener,noreferrer")
+      return
+    }
+
     preserveListScroll(() => {
       if (shouldTrack) {
         track("artifacts", { action: "select", type: artifact.artifactType })
@@ -6720,7 +6727,11 @@ const SavedItemListItem: Component<{
   onSelect: () => void
 }> = (props) => {
   const artifact = () => props.item.artifact
+  const isRepoPlaceholder = () =>
+    (artifact().metadata as Record<string, unknown> | undefined)
+      ?.isRepoPlaceholder === true
   const ItemIcon = () => {
+    if (isRepoPlaceholder()) return Github
     return getArtifactIcon(artifact())
   }
   const isBookmark = () => isBookmarkArtifact(artifact())
@@ -6784,11 +6795,23 @@ const SavedItemListItem: Component<{
             </Show>
           </p>
           <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
-            <span>{getArtifactKindLabel(artifact())}</span>
-            <Show when={shouldShowLineCount(artifact())}>
-              <span>{artifact().totalLines} lines</span>
+            <Show
+              when={isRepoPlaceholder()}
+              fallback={
+                <>
+                  <span>{getArtifactKindLabel(artifact())}</span>
+                  <Show when={shouldShowLineCount(artifact())}>
+                    <span>{artifact().totalLines} lines</span>
+                  </Show>
+                  <span>{formatTimestamp(artifact().updatedAt)}</span>
+                </>
+              }
+            >
+              <span class="flex items-center gap-1 text-primary">
+                <ExternalLink class="h-3 w-3" />
+                Open on GitHub
+              </span>
             </Show>
-            <span>{formatTimestamp(artifact().updatedAt)}</span>
           </div>
         </div>
       </div>
