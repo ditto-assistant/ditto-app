@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, on, Show } from "solid-js"
-import { Layers, Terminal } from "lucide-solid"
+import { Layers, Plus, Terminal } from "lucide-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
 import {
@@ -12,6 +12,7 @@ import {
   useAgentWorkflowDetail,
   useAgentWorkflowsList,
 } from "@/hooks/useAgentWorkflows"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentJobCard } from "./AgentJobCard"
 import { AgentJobDetail } from "./AgentJobDetail"
 import { AgentWorkflowCard } from "./AgentWorkflowCard"
@@ -169,6 +170,8 @@ function CombinedListView(props: {
   selectedJobId?: string
   selectedWorkflowId?: string
 }) {
+  const modal = useModal()
+  const openNewAgent = modal.createOpenHandler(ModalId.newAgent)
   const workflows = () => props.workflowsQuery.data?.workflows ?? []
   const totallyEmpty = () =>
     !props.jobsQuery.isPending &&
@@ -178,6 +181,16 @@ function CombinedListView(props: {
 
   return (
     <div class="flex flex-col gap-3 p-4">
+      {/* New Agent CTA — visible in every layout that mounts the list. */}
+      <button
+        type="button"
+        onClick={openNewAgent}
+        class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
+      >
+        <Plus class="h-4 w-4" />
+        New Agent
+      </button>
+
       {/* Loading skeleton (cover the slower of the two queries) */}
       <Show when={props.jobsQuery.isPending || props.workflowsQuery.isPending}>
         <div class="flex flex-col gap-3">
@@ -191,12 +204,13 @@ function CombinedListView(props: {
 
       {/* Empty state */}
       <Show when={totallyEmpty()}>
-        <div class="flex flex-col items-center justify-center gap-3 py-16 text-center">
+        <div class="flex flex-col items-center justify-center gap-3 py-12 text-center">
           <Terminal class="h-8 w-8 text-muted-foreground/50" />
           <p class="text-sm text-muted-foreground">No agent tasks yet</p>
           <p class="max-w-xs text-[12px] text-muted-foreground/70">
-            Agent tasks will appear here when Ditto runs a coding, research, or
-            multi-agent task for you.
+            Click <span class="font-medium text-foreground">+ New Agent</span>{" "}
+            above, or ask Ditto in chat to run a coding, research, or
+            multi-agent task.
           </p>
         </div>
       </Show>
