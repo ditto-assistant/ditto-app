@@ -7563,7 +7563,7 @@ function ProjectCardList(props: {
                 <DropdownMenuContent>
                   <Show when={project.serviceUrl}>
                     <DropdownMenuItem
-                      onClick={() => {
+                      onSelect={() => {
                         navigator.clipboard.writeText(project.serviceUrl)
                         toast.success("App URL copied")
                       }}
@@ -7577,7 +7577,7 @@ function ProjectCardList(props: {
                       disabled={
                         redeploying() !== null || unpublishing() !== null
                       }
-                      onClick={async () => {
+                      onSelect={async () => {
                         setRedeploying(project.projectDir)
                         try {
                           await props.onRedeployProject!(project.projectDir)
@@ -7596,7 +7596,7 @@ function ProjectCardList(props: {
                       disabled={
                         redeploying() !== null || unpublishing() !== null
                       }
-                      onClick={async () => {
+                      onSelect={async () => {
                         setUnpublishing(project.projectDir)
                         try {
                           await props.onUnpublishProject!(
@@ -7616,7 +7616,7 @@ function ProjectCardList(props: {
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       variant="destructive"
-                      onClick={() => {
+                      onSelect={() => {
                         setConfirmDelete(project.projectDir)
                       }}
                     >
