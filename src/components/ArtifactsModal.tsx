@@ -62,7 +62,11 @@ import {
   deleteAgentArtifact,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
-import { deleteAgentApp, redeployAgentApp } from "@/api/agentJobs"
+import {
+  deleteAgentApp,
+  deleteAgentSnapshot,
+  redeployAgentApp,
+} from "@/api/agentJobs"
 import type { ContentV2 } from "@/api/getMemories"
 import {
   type ArtifactPresentedEventData,
@@ -4640,6 +4644,13 @@ ${instruction}`
         }
       }
       break
+    }
+
+    // Delete workspace snapshot from GCS (best-effort)
+    // This runs regardless of whether the app was published, since
+    // ClearServiceURL only triggers on service delete.
+    if (uid) {
+      deleteAgentSnapshot(uid, folderPath).catch(() => {})
     }
 
     for (const artifact of artifacts) {
