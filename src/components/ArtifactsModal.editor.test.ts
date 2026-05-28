@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   editableElementToMarkdown,
+  HTML_ARTIFACT_IFRAME_SANDBOX,
   htmlDocumentSourceFromMarkdown,
   htmlPreviewSegmentsFromMarkdown,
   isHtmlArtifact,
@@ -195,6 +196,13 @@ describe("htmlDocumentSourceFromMarkdown", () => {
 })
 
 describe("htmlPreviewSegmentsFromMarkdown", () => {
+  it("allows generated HTML apps to execute inside the sandboxed iframe", () => {
+    expect(HTML_ARTIFACT_IFRAME_SANDBOX.split(/\s+/)).toEqual(
+      expect.arrayContaining(["allow-scripts", "allow-forms", "allow-modals"])
+    )
+    expect(HTML_ARTIFACT_IFRAME_SANDBOX).not.toContain("allow-same-origin")
+  })
+
   it("splits markdown into prose and multiple sandboxed HTML previews", () => {
     const segments = htmlPreviewSegmentsFromMarkdown(
       [

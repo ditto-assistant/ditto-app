@@ -7,7 +7,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Code,
   Copy,
   Download,
   ExternalLink,
@@ -396,6 +395,8 @@ const isFullHtmlDocument = (value: string) =>
   /^<!doctype\s+html\b/i.test(value) || /^<html[\s>]/i.test(value)
 
 const FENCED_HTML_BLOCK_PATTERN = /```(?:html|htm)\s*\r?\n([\s\S]*?)\r?\n```/gi
+export const HTML_ARTIFACT_IFRAME_SANDBOX =
+  "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"
 
 const previewableHtmlFromCandidate = (
   candidate: string,
@@ -6812,7 +6813,7 @@ const ArtifactEmbeddedHtmlFrame: Component<{
   <iframe
     title={props.title}
     class={cn("w-full min-h-[360px] border-0 bg-white", props.class)}
-    sandbox="allow-popups allow-popups-to-escape-sandbox"
+    sandbox={HTML_ARTIFACT_IFRAME_SANDBOX}
     srcdoc={props.content}
   />
 )
@@ -6852,7 +6853,7 @@ const ArtifactEmbeddedHtmlBlock: Component<{
               view() === "code" && "bg-accent text-foreground shadow-sm"
             )}
           >
-            <Code class="h-3.5 w-3.5" />
+            <Terminal class="h-3.5 w-3.5" />
           </ArtifactHeaderAction>
         </div>
       </div>
@@ -6968,7 +6969,7 @@ const ArtifactHtmlPreview: Component<{
           <iframe
             title={props.filename}
             class="h-full min-h-0 w-full flex-1 border-0 bg-white"
-            sandbox="allow-popups allow-popups-to-escape-sandbox"
+            sandbox={HTML_ARTIFACT_IFRAME_SANDBOX}
             src={shouldUseInlineSrcdoc() ? undefined : props.openURL}
             srcdoc={shouldUseInlineSrcdoc() ? props.content : undefined}
           />
