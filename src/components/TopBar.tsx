@@ -8,7 +8,6 @@ import {
   File,
   FileAudio,
   FileImage,
-  FilePlus2,
   FileText,
   FolderOpen,
   LucideIcon,
