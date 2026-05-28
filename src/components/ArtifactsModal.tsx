@@ -16,6 +16,7 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Github,
   Globe,
   Link2,
   Loader2,
@@ -419,6 +420,8 @@ interface ProjectGroup {
   name: string
   description: string
   entrypoint: string
+  projectType: string // "app" or "code"
+  repos: string[] // GitHub repos for code projects
   projectDir: string
   fileCount: number
   created: string
@@ -438,12 +441,19 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
     let entrypointFile = "index.html"
     let projectCreated = ""
 
+    let projectType = "app"
+    let projectRepos: string[] = []
+
     if (meta?.projectDir) {
       dir = meta.projectDir as string
       projectName = (meta.project as string) || dir
       projectDesc = (meta.projectDescription as string) || ""
       entrypointFile = (meta.entrypoint as string) || "index.html"
       projectCreated = (meta.projectCreated as string) || ""
+      projectType = (meta.projectType as string) || "app"
+      if (Array.isArray(meta.repos)) {
+        projectRepos = meta.repos as string[]
+      }
     } else {
       // Fallback: detect from path — if path has a folder (e.g. "my-project/file.md")
       // Exclude system folders that aren't real projects
@@ -471,6 +481,8 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
         name: projectName || dir,
         description: projectDesc,
         entrypoint: entrypointFile,
+        projectType,
+        repos: projectRepos,
         projectDir: dir,
         fileCount: 0,
         created: projectCreated || artifact.createdAt || "",
@@ -2698,6 +2710,12 @@ export const ArtifactsWorkspace: Component<{
     const handleFilterEvent = (e: Event) => {
       const detail = (e as CustomEvent).detail
       if (detail?.filter) setFilter(detail.filter as ArtifactFilter)
+      if (detail?.expandFolder) {
+        setExpandedFolders((current) => ({
+          ...current,
+          [detail.expandFolder]: true,
+        }))
+      }
     }
     window.addEventListener("ditto:set-artifact-filter", handleFilterEvent)
     onCleanup(() =>
@@ -3136,6 +3154,13 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const selectArtifact = (artifact: AgentArtifact, shouldTrack = true) => {
+    // Repo placeholder artifacts open GitHub in a new tab
+    const meta = artifact.metadata as Record<string, unknown> | undefined
+    if (meta?.isRepoPlaceholder && meta?.repoUrl) {
+      window.open(meta.repoUrl as string, "_blank", "noopener,noreferrer")
+      return
+    }
+
     preserveListScroll(() => {
       if (shouldTrack) {
         track("artifacts", { action: "select", type: artifact.artifactType })
@@ -5504,10 +5529,12 @@ ${instruction}`
                           }
                           const projUrl = () =>
                             freshMeta()?.serviceUrl as string | undefined
+                          const isCodeProject = () =>
+                            freshMeta()?.projectType === "code"
 
                           return (
                             <Show
-                              when={projDir()}
+                              when={projDir() && !isCodeProject()}
                               fallback={
                                 <Show when={canPublishArtifact(artifact)}>
                                   <Button
@@ -5892,10 +5919,12 @@ ${instruction}`
                         }
                         const pUrl2 = () =>
                           meta2()?.serviceUrl as string | undefined
+                        const isCodeProject2 = () =>
+                          meta2()?.projectType === "code"
 
                         return (
                           <Show
-                            when={pDir2()}
+                            when={pDir2() && !isCodeProject2()}
                             fallback={
                               <>
                                 <Button
@@ -6708,7 +6737,11 @@ const SavedItemListItem: Component<{
   onSelect: () => void
 }> = (props) => {
   const artifact = () => props.item.artifact
+  const isRepoPlaceholder = () =>
+    (artifact().metadata as Record<string, unknown> | undefined)
+      ?.isRepoPlaceholder === true
   const ItemIcon = () => {
+    if (isRepoPlaceholder()) return Github
     return getArtifactIcon(artifact())
   }
   const isBookmark = () => isBookmarkArtifact(artifact())
@@ -6772,11 +6805,23 @@ const SavedItemListItem: Component<{
             </Show>
           </p>
           <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
-            <span>{getArtifactKindLabel(artifact())}</span>
-            <Show when={shouldShowLineCount(artifact())}>
-              <span>{artifact().totalLines} lines</span>
+            <Show
+              when={isRepoPlaceholder()}
+              fallback={
+                <>
+                  <span>{getArtifactKindLabel(artifact())}</span>
+                  <Show when={shouldShowLineCount(artifact())}>
+                    <span>{artifact().totalLines} lines</span>
+                  </Show>
+                  <span>{formatTimestamp(artifact().updatedAt)}</span>
+                </>
+              }
+            >
+              <span class="flex items-center gap-1 text-primary">
+                <ExternalLink class="h-3 w-3" />
+                Open on GitHub
+              </span>
             </Show>
-            <span>{formatTimestamp(artifact().updatedAt)}</span>
           </div>
         </div>
       </div>
@@ -7477,7 +7522,17 @@ function ProjectCardList(props: {
               role="button"
               tabIndex={0}
               onClick={() => {
-                if (project.entrypointArtifact) {
+                if (project.projectType === "code") {
+                  // Code projects: switch to Docs tab and expand the project folder
+                  window.dispatchEvent(
+                    new CustomEvent("ditto:set-artifact-filter", {
+                      detail: {
+                        filter: "docs",
+                        expandFolder: project.projectDir,
+                      },
+                    })
+                  )
+                } else if (project.entrypointArtifact) {
                   props.onSelectArtifact(project.entrypointArtifact)
                 }
               }}
@@ -7505,9 +7560,31 @@ function ProjectCardList(props: {
                       Live
                     </span>
                   </Show>
-                  <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
-                    {project.entrypoint}
-                  </span>
+                  <Show
+                    when={
+                      project.projectType === "code" && project.repos.length > 0
+                    }
+                    fallback={
+                      <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                        {project.entrypoint}
+                      </span>
+                    }
+                  >
+                    <For each={project.repos}>
+                      {(repo) => (
+                        <a
+                          href={`https://github.com/${repo}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-muted-foreground hover:text-foreground transition-colors"
+                          onClick={(e: MouseEvent) => e.stopPropagation()}
+                        >
+                          <Github class="h-2.5 w-2.5" />
+                          {repo.split("/").pop()}
+                        </a>
+                      )}
+                    </For>
+                  </Show>
                 </div>
               </div>
               <DropdownMenu>
@@ -7527,68 +7604,103 @@ function ProjectCardList(props: {
                   </Show>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
-                  <Show when={project.serviceUrl}>
-                    <DropdownMenuItem
-                      onClick={() => {
-                        navigator.clipboard.writeText(project.serviceUrl)
-                        toast.success("App URL copied")
-                      }}
-                    >
-                      <ExternalLink class="h-4 w-4" />
-                      Copy app URL
-                    </DropdownMenuItem>
-                  </Show>
-                  <Show when={props.onRedeployProject}>
-                    <DropdownMenuItem
-                      disabled={
-                        redeploying() !== null || unpublishing() !== null
-                      }
-                      onClick={async () => {
-                        setRedeploying(project.projectDir)
-                        try {
-                          await props.onRedeployProject!(project.projectDir)
-                        } finally {
-                          setRedeploying(null)
+                  <Show
+                    when={project.projectType !== "code"}
+                    fallback={
+                      <>
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            window.dispatchEvent(
+                              new CustomEvent("ditto:set-artifact-filter", {
+                                detail: {
+                                  filter: "docs",
+                                  expandFolder: project.projectDir,
+                                },
+                              })
+                            )
+                          }}
+                        >
+                          <FolderOpen class="h-4 w-4" />
+                          View files
+                        </DropdownMenuItem>
+                        <Show when={props.onDeleteProject}>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onSelect={() => {
+                              setConfirmDelete(project.projectDir)
+                            }}
+                          >
+                            <Trash2 class="h-4 w-4" />
+                            Delete project
+                          </DropdownMenuItem>
+                        </Show>
+                      </>
+                    }
+                  >
+                    <Show when={project.serviceUrl}>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          navigator.clipboard.writeText(project.serviceUrl)
+                          toast.success("App URL copied")
+                        }}
+                      >
+                        <ExternalLink class="h-4 w-4" />
+                        Copy app URL
+                      </DropdownMenuItem>
+                    </Show>
+                    <Show when={props.onRedeployProject}>
+                      <DropdownMenuItem
+                        disabled={
+                          redeploying() !== null || unpublishing() !== null
                         }
-                      }}
-                    >
-                      <Globe class="h-4 w-4" />
-                      {project.serviceUrl ? "Publish changes" : "Publish"}
-                    </DropdownMenuItem>
-                  </Show>
-                  <Show when={props.onUnpublishProject && project.serviceUrl}>
-                    <DropdownMenuItem
-                      variant="destructive"
-                      disabled={
-                        redeploying() !== null || unpublishing() !== null
-                      }
-                      onClick={async () => {
-                        setUnpublishing(project.projectDir)
-                        try {
-                          await props.onUnpublishProject!(
-                            project.projectDir,
-                            project.serviceUrl
-                          )
-                        } finally {
-                          setUnpublishing(null)
+                        onSelect={async () => {
+                          setRedeploying(project.projectDir)
+                          try {
+                            await props.onRedeployProject!(project.projectDir)
+                          } finally {
+                            setRedeploying(null)
+                          }
+                        }}
+                      >
+                        <Globe class="h-4 w-4" />
+                        {project.serviceUrl ? "Publish changes" : "Publish"}
+                      </DropdownMenuItem>
+                    </Show>
+                    <Show when={props.onUnpublishProject && project.serviceUrl}>
+                      <DropdownMenuItem
+                        variant="destructive"
+                        disabled={
+                          redeploying() !== null || unpublishing() !== null
                         }
-                      }}
-                    >
-                      <X class="h-4 w-4" />
-                      Take offline
-                    </DropdownMenuItem>
-                  </Show>
-                  <Show when={props.onDeleteProject}>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={() => {
-                        setConfirmDelete(project.projectDir)
-                      }}
-                    >
-                      <Trash2 class="h-4 w-4" />
-                      Delete project
-                    </DropdownMenuItem>
+                        onSelect={async () => {
+                          setUnpublishing(project.projectDir)
+                          try {
+                            await props.onUnpublishProject!(
+                              project.projectDir,
+                              project.serviceUrl
+                            )
+                          } finally {
+                            setUnpublishing(null)
+                          }
+                        }}
+                      >
+                        <X class="h-4 w-4" />
+                        Take offline
+                      </DropdownMenuItem>
+                    </Show>
+                    <Show when={props.onDeleteProject}>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => {
+                          setConfirmDelete(project.projectDir)
+                        }}
+                      >
+                        <Trash2 class="h-4 w-4" />
+                        Delete project
+                      </DropdownMenuItem>
+                    </Show>
                   </Show>
                 </DropdownMenuContent>
               </DropdownMenu>

@@ -389,6 +389,14 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 // Mock child components to avoid deep dependency chains
+vi.mock("@/hooks/useGitHub", () => ({
+  useGitHubRepos: () => ({ data: [], isLoading: false }),
+}))
+
+vi.mock("@/components/RepoMentionPopover", () => ({
+  RepoMentionPopover: () => null,
+}))
+
 vi.mock("@/components/AudioControlsOverlay", () => ({
   default: () => <div data-testid="audio-controls-overlay" />,
 }))

@@ -51,6 +51,7 @@ const Login = lazy(() => import("@/components/Login"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
+const GitHubOAuthCallback = lazy(() => import("@/screens/GitHubOAuthCallback"))
 const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
@@ -251,6 +252,14 @@ const FullApp = () => (
                               component={() => (
                                 <Suspense fallback={<FullScreenSpinner />}>
                                   <GoogleOAuthCallback />
+                                </Suspense>
+                              )}
+                            />
+                            <Route
+                              path="/github/callback"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <GitHubOAuthCallback />
                                 </Suspense>
                               )}
                             />

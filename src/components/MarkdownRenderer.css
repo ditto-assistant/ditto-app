@@ -324,6 +324,39 @@
   opacity: 0.85;
 }
 
+/* GitHub repo mention badge — inline pill linking to github.com/owner/repo */
+:is(.markdown-content, .artifact-markdown-preview) a.repo-mention {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--foreground);
+  text-decoration: none;
+  background-color: var(--muted);
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  transition: all 0.2s ease;
+  font-weight: 600;
+  font-size: 0.85em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+:is(.markdown-content, .artifact-markdown-preview) a.repo-mention:hover {
+  background-color: var(--card);
+  border-color: var(--text-link);
+  text-decoration: none;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.15);
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  a.repo-mention
+  .repo-mention-icon {
+  font-size: 0.9em;
+  opacity: 0.6;
+}
+
 /* Basic text styles with improved readability */
 .markdown-content p {
   margin: 0.5em 0;
