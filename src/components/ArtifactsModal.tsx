@@ -4650,8 +4650,11 @@ ${instruction}`
     if (uid) {
       try {
         await deleteAgentSnapshot(uid, folderPath)
-      } catch {
-        // non-fatal
+      } catch (error) {
+        console.warn("Failed to delete workspace snapshot", {
+          folderPath,
+          error,
+        })
       }
     }
 
