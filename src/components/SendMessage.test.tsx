@@ -395,6 +395,7 @@ vi.mock("@/api/LLM", () => ({
 }))
 
 vi.mock("@/api/agentChat", () => ({
+  agentChatQueueReadsEnabled: () => true,
   connectAgentChat: (...args: Parameters<typeof mockConnectAgentChat>) =>
     mockConnectAgentChat(...args),
   subscribeAgentChat: (...args: Parameters<typeof mockSubscribeAgentChat>) =>

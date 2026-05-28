@@ -35,6 +35,7 @@ import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   type AgentChatEvent,
   type AgentChatHistory,
+  agentChatQueueReadsEnabled,
   type AgentChatSocket,
   cancelAgentChatMessage,
   connectAgentChat,
@@ -606,8 +607,11 @@ export default function SendMessage(props: SendMessageProps) {
   const agentQueueSummaryQuery = useQuery(() => ({
     queryKey: ["agent-chat-queue-summary"],
     queryFn: () => listAgentChatQueueSummaries(),
-    enabled: !!authUser()?.uid,
+    enabled: !!authUser()?.uid && agentChatQueueReadsEnabled(),
     refetchInterval: 5000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
+    retry: false,
   }))
   const activeAgentQueueSummary = createMemo(() =>
     agentQueueSummaryQuery.data?.items?.find(
@@ -621,8 +625,11 @@ export default function SendMessage(props: SendMessageProps) {
   const agentQueueMessagesQuery = useQuery(() => ({
     queryKey: ["agent-chat-messages", activeAgentId()],
     queryFn: () => listAgentChatMessages(activeAgentId()),
-    enabled: !!authUser()?.uid,
+    enabled: !!authUser()?.uid && agentChatQueueReadsEnabled(),
     refetchInterval: 3000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
+    retry: false,
   }))
   const activeAgentQueuedMessages = createMemo(() =>
     (agentQueueMessagesQuery.data?.items ?? []).filter(
@@ -642,28 +649,38 @@ export default function SendMessage(props: SendMessageProps) {
     if (!token) return null
     const generation = ++agentChatSocketGeneration
     let socket: AgentChatSocket | null = null
-    socket = await connectAgentChat(
-      activeAgentId(),
-      token,
-      (event) => {
-        if (event.type === "message" || event.type === "subscribed") {
-          queryClient.invalidateQueries({
-            queryKey: ["agent-chat-queue-summary"],
-          })
-          queryClient.invalidateQueries({
-            queryKey: ["agent-chat-messages", event.agentID || activeAgentId()],
-          })
-          if (event.status === "completed") {
-            dispatchMemoryUpdated({ action: "created" })
+    try {
+      socket = await connectAgentChat(
+        activeAgentId(),
+        token,
+        (event) => {
+          if (event.type === "message" || event.type === "subscribed") {
+            queryClient.invalidateQueries({
+              queryKey: ["agent-chat-queue-summary"],
+            })
+            queryClient.invalidateQueries({
+              queryKey: [
+                "agent-chat-messages",
+                event.agentID || activeAgentId(),
+              ],
+            })
+            if (event.status === "completed") {
+              dispatchMemoryUpdated({ action: "created" })
+            }
+          }
+        },
+        () => {
+          if (agentChatSocket() === socket) {
+            setAgentChatSocket(null)
           }
         }
-      },
-      () => {
-        if (agentChatSocket() === socket) {
-          setAgentChatSocket(null)
-        }
+      )
+    } catch (error) {
+      if (import.meta.env.DEV) {
+        console.warn("[SendMessage] Agent chat socket unavailable:", error)
       }
-    )
+      return null
+    }
     if (generation !== agentChatSocketGeneration) {
       socket.close()
       return null

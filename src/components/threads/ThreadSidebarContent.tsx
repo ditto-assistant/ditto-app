@@ -2,7 +2,10 @@ import { useQuery } from "@tanstack/solid-query"
 import { Bot, Home, LoaderCircle, Plus } from "lucide-solid"
 import { createMemo, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import { listAgentChatQueueSummaries } from "@/api/agentChat"
+import {
+  agentChatQueueReadsEnabled,
+  listAgentChatQueueSummaries,
+} from "@/api/agentChat"
 import { Session } from "@/api/sessions"
 import { ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
@@ -69,8 +72,11 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const agentQueueSummaryQuery = useQuery(() => ({
     queryKey: ["agent-chat-queue-summary"],
     queryFn: () => listAgentChatQueueSummaries(),
-    enabled: !!user()?.uid,
+    enabled: !!user()?.uid && agentChatQueueReadsEnabled(),
     refetchInterval: 5000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
+    retry: false,
   }))
   const queueSummariesByAgent = createMemo(() => {
     const summaries = new Map()
