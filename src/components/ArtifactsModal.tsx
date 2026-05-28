@@ -5523,10 +5523,12 @@ ${instruction}`
                           }
                           const projUrl = () =>
                             freshMeta()?.serviceUrl as string | undefined
+                          const isCodeProject = () =>
+                            freshMeta()?.projectType === "code"
 
                           return (
                             <Show
-                              when={projDir()}
+                              when={projDir() && !isCodeProject()}
                               fallback={
                                 <Show when={canPublishArtifact(artifact)}>
                                   <Button
@@ -5911,10 +5913,12 @@ ${instruction}`
                         }
                         const pUrl2 = () =>
                           meta2()?.serviceUrl as string | undefined
+                        const isCodeProject2 = () =>
+                          meta2()?.projectType === "code"
 
                         return (
                           <Show
-                            when={pDir2()}
+                            when={pDir2() && !isCodeProject2()}
                             fallback={
                               <>
                                 <Button
