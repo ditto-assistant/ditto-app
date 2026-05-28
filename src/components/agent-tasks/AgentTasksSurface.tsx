@@ -1,7 +1,11 @@
-import { Terminal } from "lucide-solid"
+import { Plus, Terminal } from "lucide-solid"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentJobsList } from "./AgentJobsList"
 
 export function AgentTasksSurface() {
+  const modal = useModal()
+  const openNewAgent = modal.createOpenHandler(ModalId.newAgent)
+
   return (
     <section
       class="main-surface-shell"
@@ -15,6 +19,15 @@ export function AgentTasksSurface() {
             Agent Tasks
           </h1>
         </div>
+        <button
+          type="button"
+          onClick={openNewAgent}
+          class="ml-auto flex items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-[12px] font-medium text-primary transition-colors hover:bg-primary/20"
+          title="Start a new agent or workflow"
+        >
+          <Plus class="h-3.5 w-3.5" />
+          New Agent
+        </button>
       </div>
       <div class="main-surface-body">
         <AgentJobsList />
