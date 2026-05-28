@@ -5,6 +5,8 @@ import {
   Clock,
   Coins,
   Cpu,
+  ExternalLink,
+  GitBranch,
   StopCircle,
   Trash2,
 } from "lucide-solid"
@@ -36,10 +38,15 @@ function formatCost(millicents: number): string {
   return `$${(millicents / 100_000).toFixed(4)}`
 }
 
+function backendLabel(job: AgentJob): string {
+  return job.executionBackend === "cursor" ? "Cursor Cloud" : "Ditto Code"
+}
+
 export function AgentJobDetail(props: AgentJobDetailProps) {
   const [acting, setActing] = createSignal(false)
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
+  const isCursorJob = () => props.job.executionBackend === "cursor"
 
   const eventsQuery = useAgentJobEvents(() => props.job.id, isRunning)
 
@@ -78,7 +85,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         <div class="flex flex-1 items-center gap-2">
           <StatusBadge status={props.job.status} />
           <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            Ditto Code
+            {backendLabel(props.job)}
           </span>
         </div>
         <div class="flex items-center gap-1.5">
@@ -106,7 +113,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       </div>
 
       {/* View in Files */}
-      <Show when={props.job.status === "completed"}>
+      <Show when={props.job.status === "completed" && !isCursorJob()}>
         <button
           type="button"
           onClick={() => {
@@ -140,6 +147,52 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           <Briefcase class="h-4 w-4" />
           View project in Files
         </button>
+      </Show>
+
+      {/* Cursor Result */}
+      <Show
+        when={
+          isCursorJob() &&
+          (props.job.cursorStatus ||
+            props.job.cursorBranch ||
+            props.job.cursorPrUrl)
+        }
+      >
+        <div class="rounded-xl border border-border bg-muted/20 p-4">
+          <div class="flex items-center gap-2 text-[13px] font-medium text-foreground">
+            <GitBranch class="h-4 w-4 text-primary" />
+            Cursor Cloud
+          </div>
+          <div class="mt-3 grid gap-2 text-xs text-muted-foreground">
+            <Show when={props.job.cursorStatus}>
+              <div class="flex items-center justify-between gap-3">
+                <span>Status</span>
+                <span class="font-medium text-foreground">
+                  {props.job.cursorStatus}
+                </span>
+              </div>
+            </Show>
+            <Show when={props.job.cursorBranch}>
+              <div class="flex items-center justify-between gap-3">
+                <span>Branch</span>
+                <code class="rounded bg-background px-1.5 py-0.5 text-[11px] text-foreground">
+                  {props.job.cursorBranch}
+                </code>
+              </div>
+            </Show>
+          </div>
+          <Show when={props.job.cursorPrUrl}>
+            <a
+              href={props.job.cursorPrUrl!}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="mt-3 inline-flex h-9 items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 text-[12px] font-medium text-primary transition-colors hover:bg-primary/20"
+            >
+              <ExternalLink class="h-3.5 w-3.5" />
+              Open pull request
+            </a>
+          </Show>
+        </div>
       </Show>
 
       {/* Task (prompt) */}

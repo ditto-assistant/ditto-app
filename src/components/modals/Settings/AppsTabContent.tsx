@@ -1,8 +1,12 @@
 import {
   Check,
   Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FolderGit2,
   Github,
+  KeyRound,
   Link,
   Loader2,
   Lock,
@@ -31,6 +35,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useCursorConnection, useCursorStatus } from "@/hooks/useCursor"
 import {
   useDisconnectGoogleAccount,
   useGoogleStatus,
@@ -44,6 +49,7 @@ import {
 } from "@/hooks/useGitHub"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { track } from "@/lib/analytics"
+import { SiCursor } from "@/lib/brand-icons"
 import { cn } from "@/lib/utils"
 import type { GoogleAccount } from "@/api/apps"
 
@@ -359,7 +365,189 @@ const AppsTabContent: Component = () => {
       </Card>
       {/* GitHub */}
       <GitHubSection />
+      {/* Cursor */}
+      <CursorSection />
     </div>
+  )
+}
+
+const CursorSection: Component = () => {
+  const status = useCursorStatus()
+  const { connect, disconnect, isConnecting, isDisconnecting } =
+    useCursorConnection()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const [apiKey, setApiKey] = createSignal("")
+  const [showKey, setShowKey] = createSignal(false)
+
+  const keyValue = createMemo(() => apiKey().trim())
+  const keyLooksValid = createMemo(() => keyValue().startsWith("crsr_"))
+  const conn = createMemo(() => status.data?.connection ?? null)
+
+  const handleConnect = async (event: SubmitEvent) => {
+    event.preventDefault()
+    if (!keyLooksValid() || isConnecting()) return
+
+    const connected = await connect(keyValue())
+    if (connected) {
+      setApiKey("")
+      setShowKey(false)
+    }
+  }
+
+  const handleDisconnect = () => {
+    showConfirmationDialog({
+      title: "Disconnect Cursor",
+      content:
+        "This will remove your Cursor API key. GitHub repo code projects will fall back to Ditto's default runner.",
+      confirmLabel: "Disconnect",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        disconnect()
+      },
+      variant: "destructive",
+    })
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle class="flex items-center gap-2 text-base">
+          <SiCursor class="h-5 w-5" />
+          Cursor
+        </CardTitle>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <p class="text-sm text-muted-foreground">
+          Connect a Cursor API key to run GitHub repo code projects in Cursor
+          Cloud Agent.
+        </p>
+
+        <Show
+          when={!status.isLoading}
+          fallback={
+            <div class="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 class="h-4 w-4 animate-spin" />
+              Checking connection...
+            </div>
+          }
+        >
+          <Show
+            when={!status.isError}
+            fallback={
+              <div class="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 text-xs text-muted-foreground">
+                Cursor is not available on this backend yet.
+              </div>
+            }
+          >
+            <Show
+              when={conn()}
+              fallback={
+                <form class="space-y-3" onSubmit={handleConnect}>
+                  <div class="relative">
+                    <KeyRound class="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      value={apiKey()}
+                      onInput={(event) => setApiKey(event.currentTarget.value)}
+                      type={showKey() ? "text" : "password"}
+                      placeholder="crsr_..."
+                      autocomplete="off"
+                      spellcheck={false}
+                      aria-label="Cursor API key"
+                      class="h-10 pl-8 pr-10 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowKey((visible) => !visible)}
+                      class="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      aria-label={showKey() ? "Hide API key" : "Show API key"}
+                    >
+                      <Show when={showKey()} fallback={<Eye class="h-4 w-4" />}>
+                        <EyeOff class="h-4 w-4" />
+                      </Show>
+                    </button>
+                  </div>
+                  <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <a
+                      href="https://cursor.com/dashboard?tab=api-keys"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      <ExternalLink class="h-3.5 w-3.5" />
+                      Cursor API keys
+                    </a>
+                    <Button
+                      type="submit"
+                      disabled={!keyLooksValid() || isConnecting()}
+                      class="gap-2"
+                    >
+                      <Show
+                        when={isConnecting()}
+                        fallback={<SiCursor class="h-4 w-4" />}
+                      >
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                      </Show>
+                      {isConnecting() ? "Connecting..." : "Connect Cursor"}
+                    </Button>
+                  </div>
+                  <Show when={keyValue() && !keyLooksValid()}>
+                    <p class="text-xs text-amber-400">
+                      Cursor API keys start with crsr_.
+                    </p>
+                  </Show>
+                </form>
+              }
+            >
+              {(connected) => (
+                <div class="flex items-center justify-between rounded-lg border border-green-500/20 bg-green-500/5 p-3">
+                  <div class="flex min-w-0 items-center gap-3">
+                    <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-background">
+                      <SiCursor class="h-5 w-5" />
+                    </div>
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="truncate text-sm font-medium">
+                          {connected().cursorEmail ||
+                            connected().cursorUserId ||
+                            "Cursor connected"}
+                        </span>
+                        <Badge
+                          variant="default"
+                          class="text-[10px] px-1.5 py-0 gap-1"
+                        >
+                          <Check class="h-3 w-3" />
+                          Connected
+                        </Badge>
+                      </div>
+                      <p class="mt-0.5 text-xs text-muted-foreground">
+                        {[connected().planTier, connected().keyHint]
+                          .filter(Boolean)
+                          .join(" · ") || "API key stored securely"}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleDisconnect}
+                    disabled={isDisconnecting()}
+                    class="min-h-[44px] min-w-[44px] text-red-400 hover:bg-red-400/10 hover:text-red-300"
+                    aria-label="Disconnect Cursor"
+                  >
+                    <Show
+                      when={isDisconnecting()}
+                      fallback={<Unlink class="h-4 w-4" />}
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                    </Show>
+                  </Button>
+                </div>
+              )}
+            </Show>
+          </Show>
+        </Show>
+      </CardContent>
+    </Card>
   )
 }
 
