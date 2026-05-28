@@ -62,7 +62,11 @@ import {
   deleteAgentArtifact,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
-import { deleteAgentApp, redeployAgentApp } from "@/api/agentJobs"
+import {
+  deleteAgentApp,
+  deleteAgentSnapshot,
+  redeployAgentApp,
+} from "@/api/agentJobs"
 import type { ContentV2 } from "@/api/getMemories"
 import {
   type ArtifactPresentedEventData,
@@ -4642,6 +4646,13 @@ ${instruction}`
       break
     }
 
+    // Delete workspace snapshot from GCS (best-effort)
+    // This runs regardless of whether the app was published, since
+    // ClearServiceURL only triggers on service delete.
+    if (uid) {
+      deleteAgentSnapshot(uid, folderPath).catch(() => {})
+    }
+
     for (const artifact of artifacts) {
       try {
         await deleteAgentArtifact(aid, artifact.id)
@@ -5802,7 +5813,14 @@ ${instruction}`
                           "flex h-8 w-fit shrink-0 items-center gap-0.5 rounded-md border border-border bg-muted/20 px-0.5 md:gap-1 md:p-1"
                         )}
                       >
-                        <Show when={!isReaderMode() && artifact.editable}>
+                        <Show
+                          when={
+                            !isReaderMode() &&
+                            artifact.editable &&
+                            !(artifact.metadata as Record<string, unknown>)
+                              ?.projectDir
+                          }
+                        >
                           <ArtifactHeaderAction
                             label={shortcuts.undo}
                             onClick={undoDraft}
@@ -7603,7 +7621,9 @@ function ProjectCardList(props: {
                     <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
                   </Show>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent>
+                <DropdownMenuContent
+                  onClick={(e: MouseEvent) => e.stopPropagation()}
+                >
                   <Show
                     when={project.projectType !== "code"}
                     fallback={
