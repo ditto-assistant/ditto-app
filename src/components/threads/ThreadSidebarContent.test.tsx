@@ -22,6 +22,11 @@ const threadState = {
   isLoading: false,
   isFetching: false,
   streamingAssistant: false,
+  queueSummaries: [] as Array<{
+    agentID: string
+    queuedCount: number
+    runningCount: number
+  }>,
   mainSurface: "chat" as "chat" | "settings" | "new-chat" | "files",
 }
 
@@ -48,7 +53,7 @@ vi.mock("sonner-solid", () => ({
 }))
 
 vi.mock("@tanstack/solid-query", () => ({
-  useQuery: () => ({ data: { items: [] } }),
+  useQuery: () => ({ data: { items: threadState.queueSummaries } }),
 }))
 
 vi.mock("@/api/agentChat", () => ({
@@ -85,12 +90,6 @@ vi.mock("@/components/ui/tooltip", () => ({
 
 vi.mock("@/components/ui/skeleton", () => ({
   Skeleton: () => <div data-testid="skeleton" />,
-}))
-
-vi.mock("@/hooks/useConversationHistory", () => ({
-  useConversationHistory: () => ({
-    streamingAssistant: () => threadState.streamingAssistant,
-  }),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -145,6 +144,7 @@ describe("ThreadSidebarContent", () => {
     threadState.isLoading = false
     threadState.isFetching = false
     threadState.streamingAssistant = false
+    threadState.queueSummaries = []
     threadState.mainSurface = "chat"
     mockCreateOpenHandler.mockClear()
     mockOpenNewThread.mockClear()
@@ -201,5 +201,43 @@ describe("ThreadSidebarContent", () => {
       screen.getByRole("button", { name: "New agent" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+  })
+
+  it("shows streaming and queued state separately for each agent", () => {
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    threadState.queueSummaries = [
+      { agentID: "agent-1", queuedCount: 2, runningCount: 1 },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("Streaming, 2 queued")).toBeInTheDocument()
+    expect(screen.queryByText("3 queued")).not.toBeInTheDocument()
+  })
+
+  it("shows running stream status without inflating queued count", () => {
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    threadState.queueSummaries = [
+      { agentID: "agent-1", queuedCount: 0, runningCount: 1 },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("Streaming")).toBeInTheDocument()
+    expect(screen.queryByText("1 queued")).not.toBeInTheDocument()
   })
 })

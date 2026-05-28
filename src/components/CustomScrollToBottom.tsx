@@ -58,12 +58,18 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       () => [props.scrollOnReady, props.resetKey ?? null] as const,
       ([isReady, resetKey], was) => {
         const [, prevResetKey] = was ?? [false, undefined]
+        const resetChanged = resetKey !== prevResetKey && resetKey !== undefined
 
-        if (resetKey !== prevResetKey && resetKey !== undefined) {
+        if (resetChanged) {
           hasScrolledOnReady = false
         }
 
-        if (isReady && !was?.[0] && scrollContainerRef && !hasScrolledOnReady) {
+        if (
+          isReady &&
+          (resetChanged || !was?.[0]) &&
+          scrollContainerRef &&
+          !hasScrolledOnReady
+        ) {
           hasScrolledOnReady = true
           requestAnimationFrame(() =>
             scrollChatFeedToBottom(scrollContainerRef)
@@ -84,6 +90,50 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   }
 
   const handleScroll = checkOverflow
+  let suppressWidthScrollRestoreUntil = 0
+
+  createEffect(
+    on(
+      () => props.resetKey ?? null,
+      () => {
+        suppressWidthScrollRestoreUntil = Date.now() + 750
+      }
+    )
+  )
+
+  // Preserve scroll position across layout reflows (e.g. sidebar content changes
+  // that resize the main content area). Without this, the browser resets scrollTop
+  // to 0 when the container width changes. Do not replay a previous thread's
+  // scrollTop while resetKey is changing; thread switches own their own initial
+  // scroll via scrollOnReady.
+  createEffect(() => {
+    const el = scrollContainerRef
+    if (!el) return
+    let savedScrollTop = el.scrollTop
+    let savedClientWidth = el.clientWidth
+    const onScroll = () => {
+      savedScrollTop = el.scrollTop
+    }
+    el.addEventListener("scroll", onScroll, { passive: true })
+
+    const widthObserver = new ResizeObserver(() => {
+      const newWidth = el.clientWidth
+      if (newWidth !== savedClientWidth && savedScrollTop > 0) {
+        requestAnimationFrame(() => {
+          if (Date.now() >= suppressWidthScrollRestoreUntil) {
+            el.scrollTop = savedScrollTop
+          }
+        })
+      }
+      savedClientWidth = newWidth
+    })
+    widthObserver.observe(el)
+
+    onCleanup(() => {
+      el.removeEventListener("scroll", onScroll)
+      widthObserver.disconnect()
+    })
+  })
 
   createEffect(() => {
     const el = scrollContainerRef

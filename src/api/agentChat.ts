@@ -74,6 +74,33 @@ export async function connectAgentChat(
   onEvent: (event: AgentChatEvent) => void,
   onError?: (error: Event) => void
 ): Promise<AgentChatSocket> {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return {
+      send: (value: string) => {
+        try {
+          const parsed = JSON.parse(value) as {
+            type?: string
+            agentID?: string
+          }
+          if (parsed.type === "subscribe") {
+            queueMicrotask(() =>
+              onEvent(
+                AgentChatEventSchema.parse({
+                  type: "subscribed",
+                  agentID: parsed.agentID || agentId || "main",
+                })
+              )
+            )
+          }
+        } catch {
+          return false
+        }
+        return true
+      },
+      close: () => {},
+    }
+  }
+
   const session = await fetchDittoAPIOrThrow(
     "/api/v5/agents/chat/ws-session",
     AgentChatWSSessionSchema,
