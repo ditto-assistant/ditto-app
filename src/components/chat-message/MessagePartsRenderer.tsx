@@ -61,6 +61,7 @@ import {
   parseWorkflowApprovalProposal,
   WorkflowApprovalCard,
 } from "./WorkflowApprovalCard"
+import { JobApprovalCard, parseJobApprovalProposal } from "./JobApprovalCard"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -866,6 +867,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
+        if (
+          !isStringFallback &&
+          parsedOutput?.kind === "job_approval_proposal"
+        ) {
+          const proposal = parseJobApprovalProposal(parsedOutput)
+          if (proposal) {
+            return <JobApprovalCard proposal={proposal} />
+          }
+        }
+
         if (originToolName === "artifacts" && !isStringFallback) {
           const artifactsResultKey = `${toolResultKey}-artifacts`
           const getArtifactsOpen = () =>
@@ -1486,8 +1497,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     items: ActivityPartItem[]
   }> = (groupProps) => {
     const [hasOpened, setHasOpened] = createSignal(false)
+    // An approval proposal (job or workflow) needs the user's Approve/Deny
+    // click, so default its activity group open — otherwise the card is buried
+    // in a collapsed "Worked" row and approving costs an extra expand click.
+    const hasApprovalProposal = createMemo(() =>
+      groupProps.items.some((item) => {
+        if (item.part.type !== "tool_result") return false
+        const kind = parseRecord(item.part.toolCallResponse?.output)?.kind
+        return (
+          kind === "job_approval_proposal" ||
+          kind === "workflow_approval_proposal"
+        )
+      })
+    )
     const getActivityOpen = () =>
-      collapsedStates()[groupProps.groupKey] ?? false
+      collapsedStates()[groupProps.groupKey] ?? hasApprovalProposal()
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
       let seedMemoryCount = 0
