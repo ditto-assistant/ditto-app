@@ -10,6 +10,8 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   gif: "image/gif",
   heic: "image/heic",
   heif: "image/heif",
+  htm: "text/html",
+  html: "text/html",
   jpeg: "image/jpeg",
   jpg: "image/jpeg",
   m4a: "audio/m4a",
@@ -73,6 +75,11 @@ export function isPDFFile(file: File): boolean {
 export function isMarkdownFile(file: File): boolean {
   const type = getEffectiveFileType(file)
   return type === "text/markdown" || type === "text/x-markdown"
+}
+
+export function isHtmlFile(file: File): boolean {
+  const type = getEffectiveFileType(file)
+  return type === "text/html" || type === "application/xhtml+xml"
 }
 
 export function isAudioFile(file: File): boolean {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
+  artifactDocumentMetadataForPath,
   editableElementToMarkdown,
   HTML_ARTIFACT_IFRAME_SANDBOX,
   htmlDocumentSourceFromMarkdown,
@@ -136,6 +137,24 @@ describe("isHtmlArtifact", () => {
       )
     ).toBe(true)
     expect(isHtmlArtifact(artifact("image"))).toBe(false)
+  })
+})
+
+describe("artifactDocumentMetadataForPath", () => {
+  it("treats .html docs as first-class runnable HTML artifacts", () => {
+    expect(artifactDocumentMetadataForPath("docs/demo.html")).toEqual({
+      artifactType: "html",
+      fileType: "html",
+      contentType: "text/html; charset=utf-8",
+    })
+  })
+
+  it("defaults docs without an HTML extension to markdown artifacts", () => {
+    expect(artifactDocumentMetadataForPath("docs/notes")).toEqual({
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown; charset=utf-8",
+    })
   })
 })
 

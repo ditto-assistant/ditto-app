@@ -130,10 +130,14 @@ const toListArtifact = (artifact: Artifact) => ({
 
 function listArtifacts(url: URL, agentId: string) {
   const artifactType = url.searchParams.get("artifactType") ?? ""
+  const fileType = url.searchParams.get("fileType") ?? ""
+  const contentType = url.searchParams.get("contentType") ?? ""
   const path = url.searchParams.get("path") ?? ""
   const maxItems = Number(url.searchParams.get("maxItems") ?? "50")
   const filtered = visibleArtifacts(agentId).filter((artifact) => {
     if (artifactType && artifact.artifactType !== artifactType) return false
+    if (fileType && artifact.fileType !== fileType) return false
+    if (contentType && artifact.contentType !== contentType) return false
     if (path && artifact.path !== path) return false
     return true
   })
@@ -174,9 +178,26 @@ const toUnpublishedShare = (
 
 const canPublishArtifact = (artifact: Artifact) =>
   artifact.fileType === "markdown" ||
+  artifact.fileType === "html" ||
   artifact.artifactType === "markdown" ||
+  artifact.artifactType === "html" ||
   artifact.contentType.startsWith("image/") ||
   artifact.artifactType === "image_generation"
+
+const artifactDocumentMetadataForPath = (path: string) => {
+  const extension = path.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? ""
+  return extension === "html" || extension === "htm"
+    ? {
+        artifactType: "html",
+        fileType: "html",
+        contentType: "text/html",
+      }
+    : {
+        artifactType: "markdown",
+        fileType: "markdown",
+        contentType: "text/markdown",
+      }
+}
 
 export function getSimulatorArtifactForPresentation(
   agentId: string,
@@ -197,14 +218,16 @@ export function registerArtifactRoutes() {
     async (req, _url, params) => {
       const body = await req.json().catch(() => ({}))
       const content = String(body.content ?? "")
+      const path = String(body.path ?? "untitled.md")
+      const documentMetadata = artifactDocumentMetadataForPath(path)
       const artifact: Artifact = {
         id: `artifact-${Date.now()}`,
         agentId: params.agent_id || "main",
-        path: String(body.path ?? "untitled.md"),
+        path,
         title: String(body.title || body.path || "Untitled"),
-        artifactType: "markdown",
-        fileType: "markdown",
-        contentType: "text/markdown",
+        artifactType: String(body.artifactType || documentMetadata.artifactType),
+        fileType: String(body.fileType || documentMetadata.fileType),
+        contentType: String(body.contentType || documentMetadata.contentType),
         revision: 1,
         editable: true,
         sizeBytes: content.length,

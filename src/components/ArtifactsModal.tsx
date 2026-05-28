@@ -175,6 +175,7 @@ import { formatMediaTime } from "@/lib/time"
 import {
   cn,
   isAudioFile,
+  isHtmlFile,
   isImageFile,
   isMarkdownFile,
   isPDFFile,
@@ -205,7 +206,7 @@ type ArtifactAssistantMessage = {
 type UploadedArtifactAssistantDocument = {
   url: string
   originalFilename: string
-  contentType: "application/pdf" | "text/markdown"
+  contentType: "application/pdf" | "text/html" | "text/markdown"
 }
 
 const FAIRCOPY_MAX_AGENT_REVISIONS = 2
@@ -219,7 +220,9 @@ const artifactAssistantDocumentContentTypeFor = (
   file: File,
   responseContentType: string
 ): UploadedArtifactAssistantDocument["contentType"] =>
-  isMarkdownContentType(responseContentType) || isMarkdownFile(file)
+  isHtmlFile(file) || responseContentType.toLowerCase().includes("text/html")
+    ? "text/html"
+    : isMarkdownContentType(responseContentType) || isMarkdownFile(file)
     ? "text/markdown"
     : "application/pdf"
 
@@ -398,6 +401,29 @@ const FENCED_HTML_BLOCK_PATTERN = /```(?:html|htm)\s*\r?\n([\s\S]*?)\r?\n```/gi
 export const HTML_ARTIFACT_IFRAME_SANDBOX =
   "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"
 
+type ArtifactDocumentKind = "html" | "markdown"
+
+const documentPathExtension = (path: string) =>
+  path.toLowerCase().match(/\.([a-z0-9]+)(?:[?#].*)?$/)?.[1] ?? ""
+
+const artifactDocumentKindFromPath = (path: string): ArtifactDocumentKind =>
+  ["html", "htm"].includes(documentPathExtension(path)) ? "html" : "markdown"
+
+export const artifactDocumentMetadataForPath = (path: string) => {
+  const kind = artifactDocumentKindFromPath(path)
+  return kind === "html"
+    ? {
+        artifactType: "html",
+        fileType: "html",
+        contentType: "text/html; charset=utf-8",
+      }
+    : {
+        artifactType: "markdown",
+        fileType: "markdown",
+        contentType: "text/markdown; charset=utf-8",
+      }
+}
+
 const previewableHtmlFromCandidate = (
   candidate: string,
   fromFencedBlock: boolean
@@ -509,9 +535,11 @@ const isAudioArtifact = (artifact: AgentArtifact) => {
 }
 
 const isMarkdownArtifact = (artifact: AgentArtifact) =>
-  artifact.editable ||
-  artifact.artifactType === "markdown" ||
-  artifact.fileType === "markdown"
+  !isHtmlArtifact(artifact) &&
+  (artifact.editable ||
+    artifact.artifactType === "markdown" ||
+    artifact.fileType === "markdown" ||
+    ["md", "markdown", "mdown"].includes(artifactExtension(artifact)))
 
 const canOpenSourceMemory = (artifact: AgentArtifact) =>
   !!artifact.sourcePairID &&
@@ -2012,7 +2040,8 @@ const ArtifactChatBox: Component<{
     Array.from(files).forEach((file) => {
       if (!validateFileSizeCallback(file)) return
       if (isImageFile(file)) nextImages.push(file)
-      else if (isPDFFile(file) || isMarkdownFile(file)) nextDocuments.push(file)
+      else if (isPDFFile(file) || isMarkdownFile(file) || isHtmlFile(file))
+        nextDocuments.push(file)
       else if (isAudioFile(file)) nextAudios.push(file)
       else unsupported.push(file)
     })
@@ -2025,7 +2054,7 @@ const ArtifactChatBox: Component<{
       setAudios((current) => [...current, ...nextAudios])
     if (unsupported.length > 0) {
       toast.error(
-        `${unsupported.length} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.`
+        `${unsupported.length} file(s) not supported. Supported types: images, PDFs, Markdown/HTML files, and audio files.`
       )
     }
   }
@@ -2311,7 +2340,7 @@ const ArtifactChatBox: Component<{
         id={documentInputId}
         type="file"
         multiple
-        accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
+        accept="application/pdf,text/html,text/markdown,text/x-markdown,.pdf,.html,.htm,.md,.markdown,.mdown"
         class="hidden"
         onInput={(event) => {
           const files = event.currentTarget.files
@@ -3233,18 +3262,21 @@ export const ArtifactsWorkspace: Component<{
       .replace(/^\/+/, "")
       .replace(/\/{2,}/g, "/")
     if (!normalized) return ""
-    const markdownPath = normalized.toLowerCase().endsWith(".md")
+    const extension = documentPathExtension(normalized)
+    const documentPath = ["md", "markdown", "mdown", "html", "htm"].includes(
+      extension
+    )
       ? normalized
       : `${normalized}.md`
-    return markdownPath.startsWith("docs/")
-      ? markdownPath
-      : joinArtifactPath("docs", markdownPath)
+    return documentPath.startsWith("docs/")
+      ? documentPath
+      : joinArtifactPath("docs", documentPath)
   }
 
   const existingPromptFolderPaths = createMemo(() => {
     const folders = new Set<string>()
     for (const artifact of loadedArtifacts()) {
-      if (artifact.fileType !== "markdown") continue
+      if (!isMarkdownArtifact(artifact) && !isHtmlArtifact(artifact)) continue
       const promptPath = promptPathFromArtifactPath(artifact.path)
       const parts = promptPath.split("/").filter(Boolean)
       for (let index = 1; index < parts.length; index += 1) {
@@ -3330,10 +3362,14 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
+    const documentMetadata = artifactDocumentMetadataForPath(path)
     const artifact = await createArtifact.mutateAsync({
       agentId: agentId(),
       path,
       title: titleFromPath(path),
+      artifactType: documentMetadata.artifactType,
+      fileType: documentMetadata.fileType,
+      contentType: documentMetadata.contentType,
       content: "",
       metadata: { source: "ditto-app", placeholder: true },
     })
@@ -3357,7 +3393,7 @@ export const ArtifactsWorkspace: Component<{
     setNewDocumentPromptOpen(false)
     setSelectedArtifactId(artifact.id)
     setConfirmDeleteId(null)
-    setViewMode("edit")
+    setViewMode(documentMetadata.fileType === "html" ? "preview" : "edit")
     setWorkspaceScreen("viewer")
     setEditorFocusToken((token) => token + 1)
   }

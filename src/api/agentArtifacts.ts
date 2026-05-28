@@ -82,6 +82,8 @@ export interface CreateAgentArtifactInput {
   path?: string
   title?: string
   artifactType?: string
+  fileType?: string
+  contentType?: string
   content?: string
   conversationId?: string
   userMessage?: string
@@ -163,6 +165,8 @@ export function createAgentArtifact(input: CreateAgentArtifactInput) {
         path: input.path ?? "",
         title: input.title ?? "",
         artifactType: input.artifactType ?? "",
+        fileType: input.fileType ?? "",
+        contentType: input.contentType ?? "",
         content: input.content ?? "",
         conversationId: input.conversationId ?? "",
         userMessage: input.userMessage ?? "",
