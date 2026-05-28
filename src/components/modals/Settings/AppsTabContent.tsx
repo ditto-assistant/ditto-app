@@ -1,9 +1,12 @@
 import {
   Check,
+  FolderGit2,
   Github,
   Link,
   Loader2,
+  Lock,
   Plus,
+  Search,
   Trash2,
   Unlink,
 } from "lucide-solid"
@@ -364,7 +367,9 @@ const GitHubSection: Component = () => {
   const repos = useGitHubRepos()
   const { connect, disconnect, isConnecting } = useGitHubOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const [showAllRepos, setShowAllRepos] = createSignal(false)
+  const [search, setSearch] = createSignal("")
+  const [langFilter, setLangFilter] = createSignal<string | null>(null)
+  const [sortBy, setSortBy] = createSignal<"name" | "updated">("updated")
 
   const handleDisconnect = () => {
     showConfirmationDialog({
@@ -380,10 +385,46 @@ const GitHubSection: Component = () => {
     })
   }
 
-  const visibleRepos = () => {
+  // Group repos by owner
+  const groupedRepos = createMemo(() => {
     const all = repos.data ?? []
-    return showAllRepos() ? all : all.slice(0, 5)
-  }
+    const q = search().toLowerCase()
+    const lang = langFilter()
+
+    const filtered = all.filter((r) => {
+      if (q && !r.fullName.toLowerCase().includes(q)) return false
+      if (lang && r.language !== lang) return false
+      return true
+    })
+
+    const sorted = [...filtered].sort(
+      (a, b) => (sortBy() === "name" ? a.name.localeCompare(b.name) : 0) // already sorted by updated from API
+    )
+
+    const groups = new Map<string, typeof sorted>()
+    for (const repo of sorted) {
+      const owner = repo.fullName.split("/")[0] || "unknown"
+      const existing = groups.get(owner) ?? []
+      existing.push(repo)
+      groups.set(owner, existing)
+    }
+    return groups
+  })
+
+  // All unique languages for filter
+  const languages = createMemo(() => {
+    const langs = new Set<string>()
+    for (const r of repos.data ?? []) {
+      if (r.language) langs.add(r.language)
+    }
+    return [...langs].sort()
+  })
+
+  const totalFiltered = createMemo(() => {
+    let count = 0
+    for (const repos of groupedRepos().values()) count += repos.length
+    return count
+  })
 
   return (
     <Card>
@@ -459,7 +500,8 @@ const GitHubSection: Component = () => {
                           </Badge>
                         </div>
                         <p class="text-xs text-muted-foreground">
-                          Connected {conn().createdAt.toLocaleDateString()}
+                          Connected{" "}
+                          {new Date(conn().createdAt).toLocaleDateString()}
                         </p>
                       </div>
                     </div>
@@ -474,82 +516,115 @@ const GitHubSection: Component = () => {
                     </Button>
                   </div>
 
-                  {/* Repos list */}
-                  <div class="space-y-2">
-                    <div class="flex items-center justify-between">
-                      <span class="text-sm font-medium text-muted-foreground">
-                        Accessible Repositories
-                      </span>
-                      <Show when={repos.data && repos.data.length > 0}>
-                        <span class="text-xs text-muted-foreground">
-                          {repos.data!.length} repos
-                        </span>
-                      </Show>
-                    </div>
+                  {/* Repos */}
+                  <Show
+                    when={!repos.isLoading}
+                    fallback={
+                      <div class="space-y-2">
+                        <For each={[1, 2, 3]}>
+                          {() => <Skeleton class="h-10 w-full rounded-lg" />}
+                        </For>
+                      </div>
+                    }
+                  >
                     <Show
-                      when={!repos.isLoading}
+                      when={repos.data && repos.data.length > 0}
                       fallback={
-                        <div class="space-y-2">
-                          <For each={[1, 2, 3]}>
-                            {() => <Skeleton class="h-10 w-full rounded-lg" />}
-                          </For>
-                        </div>
+                        <p class="text-xs text-muted-foreground/70 py-2">
+                          No repositories found.
+                        </p>
                       }
                     >
-                      <Show
-                        when={repos.data && repos.data.length > 0}
-                        fallback={
-                          <p class="text-xs text-muted-foreground/70 py-2">
-                            No repositories found. Your repos will appear here
-                            once connected.
-                          </p>
-                        }
-                      >
-                        <div class="space-y-1">
-                          <For each={visibleRepos()}>
-                            {(repo) => (
-                              <a
-                                href={repo.htmlUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm transition-colors hover:bg-muted/50"
-                              >
-                                <div class="flex items-center gap-2 min-w-0">
-                                  <span class="truncate font-medium">
-                                    {repo.name}
-                                  </span>
-                                  <Show when={repo.private}>
-                                    <Badge
-                                      variant="outline"
-                                      class="text-[9px] px-1 py-0"
-                                    >
-                                      Private
-                                    </Badge>
-                                  </Show>
-                                </div>
-                                <Show when={repo.language}>
-                                  <span class="text-[10px] text-muted-foreground flex-shrink-0">
-                                    {repo.language}
-                                  </span>
-                                </Show>
-                              </a>
-                            )}
-                          </For>
-                          <Show when={repos.data && repos.data.length > 5}>
+                      {/* Search + filters */}
+                      <div class="space-y-2">
+                        <div class="relative">
+                          <Search class="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                          <Input
+                            value={search()}
+                            onInput={(e) => setSearch(e.currentTarget.value)}
+                            placeholder="Search repos..."
+                            class="h-8 pl-8 text-xs"
+                          />
+                        </div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <div class="flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => setShowAllRepos((v) => !v)}
-                              class="w-full py-1.5 text-xs text-primary hover:underline"
+                              onClick={() =>
+                                setSortBy((s) =>
+                                  s === "updated" ? "name" : "updated"
+                                )
+                              }
+                              class="rounded-md border border-border px-2 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-muted"
                             >
-                              {showAllRepos()
-                                ? "Show less"
-                                : `Show all ${repos.data!.length} repos`}
+                              Sort:{" "}
+                              {sortBy() === "updated"
+                                ? "Recently updated"
+                                : "Name"}
                             </button>
+                          </div>
+                          <Show when={languages().length > 1}>
+                            <select
+                              value={langFilter() ?? ""}
+                              onChange={(e) =>
+                                setLangFilter(e.currentTarget.value || null)
+                              }
+                              class="rounded-md border border-border bg-transparent px-2 py-0.5 text-[10px] text-muted-foreground"
+                            >
+                              <option value="">All languages</option>
+                              <For each={languages()}>
+                                {(lang) => <option value={lang}>{lang}</option>}
+                              </For>
+                            </select>
                           </Show>
+                          <span class="text-[10px] text-muted-foreground ml-auto">
+                            {totalFiltered()} / {repos.data!.length} repos
+                          </span>
                         </div>
-                      </Show>
+                      </div>
+
+                      {/* Grouped by owner */}
+                      <div class="space-y-3 max-h-[400px] overflow-y-auto">
+                        <For each={[...groupedRepos().entries()]}>
+                          {([owner, ownerRepos]) => (
+                            <div class="space-y-1">
+                              <div class="flex items-center gap-1.5 px-1 pt-1">
+                                <FolderGit2 class="h-3 w-3 text-muted-foreground" />
+                                <span class="text-[11px] font-medium text-muted-foreground">
+                                  {owner}
+                                </span>
+                                <span class="text-[10px] text-muted-foreground/60">
+                                  ({ownerRepos.length})
+                                </span>
+                              </div>
+                              <For each={ownerRepos}>
+                                {(repo) => (
+                                  <a
+                                    href={repo.htmlUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm transition-colors hover:bg-muted/50"
+                                  >
+                                    <span class="truncate font-medium flex-1 min-w-0">
+                                      {repo.name}
+                                    </span>
+                                    <Show when={repo.private}>
+                                      <Lock class="h-3 w-3 text-amber-400/70 flex-shrink-0" />
+                                    </Show>
+                                    <Show when={repo.language}>
+                                      <span class="rounded bg-muted px-1.5 py-0.5 text-[9px] text-muted-foreground flex-shrink-0">
+                                        {repo.language}
+                                      </span>
+                                    </Show>
+                                  </a>
+                                )}
+                              </For>
+                            </div>
+                          )}
+                        </For>
+                      </div>
                     </Show>
-                  </div>
+                  </Show>
                 </div>
               )
             }}

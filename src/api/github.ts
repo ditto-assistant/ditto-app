@@ -8,7 +8,7 @@ const GitHubConnectionSchema = z.object({
   githubUserId: z.number(),
   avatarUrl: z.string().optional().default(""),
   installationId: z.number().nullable().optional(),
-  createdAt: z.coerce.date(),
+  createdAt: z.string(),
 })
 
 export type GitHubConnection = z.infer<typeof GitHubConnectionSchema>
