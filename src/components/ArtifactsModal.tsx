@@ -7512,7 +7512,14 @@ function ProjectCardList(props: {
               role="button"
               tabIndex={0}
               onClick={() => {
-                if (project.entrypointArtifact) {
+                if (project.projectType === "code") {
+                  // Code projects: switch to All tab so files show in tree
+                  window.dispatchEvent(
+                    new CustomEvent("ditto:set-artifact-filter", {
+                      detail: { filter: "all" },
+                    })
+                  )
+                } else if (project.entrypointArtifact) {
                   props.onSelectArtifact(project.entrypointArtifact)
                 }
               }}
@@ -7584,68 +7591,100 @@ function ProjectCardList(props: {
                   </Show>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
-                  <Show when={project.serviceUrl}>
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        navigator.clipboard.writeText(project.serviceUrl)
-                        toast.success("App URL copied")
-                      }}
-                    >
-                      <ExternalLink class="h-4 w-4" />
-                      Copy app URL
-                    </DropdownMenuItem>
-                  </Show>
-                  <Show when={props.onRedeployProject}>
-                    <DropdownMenuItem
-                      disabled={
-                        redeploying() !== null || unpublishing() !== null
-                      }
-                      onSelect={async () => {
-                        setRedeploying(project.projectDir)
-                        try {
-                          await props.onRedeployProject!(project.projectDir)
-                        } finally {
-                          setRedeploying(null)
+                  <Show
+                    when={project.projectType !== "code"}
+                    fallback={
+                      <>
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            window.dispatchEvent(
+                              new CustomEvent("ditto:set-artifact-filter", {
+                                detail: { filter: "all" },
+                              })
+                            )
+                          }}
+                        >
+                          <FolderOpen class="h-4 w-4" />
+                          View files
+                        </DropdownMenuItem>
+                        <Show when={props.onDeleteProject}>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onSelect={() => {
+                              setConfirmDelete(project.projectDir)
+                            }}
+                          >
+                            <Trash2 class="h-4 w-4" />
+                            Delete project
+                          </DropdownMenuItem>
+                        </Show>
+                      </>
+                    }
+                  >
+                    <Show when={project.serviceUrl}>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          navigator.clipboard.writeText(project.serviceUrl)
+                          toast.success("App URL copied")
+                        }}
+                      >
+                        <ExternalLink class="h-4 w-4" />
+                        Copy app URL
+                      </DropdownMenuItem>
+                    </Show>
+                    <Show when={props.onRedeployProject}>
+                      <DropdownMenuItem
+                        disabled={
+                          redeploying() !== null || unpublishing() !== null
                         }
-                      }}
-                    >
-                      <Globe class="h-4 w-4" />
-                      {project.serviceUrl ? "Publish changes" : "Publish"}
-                    </DropdownMenuItem>
-                  </Show>
-                  <Show when={props.onUnpublishProject && project.serviceUrl}>
-                    <DropdownMenuItem
-                      variant="destructive"
-                      disabled={
-                        redeploying() !== null || unpublishing() !== null
-                      }
-                      onSelect={async () => {
-                        setUnpublishing(project.projectDir)
-                        try {
-                          await props.onUnpublishProject!(
-                            project.projectDir,
-                            project.serviceUrl
-                          )
-                        } finally {
-                          setUnpublishing(null)
+                        onSelect={async () => {
+                          setRedeploying(project.projectDir)
+                          try {
+                            await props.onRedeployProject!(project.projectDir)
+                          } finally {
+                            setRedeploying(null)
+                          }
+                        }}
+                      >
+                        <Globe class="h-4 w-4" />
+                        {project.serviceUrl ? "Publish changes" : "Publish"}
+                      </DropdownMenuItem>
+                    </Show>
+                    <Show when={props.onUnpublishProject && project.serviceUrl}>
+                      <DropdownMenuItem
+                        variant="destructive"
+                        disabled={
+                          redeploying() !== null || unpublishing() !== null
                         }
-                      }}
-                    >
-                      <X class="h-4 w-4" />
-                      Take offline
-                    </DropdownMenuItem>
-                  </Show>
-                  <Show when={props.onDeleteProject}>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onSelect={() => {
-                        setConfirmDelete(project.projectDir)
-                      }}
-                    >
-                      <Trash2 class="h-4 w-4" />
-                      Delete project
-                    </DropdownMenuItem>
+                        onSelect={async () => {
+                          setUnpublishing(project.projectDir)
+                          try {
+                            await props.onUnpublishProject!(
+                              project.projectDir,
+                              project.serviceUrl
+                            )
+                          } finally {
+                            setUnpublishing(null)
+                          }
+                        }}
+                      >
+                        <X class="h-4 w-4" />
+                        Take offline
+                      </DropdownMenuItem>
+                    </Show>
+                    <Show when={props.onDeleteProject}>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => {
+                          setConfirmDelete(project.projectDir)
+                        }}
+                      >
+                        <Trash2 class="h-4 w-4" />
+                        Delete project
+                      </DropdownMenuItem>
+                    </Show>
                   </Show>
                 </DropdownMenuContent>
               </DropdownMenu>
