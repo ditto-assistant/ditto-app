@@ -57,6 +57,10 @@ import {
   parseSettingsProposal,
   SettingsProposalCard,
 } from "./SettingsProposalCard"
+import {
+  parseWorkflowApprovalProposal,
+  WorkflowApprovalCard,
+} from "./WorkflowApprovalCard"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -849,6 +853,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseSettingsProposal(parsedOutput)
           if (proposal) {
             return <SettingsProposalCard proposal={proposal} />
+          }
+        }
+
+        if (
+          !isStringFallback &&
+          parsedOutput?.kind === "workflow_approval_proposal"
+        ) {
+          const proposal = parseWorkflowApprovalProposal(parsedOutput)
+          if (proposal) {
+            return <WorkflowApprovalCard proposal={proposal} />
           }
         }
 
