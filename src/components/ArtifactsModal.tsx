@@ -5802,7 +5802,14 @@ ${instruction}`
                           "flex h-8 w-fit shrink-0 items-center gap-0.5 rounded-md border border-border bg-muted/20 px-0.5 md:gap-1 md:p-1"
                         )}
                       >
-                        <Show when={!isReaderMode() && artifact.editable}>
+                        <Show
+                          when={
+                            !isReaderMode() &&
+                            artifact.editable &&
+                            !(artifact.metadata as Record<string, unknown>)
+                              ?.projectDir
+                          }
+                        >
                           <ArtifactHeaderAction
                             label={shortcuts.undo}
                             onClick={undoDraft}
