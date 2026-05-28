@@ -386,9 +386,11 @@ const GitHubSection: Component = () => {
     })
   }
 
+  const allRepos = createMemo(() => (repos.isLoading ? [] : (repos.data ?? [])))
+
   // Group repos by owner
   const groupedRepos = createMemo(() => {
-    const all = repos.data ?? []
+    const all = allRepos()
     const q = search().toLowerCase()
     const lang = langFilter()
 
@@ -415,7 +417,7 @@ const GitHubSection: Component = () => {
   // All unique languages for filter
   const languages = createMemo(() => {
     const langs = new Set<string>()
-    for (const r of repos.data ?? []) {
+    for (const r of allRepos()) {
       if (r.language) langs.add(r.language)
     }
     return [...langs].sort()
@@ -553,7 +555,7 @@ const GitHubSection: Component = () => {
                     }
                   >
                     <Show
-                      when={repos.data && repos.data.length > 0}
+                      when={allRepos().length > 0}
                       fallback={
                         <p class="text-xs text-muted-foreground/70 py-2">
                           No repositories found.
@@ -603,7 +605,7 @@ const GitHubSection: Component = () => {
                             </select>
                           </Show>
                           <span class="text-[10px] text-muted-foreground ml-auto">
-                            {totalFiltered()} / {repos.data!.length} repos
+                            {totalFiltered()} / {allRepos().length} repos
                           </span>
                         </div>
                       </div>
