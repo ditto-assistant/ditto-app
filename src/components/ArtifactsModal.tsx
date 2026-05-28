@@ -2710,6 +2710,12 @@ export const ArtifactsWorkspace: Component<{
     const handleFilterEvent = (e: Event) => {
       const detail = (e as CustomEvent).detail
       if (detail?.filter) setFilter(detail.filter as ArtifactFilter)
+      if (detail?.expandFolder) {
+        setExpandedFolders((current) => ({
+          ...current,
+          [detail.expandFolder]: true,
+        }))
+      }
     }
     window.addEventListener("ditto:set-artifact-filter", handleFilterEvent)
     onCleanup(() =>
@@ -7517,10 +7523,13 @@ function ProjectCardList(props: {
               tabIndex={0}
               onClick={() => {
                 if (project.projectType === "code") {
-                  // Code projects: switch to All tab so files show in tree
+                  // Code projects: switch to Docs tab and expand the project folder
                   window.dispatchEvent(
                     new CustomEvent("ditto:set-artifact-filter", {
-                      detail: { filter: "all" },
+                      detail: {
+                        filter: "docs",
+                        expandFolder: project.projectDir,
+                      },
                     })
                   )
                 } else if (project.entrypointArtifact) {
@@ -7603,7 +7612,10 @@ function ProjectCardList(props: {
                           onSelect={() => {
                             window.dispatchEvent(
                               new CustomEvent("ditto:set-artifact-filter", {
-                                detail: { filter: "all" },
+                                detail: {
+                                  filter: "docs",
+                                  expandFolder: project.projectDir,
+                                },
                               })
                             )
                           }}
