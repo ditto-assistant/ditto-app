@@ -8,7 +8,6 @@ import {
   File,
   FileAudio,
   FileImage,
-  FilePlus2,
   FileText,
   FolderOpen,
   LucideIcon,
@@ -172,9 +171,18 @@ const TopBar: Component = () => {
     if (kind.includes("audio")) return FileAudio
     return File
   }
+  const renderQuickSearch = () => (
+    <Portal mount={document.getElementById("modal-root") ?? document.body}>
+      <QuickSearch
+        isOpen={searchOpen()}
+        onClose={() => setSearchOpen(false)}
+        anchorRef={searchAnchorRef()}
+      />
+    </Portal>
+  )
 
   return (
-    <Show when={!hideDesktopTopBar()}>
+    <Show when={!hideDesktopTopBar()} fallback={renderQuickSearch()}>
       <header
         role="banner"
         class={cn(
@@ -434,13 +442,7 @@ const TopBar: Component = () => {
         </nav>
 
         {/* Quick Search Modal — Portal to modal root so it is not clipped by header */}
-        <Portal mount={document.getElementById("modal-root") ?? document.body}>
-          <QuickSearch
-            isOpen={searchOpen()}
-            onClose={() => setSearchOpen(false)}
-            anchorRef={searchAnchorRef()}
-          />
-        </Portal>
+        {renderQuickSearch()}
       </header>
     </Show>
   )
