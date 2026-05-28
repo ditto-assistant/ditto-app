@@ -424,6 +424,22 @@ describe("fetchDittoAPI", () => {
 
       expect(result).toEqual({ ok: { message: "hello world" } })
     })
+
+    it("should return a typed error for successful non-JSON responses", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse("<head>not json</head>", {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        })
+      )
+
+      const result = await fetchDittoAPI("/api/html", SimpleSchema)
+
+      expectErrorResult(result, {
+        type: DittoHTTPError,
+        message: "Expected JSON response but received text/html; charset=utf-8",
+        status: 200,
+      })
+    })
   })
 
   // --------------------------------------------------------------------------

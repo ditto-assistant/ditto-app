@@ -1,6 +1,8 @@
 import { z } from "zod"
+import { createSignal } from "solid-js"
 import { getAPIBaseURL } from "@/firebaseConfig"
-import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { DittoHTTPError } from "@/types/errors"
 
 const MetadataSchema = z.record(z.string(), z.unknown()).optional().nullable()
 const DateStringSchema = z.string().optional().default("")
@@ -45,6 +47,9 @@ const AgentChatWSSessionSchema = z.object({
 export type AgentChatEvent = z.infer<typeof AgentChatEventSchema>
 export type AgentChatHistory = z.infer<typeof AgentChatHistorySchema>
 export type AgentChatQueueSummary = z.infer<typeof AgentChatQueueSummarySchema>
+export type AgentChatQueueSummaryList = z.infer<
+  typeof AgentChatQueueSummaryListSchema
+>
 
 export interface EnqueueAgentMessageInput {
   clientMessageID: string
@@ -55,6 +60,40 @@ export interface EnqueueAgentMessageInput {
 export interface AgentChatSocket {
   send: (value: string) => boolean
   close: () => void
+}
+
+const emptyAgentChatHistory: AgentChatHistory = { items: [] }
+const emptyAgentChatQueueSummaryList: AgentChatQueueSummaryList = { items: [] }
+const [agentChatReadEndpointsEnabled, setAgentChatReadEndpointsEnabled] =
+  createSignal(true)
+
+export const agentChatQueueReadsEnabled = agentChatReadEndpointsEnabled
+
+function handleAgentChatReadError(
+  scope: string,
+  error: unknown
+): "disabled" | "transient" {
+  if (error instanceof DittoHTTPError && isDatastarFallback(error)) {
+    setAgentChatReadEndpointsEnabled(false)
+    if (import.meta.env.DEV) {
+      console.warn(`[agentChat] Disabling queue reads for ${scope}:`, error)
+    }
+    return "disabled"
+  }
+  if (import.meta.env.DEV) {
+    console.warn(`[agentChat] Queue read failed for ${scope}:`, error)
+  }
+  return "transient"
+}
+
+function isDatastarFallback(error: DittoHTTPError): boolean {
+  const message = error.message.toLowerCase()
+  const bodyText = error.bodyText?.toLowerCase() ?? ""
+  return (
+    error.status === 200 &&
+    message.includes("text/html") &&
+    bodyText.includes("datastar")
+  )
 }
 
 export function agentChatWebSocketURL(agentId: string, ticket: string) {
@@ -106,6 +145,7 @@ export async function connectAgentChat(
     AgentChatWSSessionSchema,
     { method: "POST", body: {} }
   )
+  setAgentChatReadEndpointsEnabled(true)
   const socket = new WebSocket(agentChatWebSocketURL(agentId, session.ticket))
   let isOpen = false
   const pendingSends: string[] = []
@@ -197,12 +237,19 @@ export function enqueueAgentChatMessage(
   )
 }
 
-export function listAgentChatMessages(agentId: string) {
-  return fetchDittoAPIOrThrow(
+export async function listAgentChatMessages(
+  agentId: string
+): Promise<AgentChatHistory> {
+  const result = await fetchDittoAPI(
     () =>
       `/api/v5/agents/${encodeURIComponent(agentId || "main")}/chat/messages`,
     AgentChatHistorySchema
   )
+  if (result.err) {
+    handleAgentChatReadError(`messages:${agentId || "main"}`, result.err)
+    return emptyAgentChatHistory
+  }
+  return result.ok
 }
 
 export function editQueuedAgentChatMessage(
@@ -248,9 +295,14 @@ export function updateAgentChatMessageStatus(
   )
 }
 
-export function listAgentChatQueueSummaries() {
-  return fetchDittoAPIOrThrow(
+export async function listAgentChatQueueSummaries(): Promise<AgentChatQueueSummaryList> {
+  const result = await fetchDittoAPI(
     "/api/v5/agents/chat/queue-summary",
     AgentChatQueueSummaryListSchema
   )
+  if (result.err) {
+    handleAgentChatReadError("summary", result.err)
+    return emptyAgentChatQueueSummaryList
+  }
+  return result.ok
 }
