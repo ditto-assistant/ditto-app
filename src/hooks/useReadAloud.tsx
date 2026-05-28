@@ -9,12 +9,14 @@ import {
   untrack,
   useContext,
 } from "solid-js"
+import { toast } from "sonner-solid"
 import {
   ReadTarget,
   requestReadAloud,
   requestReadAloudStreaming,
   supportsStreamingAudio,
 } from "@/api/readAloud"
+import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
 
@@ -81,6 +83,7 @@ function getDisplayDuration(audio: HTMLAudioElement): number {
 
 export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const { user } = useAuth()
+  const aiDataConsent = useAIDataConsent()
   const { voice } = useVoicePreference()
   const [audioRef, setAudioRef] = createSignal<HTMLAudioElement | null>(null)
   const [isLoading, setIsLoading] = createSignal(false)
@@ -256,6 +259,13 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
       return
     }
     setError(null)
+
+    const consentGranted = await aiDataConsent.ensureAIDataConsent("read_aloud")
+    if (!consentGranted) {
+      setError("AI processing permission is required before read aloud.")
+      toast.info("AI processing permission is required before read aloud.")
+      return
+    }
 
     // Check if we're trying to play the same audio that's currently loaded
     const isSameAudio = currentPairId() === pairID && currentTarget() === target

@@ -9,12 +9,14 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -31,6 +33,7 @@ interface InlineVoiceRecorderProps {
 
 export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
   const recorder = useVoiceRecorder()
+  const { ensureAIDataConsent } = useAIDataConsent()
 
   // Auto-start recording once when mounted
   let hasStarted = false
@@ -111,6 +114,12 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
   }
 
   const handleTranscribe = async () => {
+    const consentGranted = await ensureAIDataConsent("voice_transcription")
+    if (!consentGranted) {
+      toast.info("AI processing permission is required before transcription.")
+      return
+    }
+
     const text = await recorder.transcribe()
     if (text) {
       props.onTranscribe(text)

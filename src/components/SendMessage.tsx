@@ -65,6 +65,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -95,6 +96,8 @@ import {
   validateFileSizeCallback,
 } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
+import { RepoMentionPopover } from "@/components/RepoMentionPopover"
+import { useGitHubRepos } from "@/hooks/useGitHub"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
@@ -298,6 +301,8 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
+  let submitInFlight = false
+  let submitCancelled = false
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   const { enterKeyBehavior } = useEnterKeyBehavior()
@@ -430,6 +435,7 @@ export default function SendMessage(props: SendMessageProps) {
     return undefined
   })
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
+  const { ensureAIDataConsent } = useAIDataConsent()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
   const hasOpenRouterBYOK = () =>
     user.isLoading ? false : !!user.data?.openRouterKey?.enabled
@@ -442,6 +448,36 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const pendingFocusTimeouts = new Set<number>()
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
+
+  // @ repo mention popover state
+  const githubRepos = useGitHubRepos()
+  const [mentionActive, setMentionActive] = createSignal(false)
+  const [mentionQuery, setMentionQuery] = createSignal("")
+  const [mentionIndex, setMentionIndex] = createSignal(0)
+  const [mentionStartPos, setMentionStartPos] = createSignal(0)
+
+  const mentionFiltered = createMemo(() => {
+    const allRepos = githubRepos.data ?? []
+    const q = mentionQuery().toLowerCase()
+    if (!q) return allRepos.slice(0, 8)
+    return allRepos
+      .filter(
+        (r) =>
+          r.name.toLowerCase().includes(q) ||
+          r.fullName.toLowerCase().includes(q)
+      )
+      .slice(0, 8)
+  })
+
+  const handleMentionSelect = (repo: { fullName: string; htmlUrl: string }) => {
+    const msg = message()
+    const start = mentionStartPos()
+    const before = msg.slice(0, start)
+    const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
+    setMessage(before + "@" + repo.fullName + after) // Remove the extra " "
+    setMentionActive(false)
+    setMentionQuery("")
+  }
 
   const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
     const rawArtifact =
@@ -575,6 +611,7 @@ export default function SendMessage(props: SendMessageProps) {
   const handleStopGeneration = () => {
     if (isArtifactAssistantStreamActive()) return
     if (isWaitingForResponse()) {
+      submitCancelled = true
       cancelPrompt()
       const restoredData = rollbackOptimisticMessage()
       if (restoredData) {
@@ -766,7 +803,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
-    if (isWaitingForResponse()) return
+    if (isWaitingForResponse() || submitInFlight) return
     if (
       message() === "" &&
       images().length === 0 &&
@@ -783,256 +820,286 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error("Please set your model preferences")
       return
     }
-    setIsWaitingForResponse(true)
-    setIsLocalStreamActive(true)
-    blurTextareaOnMobile()
-    const messageText = message()
-    const pendingThreadId = beforeSubmit()
-    const targetThreadId =
-      pendingThreadId === undefined ? activeThreadId() : pendingThreadId
-    const shouldActivateTargetThread = targetThreadId !== activeThreadId()
 
-    const restoreInputAfterError = (): "full" | "text" | "none" => {
-      const restoredData = rollbackOptimisticMessage()
-      if (restoredData) {
-        setMessage(restoredData.messageText)
-        setImages(restoredData.images)
-        setDocuments(restoredData.documents)
-        setAudios(restoredData.audios)
-        return "full"
-      }
-
-      if (messageText.trim().length > 0) {
-        setMessage(messageText)
-        return "text"
-      }
-
-      return "none"
-    }
-
-    // Store rollback data IMMEDIATELY (before any async ops like upload)
-    // This enables rollback even if user stops during upload phase
-    setRollbackData({
-      messageText,
-      images: [...images()],
-      documents: [...documents()],
-      audios: [...audios()],
-    })
-
+    submitInFlight = true
+    submitCancelled = false
     try {
-      const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
-        await uploadFiles({
-          images: images(),
-          documents: documents(),
-          audios: audios(),
-        })
-
-      // Clear local message state (backend will clear draft automatically after prompt send)
-      setMessage("")
-      // Clean up blob URLs before clearing images
-      blobUrlsRef.forEach((url) => {
-        URL.revokeObjectURL(url)
-      })
-      blobUrlsRef.clear()
-      setImages([])
-      setDocuments([])
-      setAudios([])
-
-      // Construct complete input array for optimistic display
-      const optimisticInput: PromptV2Content[] = []
-      const hasAttachments =
-        uploadedImageURIs.length > 0 ||
-        uploadedDocURIs.length > 0 ||
-        uploadedAudioURIs.length > 0
-      const defaultText = "Please see the attached files in this message"
-
-      if (messageText.trim().length > 0) {
-        optimisticInput.push({ type: "text", content: messageText })
-      } else if (hasAttachments) {
-        // Add default text when user sends only attachments
-        optimisticInput.push({ type: "text", content: defaultText })
-      }
-      // Add all uploaded content (images, documents, audio files, etc.)
-      optimisticInput.push(
-        ...uploadedImageURIs.map((u) => ({
-          type: "image" as const,
-          content: u,
-        })),
-        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
-          type: contentType,
-          content: url,
-          originalFilename,
-        })),
-        ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
-          type: contentType as AudioMimeType,
-          content: url,
-          originalFilename,
-        }))
-      )
-
-      addOptimisticMessage(optimisticInput, targetThreadId)
-
-      if (shouldActivateTargetThread) {
-        setActiveThreadId(targetThreadId, {
-          invalidateConversations: false,
-        })
+      const consentGranted = await ensureAIDataConsent("chat_send")
+      if (!consentGranted) {
+        toast.info("AI processing permission is required before sending.")
+        return
       }
 
-      // Build input array per backend types.Content
-      const input: PromptV2Content[] = []
-      if (messageText.trim().length > 0) {
-        input.push({ type: "text", content: messageText })
-      } else if (hasAttachments) {
-        // Add default text when user sends only attachments
-        input.push({ type: "text", content: defaultText })
-      }
-      // Add all uploaded content (images, documents, audio files, etc.)
-      input.push(
-        ...uploadedImageURIs.map((u) => ({
-          type: "image" as const,
-          content: u,
-        })),
-        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
-          type: contentType,
-          content: url,
-          originalFilename,
-        })),
-        ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
-          type: contentType as AudioMimeType,
-          content: url,
-          originalFilename,
-        }))
-      )
+      setIsWaitingForResponse(true)
+      setIsLocalStreamActive(true)
+      blurTextareaOnMobile()
+      const messageText = message()
+      const pendingThreadId = beforeSubmit()
+      const targetThreadId =
+        pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+      const shouldActivateTargetThread = targetThreadId !== activeThreadId()
 
-      await prompt({
-        input,
-        sessionId: targetThreadId,
-        textCallback: updateOptimisticResponse,
-        onPairID: (id) => {
-          finalizeOptimisticMessage(id)
-        },
-        onImagePartial: setImagePartial,
-        onImageCompleted: (toolCallId, url, title) => {
-          setImageCompleted(toolCallId, url, title)
-        },
-        onToolCalls: addToolCalls,
-        onToolCallProgress: (toolCallData) => {
-          // Handle image previews from tool call progress
-          if (toolCallData.type === "image_preview") {
-            const tcId = String(toolCallData.id || "")
-            const index = Number(toolCallData.index ?? 0)
-            const b64 = String(toolCallData.b64 || "")
-            if (!Number.isNaN(index) && b64) {
-              setImagePartial(tcId, index, b64)
-            }
-          } else {
-            // Handle regular tool call argument streaming
-            addToolCallProgress(toolCallData)
-          }
-        },
-        onToolCallCompleted: (id, name) => {
-          addToolCallCompleted(id, name)
-        },
-        onToolResult: (toolResult) => {
-          addToolResult(toolResult)
-        },
-        onArtifactPresented: handleArtifactPresented,
-        onReasoningContent: (content) => {
-          addReasoningContent(content)
-        },
-        onReasoningComplete: () => {
-          setReasoningComplete()
-        },
-        onSeedMemories: (seedMemories) => {
-          addSeedMemories(seedMemories)
-        },
+      const restoreInputAfterError = (): "full" | "text" | "none" => {
+        const restoredData = rollbackOptimisticMessage()
+        if (restoredData) {
+          setMessage(restoredData.messageText)
+          setImages(restoredData.images)
+          setDocuments(restoredData.documents)
+          setAudios(restoredData.audios)
+          return "full"
+        }
+
+        if (messageText.trim().length > 0) {
+          setMessage(messageText)
+          return "text"
+        }
+
+        return "none"
+      }
+
+      // Store rollback data IMMEDIATELY (before any async ops like upload)
+      // This enables rollback even if user stops during upload phase
+      setRollbackData({
+        messageText,
+        images: [...images()],
+        documents: [...documents()],
+        audios: [...audios()],
       })
 
-      // Immediately reset waiting state when prompt completes
-      setIsLocalStreamActive(false)
-      setIsWaitingForResponse(false)
-      scheduleTextareaFocus()
-      setRollbackData(null)
+      try {
+        const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
+          await uploadFiles({
+            images: images(),
+            documents: documents(),
+            audios: audios(),
+          })
 
-      // Refetch user to update balance display after token spend
-      if (!user.isLoading) {
-        user.refetch()
-      }
-      // Invalidate conversation count so frontend stays in sync
-      dispatchMemoryUpdated({ action: "created" })
-    } catch (error) {
-      if (isPaymentRequiredError(error)) {
-        track("payment_required", { context: "send_message" })
-        toast.error("Add an OpenRouter key to continue", {
-          action: {
-            label: "API Keys",
-            onClick: openUsageTab,
+        if (submitCancelled) {
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+          return
+        }
+
+        // Clear local message state (backend will clear draft automatically after prompt send)
+        setMessage("")
+        // Clean up blob URLs before clearing images
+        blobUrlsRef.forEach((url) => {
+          URL.revokeObjectURL(url)
+        })
+        blobUrlsRef.clear()
+        setImages([])
+        setDocuments([])
+        setAudios([])
+
+        // Construct complete input array for optimistic display
+        const optimisticInput: PromptV2Content[] = []
+        const hasAttachments =
+          uploadedImageURIs.length > 0 ||
+          uploadedDocURIs.length > 0 ||
+          uploadedAudioURIs.length > 0
+        const defaultText = "Please see the attached files in this message"
+
+        if (messageText.trim().length > 0) {
+          optimisticInput.push({ type: "text", content: messageText })
+        } else if (hasAttachments) {
+          // Add default text when user sends only attachments
+          optimisticInput.push({ type: "text", content: defaultText })
+        }
+        // Add all uploaded content (images, documents, audio files, etc.)
+        optimisticInput.push(
+          ...uploadedImageURIs.map((u) => ({
+            type: "image" as const,
+            content: u,
+          })),
+          ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
+            type: contentType,
+            content: url,
+            originalFilename,
+          })),
+          ...uploadedAudioURIs.map(
+            ({ url, originalFilename, contentType }) => ({
+              type: contentType as AudioMimeType,
+              content: url,
+              originalFilename,
+            })
+          )
+        )
+
+        addOptimisticMessage(optimisticInput, targetThreadId)
+
+        if (shouldActivateTargetThread) {
+          setActiveThreadId(targetThreadId, {
+            invalidateConversations: false,
+          })
+        }
+
+        // Build input array per backend types.Content
+        const input: PromptV2Content[] = []
+        if (messageText.trim().length > 0) {
+          input.push({ type: "text", content: messageText })
+        } else if (hasAttachments) {
+          // Add default text when user sends only attachments
+          input.push({ type: "text", content: defaultText })
+        }
+        // Add all uploaded content (images, documents, audio files, etc.)
+        input.push(
+          ...uploadedImageURIs.map((u) => ({
+            type: "image" as const,
+            content: u,
+          })),
+          ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
+            type: contentType,
+            content: url,
+            originalFilename,
+          })),
+          ...uploadedAudioURIs.map(
+            ({ url, originalFilename, contentType }) => ({
+              type: contentType as AudioMimeType,
+              content: url,
+              originalFilename,
+            })
+          )
+        )
+
+        await prompt({
+          input,
+          sessionId: targetThreadId,
+          textCallback: updateOptimisticResponse,
+          onPairID: (id) => {
+            finalizeOptimisticMessage(id)
           },
-          duration: 10_000,
+          onImagePartial: setImagePartial,
+          onImageCompleted: (toolCallId, url, title) => {
+            setImageCompleted(toolCallId, url, title)
+          },
+          onToolCalls: addToolCalls,
+          onToolCallProgress: (toolCallData) => {
+            // Handle image previews from tool call progress
+            if (toolCallData.type === "image_preview") {
+              const tcId = String(toolCallData.id || "")
+              const index = Number(toolCallData.index ?? 0)
+              const b64 = String(toolCallData.b64 || "")
+              if (!Number.isNaN(index) && b64) {
+                setImagePartial(tcId, index, b64)
+              }
+            } else {
+              // Handle regular tool call argument streaming
+              addToolCallProgress(toolCallData)
+            }
+          },
+          onToolCallCompleted: (id, name) => {
+            addToolCallCompleted(id, name)
+          },
+          onToolResult: (toolResult) => {
+            addToolResult(toolResult)
+          },
+          onArtifactPresented: handleArtifactPresented,
+          onReasoningContent: (content) => {
+            addReasoningContent(content)
+          },
+          onReasoningComplete: () => {
+            setReasoningComplete()
+          },
+          onSeedMemories: (seedMemories) => {
+            addSeedMemories(seedMemories)
+          },
         })
-        setPaymentError(true)
-        restoreInputAfterError()
+
+        // Immediately reset waiting state when prompt completes
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
+        scheduleTextareaFocus()
+        setRollbackData(null)
+
+        // Refetch user to update balance display after token spend
         if (!user.isLoading) {
           user.refetch()
         }
-      } else if (
-        error instanceof Error &&
-        (error.message === "Request cancelled" ||
-          error.message.includes("context canceled"))
-      ) {
-        // Cancellation is handled by handleStopGeneration, don't reset state here
-      } else {
-        console.error("❌ [SendMessage] Error in prompt:", error)
+        // Invalidate conversation count so frontend stays in sync
+        dispatchMemoryUpdated({ action: "created" })
+      } catch (error) {
+        if (submitCancelled) {
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+          return
+        }
 
-        // Provide a more specific error message to the user
-        let errorMessage = "An error occurred while sending your message."
+        if (isPaymentRequiredError(error)) {
+          track("payment_required", { context: "send_message" })
+          toast.error("Add an OpenRouter key to continue", {
+            action: {
+              label: "API Keys",
+              onClick: openUsageTab,
+            },
+            duration: 10_000,
+          })
+          setPaymentError(true)
+          restoreInputAfterError()
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+          if (!user.isLoading) {
+            user.refetch()
+          }
+        } else if (
+          error instanceof Error &&
+          (error.message === "Request cancelled" ||
+            error.message.includes("context canceled"))
+        ) {
+          // Cancellation is handled by handleStopGeneration, don't reset state here
+        } else {
+          console.error("❌ [SendMessage] Error in prompt:", error)
 
-        if (error instanceof Error) {
-          const status = getErrorStatus(error)
+          // Provide a more specific error message to the user
+          let errorMessage = "An error occurred while sending your message."
 
-          // Check if it's a file upload error (thrown from uploadFiles)
-          if (error instanceof UploadFailureError) {
-            errorMessage = error.message
-          } else if (error.message.includes("already been uploaded")) {
-            errorMessage = error.message
-          } else if (error.message.includes("File size exceeds")) {
-            errorMessage = error.message
-          } else if (
-            status === 413 ||
-            (status === 400 &&
-              error.message.toLowerCase().includes("file size exceeds"))
-          ) {
-            errorMessage = "Files are too large to upload."
-          } else if (status === 402) {
-            errorMessage = "Add an OpenRouter key to continue."
-          } else if (status === 429) {
-            errorMessage = "Too many requests. Please try again later."
-          } else if (status === 208) {
-            errorMessage = "Ditto is already processing a request."
-          } else if (status !== undefined || hasErrorStatus(error, 451)) {
-            // For generic HTTP errors, try to give some context
-            errorMessage = `Network error: ${error.message}`
-          } else if (error.message.includes("Failed to fetch")) {
-            errorMessage =
-              "Network connection lost. Please check your internet."
-          } else {
-            // Fallback for other errors, but include the message
-            errorMessage = `Error: ${error.message}`
+          if (error instanceof Error) {
+            const status = getErrorStatus(error)
+
+            // Check if it's a file upload error (thrown from uploadFiles)
+            if (error instanceof UploadFailureError) {
+              errorMessage = error.message
+            } else if (error.message.includes("already been uploaded")) {
+              errorMessage = error.message
+            } else if (error.message.includes("File size exceeds")) {
+              errorMessage = error.message
+            } else if (
+              status === 413 ||
+              (status === 400 &&
+                error.message.toLowerCase().includes("file size exceeds"))
+            ) {
+              errorMessage = "Files are too large to upload."
+            } else if (status === 402) {
+              errorMessage = "Add an OpenRouter key to continue."
+            } else if (status === 429) {
+              errorMessage = "Too many requests. Please try again later."
+            } else if (status === 208) {
+              errorMessage = "Ditto is already processing a request."
+            } else if (status !== undefined || hasErrorStatus(error, 451)) {
+              // For generic HTTP errors, try to give some context
+              errorMessage = `Network error: ${error.message}`
+            } else if (error.message.includes("Failed to fetch")) {
+              errorMessage =
+                "Network connection lost. Please check your internet."
+            } else {
+              // Fallback for other errors, but include the message
+              errorMessage = `Error: ${error.message}`
+            }
+          }
+
+          toast.error(errorMessage)
+
+          // Rollback optimistic message and restore the user's input
+          restoreInputAfterError()
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+          if (!user.isLoading) {
+            user.refetch()
           }
         }
-
-        toast.error(errorMessage)
-
-        // Rollback optimistic message and restore the user's input
-        restoreInputAfterError()
-        setIsLocalStreamActive(false)
-        setIsWaitingForResponse(false)
-        if (!user.isLoading) {
-          user.refetch()
-        }
       }
+    } finally {
+      submitInFlight = false
+      submitCancelled = false
     }
   }
 
@@ -1180,6 +1247,31 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    // Intercept keys when @ mention popover is active
+    if (mentionActive() && mentionFiltered().length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault()
+        setMentionIndex((i) => Math.min(i + 1, mentionFiltered().length - 1))
+        return
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault()
+        setMentionIndex((i) => Math.max(i - 1, 0))
+        return
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault()
+        const repo = mentionFiltered()[mentionIndex()]
+        if (repo) handleMentionSelect(repo)
+        return
+      }
+      if (e.key === "Escape") {
+        e.preventDefault()
+        setMentionActive(false)
+        return
+      }
+    }
+
     if (isMobile && !isTablet) {
       if (e.key === "Enter") {
         if (e.ctrlKey || e.metaKey) {
@@ -1228,7 +1320,28 @@ export default function SendMessage(props: SendMessageProps) {
   const handleTextareaChange = (
     e: Event & { currentTarget: HTMLTextAreaElement }
   ) => {
-    setMessage(e.currentTarget.value)
+    const val = e.currentTarget.value
+    setMessage(val)
+
+    // Detect @ mention
+    const cursorPos = e.currentTarget.selectionStart ?? val.length
+    const textBeforeCursor = val.slice(0, cursorPos)
+    const lastAtIndex = textBeforeCursor.lastIndexOf("@")
+    if (lastAtIndex >= 0) {
+      const charBefore =
+        lastAtIndex > 0 ? textBeforeCursor[lastAtIndex - 1] : " "
+      if (charBefore === " " || charBefore === "\n" || lastAtIndex === 0) {
+        const query = textBeforeCursor.slice(lastAtIndex + 1)
+        if (!query.includes(" ") && !query.includes("\n")) {
+          setMentionActive(true)
+          setMentionQuery(query)
+          setMentionStartPos(lastAtIndex)
+          setMentionIndex(0)
+          return
+        }
+      }
+    }
+    setMentionActive(false)
   }
 
   const handlePaste = (event: ClipboardEvent) => {
@@ -1709,6 +1822,14 @@ export default function SendMessage(props: SendMessageProps) {
               </Show>
 
               <div class="relative w-full mb-2">
+                <RepoMentionPopover
+                  query={mentionQuery()}
+                  repos={githubRepos.data ?? []}
+                  visible={mentionActive()}
+                  selectedIndex={mentionIndex()}
+                  onSelect={handleMentionSelect}
+                  onDismiss={() => setMentionActive(false)}
+                />
                 <Textarea
                   ref={textAreaRef}
                   autofocus={shouldUseMobileAutofocus()}

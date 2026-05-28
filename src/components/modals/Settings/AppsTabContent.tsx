@@ -1,4 +1,16 @@
-import { Check, Link, Plus, Trash2, Unlink } from "lucide-solid"
+import {
+  Check,
+  Download,
+  FolderGit2,
+  Github,
+  Link,
+  Loader2,
+  Lock,
+  Plus,
+  Search,
+  Trash2,
+  Unlink,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -25,6 +37,11 @@ import {
   useUpdateGoogleAccount,
   useUpdateGoogleSettings,
 } from "@/hooks/useGoogleApps"
+import {
+  useGitHubOAuth,
+  useGitHubRepos,
+  useGitHubStatus,
+} from "@/hooks/useGitHub"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -340,7 +357,308 @@ const AppsTabContent: Component = () => {
           </Show>
         </CardContent>
       </Card>
+      {/* GitHub */}
+      <GitHubSection />
     </div>
+  )
+}
+
+const GitHubSection: Component = () => {
+  const status = useGitHubStatus()
+  const repos = useGitHubRepos()
+  const { connect, disconnect, isConnecting } = useGitHubOAuth()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const [search, setSearch] = createSignal("")
+  const [langFilter, setLangFilter] = createSignal<string | null>(null)
+  const [sortBy, setSortBy] = createSignal<"name" | "updated">("updated")
+
+  const handleDisconnect = () => {
+    showConfirmationDialog({
+      title: "Disconnect GitHub",
+      content:
+        "This will remove your GitHub connection. Ditto Code will no longer be able to access your repositories.",
+      confirmLabel: "Disconnect",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        disconnect()
+      },
+      variant: "destructive",
+    })
+  }
+
+  const allRepos = createMemo(() => (repos.isLoading ? [] : (repos.data ?? [])))
+
+  // Group repos by owner
+  const groupedRepos = createMemo(() => {
+    const all = allRepos()
+    const q = search().toLowerCase()
+    const lang = langFilter()
+
+    const filtered = all.filter((r) => {
+      if (q && !r.fullName.toLowerCase().includes(q)) return false
+      if (lang && r.language !== lang) return false
+      return true
+    })
+
+    const sorted = [...filtered].sort(
+      (a, b) => (sortBy() === "name" ? a.name.localeCompare(b.name) : 0) // already sorted by updated from API
+    )
+
+    const groups = new Map<string, typeof sorted>()
+    for (const repo of sorted) {
+      const owner = repo.fullName.split("/")[0] || "unknown"
+      const existing = groups.get(owner) ?? []
+      existing.push(repo)
+      groups.set(owner, existing)
+    }
+    return groups
+  })
+
+  // All unique languages for filter
+  const languages = createMemo(() => {
+    const langs = new Set<string>()
+    for (const r of allRepos()) {
+      if (r.language) langs.add(r.language)
+    }
+    return [...langs].sort()
+  })
+
+  const totalFiltered = createMemo(() => {
+    let count = 0
+    for (const repos of groupedRepos().values()) count += repos.length
+    return count
+  })
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle class="flex items-center gap-2 text-base">
+          <Github class="h-5 w-5" />
+          GitHub
+        </CardTitle>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <p class="text-sm text-muted-foreground">
+          Connect your GitHub account to let Ditto Code clone and work on your
+          repositories.
+        </p>
+
+        <Show
+          when={!status.isLoading}
+          fallback={
+            <div class="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 class="h-4 w-4 animate-spin" />
+              Checking connection...
+            </div>
+          }
+        >
+          <Show
+            when={status.data?.connected && status.data?.connection}
+            fallback={
+              <Button
+                onClick={connect}
+                disabled={isConnecting()}
+                variant="outline"
+                class="gap-2"
+              >
+                <Show
+                  when={isConnecting()}
+                  fallback={<Github class="h-4 w-4" />}
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+                {isConnecting() ? "Connecting..." : "Connect GitHub"}
+              </Button>
+            }
+          >
+            {(_) => {
+              const conn = () => status.data!.connection!
+              return (
+                <div class="space-y-4">
+                  <div class="flex items-center justify-between rounded-lg border border-green-500/20 bg-green-500/5 p-3">
+                    <div class="flex items-center gap-3">
+                      <Show
+                        when={conn().avatarUrl}
+                        fallback={
+                          <Github class="h-8 w-8 text-muted-foreground" />
+                        }
+                      >
+                        <img
+                          src={conn().avatarUrl}
+                          alt={conn().githubLogin}
+                          class="h-8 w-8 rounded-full"
+                        />
+                      </Show>
+                      <div>
+                        <div class="flex items-center gap-2">
+                          <span class="text-sm font-medium">
+                            {conn().githubLogin}
+                          </span>
+                          <Badge
+                            variant="default"
+                            class="text-[10px] px-1.5 py-0 gap-1"
+                          >
+                            <Check class="h-3 w-3" />
+                            Connected
+                          </Badge>
+                        </div>
+                        <p class="text-xs text-muted-foreground">
+                          Connected{" "}
+                          {new Date(conn().createdAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleDisconnect}
+                      class="text-red-400 hover:text-red-300 hover:bg-red-400/10 min-w-[44px] min-h-[44px]"
+                      aria-label="Disconnect GitHub"
+                    >
+                      <Unlink class="h-4 w-4" />
+                    </Button>
+                  </div>
+
+                  {/* Install prompt — shown when connected but app not installed */}
+                  <Show when={!conn().installationId}>
+                    <div class="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 space-y-2">
+                      <div class="flex items-center gap-2 text-sm font-medium text-amber-400">
+                        <Download class="h-4 w-4" />
+                        Install Ditto Code on GitHub
+                      </div>
+                      <p class="text-xs text-muted-foreground">
+                        Install the app on your GitHub account to grant access
+                        to your private repositories and organizations.
+                      </p>
+                      <a
+                        href="https://github.com/apps/ditto-code/installations/new"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Button variant="outline" size="sm" class="gap-2 mt-1">
+                          <Github class="h-3.5 w-3.5" />
+                          Install on GitHub
+                        </Button>
+                      </a>
+                    </div>
+                  </Show>
+
+                  {/* Repos */}
+                  <Show
+                    when={!repos.isLoading}
+                    fallback={
+                      <div class="space-y-2">
+                        <For each={[1, 2, 3]}>
+                          {() => <Skeleton class="h-10 w-full rounded-lg" />}
+                        </For>
+                      </div>
+                    }
+                  >
+                    <Show
+                      when={allRepos().length > 0}
+                      fallback={
+                        <p class="text-xs text-muted-foreground/70 py-2">
+                          No repositories found.
+                        </p>
+                      }
+                    >
+                      {/* Search + filters */}
+                      <div class="space-y-2">
+                        <div class="relative">
+                          <Search class="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                          <Input
+                            value={search()}
+                            onInput={(e) => setSearch(e.currentTarget.value)}
+                            placeholder="Search repos..."
+                            class="h-8 pl-8 text-xs"
+                          />
+                        </div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <div class="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSortBy((s) =>
+                                  s === "updated" ? "name" : "updated"
+                                )
+                              }
+                              class="rounded-md border border-border px-2 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-muted"
+                            >
+                              Sort:{" "}
+                              {sortBy() === "updated"
+                                ? "Recently updated"
+                                : "Name"}
+                            </button>
+                          </div>
+                          <Show when={languages().length > 1}>
+                            <select
+                              value={langFilter() ?? ""}
+                              onChange={(e) =>
+                                setLangFilter(e.currentTarget.value || null)
+                              }
+                              class="rounded-md border border-border bg-transparent px-2 py-0.5 text-[10px] text-muted-foreground"
+                            >
+                              <option value="">All languages</option>
+                              <For each={languages()}>
+                                {(lang) => <option value={lang}>{lang}</option>}
+                              </For>
+                            </select>
+                          </Show>
+                          <span class="text-[10px] text-muted-foreground ml-auto">
+                            {totalFiltered()} / {allRepos().length} repos
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Grouped by owner */}
+                      <div class="space-y-3 max-h-[400px] overflow-y-auto">
+                        <For each={[...groupedRepos().entries()]}>
+                          {([owner, ownerRepos]) => (
+                            <div class="space-y-1">
+                              <div class="flex items-center gap-1.5 px-1 pt-1">
+                                <FolderGit2 class="h-3 w-3 text-muted-foreground" />
+                                <span class="text-[11px] font-medium text-muted-foreground">
+                                  {owner}
+                                </span>
+                                <span class="text-[10px] text-muted-foreground/60">
+                                  ({ownerRepos.length})
+                                </span>
+                              </div>
+                              <For each={ownerRepos}>
+                                {(repo) => (
+                                  <a
+                                    href={repo.htmlUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm transition-colors hover:bg-muted/50"
+                                  >
+                                    <span class="truncate font-medium flex-1 min-w-0">
+                                      {repo.name}
+                                    </span>
+                                    <Show when={repo.private}>
+                                      <Lock class="h-3 w-3 text-amber-400/70 flex-shrink-0" />
+                                    </Show>
+                                    <Show when={repo.language}>
+                                      <span class="rounded bg-muted px-1.5 py-0.5 text-[9px] text-muted-foreground flex-shrink-0">
+                                        {repo.language}
+                                      </span>
+                                    </Show>
+                                  </a>
+                                )}
+                              </For>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </Show>
+                </div>
+              )
+            }}
+          </Show>
+        </Show>
+      </CardContent>
+    </Card>
   )
 }
 

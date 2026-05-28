@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   requestReadAloud: vi.fn(),
   requestReadAloudStreaming: vi.fn(),
   supportsStreamingAudio: vi.fn(() => true),
+  ensureAIDataConsent: vi.fn(async () => true),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -21,6 +22,12 @@ vi.mock("@/hooks/useVoicePreference", () => ({
     voice: () => mocks.voice,
     setVoice: vi.fn(),
     isPending: () => false,
+  }),
+}))
+
+vi.mock("@/hooks/useAIDataConsent", () => ({
+  useAIDataConsent: () => ({
+    ensureAIDataConsent: mocks.ensureAIDataConsent,
   }),
 }))
 
@@ -97,6 +104,7 @@ describe("useReadAloud", () => {
     mocks.authUser = { uid: "user-1" }
     mocks.voice = "en-US-Chirp3-HD-Charon"
     mocks.supportsStreamingAudio.mockReturnValue(true)
+    mocks.ensureAIDataConsent.mockResolvedValue(true)
   })
 
   afterEach(() => {
@@ -202,6 +210,22 @@ describe("useReadAloud", () => {
     await readAloud().play("pair-1", "response")
 
     expect(readAloud().duration()).toBe(8.75)
+  })
+
+  it("does not request read-aloud audio when AI data consent is denied", async () => {
+    const { readAloud, audio } = renderReadAloud()
+    mocks.ensureAIDataConsent.mockResolvedValue(false)
+
+    await waitFor(() => {
+      expect(readAloud().audioRef()).toBe(audio)
+    })
+    await readAloud().play("pair-1", "response")
+
+    expect(mocks.requestReadAloud).not.toHaveBeenCalled()
+    expect(mocks.requestReadAloudStreaming).not.toHaveBeenCalled()
+    expect(readAloud().error()).toBe(
+      "AI processing permission is required before read aloud."
+    )
   })
 
   it("resets timing state on stop", async () => {

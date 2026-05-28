@@ -16,6 +16,8 @@ export const ModelCurationResponseSchema = z.object({
 export const UserAcknowledgementSchema = z.object({
   acknowledgementKey: z.string(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
 })
 
 export const UserAcknowledgementsResponseSchema = z.object({

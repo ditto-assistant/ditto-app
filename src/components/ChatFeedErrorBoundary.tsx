@@ -10,11 +10,12 @@ interface ChatFeedErrorBoundaryProps {
 const ChatFeedFallback: Component<{ error: Error; reset: () => void }> = (
   props
 ) => {
-  // Log error to analytics for debugging
+  // Log error for debugging
+  console.error("[ChatFeedErrorBoundary]", props.error)
   track("error", {
     component: "ChatFeed",
     error: props.error.message,
-    stack: props.error.stack ? props.error.stack.substring(0, 500) : "", // Truncate stack trace
+    stack: props.error.stack ? props.error.stack.substring(0, 500) : "",
   })
 
   return (
@@ -35,7 +36,7 @@ const ChatFeedFallback: Component<{ error: Error; reset: () => void }> = (
         <RefreshCw class="h-4 w-4" />
         Reload Chat
       </Button>
-      {import.meta.env.DEV && (
+      {(import.meta.env.DEV || import.meta.env.MODE === "staging") && (
         <details class="mt-4 text-left text-sm text-muted-foreground">
           <summary class="cursor-pointer">Error details (dev only)</summary>
           <pre class="mt-2 p-2 bg-muted rounded text-xs overflow-auto max-w-md">

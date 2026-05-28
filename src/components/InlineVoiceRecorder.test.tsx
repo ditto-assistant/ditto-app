@@ -1,10 +1,12 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
+import { toast } from "sonner-solid"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import InlineVoiceRecorder from "./InlineVoiceRecorder"
 
 const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
+const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockAudioFile = new File(["audio"], "voice.webm", { type: "audio/webm" })
 
 const mockRecorder = {
@@ -22,6 +24,12 @@ const mockRecorder = {
 
 vi.mock("@/hooks/useVoiceRecorder", () => ({
   useVoiceRecorder: () => mockRecorder,
+}))
+
+vi.mock("@/hooks/useAIDataConsent", () => ({
+  useAIDataConsent: () => ({
+    ensureAIDataConsent: mockEnsureAIDataConsent,
+  }),
 }))
 
 vi.mock("@/lib/analytics", () => ({
@@ -62,6 +70,7 @@ vi.mock("lucide-solid", () => ({
 describe("InlineVoiceRecorder", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockEnsureAIDataConsent.mockResolvedValue(true)
   })
 
   it("keeps attach/transcribe actions visible when transcription fails", () => {
@@ -91,5 +100,31 @@ describe("InlineVoiceRecorder", () => {
     expect(onAttachAudio).toHaveBeenCalledWith(mockAudioFile)
     expect(onTranscribe).not.toHaveBeenCalled()
     expect(onCancel).not.toHaveBeenCalled()
+  })
+
+  it("does not transcribe when AI data consent is denied", async () => {
+    mockEnsureAIDataConsent.mockResolvedValue(false)
+    const onAttachAudio = vi.fn()
+    const onTranscribe = vi.fn()
+    const onCancel = vi.fn()
+
+    render(() => (
+      <InlineVoiceRecorder
+        onAttachAudio={onAttachAudio}
+        onTranscribe={onTranscribe}
+        onCancel={onCancel}
+      />
+    ))
+
+    fireEvent.click(screen.getByLabelText("Transcribe to text"))
+
+    await vi.waitFor(() => {
+      expect(toast.info).toHaveBeenCalledWith(
+        "AI processing permission is required before transcription."
+      )
+    })
+    expect(mockEnsureAIDataConsent).toHaveBeenCalledWith("voice_transcription")
+    expect(mockRecorder.transcribe).not.toHaveBeenCalled()
+    expect(onTranscribe).not.toHaveBeenCalled()
   })
 })

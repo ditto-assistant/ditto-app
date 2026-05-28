@@ -8,7 +8,6 @@ import {
   File,
   FileAudio,
   FileImage,
-  FilePlus2,
   FileText,
   FolderOpen,
   LucideIcon,
@@ -35,6 +34,7 @@ import {
 import {
   isHomeVisible,
   mainSurface,
+  requestFiles,
   requestNewChat,
   requestSettings,
   settingsSurfaceTab,
@@ -171,15 +171,28 @@ const TopBar: Component = () => {
     if (kind.includes("audio")) return FileAudio
     return File
   }
+  const renderQuickSearch = () => (
+    <Portal mount={document.getElementById("modal-root") ?? document.body}>
+      <QuickSearch
+        isOpen={searchOpen()}
+        onClose={() => setSearchOpen(false)}
+        anchorRef={searchAnchorRef()}
+      />
+    </Portal>
+  )
 
   return (
-    <Show when={!hideDesktopTopBar()}>
+    <Show when={!hideDesktopTopBar()} fallback={renderQuickSearch()}>
       <header
         role="banner"
         class={cn(
           "top-bar w-full",
           "px-3 h-[var(--header-height)] flex items-center relative z-10",
-          showSettingsTopBarTitle() && "border-b border-border"
+          showSettingsTopBarTitle() && "border-b border-border",
+          !isWidescreen() &&
+            mainSurface() === "files" &&
+            filesSurfaceSelectionTitle() &&
+            "hidden"
         )}
         style={{
           background: "var(--header-background, var(--background))",
@@ -240,13 +253,7 @@ const TopBar: Component = () => {
             </Show>
           </TopBarButtonGroup>
 
-          <Show
-            when={
-              !isWidescreen() &&
-              mainSurface() === "files" &&
-              !filesSurfaceSelectionTitle()
-            }
-          >
+          <Show when={false}>
             <div class="absolute left-1/2 top-1/2 z-10 min-w-0 -translate-x-1/2 -translate-y-1/2">
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -405,47 +412,27 @@ const TopBar: Component = () => {
             </Show>
           </div>
 
-          {/* Right - desktop files previewer lives as a secondary opener. */}
+          {/* Right - files previewer button (desktop opens right pane, mobile opens files surface). */}
           <TopBarButtonGroup>
             <Show
-              when={isWidescreen() && mainSurface() !== "files"}
-              fallback={
-                <Show
-                  when={
-                    !isWidescreen() &&
-                    mainSurface() === "files" &&
-                    !filesSurfaceSelectionTitle()
-                  }
-                  fallback={<span aria-hidden="true" class="h-8 w-8" />}
-                >
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    class="h-8 gap-1.5 rounded-md px-2.5 text-xs font-medium"
-                    aria-label="New doc"
-                    onClick={() => {
-                      window.dispatchEvent(
-                        new CustomEvent("ditto:open-new-artifact-document")
-                      )
-                    }}
-                  >
-                    <FilePlus2 class="h-4 w-4 text-primary" />
-                    <span>New doc</span>
-                  </Button>
-                </Show>
-              }
+              when={mainSurface() !== "files"}
+              fallback={<span aria-hidden="true" class="h-8 w-8" />}
             >
               <TopBarIconButton
                 icon={Briefcase}
-                tooltip="Open files preview"
-                ariaLabel="Open files preview"
+                tooltip="Open files"
+                ariaLabel="Open files"
                 onClick={() => {
                   track("artifacts", {
                     action: "view",
                     entry: "topbar_files_preview",
                   })
-                  requestArtifactWorkspaceMode("artifacts")
-                  withScrollPreservation(() => setRightSidebarOpen(true))
+                  if (isWidescreen()) {
+                    requestArtifactWorkspaceMode("artifacts")
+                    withScrollPreservation(() => setRightSidebarOpen(true))
+                  } else {
+                    requestFiles()
+                  }
                 }}
                 iconClass="h-[18px] w-[18px] text-muted-foreground group-hover:text-foreground transition-colors"
                 customClass="rounded-md shadow-none"
@@ -455,13 +442,7 @@ const TopBar: Component = () => {
         </nav>
 
         {/* Quick Search Modal — Portal to modal root so it is not clipped by header */}
-        <Portal mount={document.getElementById("modal-root") ?? document.body}>
-          <QuickSearch
-            isOpen={searchOpen()}
-            onClose={() => setSearchOpen(false)}
-            anchorRef={searchAnchorRef()}
-          />
-        </Portal>
+        {renderQuickSearch()}
       </header>
     </Show>
   )

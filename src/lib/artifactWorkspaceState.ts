@@ -4,6 +4,7 @@ export type ArtifactWorkspaceFilter =
   | "image_generation"
   | "audio"
   | "bookmark"
+  | "projects"
 
 export type ArtifactWorkspaceViewMode = "preview" | "edit"
 export type ArtifactWorkspaceScreen = "browser" | "viewer"
@@ -31,6 +32,7 @@ const artifactWorkspaceFilters = new Set<ArtifactWorkspaceFilter>([
   "image_generation",
   "audio",
   "bookmark",
+  "projects",
 ])
 
 const workspaceScreens = new Set<ArtifactWorkspaceScreen>(["browser", "viewer"])

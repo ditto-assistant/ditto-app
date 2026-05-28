@@ -213,6 +213,12 @@ let simulatorArtifacts = [
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 let simulatorTOSAccepted = false
+let simulatorUserAcknowledgements: Array<{
+  acknowledgementKey: string
+  metadata?: Record<string, unknown>
+  createdAt?: string
+  updatedAt?: string
+}> = []
 
 let simulatorBookmarks = [
   {
@@ -1074,7 +1080,7 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { acknowledgements: [] },
+      body: { acknowledgements: simulatorUserAcknowledgements },
     }
   }
 
@@ -1082,13 +1088,27 @@ const handleSimulatorRequest = (
     const body = options.body as
       | { acknowledgementKey?: string; metadata?: Record<string, unknown> }
       | undefined
+    const acknowledgementKey = body?.acknowledgementKey ?? ""
+    const existingAcknowledgement = simulatorUserAcknowledgements.find(
+      (item) => item.acknowledgementKey === acknowledgementKey
+    )
+    const now = new Date().toISOString()
+    const acknowledgement = {
+      acknowledgementKey,
+      metadata: body?.metadata ?? {},
+      createdAt: existingAcknowledgement?.createdAt ?? now,
+      updatedAt: now,
+    }
+    simulatorUserAcknowledgements = [
+      ...simulatorUserAcknowledgements.filter(
+        (item) => item.acknowledgementKey !== acknowledgement.acknowledgementKey
+      ),
+      acknowledgement,
+    ]
     return {
       handled: true,
       status: 200,
-      body: {
-        acknowledgementKey: body?.acknowledgementKey ?? "",
-        metadata: body?.metadata ?? {},
-      },
+      body: acknowledgement,
     }
   }
 
