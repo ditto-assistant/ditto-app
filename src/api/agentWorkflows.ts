@@ -1,5 +1,6 @@
 import { z } from "zod"
-import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { Result } from "@/types/common"
 
 // --- Workflow plan shape (matches pkg/services/agentjobs/orchestrator/types.go) ---
 
@@ -68,12 +69,12 @@ export type ApproveAgentWorkflowResponse = z.infer<
  * balance to a fan-out is a frontend Apply click, not something the chat model
  * can do autonomously. This is the structural counterpart of the approval gate.
  */
-export async function approveAgentWorkflow(
+export function approveAgentWorkflow(
   userId: string,
   workflowId: string
-): Promise<ApproveAgentWorkflowResponse> {
-  return fetchDittoAPIOrThrow(
-    `/api/v2/users/${userId}/agent/workflows/${workflowId}/approve`,
+): Promise<Result<ApproveAgentWorkflowResponse>> {
+  return fetchDittoAPI(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/workflows/${encodeURIComponent(workflowId)}/approve`,
     ApproveAgentWorkflowResponseSchema,
     { method: "POST" }
   )
