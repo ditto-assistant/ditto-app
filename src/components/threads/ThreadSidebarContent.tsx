@@ -81,6 +81,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   })
   const queueSummaryForAgent = (agentID: string) =>
     queueSummariesByAgent().get(agentID || "main")
+  const isAgentStreaming = (agentID: string) => {
+    const normalizedAgentID = agentID || "main"
+    return (queueSummaryForAgent(normalizedAgentID)?.runningCount ?? 0) > 0
+  }
 
   const focusMenuTrigger = () => {
     document
@@ -188,6 +192,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             disabled={isSwitchDisabled(null)}
             queuedCount={queueSummaryForAgent("main")?.queuedCount ?? 0}
             runningCount={queueSummaryForAgent("main")?.runningCount ?? 0}
+            isStreaming={isAgentStreaming("main")}
             onSwitch={() => handleSwitch(null)}
           />
 
@@ -260,6 +265,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                 runningCount={
                   queueSummaryForAgent(session.id)?.runningCount ?? 0
                 }
+                isStreaming={isAgentStreaming(session.id)}
                 onSwitch={() => handleSwitch(session.id)}
                 onEdit={() => handleEdit(session)}
                 onDelete={() => handleDelete(session)}
@@ -310,6 +316,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                   runningCount={
                     queueSummaryForAgent(session.id)?.runningCount ?? 0
                   }
+                  isStreaming={isAgentStreaming(session.id)}
                   onSwitch={() => handleSwitch(session.id)}
                   onEdit={() => handleEdit(session)}
                   onDelete={() => handleDelete(session)}
@@ -437,10 +444,19 @@ function MainAgentItem(props: {
   disabled: boolean
   queuedCount?: number
   runningCount?: number
+  isStreaming?: boolean
   onSwitch: () => void
 }) {
-  const pendingCount = () =>
-    (props.queuedCount ?? 0) + (props.runningCount ?? 0)
+  const queuedCount = () => props.queuedCount ?? 0
+  const isStreaming = () => !!props.isStreaming || (props.runningCount ?? 0) > 0
+  const statusLabel = () => {
+    if (isStreaming() && queuedCount() > 0) {
+      return `Streaming, ${queuedCount()} queued`
+    }
+    if (isStreaming()) return "Streaming"
+    if (queuedCount() > 0) return `${queuedCount()} queued`
+    return ""
+  }
   const renderItem = () => (
     <div
       class={cn(
@@ -467,13 +483,24 @@ function MainAgentItem(props: {
       aria-disabled={props.disabled ? "true" : undefined}
       aria-label="Main Agent"
     >
-      <Home
-        class={cn(
-          props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
-          "flex-shrink-0 text-muted-foreground",
-          props.selected && "text-primary"
-        )}
-      />
+      <span class="relative flex shrink-0 items-center justify-center">
+        <Home
+          class={cn(
+            props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+            "text-muted-foreground",
+            props.selected && "text-primary"
+          )}
+        />
+        <Show when={isStreaming()}>
+          <span
+            class="absolute -right-1 -bottom-1 grid h-3 w-3 place-items-center rounded-full bg-background text-primary"
+            aria-label="Main Agent streaming"
+            title="Streaming"
+          >
+            <LoaderCircle class="h-2.5 w-2.5 animate-spin" />
+          </span>
+        </Show>
+      </span>
       <Show when={!props.compact}>
         <div class="flex-1 min-w-0">
           <div
@@ -485,20 +512,20 @@ function MainAgentItem(props: {
             Main Agent
           </div>
           <div class="text-xs text-muted-foreground">
-            <Show when={pendingCount() > 0} fallback="All conversations">
-              {pendingCount()} queued
+            <Show when={statusLabel()} fallback="All conversations">
+              {statusLabel()}
             </Show>
           </div>
         </div>
       </Show>
-      <Show when={props.compact && pendingCount() > 0}>
+      <Show when={props.compact && queuedCount() > 0}>
         <span class="absolute right-0 top-0 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-medium leading-4 text-primary-foreground">
-          {pendingCount()}
+          {queuedCount()}
         </span>
       </Show>
-      <Show when={!props.compact && pendingCount() > 0}>
+      <Show when={!props.compact && queuedCount() > 0}>
         <span class="rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-primary">
-          {pendingCount()}
+          {queuedCount()}
         </span>
       </Show>
     </div>
