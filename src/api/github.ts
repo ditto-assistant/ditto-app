@@ -35,10 +35,11 @@ const GitHubRepoSchema = z.object({
 export type GitHubRepo = z.infer<typeof GitHubRepoSchema>
 
 export async function getGitHubAuthURL(
-  userId: string
+  userId: string,
+  redirectUri: string
 ): Promise<{ url: string; state: string }> {
   const res = await fetchWithDittoHeaders(
-    `${getAPIBaseURL()}/api/v2/users/${userId}/github/auth-url`
+    `${getAPIBaseURL()}/api/v2/users/${userId}/github/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}`
   )
   if (!res.ok) {
     const text = await res.text()

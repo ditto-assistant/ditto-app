@@ -45,7 +45,8 @@ export function useGitHubOAuth() {
 
     setIsConnecting(true)
     try {
-      const { url, state } = await getGitHubAuthURL(uid)
+      const redirectUri = `${window.location.origin}/github/callback`
+      const { url, state } = await getGitHubAuthURL(uid, redirectUri)
 
       const width = 600
       const height = 700
