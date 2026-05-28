@@ -474,7 +474,7 @@ export default function SendMessage(props: SendMessageProps) {
     const start = mentionStartPos()
     const before = msg.slice(0, start)
     const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
-    setMessage(before + repo.htmlUrl + " " + after)
+    setMessage(before + "@" + repo.fullName + " " + after)
     setMentionActive(false)
     setMentionQuery("")
   }
