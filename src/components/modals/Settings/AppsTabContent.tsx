@@ -1,5 +1,6 @@
 import {
   Check,
+  Download,
   FolderGit2,
   Github,
   Link,
@@ -515,6 +516,30 @@ const GitHubSection: Component = () => {
                       <Unlink class="h-4 w-4" />
                     </Button>
                   </div>
+
+                  {/* Install prompt — shown when connected but app not installed */}
+                  <Show when={!conn().installationId}>
+                    <div class="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 space-y-2">
+                      <div class="flex items-center gap-2 text-sm font-medium text-amber-400">
+                        <Download class="h-4 w-4" />
+                        Install Ditto Code on GitHub
+                      </div>
+                      <p class="text-xs text-muted-foreground">
+                        Install the app on your GitHub account to grant access
+                        to your private repositories and organizations.
+                      </p>
+                      <a
+                        href="https://github.com/apps/ditto-code/installations/new"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Button variant="outline" size="sm" class="gap-2 mt-1">
+                          <Github class="h-3.5 w-3.5" />
+                          Install on GitHub
+                        </Button>
+                      </a>
+                    </div>
+                  </Show>
 
                   {/* Repos */}
                   <Show
