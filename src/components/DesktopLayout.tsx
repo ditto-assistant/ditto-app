@@ -32,6 +32,7 @@ import {
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 
@@ -70,12 +71,20 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
   const { count: runningJobCount } = useRunningJobCount()
+  const showRightSidebar = () =>
+    mainSurface() !== "settings" && rightSidebarOpen()
+  const showRightSidebarFullscreen = () =>
+    showRightSidebar() && rightSidebarFullscreen()
 
   // Auto-open agent tasks only when count transitions from 0 → positive.
   // Avoids re-triggering on every poll cycle while jobs are already running.
   let prevRunningCount = 0
   createEffect(() => {
     const count = runningJobCount()
+    if (mainSurface() === "settings") {
+      prevRunningCount = count
+      return
+    }
     if (count > 0 && prevRunningCount === 0) {
       const filesInCenter = document.querySelector(
         '[data-main-surface="files"]'
@@ -251,7 +260,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
           <div
             class={cn(
               "widescreen-center",
-              rightSidebarFullscreen() && "widescreen-center-fullscreen"
+              showRightSidebarFullscreen() && "widescreen-center-fullscreen"
             )}
           >
             <main
@@ -259,26 +268,26 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
               id="main-content"
               class={cn(
                 "widescreen-chat-content",
-                rightSidebarFullscreen() &&
+                showRightSidebarFullscreen() &&
                   "widescreen-chat-content-fullscreen-hidden"
               )}
               style={
-                frozenChatWidth() !== null
+                showRightSidebarFullscreen() && frozenChatWidth() !== null
                   ? {
                       width: `${frozenChatWidth()}px`,
                       flex: "0 0 auto",
                     }
                   : undefined
               }
-              aria-hidden={rightSidebarFullscreen()}
-              inert={rightSidebarFullscreen()}
+              aria-hidden={showRightSidebarFullscreen()}
+              inert={showRightSidebarFullscreen()}
             >
               {props.topBar}
               {props.chatFeed}
             </main>
 
             {/* Right Resize Handle */}
-            <Show when={rightSidebarOpen() && !rightSidebarFullscreen()}>
+            <Show when={showRightSidebar() && !rightSidebarFullscreen()}>
               <div
                 ref={resizeHandleRef}
                 class={cn(
@@ -311,19 +320,19 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
               aria-label="Files"
               class={cn(
                 "widescreen-sidebar",
-                !rightSidebarOpen() && "widescreen-sidebar-collapsed",
+                !showRightSidebar() && "widescreen-sidebar-collapsed",
                 isResizing() && "no-transition",
-                rightSidebarFullscreen() && "widescreen-sidebar-fullscreen"
+                showRightSidebarFullscreen() && "widescreen-sidebar-fullscreen"
               )}
               style={{
-                width: rightSidebarFullscreen()
+                width: showRightSidebarFullscreen()
                   ? undefined
-                  : !rightSidebarOpen()
+                  : !showRightSidebar()
                     ? "0px"
                     : `${sidebarWidth()}px`,
-                "min-width": rightSidebarFullscreen()
+                "min-width": showRightSidebarFullscreen()
                   ? undefined
-                  : !rightSidebarOpen()
+                  : !showRightSidebar()
                     ? "0px"
                     : `${sidebarWidth()}px`,
               }}
@@ -332,7 +341,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                 class="widescreen-sidebar-content"
                 data-theme={effectiveTheme()}
               >
-                <Show when={rightSidebarOpen()}>
+                <Show when={showRightSidebar()}>
                   <div class="widescreen-sidebar-view-header">
                     <div class="flex min-w-0 flex-1 items-center gap-1">
                       {/* Tabs */}
@@ -398,7 +407,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                   </div>
                 </Show>
 
-                <Show when={rightSidebarOpen()}>
+                <Show when={showRightSidebar()}>
                   <Show when={rightPaneTab() === "files"}>
                     <SidebarErrorBoundary context="artifacts">
                       <Suspense

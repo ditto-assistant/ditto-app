@@ -157,6 +157,8 @@ const TopBar: Component = () => {
 
   const hideDesktopTopBar = () => isWidescreen() && mainSurface() === "files"
   const showSettingsTopBarTitle = () => mainSurface() === "settings"
+  const showFilesShortcut = () =>
+    mainSurface() !== "files" && mainSurface() !== "settings"
   const settingsSurfaceTitle = () =>
     settingsNavTitleForTab(settingsSurfaceTab())
   const FilesSelectionIcon = () => {
@@ -415,7 +417,7 @@ const TopBar: Component = () => {
           {/* Right - files previewer button (desktop opens right pane, mobile opens files surface). */}
           <TopBarButtonGroup>
             <Show
-              when={mainSurface() !== "files"}
+              when={showFilesShortcut()}
               fallback={<span aria-hidden="true" class="h-8 w-8" />}
             >
               <TopBarIconButton

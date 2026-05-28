@@ -13,6 +13,11 @@ import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
+import {
+  normalizeSettingsSurfaceTab,
+  requestSettings,
+  setSettingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
 
@@ -65,12 +70,12 @@ export default function HomeScreen() {
         ? ModalIdEnum[openModalParam as keyof typeof ModalIdEnum]
         : undefined
     if (openModal !== undefined) {
-      if (openModal === ModalIdEnum.settings && openTab) {
-        const openSettingsWithTab = modal.createOpenHandler(
-          ModalIdEnum.settings,
-          openTab
-        )
-        openSettingsWithTab()
+      if (openModal === ModalIdEnum.settings) {
+        const settingsTab = normalizeSettingsSurfaceTab(openTab)
+        if (settingsTab) {
+          setSettingsSurfaceTab(settingsTab)
+        }
+        requestSettings()
       } else {
         const openModalHandler = modal.createOpenHandler(openModal)
         openModalHandler()

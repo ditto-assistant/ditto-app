@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   mainSurface,
+  normalizeSettingsSurfaceTab,
   requestFiles,
   requestNewChat,
   requestSettings,
@@ -51,5 +52,13 @@ describe("useHomeScreen settings navigation", () => {
 
     returnFromSettings()
     expect(mainSurface()).toBe("files")
+  })
+
+  it("normalizes legacy settings tab aliases", () => {
+    expect(normalizeSettingsSurfaceTab("usage")).toBe("usage")
+    expect(normalizeSettingsSurfaceTab("billing")).toBe("usage")
+    expect(normalizeSettingsSurfaceTab("api-keys")).toBe("usage")
+    expect(normalizeSettingsSurfaceTab("account")).toBe("general")
+    expect(normalizeSettingsSurfaceTab("unknown")).toBeNull()
   })
 })
