@@ -1,29 +1,73 @@
 import { createEffect, createSignal, For, on, Show } from "solid-js"
-import { Terminal } from "lucide-solid"
+import { Layers, Terminal } from "lucide-solid"
 import type { AgentJob } from "@/api/agentJobs"
+import type { AgentWorkflow } from "@/api/agentWorkflows"
 import {
   useAgentJobActions,
   useAgentJobDetail,
   useAgentJobsList,
 } from "@/hooks/useAgentJobs"
+import {
+  useAgentWorkflowActions,
+  useAgentWorkflowDetail,
+  useAgentWorkflowsList,
+} from "@/hooks/useAgentWorkflows"
 import { AgentJobCard } from "./AgentJobCard"
 import { AgentJobDetail } from "./AgentJobDetail"
+import { AgentWorkflowCard } from "./AgentWorkflowCard"
+import { AgentWorkflowDetail } from "./AgentWorkflowDetail"
 
 export function AgentJobsList() {
   const query = useAgentJobsList()
+  const workflowsQuery = useAgentWorkflowsList()
   const [selectedJobId, setSelectedJobId] = createSignal<string | undefined>()
+  const [selectedWorkflowId, setSelectedWorkflowId] = createSignal<
+    string | undefined
+  >()
   const detailQuery = useAgentJobDetail(selectedJobId)
+  const workflowDetailQuery = useAgentWorkflowDetail(selectedWorkflowId)
   const { deleteJob, cancelJob } = useAgentJobActions()
+  const { cancelWorkflow } = useAgentWorkflowActions()
 
-  // Auto-select a running job only when one first appears (not on every poll)
+  // Auto-select a running workflow when one first appears — beats auto-selecting
+  // a child job because the workflow view encompasses its children.
+  let lastAutoSelectedWorkflowId: string | undefined
+  createEffect(
+    on(
+      () => workflowsQuery.data?.workflows,
+      (workflows) => {
+        if (!workflows) return
+        const running = workflows.find(
+          (w) =>
+            w.status === "running" ||
+            w.status === "fanning_out" ||
+            w.status === "synthesizing"
+        )
+        if (
+          running &&
+          running.id !== selectedWorkflowId() &&
+          running.id !== lastAutoSelectedWorkflowId
+        ) {
+          lastAutoSelectedWorkflowId = running.id
+          setSelectedWorkflowId(running.id)
+        }
+      }
+    )
+  )
+
+  // Auto-select a running standalone job only when one first appears. Skip
+  // jobs that belong to a workflow — the workflow auto-select handles those.
   let lastAutoSelectedId: string | undefined
   createEffect(
     on(
       () => query.data?.jobs,
       (jobs) => {
         if (!jobs) return
+        const exclude = workflowJobIds()
         const running = jobs.find(
-          (j) => j.status === "running" || j.status === "pending"
+          (j) =>
+            !exclude.has(j.id) &&
+            (j.status === "running" || j.status === "pending")
         )
         if (
           running &&
@@ -39,46 +83,103 @@ export function AgentJobsList() {
 
   const selectedJob = (): AgentJob | undefined =>
     detailQuery.data as AgentJob | undefined
+  const selectedWorkflow = (): AgentWorkflow | undefined =>
+    workflowDetailQuery.data as AgentWorkflow | undefined
+
+  // Hide jobs that belong to a workflow from the top-level standalone list —
+  // they're presented inside the workflow's detail view instead, so the panel
+  // stays grouped by user-visible task (one workflow, not N child jobs).
+  const workflowJobIds = () => {
+    const ids = new Set<string>()
+    for (const wf of workflowsQuery.data?.workflows ?? []) {
+      for (const id of wf.jobIds) ids.add(id)
+    }
+    return ids
+  }
+  const standaloneJobs = () => {
+    const exclude = workflowJobIds()
+    return (query.data?.jobs ?? []).filter((j) => !exclude.has(j.id))
+  }
 
   const handleDelete = async (jobId: string) => {
     await deleteJob(jobId)
     if (selectedJobId() === jobId) setSelectedJobId(undefined)
   }
 
+  // When a workflow's sub-agent row is clicked, jump to that job's detail view.
+  // Workflow stays open implicitly (back button on job detail returns to list,
+  // user can re-open the workflow from there).
+  const openJobFromWorkflow = (jobId: string) => {
+    setSelectedWorkflowId(undefined)
+    setSelectedJobId(jobId)
+  }
+
   return (
     <Show
-      when={selectedJobId() && selectedJob()}
+      when={
+        (selectedJobId() && selectedJob()) ||
+        (selectedWorkflowId() && selectedWorkflow())
+      }
       fallback={
-        <JobListView
-          query={query}
-          onSelect={setSelectedJobId}
-          onDelete={handleDelete}
-          onCancel={cancelJob}
-          selectedId={selectedJobId()}
+        <CombinedListView
+          jobsQuery={query}
+          workflowsQuery={workflowsQuery}
+          standaloneJobs={standaloneJobs()}
+          onSelectJob={setSelectedJobId}
+          onSelectWorkflow={setSelectedWorkflowId}
+          onDeleteJob={handleDelete}
+          onCancelJob={cancelJob}
+          onCancelWorkflow={cancelWorkflow}
+          selectedJobId={selectedJobId()}
+          selectedWorkflowId={selectedWorkflowId()}
         />
       }
     >
-      <AgentJobDetail
-        job={selectedJob()!}
-        onBack={() => setSelectedJobId(undefined)}
-        onDelete={handleDelete}
-        onCancel={cancelJob}
-      />
+      <Show
+        when={selectedWorkflowId() && selectedWorkflow()}
+        fallback={
+          <AgentJobDetail
+            job={selectedJob()!}
+            onBack={() => setSelectedJobId(undefined)}
+            onDelete={handleDelete}
+            onCancel={cancelJob}
+          />
+        }
+      >
+        <AgentWorkflowDetail
+          workflow={selectedWorkflow()!}
+          onBack={() => setSelectedWorkflowId(undefined)}
+          onCancel={cancelWorkflow}
+          onSelectJob={openJobFromWorkflow}
+        />
+      </Show>
     </Show>
   )
 }
 
-function JobListView(props: {
-  query: ReturnType<typeof useAgentJobsList>
-  onSelect: (id: string) => void
-  onDelete: (jobId: string) => Promise<void>
-  onCancel: (jobId: string) => Promise<void>
-  selectedId?: string
+function CombinedListView(props: {
+  jobsQuery: ReturnType<typeof useAgentJobsList>
+  workflowsQuery: ReturnType<typeof useAgentWorkflowsList>
+  standaloneJobs: AgentJob[]
+  onSelectJob: (id: string) => void
+  onSelectWorkflow: (id: string) => void
+  onDeleteJob: (jobId: string) => Promise<void>
+  onCancelJob: (jobId: string) => Promise<void>
+  onCancelWorkflow: (workflowId: string) => Promise<void>
+  selectedJobId?: string
+  selectedWorkflowId?: string
 }) {
+  const workflows = () => props.workflowsQuery.data?.workflows ?? []
+  const totallyEmpty = () =>
+    !props.jobsQuery.isPending &&
+    !props.workflowsQuery.isPending &&
+    workflows().length === 0 &&
+    props.standaloneJobs.length === 0
+
   return (
     <div class="flex flex-col gap-3 p-4">
-      {/* Loading skeleton */}
-      <Show when={props.query.isPending}>
+      {/* Loading skeleton (cover the slower of the two queries) */}
+      <Show when={props.jobsQuery.isPending || props.workflowsQuery.isPending}>
         <div class="flex flex-col gap-3">
           <For each={[1, 2, 3]}>
             {() => (
@@ -89,33 +190,53 @@ function JobListView(props: {
       </Show>
 
       {/* Empty state */}
-      <Show
-        when={
-          !props.query.isPending && (props.query.data?.jobs.length ?? 0) === 0
-        }
-      >
+      <Show when={totallyEmpty()}>
         <div class="flex flex-col items-center justify-center gap-3 py-16 text-center">
           <Terminal class="h-8 w-8 text-muted-foreground/50" />
           <p class="text-sm text-muted-foreground">No agent tasks yet</p>
           <p class="max-w-xs text-[12px] text-muted-foreground/70">
-            Agent tasks will appear here when Ditto runs a coding or research
-            task for you.
+            Agent tasks will appear here when Ditto runs a coding, research, or
+            multi-agent task for you.
           </p>
         </div>
       </Show>
 
-      {/* Job cards */}
-      <For each={props.query.data?.jobs}>
-        {(job) => (
-          <AgentJobCard
-            job={job}
-            selected={props.selectedId === job.id}
-            onClick={() => props.onSelect(job.id)}
-            onDelete={props.onDelete}
-            onCancel={props.onCancel}
-          />
-        )}
-      </For>
+      {/* Workflows section */}
+      <Show when={workflows().length > 0}>
+        <div class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          <Layers class="h-3 w-3" />
+          Workflows
+        </div>
+        <For each={workflows()}>
+          {(workflow) => (
+            <AgentWorkflowCard
+              workflow={workflow}
+              selected={props.selectedWorkflowId === workflow.id}
+              onClick={() => props.onSelectWorkflow(workflow.id)}
+              onCancel={props.onCancelWorkflow}
+            />
+          )}
+        </For>
+      </Show>
+
+      {/* Standalone jobs section */}
+      <Show when={props.standaloneJobs.length > 0}>
+        <div class="mt-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          <Terminal class="h-3 w-3" />
+          Jobs
+        </div>
+        <For each={props.standaloneJobs}>
+          {(job) => (
+            <AgentJobCard
+              job={job}
+              selected={props.selectedJobId === job.id}
+              onClick={() => props.onSelectJob(job.id)}
+              onDelete={props.onDeleteJob}
+              onCancel={props.onCancelJob}
+            />
+          )}
+        </For>
+      </Show>
     </div>
   )
 }
