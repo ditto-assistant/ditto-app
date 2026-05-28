@@ -223,8 +223,8 @@ const artifactAssistantDocumentContentTypeFor = (
   isHtmlFile(file) || responseContentType.toLowerCase().includes("text/html")
     ? "text/html"
     : isMarkdownContentType(responseContentType) || isMarkdownFile(file)
-    ? "text/markdown"
-    : "application/pdf"
+      ? "text/markdown"
+      : "application/pdf"
 
 const formatArtifactAssistantPasteFilename = (date = new Date()) => {
   const pad = (value: number) => String(value).padStart(2, "0")

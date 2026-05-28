@@ -1492,9 +1492,12 @@ const handleSimulatorRequest = (
       const isBookmark = body.artifactType === "bookmark"
       const path =
         body.path ||
-        (isBookmark ? `bookmarks/${body.conversationId || Date.now()}.bookmark` : "untitled.md")
+        (isBookmark
+          ? `bookmarks/${body.conversationId || Date.now()}.bookmark`
+          : "untitled.md")
       const extension = path.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? ""
-      const isHtml = !isBookmark && (extension === "html" || extension === "htm")
+      const isHtml =
+        !isBookmark && (extension === "html" || extension === "htm")
       const artifact = makeArtifact(
         `sim-artifact-${Date.now()}`,
         path,
@@ -1502,13 +1505,17 @@ const handleSimulatorRequest = (
         content,
         {
           artifactType:
-            body.artifactType || (isBookmark ? "bookmark" : isHtml ? "html" : "markdown"),
+            body.artifactType ||
+            (isBookmark ? "bookmark" : isHtml ? "html" : "markdown"),
           fileType:
-            body.fileType || (isBookmark ? "bookmark" : isHtml ? "html" : "markdown"),
+            body.fileType ||
+            (isBookmark ? "bookmark" : isHtml ? "html" : "markdown"),
           contentType: isBookmark
             ? "application/vnd.ditto.bookmark+json"
             : body.contentType ||
-              (isHtml ? "text/html; charset=utf-8" : "text/markdown; charset=utf-8"),
+              (isHtml
+                ? "text/html; charset=utf-8"
+                : "text/markdown; charset=utf-8"),
           editable: !isBookmark,
           totalLines: isBookmark ? 0 : lineCount(content),
           sizeBytes: isBookmark ? 0 : new TextEncoder().encode(content).length,

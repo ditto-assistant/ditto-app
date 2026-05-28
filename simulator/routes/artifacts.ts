@@ -225,7 +225,9 @@ export function registerArtifactRoutes() {
         agentId: params.agent_id || "main",
         path,
         title: String(body.title || body.path || "Untitled"),
-        artifactType: String(body.artifactType || documentMetadata.artifactType),
+        artifactType: String(
+          body.artifactType || documentMetadata.artifactType
+        ),
         fileType: String(body.fileType || documentMetadata.fileType),
         contentType: String(body.contentType || documentMetadata.contentType),
         revision: 1,
