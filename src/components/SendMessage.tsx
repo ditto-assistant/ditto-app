@@ -96,6 +96,8 @@ import {
   validateFileSizeCallback,
 } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
+import { RepoMentionPopover } from "@/components/RepoMentionPopover"
+import { useGitHubRepos } from "@/hooks/useGitHub"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
@@ -446,6 +448,36 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const pendingFocusTimeouts = new Set<number>()
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
+
+  // @ repo mention popover state
+  const githubRepos = useGitHubRepos()
+  const [mentionActive, setMentionActive] = createSignal(false)
+  const [mentionQuery, setMentionQuery] = createSignal("")
+  const [mentionIndex, setMentionIndex] = createSignal(0)
+  const [mentionStartPos, setMentionStartPos] = createSignal(0)
+
+  const mentionFiltered = createMemo(() => {
+    const allRepos = githubRepos.data ?? []
+    const q = mentionQuery().toLowerCase()
+    if (!q) return allRepos.slice(0, 8)
+    return allRepos
+      .filter(
+        (r) =>
+          r.name.toLowerCase().includes(q) ||
+          r.fullName.toLowerCase().includes(q)
+      )
+      .slice(0, 8)
+  })
+
+  const handleMentionSelect = (repo: { fullName: string }) => {
+    const msg = message()
+    const start = mentionStartPos()
+    const before = msg.slice(0, start)
+    const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
+    setMessage(before + "@" + repo.fullName + " " + after)
+    setMentionActive(false)
+    setMentionQuery("")
+  }
 
   const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
     const rawArtifact =
@@ -1215,6 +1247,31 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    // Intercept keys when @ mention popover is active
+    if (mentionActive() && mentionFiltered().length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault()
+        setMentionIndex((i) => Math.min(i + 1, mentionFiltered().length - 1))
+        return
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault()
+        setMentionIndex((i) => Math.max(i - 1, 0))
+        return
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault()
+        const repo = mentionFiltered()[mentionIndex()]
+        if (repo) handleMentionSelect(repo)
+        return
+      }
+      if (e.key === "Escape") {
+        e.preventDefault()
+        setMentionActive(false)
+        return
+      }
+    }
+
     if (isMobile && !isTablet) {
       if (e.key === "Enter") {
         if (e.ctrlKey || e.metaKey) {
@@ -1263,7 +1320,28 @@ export default function SendMessage(props: SendMessageProps) {
   const handleTextareaChange = (
     e: Event & { currentTarget: HTMLTextAreaElement }
   ) => {
-    setMessage(e.currentTarget.value)
+    const val = e.currentTarget.value
+    setMessage(val)
+
+    // Detect @ mention
+    const cursorPos = e.currentTarget.selectionStart ?? val.length
+    const textBeforeCursor = val.slice(0, cursorPos)
+    const lastAtIndex = textBeforeCursor.lastIndexOf("@")
+    if (lastAtIndex >= 0) {
+      const charBefore =
+        lastAtIndex > 0 ? textBeforeCursor[lastAtIndex - 1] : " "
+      if (charBefore === " " || charBefore === "\n" || lastAtIndex === 0) {
+        const query = textBeforeCursor.slice(lastAtIndex + 1)
+        if (!query.includes(" ") && !query.includes("\n")) {
+          setMentionActive(true)
+          setMentionQuery(query)
+          setMentionStartPos(lastAtIndex)
+          setMentionIndex(0)
+          return
+        }
+      }
+    }
+    setMentionActive(false)
   }
 
   const handlePaste = (event: ClipboardEvent) => {
@@ -1744,6 +1822,14 @@ export default function SendMessage(props: SendMessageProps) {
               </Show>
 
               <div class="relative w-full mb-2">
+                <RepoMentionPopover
+                  query={mentionQuery()}
+                  repos={githubRepos.data ?? []}
+                  visible={mentionActive()}
+                  selectedIndex={mentionIndex()}
+                  onSelect={handleMentionSelect}
+                  onDismiss={() => setMentionActive(false)}
+                />
                 <Textarea
                   ref={textAreaRef}
                   autofocus={shouldUseMobileAutofocus()}
