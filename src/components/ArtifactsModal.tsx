@@ -7610,7 +7610,9 @@ function ProjectCardList(props: {
                     <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
                   </Show>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent>
+                <DropdownMenuContent
+                  onClick={(e: MouseEvent) => e.stopPropagation()}
+                >
                   <Show
                     when={project.projectType !== "code"}
                     fallback={
