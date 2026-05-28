@@ -3,7 +3,10 @@ import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { PersonalityAssessment } from "../types/assessmentTypes"
+import {
+  PersonalityAssessment,
+  PersonalityAssessmentHistoryEntry,
+} from "../types/assessmentTypes"
 
 // Query key factory for consistent cache invalidation
 export const personalityKeys = {
@@ -71,11 +74,27 @@ const AssessmentResultsSchema = z.union([
   DISCResultsSchema,
 ])
 
+const PersonalityDeltaSchema = z.object({
+  summary: z.string(),
+  changes: z.array(
+    z.object({
+      key: z.string(),
+      label: z.string(),
+      current: z.number(),
+      previous: z.number(),
+      delta: z.number(),
+    })
+  ),
+})
+
 const PersonalityAssessmentDataSchema = z.object({
   assessment_id: z.string(),
   session_id: z.string(),
   name: z.string(),
   description: z.string(),
+  insight_summary: z.string().optional(),
+  insights: z.array(z.string()).optional(),
+  delta: PersonalityDeltaSchema.optional(),
   completed_at: z.string().nullable(),
   results: AssessmentResultsSchema,
   answers: z.array(
@@ -94,22 +113,53 @@ const PersonalityAssessmentDataSchema = z.object({
 const PersonalityAssessmentAPISchema = z.object({
   assessmentId: z.string(),
   sessionId: z.string(),
+  runId: z.string().optional(),
+  delta: PersonalityDeltaSchema.optional(),
   data: PersonalityAssessmentDataSchema,
   updatedAt: z.string().optional(),
 })
 
 const PersonalityAssessmentsResponseSchema = z.object({
   results: z.array(PersonalityAssessmentAPISchema),
+  history: z
+    .array(
+      z.object({
+        assessmentId: z.string(),
+        sessionId: z.string(),
+        runId: z.string().optional(),
+        runStatus: z.string().optional(),
+        messageCount: z.number().optional(),
+        completedAt: z.string().optional(),
+        startedAt: z.string().optional(),
+        updatedAt: z.string().optional(),
+        delta: PersonalityDeltaSchema.optional(),
+      })
+    )
+    .optional(),
 })
 
-export async function fetchAssessmentsFromAPI(): Promise<
-  PersonalityAssessment[]
-> {
+type PersonalityAssessmentsResult = {
+  assessments: PersonalityAssessment[]
+  history: PersonalityAssessmentHistoryEntry[]
+}
+
+const normalizeAssessmentsResponse = (
+  data: z.infer<typeof PersonalityAssessmentsResponseSchema>
+): PersonalityAssessmentsResult => ({
+  assessments: data.results.map((r) => ({
+    ...r.data,
+    run_id: r.runId,
+    delta: r.delta ?? r.data.delta,
+  })),
+  history: data.history ?? [],
+})
+
+export async function fetchAssessmentsFromAPI(): Promise<PersonalityAssessmentsResult> {
   const data = await fetchDittoAPIOrThrow(
     (userId) => `/api/v4/users/${userId}/personality/assessments`,
     PersonalityAssessmentsResponseSchema
   )
-  return data.results.map((r) => r.data)
+  return normalizeAssessmentsResponse(data)
 }
 
 /**
@@ -124,8 +174,8 @@ export function usePersonalityAssessments() {
     queryKey: ["personality", "assessments"],
     url: (userId) => `/api/v4/users/${userId}/personality/assessments`,
     schema: PersonalityAssessmentsResponseSchema,
-    transform: (data) => data.results.map((r) => r.data),
-    fallback: [],
+    transform: normalizeAssessmentsResponse,
+    fallback: { assessments: [], history: [] },
     staleTime: TWENTY_FOUR_HOURS,
     gcTime: TWENTY_FOUR_HOURS,
   })
@@ -143,13 +193,19 @@ export function usePersonalityAssessments() {
   const updateAssessments = (newAssessments: PersonalityAssessment[]) => {
     const uid = user()?.uid
     if (!uid) return
-    queryClient.setQueryData(personalityKeys.assessments(uid), newAssessments)
+    queryClient.setQueryData(personalityKeys.assessments(uid), {
+      assessments: newAssessments,
+      history: query.data?.history ?? [],
+    })
   }
 
   return {
     // Use getter to preserve reactivity
     get assessments() {
-      return query.data ?? []
+      return query.data?.assessments ?? []
+    },
+    get history() {
+      return query.data?.history ?? []
     },
     get loading() {
       return query.isLoading

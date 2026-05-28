@@ -747,6 +747,231 @@ const simulatorTopSubjects = [
   },
 ]
 
+const simulatorPersonalityAssessments = {
+  results: [
+    {
+      assessmentId: "big-five",
+      sessionId: "sim-personality-latest",
+      runId: "22222222-2222-2222-2222-222222222222",
+      delta: {
+        summary:
+          "Agreeableness increased by 0.7 points since the previous assessment.",
+        changes: [
+          {
+            key: "agreeableness",
+            label: "Agreeableness",
+            current: 3.7,
+            previous: 3.0,
+            delta: 0.7,
+          },
+          {
+            key: "openness",
+            label: "Openness",
+            current: 3.5,
+            previous: 3.2,
+            delta: 0.3,
+          },
+        ],
+      },
+      updatedAt: "2026-05-03T19:00:00.000Z",
+      data: {
+        assessment_id: "big-five",
+        session_id: "sim-personality-latest",
+        name: "Big Five",
+        description: "Measures five broad dimensions of personality",
+        insight_summary:
+          "Agreeableness is currently your strongest Big Five signal at 3.7/5.",
+        insights: [
+          "Agreeableness is currently your strongest Big Five signal at 3.7/5.",
+          "Agreeableness increased by 0.7 points since the previous assessment.",
+        ],
+        completed_at: "2026-05-03T19:00:00.000Z",
+        results: {
+          summary:
+            "Your profile shows a collaborative, steady style with growing openness to new ideas.",
+          descriptions: [
+            "You tend to keep conversations constructive.",
+            "You are most energized by clear, useful collaboration.",
+          ],
+          dimension_scores: {
+            agreeableness: {
+              name: "Agreeableness",
+              score: 3.7,
+              level: "high",
+              description: "Cooperative and considerate in conversation.",
+            },
+            conscientiousness: {
+              name: "Conscientiousness",
+              score: 3.5,
+              level: "high",
+              description: "Prefers plans and reliable follow-through.",
+            },
+            openness: {
+              name: "Openness",
+              score: 3.5,
+              level: "moderate",
+              description: "Curious, with a practical filter.",
+            },
+            extraversion: {
+              name: "Extraversion",
+              score: 3.1,
+              level: "moderate",
+              description: "Comfortable engaging when there is a clear goal.",
+            },
+            neuroticism: {
+              name: "Neuroticism",
+              score: 2.6,
+              level: "moderate",
+              description: "Generally composed under ordinary pressure.",
+            },
+          },
+        },
+        answers: [],
+        questions_answered: 44,
+        started_at: 1770000000,
+        completed: true,
+      },
+    },
+    {
+      assessmentId: "disc",
+      sessionId: "sim-personality-latest",
+      runId: "22222222-2222-2222-2222-222222222222",
+      updatedAt: "2026-05-03T19:00:00.000Z",
+      data: {
+        assessment_id: "disc",
+        session_id: "sim-personality-latest",
+        name: "DISC",
+        description: "DISC personality profile assessment",
+        insight_summary: "Influence is your strongest DISC mode at 38%.",
+        insights: ["Influence is your strongest DISC mode at 38%."],
+        completed_at: "2026-05-03T19:00:00.000Z",
+        results: {
+          profile_summary: "Influence with a secondary Dominance style.",
+          profile_description:
+            "You communicate with energy, persuasion, and directness.",
+          dimension_scores: {
+            influence: { name: "Influence", score: 3.8, percentage: 38 },
+            dominance: { name: "Dominance", score: 3.2, percentage: 32 },
+            steadiness: { name: "Steadiness", score: 1.8, percentage: 18 },
+            compliance: { name: "Compliance", score: 1.2, percentage: 12 },
+          },
+          primary_style: {
+            id: "influence",
+            name: "Influence",
+            description: "Persuasive and relationship-oriented.",
+          },
+          secondary_style: {
+            id: "dominance",
+            name: "Dominance",
+            description: "Direct and outcome-focused.",
+          },
+        },
+        answers: [],
+        questions_answered: 28,
+        started_at: 1770000000,
+        completed: true,
+      },
+    },
+    {
+      assessmentId: "mbti",
+      sessionId: "sim-personality-latest",
+      runId: "22222222-2222-2222-2222-222222222222",
+      updatedAt: "2026-05-03T19:00:00.000Z",
+      data: {
+        assessment_id: "mbti",
+        session_id: "sim-personality-latest",
+        name: "MBTI",
+        description: "Myers-Briggs Type Indicator personality assessment",
+        insight_summary:
+          "Current type estimate is ISTP; use the clarity score as confidence rather than a fixed label.",
+        insights: [
+          "Current type estimate is ISTP; use the clarity score as confidence rather than a fixed label.",
+        ],
+        completed_at: "2026-05-03T19:00:00.000Z",
+        results: {
+          personality_type: "ISTP",
+          type_description:
+            "Practical, observant, and comfortable improving systems by testing them.",
+          dimension_details: {
+            introversion_extraversion: {
+              preference: "Introversion",
+              strength: 54,
+            },
+            sensing_intuition: { preference: "Sensing", strength: 52 },
+            thinking_feeling: { preference: "Thinking", strength: 57 },
+            judging_perceiving: { preference: "Perceiving", strength: 51 },
+          },
+        },
+        answers: [],
+        questions_answered: 36,
+        started_at: 1770000000,
+        completed: true,
+      },
+    },
+  ],
+  history: [
+    {
+      assessmentId: "big-five",
+      sessionId: "sim-personality-latest",
+      runId: "22222222-2222-2222-2222-222222222222",
+      runStatus: "completed",
+      messageCount: 68,
+      completedAt: "2026-05-03T19:00:00.000Z",
+      updatedAt: "2026-05-03T19:00:00.000Z",
+      delta: {
+        summary:
+          "Agreeableness increased by 0.7 points since the previous assessment.",
+        changes: [
+          {
+            key: "agreeableness",
+            label: "Agreeableness",
+            current: 3.7,
+            previous: 3.0,
+            delta: 0.7,
+          },
+        ],
+      },
+    },
+    {
+      assessmentId: "big-five",
+      sessionId: "sim-personality-previous",
+      runId: "11111111-1111-1111-1111-111111111111",
+      runStatus: "completed",
+      messageCount: 42,
+      completedAt: "2026-04-28T17:30:00.000Z",
+      updatedAt: "2026-04-28T17:30:00.000Z",
+    },
+  ],
+}
+
+type SimulatorPersonalitySteer = {
+  id: string
+  assessmentId: string
+  dimensionId: string
+  steerType: string
+  target: string
+  note: string
+  value?: unknown
+  sourceAssessmentRunId: string
+  createdAt: string
+  updatedAt: string
+}
+
+const simulatorPersonalitySteers: SimulatorPersonalitySteer[] = [
+  {
+    id: "sim-personality-steer-1",
+    assessmentId: "big-five",
+    dimensionId: "openness",
+    steerType: "note",
+    target: "dimension-score",
+    note: "Treat work-context planning as conscientiousness, not low openness.",
+    value: { context: "work" },
+    sourceAssessmentRunId: "22222222-2222-2222-2222-222222222222",
+    createdAt: "2026-05-03T19:10:00.000Z",
+    updatedAt: "2026-05-03T19:10:00.000Z",
+  },
+]
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -1305,7 +1530,97 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { count: 0 },
+      body: { count: 68 },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/personality\/assessments/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorPersonalityAssessments,
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/personality\/job-status/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        status: {
+          userId: SIMULATOR_USER_ID,
+          status: "completed",
+          lastAssessmentTime: "2026-05-03T19:00:00.000Z",
+          messageCount: 68,
+          startedAt: "2026-05-03T18:59:00.000Z",
+          completedAt: "2026-05-03T19:00:00.000Z",
+        },
+      },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/personality\/rate-limit/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        rateLimit: {
+          canRun: false,
+          lastAssessmentTime: "2026-05-03T19:00:00.000Z",
+          hoursRemaining: 22,
+        },
+      },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/personality\/assessment/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        success: true,
+        message: "Simulator personality assessment started.",
+        jobId: "sim-personality-job",
+        status: "processing",
+      },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/personality\/steers(?:\?|$)/.test(path)) {
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        assessmentId?: string
+        dimensionId?: string
+        steerType?: string
+        target?: string
+        note?: string
+        value?: unknown
+        sourceAssessmentRunId?: string
+      }
+      const steer = {
+        id: `sim-personality-steer-${simulatorPersonalitySteers.length + 1}`,
+        assessmentId: body.assessmentId ?? "",
+        dimensionId: body.dimensionId ?? "",
+        steerType: body.steerType ?? "note",
+        target: body.target ?? "assessment",
+        note: body.note ?? "",
+        value: body.value,
+        sourceAssessmentRunId: body.sourceAssessmentRunId ?? "",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }
+      simulatorPersonalitySteers.unshift(steer)
+      return {
+        handled: true,
+        status: 200,
+        body: { steers: [steer] },
+      }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: { steers: simulatorPersonalitySteers },
     }
   }
 
