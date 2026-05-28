@@ -33,7 +33,11 @@ import {
   useUpdateGoogleAccount,
   useUpdateGoogleSettings,
 } from "@/hooks/useGoogleApps"
-import { useGitHubOAuth, useGitHubStatus } from "@/hooks/useGitHub"
+import {
+  useGitHubOAuth,
+  useGitHubRepos,
+  useGitHubStatus,
+} from "@/hooks/useGitHub"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -357,8 +361,10 @@ const AppsTabContent: Component = () => {
 
 const GitHubSection: Component = () => {
   const status = useGitHubStatus()
+  const repos = useGitHubRepos()
   const { connect, disconnect, isConnecting } = useGitHubOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const [showAllRepos, setShowAllRepos] = createSignal(false)
 
   const handleDisconnect = () => {
     showConfirmationDialog({
@@ -372,6 +378,11 @@ const GitHubSection: Component = () => {
       },
       variant: "destructive",
     })
+  }
+
+  const visibleRepos = () => {
+    const all = repos.data ?? []
+    return showAllRepos() ? all : all.slice(0, 5)
   }
 
   return (
@@ -419,7 +430,7 @@ const GitHubSection: Component = () => {
             {(_) => {
               const conn = () => status.data!.connection!
               return (
-                <div class="space-y-3">
+                <div class="space-y-4">
                   <div class="flex items-center justify-between rounded-lg border border-green-500/20 bg-green-500/5 p-3">
                     <div class="flex items-center gap-3">
                       <Show
@@ -456,10 +467,88 @@ const GitHubSection: Component = () => {
                       variant="ghost"
                       size="sm"
                       onClick={handleDisconnect}
-                      class="text-red-400 hover:text-red-300 hover:bg-red-400/10"
+                      class="text-red-400 hover:text-red-300 hover:bg-red-400/10 min-w-[44px] min-h-[44px]"
+                      aria-label="Disconnect GitHub"
                     >
                       <Unlink class="h-4 w-4" />
                     </Button>
+                  </div>
+
+                  {/* Repos list */}
+                  <div class="space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="text-sm font-medium text-muted-foreground">
+                        Accessible Repositories
+                      </span>
+                      <Show when={repos.data && repos.data.length > 0}>
+                        <span class="text-xs text-muted-foreground">
+                          {repos.data!.length} repos
+                        </span>
+                      </Show>
+                    </div>
+                    <Show
+                      when={!repos.isLoading}
+                      fallback={
+                        <div class="space-y-2">
+                          <For each={[1, 2, 3]}>
+                            {() => <Skeleton class="h-10 w-full rounded-lg" />}
+                          </For>
+                        </div>
+                      }
+                    >
+                      <Show
+                        when={repos.data && repos.data.length > 0}
+                        fallback={
+                          <p class="text-xs text-muted-foreground/70 py-2">
+                            No repositories found. Your repos will appear here
+                            once connected.
+                          </p>
+                        }
+                      >
+                        <div class="space-y-1">
+                          <For each={visibleRepos()}>
+                            {(repo) => (
+                              <a
+                                href={repo.htmlUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-sm transition-colors hover:bg-muted/50"
+                              >
+                                <div class="flex items-center gap-2 min-w-0">
+                                  <span class="truncate font-medium">
+                                    {repo.name}
+                                  </span>
+                                  <Show when={repo.private}>
+                                    <Badge
+                                      variant="outline"
+                                      class="text-[9px] px-1 py-0"
+                                    >
+                                      Private
+                                    </Badge>
+                                  </Show>
+                                </div>
+                                <Show when={repo.language}>
+                                  <span class="text-[10px] text-muted-foreground flex-shrink-0">
+                                    {repo.language}
+                                  </span>
+                                </Show>
+                              </a>
+                            )}
+                          </For>
+                          <Show when={repos.data && repos.data.length > 5}>
+                            <button
+                              type="button"
+                              onClick={() => setShowAllRepos((v) => !v)}
+                              class="w-full py-1.5 text-xs text-primary hover:underline"
+                            >
+                              {showAllRepos()
+                                ? "Show less"
+                                : `Show all ${repos.data!.length} repos`}
+                            </button>
+                          </Show>
+                        </div>
+                      </Show>
+                    </Show>
                   </div>
                 </div>
               )
