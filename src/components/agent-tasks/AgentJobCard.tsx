@@ -29,6 +29,10 @@ function truncatePrompt(prompt: string, max = 120): string {
   return prompt.slice(0, max) + "..."
 }
 
+function backendLabel(job: AgentJob): string {
+  return job.executionBackend === "cursor" ? "Cursor Cloud" : "Ditto Code"
+}
+
 export function AgentJobCard(props: AgentJobCardProps) {
   const [acting, setActing] = createSignal(false)
   const isRunning = () =>
@@ -95,8 +99,17 @@ export function AgentJobCard(props: AgentJobCardProps) {
       </p>
       <div class="mt-2 flex items-center gap-2">
         <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-          Ditto Code
+          {backendLabel(props.job)}
         </span>
+        <Show
+          when={
+            props.job.executionBackend === "cursor" && props.job.cursorStatus
+          }
+        >
+          <span class="rounded-md border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+            {props.job.cursorStatus}
+          </span>
+        </Show>
       </div>
     </div>
   )
