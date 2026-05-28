@@ -1,4 +1,12 @@
-import { Check, Link, Plus, Trash2, Unlink } from "lucide-solid"
+import {
+  Check,
+  Github,
+  Link,
+  Loader2,
+  Plus,
+  Trash2,
+  Unlink,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -25,6 +33,7 @@ import {
   useUpdateGoogleAccount,
   useUpdateGoogleSettings,
 } from "@/hooks/useGoogleApps"
+import { useGitHubOAuth, useGitHubStatus } from "@/hooks/useGitHub"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -340,7 +349,125 @@ const AppsTabContent: Component = () => {
           </Show>
         </CardContent>
       </Card>
+      {/* GitHub */}
+      <GitHubSection />
     </div>
+  )
+}
+
+const GitHubSection: Component = () => {
+  const status = useGitHubStatus()
+  const { connect, disconnect, isConnecting } = useGitHubOAuth()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const handleDisconnect = () => {
+    showConfirmationDialog({
+      title: "Disconnect GitHub",
+      content:
+        "This will remove your GitHub connection. Ditto Code will no longer be able to access your repositories.",
+      confirmLabel: "Disconnect",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        disconnect()
+      },
+      variant: "destructive",
+    })
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle class="flex items-center gap-2 text-base">
+          <Github class="h-5 w-5" />
+          GitHub
+        </CardTitle>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <p class="text-sm text-muted-foreground">
+          Connect your GitHub account to let Ditto Code clone and work on your
+          repositories.
+        </p>
+
+        <Show
+          when={!status.isLoading}
+          fallback={
+            <div class="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 class="h-4 w-4 animate-spin" />
+              Checking connection...
+            </div>
+          }
+        >
+          <Show
+            when={status.data?.connected && status.data?.connection}
+            fallback={
+              <Button
+                onClick={connect}
+                disabled={isConnecting()}
+                variant="outline"
+                class="gap-2"
+              >
+                <Show
+                  when={isConnecting()}
+                  fallback={<Github class="h-4 w-4" />}
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+                {isConnecting() ? "Connecting..." : "Connect GitHub"}
+              </Button>
+            }
+          >
+            {(_) => {
+              const conn = () => status.data!.connection!
+              return (
+                <div class="space-y-3">
+                  <div class="flex items-center justify-between rounded-lg border border-green-500/20 bg-green-500/5 p-3">
+                    <div class="flex items-center gap-3">
+                      <Show
+                        when={conn().avatarUrl}
+                        fallback={
+                          <Github class="h-8 w-8 text-muted-foreground" />
+                        }
+                      >
+                        <img
+                          src={conn().avatarUrl}
+                          alt={conn().githubLogin}
+                          class="h-8 w-8 rounded-full"
+                        />
+                      </Show>
+                      <div>
+                        <div class="flex items-center gap-2">
+                          <span class="text-sm font-medium">
+                            {conn().githubLogin}
+                          </span>
+                          <Badge
+                            variant="default"
+                            class="text-[10px] px-1.5 py-0 gap-1"
+                          >
+                            <Check class="h-3 w-3" />
+                            Connected
+                          </Badge>
+                        </div>
+                        <p class="text-xs text-muted-foreground">
+                          Connected {conn().createdAt.toLocaleDateString()}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={handleDisconnect}
+                      class="text-red-400 hover:text-red-300 hover:bg-red-400/10"
+                    >
+                      <Unlink class="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+              )
+            }}
+          </Show>
+        </Show>
+      </CardContent>
+    </Card>
   )
 }
 
