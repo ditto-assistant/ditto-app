@@ -80,7 +80,7 @@ export function useGitHubOAuth() {
 
         if (code) {
           try {
-            await exchangeGitHubCode(uid, code, state)
+            await exchangeGitHubCode(uid, code, state, redirectUri)
             queryClient.invalidateQueries({
               queryKey: ["github-status", uid],
             })

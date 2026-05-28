@@ -51,14 +51,15 @@ export async function getGitHubAuthURL(
 export async function exchangeGitHubCode(
   userId: string,
   code: string,
-  state: string
+  state: string,
+  redirectUri: string
 ): Promise<GitHubConnection> {
   const res = await fetchWithDittoHeaders(
     `${getAPIBaseURL()}/api/v2/users/${userId}/github/callback`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, state }),
+      body: JSON.stringify({ code, state, redirectUri }),
     }
   )
   if (!res.ok) {
