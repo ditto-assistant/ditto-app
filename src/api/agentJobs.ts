@@ -148,6 +148,23 @@ export async function deleteAgentApp(
   )
 }
 
+export async function deleteAgentSnapshot(
+  userId: string,
+  projectDir: string
+): Promise<void> {
+  const { getAuth } = await import("firebase/auth")
+  const user = getAuth().currentUser
+  if (!user) return
+  const token = await user.getIdToken()
+  await fetch(
+    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/snapshots/${encodeURIComponent(projectDir)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  )
+}
+
 export interface RedeployResult {
   status: string
   serviceName: string

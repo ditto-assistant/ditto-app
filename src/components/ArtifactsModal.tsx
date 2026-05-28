@@ -62,7 +62,11 @@ import {
   deleteAgentArtifact,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
-import { deleteAgentApp, redeployAgentApp } from "@/api/agentJobs"
+import {
+  deleteAgentApp,
+  deleteAgentSnapshot,
+  redeployAgentApp,
+} from "@/api/agentJobs"
 import type { ContentV2 } from "@/api/getMemories"
 import {
   type ArtifactPresentedEventData,
@@ -4640,6 +4644,15 @@ ${instruction}`
         }
       }
       break
+    }
+
+    // Delete workspace snapshot from GCS (best-effort, non-fatal)
+    if (uid) {
+      try {
+        await deleteAgentSnapshot(uid, folderPath)
+      } catch {
+        // non-fatal
+      }
     }
 
     for (const artifact of artifacts) {
