@@ -89,6 +89,7 @@ import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
   cn,
   isAudioFile,
+  isHtmlFile,
   isImageFile,
   isMarkdownFile,
   isPDFFile,
@@ -114,7 +115,7 @@ function formatBytes(bytes: number): string {
 type UploadedDocument = {
   url: string
   originalFilename: string
-  contentType: "application/pdf" | "text/markdown"
+  contentType: "application/pdf" | "text/html" | "text/markdown"
 }
 
 type UploadedAudio = {
@@ -138,6 +139,27 @@ type UploadFailure = {
 type ModelButtonState = "loading" | "error" | "ready"
 
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
+const HTML_DOCUMENT_CREATION_HINT = `For this request, if you create an artifact that is a web page, website, web app, browser-runnable game, browser demo, or HTML document, create it as a first-class HTML artifact: use a path ending in .html, artifactType "html", fileType "html", contentType "text/html; charset=utf-8", and put the complete runnable HTML document directly in the artifact content. Do not create a .md artifact with a fenced HTML code block, and do not tell the user to copy code into a local .html file.`
+
+export function shouldPreferHtmlDocumentArtifact(messageText: string): boolean {
+  const normalized = messageText.toLowerCase()
+  if (!normalized.trim()) return false
+
+  return (
+    /\bhtml\b/.test(normalized) ||
+    /\bweb\s*(?:app|apps|page|pages|site|sites|doc|docs|document|documents)\b/.test(
+      normalized
+    ) ||
+    /\bwebsite\b/.test(normalized) ||
+    /\bbrowser[-\s]*(?:runnable\s*)?(?:app|game|demo)\b/.test(normalized) ||
+    /\b(?:pac-?man|snake|tetris|pong|breakout|calculator|timer|todo)\b.*\b(?:clone|game|app)\b/.test(
+      normalized
+    ) ||
+    /\b(?:clone|game|app)\b.*\b(?:pac-?man|snake|tetris|pong|breakout|calculator|timer|todo)\b/.test(
+      normalized
+    )
+  )
+}
 
 function isMarkdownContentType(contentType: string): boolean {
   const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
@@ -148,6 +170,12 @@ function documentContentTypeFor(
   file: File,
   responseContentType: string
 ): UploadedDocument["contentType"] {
+  if (
+    isHtmlFile(file) ||
+    responseContentType.toLowerCase().includes("text/html")
+  ) {
+    return "text/html"
+  }
   if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
     return "text/markdown"
   }
@@ -880,6 +908,15 @@ export default function SendMessage(props: SendMessageProps) {
 
       // Build input array per backend types.Content
       const input: PromptV2Content[] = []
+      const includeHtmlArtifactHint =
+        messageText.trim().length > 0 &&
+        shouldPreferHtmlDocumentArtifact(messageText)
+      if (includeHtmlArtifactHint) {
+        input.push({
+          type: "text",
+          content: HTML_DOCUMENT_CREATION_HINT,
+        })
+      }
       if (messageText.trim().length > 0) {
         input.push({ type: "text", content: messageText })
       } else if (hasAttachments) {
@@ -906,6 +943,7 @@ export default function SendMessage(props: SendMessageProps) {
 
       await prompt({
         input,
+        inputSummary: includeHtmlArtifactHint ? optimisticInput : undefined,
         sessionId: targetThreadId,
         textCallback: updateOptimisticResponse,
         onPairID: (id) => {
@@ -1348,7 +1386,7 @@ export default function SendMessage(props: SendMessageProps) {
         } else {
           unsupportedImageCount += 1
         }
-      } else if (isPDFFile(file) || isMarkdownFile(file)) {
+      } else if (isPDFFile(file) || isMarkdownFile(file) || isHtmlFile(file)) {
         documentFiles.push(file)
       } else if (isAudioFile(file)) {
         if (supportsAudioInput()) {
@@ -1385,7 +1423,7 @@ export default function SendMessage(props: SendMessageProps) {
     // Show toast for unsupported files
     if (unsupportedFiles.length > 0) {
       toast.error(
-        `${unsupportedFiles.length} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.`
+        `${unsupportedFiles.length} file(s) not supported. Supported types: images, PDFs, Markdown/HTML files, and audio files.`
       )
     }
   }
@@ -2071,7 +2109,7 @@ export default function SendMessage(props: SendMessageProps) {
                 id="pdf-upload"
                 type="file"
                 multiple
-                accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
+                accept="application/pdf,text/html,text/markdown,text/x-markdown,.pdf,.html,.htm,.md,.markdown,.mdown"
                 style={{ display: "none" }}
                 onInput={handleDocumentUpload}
                 aria-label="Upload document"

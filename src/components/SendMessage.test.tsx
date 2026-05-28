@@ -574,7 +574,7 @@ vi.mock("lucide-solid", () => ({
 
 import { toast } from "sonner-solid"
 import { ErrorPaymentRequired } from "@/types/errors"
-import SendMessage from "./SendMessage"
+import SendMessage, { shouldPreferHtmlDocumentArtifact } from "./SendMessage"
 
 // ============================================================================
 // Test Utilities
@@ -693,6 +693,21 @@ afterEach(() => {
 // ============================================================================
 // Tests
 // ============================================================================
+
+describe("shouldPreferHtmlDocumentArtifact", () => {
+  it("routes web app and HTML requests to HTML artifacts", () => {
+    expect(shouldPreferHtmlDocumentArtifact("make me an HTML web doc")).toBe(
+      true
+    )
+    expect(shouldPreferHtmlDocumentArtifact("build a Pacman clone")).toBe(true)
+    expect(shouldPreferHtmlDocumentArtifact("create a browser game")).toBe(true)
+  })
+
+  it("leaves normal writing requests as markdown", () => {
+    expect(shouldPreferHtmlDocumentArtifact("write meeting notes")).toBe(false)
+    expect(shouldPreferHtmlDocumentArtifact("summarize this PDF")).toBe(false)
+  })
+})
 
 describe("SendMessage", () => {
   // --------------------------------------------------------------------------
@@ -1180,6 +1195,42 @@ describe("SendMessage", () => {
       })
 
       focusSpy.mockRestore()
+    })
+
+    it("adds a hidden HTML artifact routing hint for browser app requests", async () => {
+      mockMessage[1]("make me a Pacman clone")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "make me a Pacman clone" }],
+        null
+      )
+
+      const promptCall = mockPrompt.mock.calls[0]![0] as unknown as {
+        input: Array<{ type: string; content: string }>
+        inputSummary?: Array<{ type: string; content: string }>
+      }
+      expect(promptCall.input).toHaveLength(2)
+      expect(promptCall.input[0]!.content).toContain(
+        "create it as a first-class HTML artifact"
+      )
+      expect(promptCall.input[0]!.content).toContain(
+        "Do not create a .md artifact"
+      )
+      expect(promptCall.input[1]).toEqual({
+        type: "text",
+        content: "make me a Pacman clone",
+      })
+      expect(promptCall.inputSummary).toEqual([
+        { type: "text", content: "make me a Pacman clone" },
+      ])
     })
 
     it("keeps pointer send from stealing composer focus", () => {
