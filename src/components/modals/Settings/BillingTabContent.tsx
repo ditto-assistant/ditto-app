@@ -25,7 +25,9 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { isNativePlatform } from "@/lib/platform"
 import { cn } from "@/lib/utils"
+import NativeBillingLink from "./NativeBillingLink"
 
 const INFERENCE_TOKENS_PER_DOLLAR = 1_000_000_000
 
@@ -66,7 +68,7 @@ function formatMonthlyPrice(tier?: SubscriptionTier) {
   }).format(amount)}/mo`
 }
 
-const BillingTabContent: Component<{ embedded?: boolean }> = (props) => {
+const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   const { user: authUser } = useAuth()
   const userQuery = useUser()
   const tiersQuery = useQuery(() => ({
@@ -302,5 +304,11 @@ const BillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     </div>
   )
 }
+
+const BillingTabContent: Component<{ embedded?: boolean }> = (props) => (
+  <Show when={!isNativePlatform()} fallback={<NativeBillingLink />}>
+    <WebBillingTabContent embedded={props.embedded} />
+  </Show>
+)
 
 export default BillingTabContent

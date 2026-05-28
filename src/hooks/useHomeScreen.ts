@@ -61,28 +61,41 @@ export type SettingsSurfaceTab =
   | "about"
   | "danger"
 
+export const normalizeSettingsSurfaceTab = (
+  value: string | null | undefined
+): SettingsSurfaceTab | null => {
+  switch (value) {
+    case "general":
+    case "preferences":
+    case "usage":
+    case "apps":
+    case "agents":
+    case "models":
+    case "memory":
+    case "voice":
+    case "personality":
+    case "mcp":
+    case "dev":
+    case "about":
+    case "danger":
+      return value
+    case "account":
+      return "general"
+    case "api-keys":
+    case "billing":
+      return "usage"
+    default:
+      return null
+  }
+}
+
 const readSettingsTab = (): SettingsSurfaceTab => {
   if (typeof window === "undefined") return "general"
   try {
-    const stored = localStorage.getItem("settings:lastTab")
-    if (
-      stored === "general" ||
-      stored === "preferences" ||
-      stored === "usage" ||
-      stored === "apps" ||
-      stored === "agents" ||
-      stored === "models" ||
-      stored === "memory" ||
-      stored === "voice" ||
-      stored === "personality" ||
-      stored === "mcp" ||
-      stored === "dev" ||
-      stored === "about" ||
-      stored === "danger"
-    ) {
-      return stored
-    }
-    if (stored === "billing" || stored === "api-keys") return "usage"
+    const stored = normalizeSettingsSurfaceTab(
+      localStorage.getItem("settings:lastTab")
+    )
+    if (stored) return stored
   } catch {
     // localStorage not available
   }
