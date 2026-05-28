@@ -84,15 +84,13 @@ export const WorkflowApprovalCard: Component<{
     }
     setLocal("applying")
     setErrorMsg("")
-    try {
-      await approveAgentWorkflow(uid, props.proposal.workflowId)
-      setLocal("applied")
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Failed to approve workflow"
-      )
+    const result = await approveAgentWorkflow(uid, props.proposal.workflowId)
+    if (result.err) {
+      setErrorMsg(result.err.message)
       setLocal("error")
+      return
     }
+    setLocal("applied")
   }
 
   const onCancel = () => setLocal("cancelled")
