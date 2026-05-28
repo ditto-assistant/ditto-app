@@ -146,6 +146,13 @@ import {
   serializeArtifactMarkdown,
 } from "@/lib/artifactStructuredEdit"
 import {
+  blockingFaircopyDiagnostics,
+  type FaircopyDocumentDiagnostic,
+  formatFaircopyDiagnosticsForAssistant,
+  formatFaircopyDiagnosticsForModel,
+  lintFaircopyDocumentText,
+} from "@/lib/faircopyDocumentLint"
+import {
   type ArtifactWorkspaceFilter as ArtifactFilter,
   type ArtifactWorkspaceState,
   artifactWorkspaceStateEquals,
@@ -188,6 +195,8 @@ type PendingArtifactAssistantEdit = {
   submittedRevision: number
   nextContent: string
   changes: string[]
+  faircopyDiagnostics: FaircopyDocumentDiagnostic[]
+  faircopyRevisionCount: number
 }
 type ArtifactAssistantMessage = {
   id: string
@@ -199,6 +208,8 @@ type UploadedArtifactAssistantDocument = {
   originalFilename: string
   contentType: "application/pdf" | "text/markdown"
 }
+
+const FAIRCOPY_MAX_AGENT_REVISIONS = 2
 
 const isMarkdownContentType = (contentType: string) => {
   const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
@@ -2418,6 +2429,13 @@ const ArtifactAssistantPendingEditCard: Component<{
         <p class="mt-1 text-xs text-muted-foreground">
           Ditto prepared {props.pending.plan.operations.length} structured
           change{props.pending.plan.operations.length === 1 ? "" : "s"}.
+          <Show when={props.pending.faircopyRevisionCount > 0}>
+            {" "}
+            Quality checked and revised {
+              props.pending.faircopyRevisionCount
+            }{" "}
+            time{props.pending.faircopyRevisionCount === 1 ? "" : "s"}.
+          </Show>
         </p>
       </div>
       <Button
@@ -2442,6 +2460,28 @@ const ArtifactAssistantPendingEditCard: Component<{
         )}
       </For>
     </div>
+    <Show when={props.pending.faircopyDiagnostics.length > 0}>
+      <div class="mt-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-2">
+        <p class="text-xs font-medium text-amber-200">
+          Ditto ran the style check. {props.pending.faircopyDiagnostics.length}{" "}
+          note{props.pending.faircopyDiagnostics.length === 1 ? "" : "s"}{" "}
+          remain.
+        </p>
+        <div class="mt-1 max-h-28 space-y-1 overflow-auto">
+          <For each={props.pending.faircopyDiagnostics.slice(0, 4)}>
+            {(diagnostic) => (
+              <div class="flex gap-2 text-xs text-amber-100/90">
+                <AlertCircle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span class="min-w-0 break-words">
+                  {diagnostic.ruleId} line {diagnostic.startLine}:{" "}
+                  {diagnostic.message}
+                </span>
+              </div>
+            )}
+          </For>
+        </div>
+      </div>
+    </Show>
     <div class="mt-3 flex justify-end gap-2">
       <Button
         type="button"
@@ -4103,6 +4143,16 @@ User request:
 ${instruction}`
   }
 
+  const buildFaircopyRevisionInstruction = (
+    originalInstruction: string,
+    diagnostics: FaircopyDocumentDiagnostic[]
+  ) => `${originalInstruction}
+
+FairCopy rejected the previous draft. Revise the edit plan so the final document satisfies these blocking writing-quality diagnostics. Return a complete replacement edit_plan for the original artifact content. Do not explain the diagnostics to the user.
+
+FairCopy diagnostics:
+${JSON.stringify(formatFaircopyDiagnosticsForModel(diagnostics), null, 2)}`
+
   const buildImageArtifactEditPrompt = (
     artifact: AgentArtifact,
     imageURL: string,
@@ -4447,79 +4497,113 @@ ${instruction}`
     const submittedContent = draftContent()
     const submittedArtifactId = artifact.id
     const submittedRevision = read.revision
-    const toolOutputs: string[] = []
-    const responseChunks: string[] = []
     setArtifactAssistantStreamingParts([])
     setArtifactAssistantStreamingArgs(new Map())
     setArtifactAssistantBusy(true)
     setArtifactAssistantStreamActive(true)
 
     try {
-      const responseText = await prompt({
-        input: [
-          {
-            type: "text",
-            content: buildArtifactEditPrompt(
-              artifact,
-              submittedRevision,
-              submittedContent,
-              instruction,
-              conversation
-            ),
-          },
-          ...attachments,
-        ],
-        sessionId: agentId(),
-        source: "artifact_edit",
-        inputSummary: [
-          {
-            type: "text",
-            content: instruction,
-          },
-        ],
-        textCallback: (chunk) => responseChunks.push(chunk),
-        onToolCalls: appendStreamingToolCalls,
-        onToolCallProgress: updateStreamingToolCallProgress,
-        onToolCallCompleted: completeStreamingToolCall,
-        onToolResult: (result) => toolOutputs.push(result.output),
-        onArtifactPresented: handleArtifactAssistantArtifactPresented,
-      })
-      const plan = parseFirstArtifactEditPlan([
-        ...toolOutputs,
-        responseText,
-        responseChunks.join(""),
-      ])
-      if (!plan) {
-        const reply = (responseText || responseChunks.join("")).trim()
-        appendArtifactAssistantMessage(
-          "assistant",
-          reply || "I can help with that. Tell me what direction you want."
+      let plan: ArtifactEditPlan | null = null
+      let nextContent = submittedContent
+      let faircopyDiagnostics: FaircopyDocumentDiagnostic[] = []
+      let faircopyRevisionCount = 0
+      let faircopyInstruction = instruction
+
+      for (
+        let attempt = 0;
+        attempt <= FAIRCOPY_MAX_AGENT_REVISIONS;
+        attempt += 1
+      ) {
+        const toolOutputs: string[] = []
+        const responseChunks: string[] = []
+        const responseText = await prompt({
+          input: [
+            {
+              type: "text",
+              content: buildArtifactEditPrompt(
+                artifact,
+                submittedRevision,
+                submittedContent,
+                faircopyInstruction,
+                conversation
+              ),
+            },
+            ...attachments,
+          ],
+          sessionId: agentId(),
+          source: attempt === 0 ? "artifact_edit" : "artifact_edit_faircopy",
+          inputSummary: [
+            {
+              type: "text",
+              content: instruction,
+            },
+          ],
+          textCallback: (chunk) => responseChunks.push(chunk),
+          onToolCalls: appendStreamingToolCalls,
+          onToolCallProgress: updateStreamingToolCallProgress,
+          onToolCallCompleted: completeStreamingToolCall,
+          onToolResult: (result) => toolOutputs.push(result.output),
+          onArtifactPresented: handleArtifactAssistantArtifactPresented,
+        })
+        const parsedPlan = parseFirstArtifactEditPlan([
+          ...toolOutputs,
+          responseText,
+          responseChunks.join(""),
+        ])
+        if (!parsedPlan) {
+          if (attempt > 0 && plan) break
+          const reply = (responseText || responseChunks.join("")).trim()
+          appendArtifactAssistantMessage(
+            "assistant",
+            reply || "I can help with that. Tell me what direction you want."
+          )
+          return
+        }
+
+        plan = rewritePlanImageEmbeds(parsedPlan)
+        nextContent = serializeArtifactMarkdown(
+          applyArtifactEditPlan(parseArtifactMarkdown(submittedContent), plan)
         )
-        return
+        faircopyDiagnostics = lintFaircopyDocumentText(nextContent, {
+          filePath: artifact.path || `${artifact.id}.md`,
+        })
+
+        const blockingDiagnostics =
+          blockingFaircopyDiagnostics(faircopyDiagnostics)
+        if (
+          blockingDiagnostics.length === 0 ||
+          attempt === FAIRCOPY_MAX_AGENT_REVISIONS
+        ) {
+          break
+        }
+
+        faircopyRevisionCount += 1
+        faircopyInstruction = buildFaircopyRevisionInstruction(
+          instruction,
+          blockingDiagnostics
+        )
       }
-      const rewrittenPlan = rewritePlanImageEmbeds(plan)
-      const nextContent = serializeArtifactMarkdown(
-        applyArtifactEditPlan(
-          parseArtifactMarkdown(submittedContent),
-          rewrittenPlan
-        )
-      )
+
+      if (!plan) return
+
       setPendingArtifactAssistantEdit({
-        plan: rewrittenPlan,
+        plan,
         submittedContent,
         submittedArtifactId,
         submittedRevision,
         nextContent,
-        changes: describeArtifactAssistantChanges(
-          submittedContent,
-          rewrittenPlan
-        ),
+        faircopyDiagnostics,
+        faircopyRevisionCount,
+        changes: describeArtifactAssistantChanges(submittedContent, plan),
       })
       if (!artifactAssistantOpen()) setArtifactAssistantHasUnread(true)
       setArtifactAssistantComposerOpen(true)
       appendArtifactAssistantMessage(
         "assistant",
-        rewrittenPlan.summary || "I prepared a structured edit for review."
+        [
+          plan.summary || "I prepared a structured edit for review.",
+          ...formatFaircopyDiagnosticsForAssistant(faircopyDiagnostics),
+        ].join("\n\n")
       )
     } catch (error) {
       console.error("Failed to apply artifact assistant edit:", error)
@@ -6814,17 +6898,17 @@ const ArtifactMarkdownHtmlPreview: Component<{
       <For each={props.segments}>
         {(segment, index) => (
           <Switch>
-            <Match when={segment().type === "markdown"}>
+            <Match when={segment.type === "markdown"}>
               <MarkdownRenderer class="artifact-markdown-preview">
                 {rewriteArtifactImageMarkdown(
-                  segment().content,
+                  segment.content,
                   props.resolveArtifactImageURL
                 )}
               </MarkdownRenderer>
             </Match>
-            <Match when={segment().type === "html"}>
+            <Match when={segment.type === "html"}>
               <ArtifactEmbeddedHtmlBlock
-                content={segment().content}
+                content={segment.content}
                 title={`${props.filename} (${index() + 1})`}
               />
             </Match>

@@ -43,7 +43,7 @@ jobs:
 
           changed_files="$(git diff --name-only "$base" "$head")"
 
-          if grep -Eq '^(src/|public/|scripts/|tests?/|__tests__/|index\.html|package\.json|bun\.lock|bun\.lockb|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|vitest\.config\.[cm]?[jt]s|oxlint\.json|\.oxlintrc|\.github/workflows/ci\.yml)' <<< "$changed_files"; then
+          if grep -Eq '^(src/|public/|scripts/|tests?/|__tests__/|docs/|README\.md|PRODUCT\.md|index\.html|package\.json|bun\.lock|bun\.lockb|faircopy\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|vitest\.config\.[cm]?[jt]s|oxlint\.json|\.oxlintrc|\.github/workflows/ci\.yml)' <<< "$changed_files"; then
             echo "js=true" >> "$GITHUB_OUTPUT"
           else
             echo "js=false" >> "$GITHUB_OUTPUT"
@@ -71,6 +71,9 @@ jobs:
 
       - name: Run oxfmt (format check)
         run: ./scripts/run-tool.ts oxfmt --check
+
+      - name: Run FairCopy (copy lint)
+        run: ./scripts/run-tool.ts faircopy lint --format github
 
   knip:
     needs: changes

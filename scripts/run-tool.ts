@@ -15,6 +15,7 @@ import { join } from "path"
 
 // Map of tool names to their package names in package.json
 const TOOL_PACKAGES: Record<string, string> = {
+  faircopy: "@faircopy/cli",
   oxlint: "oxlint",
   oxfmt: "oxfmt",
   knip: "knip",
