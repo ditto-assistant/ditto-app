@@ -181,14 +181,17 @@ function CombinedListView(props: {
 
   return (
     <div class="flex flex-col gap-3 p-4">
-      {/* New Agent CTA — visible in every layout that mounts the list. */}
+      {/* New Agent Task CTA — visible in every layout that mounts the list.
+          Phrased "Agent Task" specifically to disambiguate from the chat
+          "Agent" concept (threads / persistent companions) elsewhere in the
+          UI; this button starts a single-shot job or multi-agent workflow. */}
       <button
         type="button"
         onClick={openNewAgent}
         class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
       >
         <Plus class="h-4 w-4" />
-        New Agent
+        New Agent Task
       </button>
 
       {/* Loading skeleton (cover the slower of the two queries) */}
@@ -208,7 +211,8 @@ function CombinedListView(props: {
           <Terminal class="h-8 w-8 text-muted-foreground/50" />
           <p class="text-sm text-muted-foreground">No agent tasks yet</p>
           <p class="max-w-xs text-[12px] text-muted-foreground/70">
-            Click <span class="font-medium text-foreground">+ New Agent</span>{" "}
+            Click{" "}
+            <span class="font-medium text-foreground">+ New Agent Task</span>{" "}
             above, or ask Ditto in chat to run a coding, research, or
             multi-agent task.
           </p>

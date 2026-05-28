@@ -66,14 +66,14 @@ export function NewAgentModal() {
   return (
     <Modal
       id={ModalId.newAgent}
-      title="New Agent"
+      title="New Agent Task"
       initialSize={{ width: 640, height: 720 }}
       fixedCentered={isWidescreen()}
       persistTabKey="new-agent-modal-tab"
       tabs={[
         {
           id: "single",
-          label: "Single agent",
+          label: "Single task",
           icon: <Terminal class="h-3.5 w-3.5" />,
           content: <SingleAgentTab close={close} userId={user()?.uid} />,
         },
@@ -109,14 +109,16 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
         billingMode: billingMode(),
         repoUrl: repoUrl().trim() || undefined,
       })
-      toast.success("Agent dispatched")
+      toast.success("Agent task dispatched")
       queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
       props.close()
       // Selection / surface routing is handled by the panel's auto-select
       // effect, which picks up running jobs on next poll.
       void job
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to start agent")
+      setErrorMsg(
+        err instanceof Error ? err.message : "Failed to start agent task"
+      )
     } finally {
       setSubmitting(false)
     }
@@ -190,7 +192,7 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
           Cancel
         </Button>
         <Button onClick={onSubmit} disabled={!canSubmit() || submitting()}>
-          <Show when={submitting()} fallback={<>Run agent</>}>
+          <Show when={submitting()} fallback={<>Run task</>}>
             <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" /> Dispatching…
           </Show>
         </Button>
