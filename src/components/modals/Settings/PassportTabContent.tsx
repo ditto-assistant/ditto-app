@@ -6,6 +6,7 @@ import {
   Loader2,
   Luggage,
   RefreshCw,
+  Sparkles,
   UploadCloud,
 } from "lucide-solid"
 import {
@@ -38,6 +39,9 @@ import {
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import InsightReport from "@/components/InsightReport"
+import { useInsightReport } from "@/hooks/useInsightReport"
+import { requestInsights, requestSubjectView } from "@/hooks/useHomeScreen"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -786,7 +790,7 @@ function CommittingSummary(props: { job: PassportJob }) {
 
 function DoneSummary(props: { job: PassportJob; onReset: () => void }) {
   return (
-    <div class="space-y-3">
+    <div class="space-y-4">
       <div class="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
         <CheckCircle2 class="h-5 w-5" aria-hidden="true" />
         Imported {props.job.imported} memories from {props.job.vendor}.
@@ -798,20 +802,77 @@ function DoneSummary(props: { job: PassportJob; onReset: () => void }) {
           your graph from a previous import and skipped automatically.
         </p>
       </Show>
-      <p class="text-xs text-muted-foreground">
-        Your knowledge graph is regenerating in the background. New subjects
-        will appear over the next few minutes as Ditto reorganises.
-      </p>
       <Show when={props.job.errors > 0}>
         <p class="text-xs text-amber-600 dark:text-amber-400">
           {props.job.errors} records were skipped due to errors (most likely
           empty turns or unsupported content types).
         </p>
       </Show>
+
+      <ImportInsightPanel />
+
       <Button variant="outline" size="sm" onClick={props.onReset}>
         <RefreshCw class="mr-2 h-4 w-4" aria-hidden="true" />
         Import another passport
       </Button>
+    </div>
+  )
+}
+
+/**
+ * Shows the synthesized insight digest for a just-finished import. The report is
+ * produced asynchronously by the import worker once subjects + the insight graph
+ * are built, so we poll for it; a "Generate now" fallback covers deployments
+ * where auto-generation didn't run (e.g. local/in-process commits).
+ */
+function ImportInsightPanel() {
+  const insight = useInsightReport({ poll: true })
+  return (
+    <div class="rounded-lg border border-border bg-muted/10 p-3">
+      <Show
+        when={insight.report()}
+        fallback={
+          <div class="space-y-2">
+            <div class="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+              Analyzing your memories to build an insight report…
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void insight.generate()}
+              disabled={insight.generating()}
+            >
+              <Show
+                when={insight.generating()}
+                fallback={
+                  <>
+                    <Sparkles class="mr-2 h-4 w-4" aria-hidden="true" />
+                    Generate now
+                  </>
+                }
+              >
+                <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                Generating…
+              </Show>
+            </Button>
+          </div>
+        }
+      >
+        {(report) => (
+          <div class="space-y-3">
+            <InsightReport
+              report={report()}
+              compact
+              onOpenSubject={(id, name) => requestSubjectView({ id, name })}
+            />
+            <Button size="sm" onClick={requestInsights}>
+              <Sparkles class="mr-2 h-4 w-4" aria-hidden="true" />
+              Open Insights
+            </Button>
+          </div>
+        )}
+      </Show>
     </div>
   )
 }

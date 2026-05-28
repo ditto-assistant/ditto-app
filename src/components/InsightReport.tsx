@@ -1,0 +1,266 @@
+import { type Component, createMemo, For, Show } from "solid-js"
+import { Clock, Layers, Share2, Sparkles } from "lucide-solid"
+import type { InsightReport as InsightReportData } from "@/api/insights"
+
+interface InsightReportProps {
+  report: InsightReportData
+  /** Trims themes/bridges for embedding in tight spaces (e.g. import screen). */
+  compact?: boolean
+  /** When provided, theme subject chips become buttons that open the subject. */
+  onOpenSubject?: (id: string, name: string) => void
+}
+
+function formatMonthYear(iso?: string): string {
+  if (!iso) return ""
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ""
+  return d.toLocaleDateString(undefined, { month: "short", year: "numeric" })
+}
+
+const SourceChip: Component<{ source: string }> = (props) => (
+  <span class="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+    {props.source}
+  </span>
+)
+
+/** Presentational render of a synthesized, cited memory insight report. */
+const InsightReport: Component<InsightReportProps> = (props) => {
+  const h = createMemo(() => props.report.highlights)
+  const stats = createMemo(() => h().stats)
+  const themes = createMemo(() => {
+    const t = h().themes
+    return props.compact ? t.slice(0, 4) : t
+  })
+  const bridges = createMemo(() => {
+    const b = h().bridges
+    return props.compact ? b.slice(0, 4) : b
+  })
+  const span = createMemo(() => {
+    const e = formatMonthYear(stats().earliest)
+    const l = formatMonthYear(stats().latest)
+    if (e && l && e !== l) return `${e} – ${l}`
+    return e || l || ""
+  })
+
+  return (
+    <div class="space-y-5">
+      {/* Header */}
+      <div class="space-y-1.5">
+        <div class="flex items-center gap-2 text-primary">
+          <Sparkles class="h-4 w-4" aria-hidden="true" />
+          <span class="text-[10px] font-semibold uppercase tracking-wide">
+            Memory insight
+          </span>
+        </div>
+        <h2 class="font-serif text-xl font-bold leading-tight text-foreground">
+          {props.report.title}
+        </h2>
+        <Show when={props.report.summary}>
+          <p class="text-sm leading-relaxed text-muted-foreground">
+            {props.report.summary}
+          </p>
+        </Show>
+      </div>
+
+      {/* Stats */}
+      <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat label="Memories" value={stats().memories} />
+        <Stat label="Subjects" value={stats().subjects} />
+        <Stat label="Sources" value={stats().sources} />
+        <Show
+          when={stats().mergedConcepts > 0}
+          fallback={<Stat label="Span" value={span() || "—"} />}
+        >
+          <Stat label="Concepts unified" value={stats().mergedConcepts} />
+        </Show>
+      </div>
+      <Show when={stats().mergedConcepts > 0 && span()}>
+        <p class="-mt-3 text-[11px] text-muted-foreground">{span()}</p>
+      </Show>
+
+      {/* Cross-source bridges — the connections only the converged graph reveals */}
+      <Show when={bridges().length > 0}>
+        <section class="space-y-2">
+          <SectionHeader
+            icon={Share2}
+            label="Connections across your sources"
+          />
+          <div class="space-y-2">
+            <For each={bridges()}>
+              {(b) => (
+                <div class="rounded-lg border border-border bg-card p-3 shadow-paper">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-sm font-semibold text-foreground">
+                      {b.subject}
+                    </span>
+                    <For each={b.sources}>
+                      {(src) => <SourceChip source={src} />}
+                    </For>
+                  </div>
+                  <Show when={b.blurb}>
+                    <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      {b.blurb}
+                    </p>
+                  </Show>
+                </div>
+              )}
+            </For>
+          </div>
+        </section>
+      </Show>
+
+      {/* Themes */}
+      <Show when={themes().length > 0}>
+        <section class="space-y-2">
+          <SectionHeader icon={Layers} label="Themes" />
+          <div class="grid gap-2 sm:grid-cols-2">
+            <For each={themes()}>
+              {(theme) => (
+                <div class="rounded-lg border border-border bg-card p-3 shadow-paper">
+                  <div class="flex items-baseline justify-between gap-2">
+                    <span class="text-sm font-semibold text-foreground">
+                      {theme.label}
+                    </span>
+                    <span class="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground">
+                      {theme.pairCount} memories
+                    </span>
+                  </div>
+                  <Show when={theme.blurb}>
+                    <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      {theme.blurb}
+                    </p>
+                  </Show>
+                  <div class="mt-2 flex flex-wrap gap-1">
+                    <For each={theme.subjectTexts}>
+                      {(text, i) => (
+                        <Show
+                          when={props.onOpenSubject && theme.subjectIds[i()]}
+                          fallback={<SubjectChip text={text} />}
+                        >
+                          <button
+                            type="button"
+                            class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-primary/15 hover:text-foreground"
+                            onClick={() =>
+                              props.onOpenSubject?.(theme.subjectIds[i()], text)
+                            }
+                          >
+                            {text}
+                          </button>
+                        </Show>
+                      )}
+                    </For>
+                  </div>
+                </div>
+              )}
+            </For>
+          </div>
+        </section>
+      </Show>
+
+      {/* Source mix */}
+      <Show when={h().sourceMix.length > 0}>
+        <section class="space-y-2">
+          <SectionHeader icon={Sparkles} label="Where it came from" />
+          <SourceMixBars sources={h().sourceMix} />
+        </section>
+      </Show>
+
+      {/* Timeline */}
+      <Show when={!props.compact && h().timeline.length > 1}>
+        <section class="space-y-2">
+          <SectionHeader icon={Clock} label="Over time" />
+          <Timeline timeline={h().timeline} />
+        </section>
+      </Show>
+    </div>
+  )
+}
+
+export default InsightReport
+
+const SectionHeader: Component<{
+  icon: typeof Share2
+  label: string
+}> = (props) => (
+  <div class="flex items-center gap-2 text-muted-foreground">
+    <props.icon class="h-3.5 w-3.5 text-primary/80" aria-hidden="true" />
+    <h3 class="text-[11px] font-semibold uppercase tracking-wide">
+      {props.label}
+    </h3>
+  </div>
+)
+
+const Stat: Component<{ label: string; value: string | number }> = (props) => (
+  <div class="rounded-md border border-border bg-muted/20 p-2.5">
+    <p class="text-[10px] uppercase tracking-wide text-muted-foreground">
+      {props.label}
+    </p>
+    <p class="mt-0.5 truncate font-serif text-lg font-bold text-foreground">
+      {props.value}
+    </p>
+  </div>
+)
+
+const SubjectChip: Component<{ text: string }> = (props) => (
+  <span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+    {props.text}
+  </span>
+)
+
+const SourceMixBars: Component<{
+  sources: { source: string; pairs: number }[]
+}> = (props) => {
+  const max = createMemo(() =>
+    Math.max(1, ...props.sources.map((s) => s.pairs))
+  )
+  return (
+    <div class="space-y-1.5">
+      <For each={props.sources}>
+        {(s) => (
+          <div class="flex items-center gap-2 text-xs">
+            <span class="w-24 shrink-0 truncate text-muted-foreground">
+              {s.source}
+            </span>
+            <div class="h-2 flex-1 overflow-hidden rounded-full bg-muted">
+              <div
+                class="h-full rounded-full bg-primary/70"
+                style={{ width: `${Math.round((s.pairs / max()) * 100)}%` }}
+              />
+            </div>
+            <span class="w-10 shrink-0 text-right font-mono text-[11px] text-muted-foreground">
+              {s.pairs}
+            </span>
+          </div>
+        )}
+      </For>
+    </div>
+  )
+}
+
+const Timeline: Component<{
+  timeline: { month: string; pairs: number }[]
+}> = (props) => {
+  const months = createMemo(() => props.timeline.slice(-18))
+  const max = createMemo(() => Math.max(1, ...months().map((m) => m.pairs)))
+  return (
+    <div>
+      <div class="flex h-16 items-end gap-0.5">
+        <For each={months()}>
+          {(m) => (
+            <div
+              class="flex-1 rounded-sm bg-primary/55"
+              style={{ height: `${Math.max(4, (m.pairs / max()) * 100)}%` }}
+              title={`${m.month}: ${m.pairs}`}
+            />
+          )}
+        </For>
+      </div>
+      <Show when={months().length > 0}>
+        <div class="mt-1 flex justify-between text-[10px] text-muted-foreground">
+          <span>{months()[0].month}</span>
+          <span>{months()[months().length - 1].month}</span>
+        </div>
+      </Show>
+    </div>
+  )
+}

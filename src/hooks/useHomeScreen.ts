@@ -7,6 +7,7 @@ export type MainSurface =
   | "settings"
   | "subject"
   | "agent-tasks"
+  | "insights"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
@@ -17,6 +18,7 @@ const isHomeVisible = () => mainSurface() === "new-chat"
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFiles = () => setMainSurface("files")
+const requestInsights = () => setMainSurface("insights")
 const requestSettings = () => {
   const currentSurface = mainSurface()
   if (currentSurface !== "settings") {
@@ -123,6 +125,7 @@ export {
   requestAgentTasks,
   requestFiles,
   requestHome,
+  requestInsights,
   requestMainAgent,
   requestNewChat,
   requestSettings,
