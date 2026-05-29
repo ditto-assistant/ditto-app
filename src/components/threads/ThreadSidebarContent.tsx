@@ -56,11 +56,15 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const newAgentTitle = () => "New agent"
   const isSwitchDisabled = (sessionId: string | null) =>
     navigationLocked() && activeThreadId() !== sessionId
+  const isMainAgentSession = (session: Session) => session.id === "main"
+  const agentSessions = createMemo(() =>
+    sessions().filter((session) => !isMainAgentSession(session))
+  )
 
   const filteredSessions = createMemo(() => {
     const filter = props.searchFilter?.toLowerCase().trim()
-    if (!filter) return sessions()
-    return sessions().filter((s) => s.title.toLowerCase().includes(filter))
+    if (!filter) return agentSessions()
+    return agentSessions().filter((s) => s.title.toLowerCase().includes(filter))
   })
 
   // Split the (already filtered + sorted) list into chat vs external so we can
@@ -238,7 +242,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         </Show>
 
         {/* Empty state — only after fetch completes with 0 agents */}
-        <Show when={!isPending() && !isFetching() && sessions().length === 0}>
+        <Show
+          when={!isPending() && !isFetching() && agentSessions().length === 0}
+        >
           <EmptyAgentsState
             compact={props.compact}
             disabled={navigationLocked()}
@@ -251,7 +257,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           when={
             props.searchFilter?.trim() &&
             filteredSessions().length === 0 &&
-            sessions().length > 0
+            agentSessions().length > 0
           }
         >
           <div class="px-4 py-4 text-center">
