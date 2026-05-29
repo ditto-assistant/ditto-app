@@ -4,6 +4,7 @@ import {
   collapseGestureBuffer,
   readChatScrollMetrics,
   restoreChatScrollState,
+  scrollChatFeedToBottomAfterLayout,
   shouldPreserveChatScroll,
 } from "./chat-scroll"
 
@@ -279,5 +280,69 @@ describe("chat-scroll", () => {
     collapseGestureBuffer(list)
 
     expect(window.__dittoChatStreamReaderSnapshot).toBeNull()
+  })
+
+  it("keeps pinning bottom while initial layout height grows", () => {
+    vi.useFakeTimers()
+    const raf = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        const id = window.setTimeout(() => callback(performance.now()), 0)
+        return Number(id)
+      })
+    const cancelRaf = vi
+      .spyOn(window, "cancelAnimationFrame")
+      .mockImplementation((id) => {
+        window.clearTimeout(id)
+      })
+
+    const state = {
+      scrollTop: 0,
+      scrollHeight: 600,
+      clientHeight: 600,
+    }
+    const container = createScrollContainer(state)
+
+    const cancel = scrollChatFeedToBottomAfterLayout(container, {
+      frames: 1,
+      delaysMs: [50, 150],
+    })
+
+    expect(state.scrollTop).toBe(0)
+
+    state.scrollHeight = 1600
+    vi.advanceTimersByTime(50)
+    expect(state.scrollTop).toBe(1000)
+
+    state.scrollHeight = 2000
+    vi.advanceTimersByTime(100)
+    expect(state.scrollTop).toBe(1400)
+
+    cancel()
+    raf.mockRestore()
+    cancelRaf.mockRestore()
+    vi.useRealTimers()
+  })
+
+  it("stops delayed bottom pinning after cancel", () => {
+    vi.useFakeTimers()
+    const state = {
+      scrollTop: 0,
+      scrollHeight: 600,
+      clientHeight: 600,
+    }
+    const container = createScrollContainer(state)
+
+    const cancel = scrollChatFeedToBottomAfterLayout(container, {
+      frames: 0,
+      delaysMs: [50],
+    })
+    cancel()
+
+    state.scrollHeight = 1600
+    vi.advanceTimersByTime(50)
+    expect(state.scrollTop).toBe(0)
+
+    vi.useRealTimers()
   })
 })
