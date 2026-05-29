@@ -856,6 +856,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
+  let streamGuardResetTimer: ReturnType<typeof setTimeout> | undefined
   let collapseCleanup: (() => void) | undefined
   let streamReaderSnapshot: ChatScrollSnapshot | null = null
   let userScrollDuringStream = false
@@ -902,6 +903,23 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   }
 
   const shouldTrackStreamReaderScroll = () => streamScrollGuardActive
+
+  const clearCollapseTimer = () => {
+    if (!collapseTimer) return
+    clearTimeout(collapseTimer)
+    collapseTimer = undefined
+  }
+
+  const clearStreamGuardResetTimer = () => {
+    if (!streamGuardResetTimer) return
+    clearTimeout(streamGuardResetTimer)
+    streamGuardResetTimer = undefined
+  }
+
+  const runCollapseCleanup = () => {
+    collapseCleanup?.()
+    collapseCleanup = undefined
+  }
 
   onMount(() => {
     const isFromChatScroll = (event: Event) => {
@@ -973,29 +991,29 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         if (!containerRef) return
 
         if (isStreaming) {
+          clearStreamGuardResetTimer()
+          clearCollapseTimer()
+          runCollapseCleanup()
           streamReaderSnapshot = null
           userScrollDuringStream = false
           streamScrollGuardActive = true
-          if (collapseTimer) {
-            clearTimeout(collapseTimer)
-            collapseTimer = undefined
-          }
-          collapseCleanup?.()
-          collapseCleanup = undefined
           expandGestureBuffer(containerRef)
         } else if (wasStreaming) {
+          clearCollapseTimer()
           collapseTimer = setTimeout(() => {
             collapseTimer = undefined
             if (!containerRef) return
-            collapseCleanup?.()
+            runCollapseCleanup()
             collapseCleanup = collapseGestureBuffer(containerRef, {
               instant: prefersReducedMotion() === true,
               preserveSnapshot: streamReaderSnapshot,
             })
             streamReaderSnapshot = null
             userScrollDuringStream = false
-            window.setTimeout(() => {
+            clearStreamGuardResetTimer()
+            streamGuardResetTimer = setTimeout(() => {
               streamScrollGuardActive = false
+              streamGuardResetTimer = undefined
             }, 1000)
           }, 600)
         }
@@ -1018,8 +1036,9 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   )
 
   onCleanup(() => {
-    if (collapseTimer) clearTimeout(collapseTimer)
-    collapseCleanup?.()
+    clearCollapseTimer()
+    clearStreamGuardResetTimer()
+    runCollapseCleanup()
   })
 
   return (

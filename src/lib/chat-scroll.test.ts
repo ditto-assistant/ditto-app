@@ -78,6 +78,7 @@ function addMessageRow(
 describe("chat-scroll", () => {
   afterEach(() => {
     document.body.innerHTML = ""
+    window.__dittoChatStreamReaderSnapshot = null
   })
 
   it("reads normalized scroll metrics", () => {
@@ -259,5 +260,24 @@ describe("chat-scroll", () => {
 
     raf.mockRestore()
     cancelRaf.mockRestore()
+  })
+
+  it("clears a stale stream snapshot when collapsing without a scroll container", () => {
+    const staleSnapshot = {
+      scrollTop: 0,
+      scrollHeight: 2200,
+      clientHeight: 600,
+      maxScroll: 1600,
+      distanceFromBottom: 1600,
+      fractionFromTop: 0,
+      wasAtBottom: false,
+      wasAtTop: true,
+    }
+    window.__dittoChatStreamReaderSnapshot = staleSnapshot
+    const list = document.createElement("div")
+
+    collapseGestureBuffer(list)
+
+    expect(window.__dittoChatStreamReaderSnapshot).toBeNull()
   })
 })

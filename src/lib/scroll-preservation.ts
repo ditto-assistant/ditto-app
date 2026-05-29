@@ -77,7 +77,10 @@ export function withScrollPreservation(
     })
   }
 
-  const streamSnapshot = getChatStreamReaderSnapshot()
+  const streamSnapshot =
+    scrollSelector === DEFAULT_CHAT_SCROLL_SELECTOR
+      ? getChatStreamReaderSnapshot()
+      : null
   if (streamSnapshot) {
     runWithSnapshot(streamSnapshot)
     return
