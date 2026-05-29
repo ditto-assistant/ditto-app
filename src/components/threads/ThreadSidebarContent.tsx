@@ -16,6 +16,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useThreads } from "@/hooks/useThreads"
+import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   mainSurface,
@@ -46,6 +47,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     isFetching,
     deleteThread,
   } = useThreads()
+  const { isSessionStreaming } = useConversationHistory()
   const { user } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
   const modal = useModal()
@@ -89,7 +91,12 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     queueSummariesByAgent().get(agentID || "main")
   const isAgentStreaming = (agentID: string) => {
     const normalizedAgentID = agentID || "main"
-    return (queueSummaryForAgent(normalizedAgentID)?.runningCount ?? 0) > 0
+    return (
+      (queueSummaryForAgent(normalizedAgentID)?.runningCount ?? 0) > 0 ||
+      isSessionStreaming(
+        normalizedAgentID === "main" ? null : normalizedAgentID
+      )
+    )
   }
 
   const focusMenuTrigger = () => {
@@ -463,6 +470,8 @@ function MainAgentItem(props: {
     if (queuedCount() > 0) return `${queuedCount()} queued`
     return ""
   }
+  const accessibleLabel = () =>
+    statusLabel() ? `Main Agent, ${statusLabel()}` : "Main Agent"
   const renderItem = () => (
     <div
       class={cn(
@@ -487,7 +496,7 @@ function MainAgentItem(props: {
       }}
       aria-current={props.selected ? "true" : undefined}
       aria-disabled={props.disabled ? "true" : undefined}
-      aria-label="Main Agent"
+      aria-label={accessibleLabel()}
     >
       <span class="relative flex shrink-0 items-center justify-center">
         <Home
@@ -544,7 +553,9 @@ function MainAgentItem(props: {
           {renderItem()}
         </TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
-          Main Agent
+          <Show when={statusLabel()} fallback="Main Agent">
+            Main Agent - {statusLabel()}
+          </Show>
         </TooltipContent>
       </Tooltip>
     </Show>

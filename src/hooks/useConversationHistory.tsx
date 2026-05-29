@@ -170,6 +170,7 @@ interface ConversationContextType {
     },
     sessionId?: string | null
   ) => void
+  isSessionStreaming: (sessionId?: string | null) => boolean
   cancelPrompt: () => Promise<boolean>
 }
 
@@ -231,6 +232,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   const activeStreamingEntry = () =>
     streamingStore.bySession[currentConversationSessionId()]
+
+  const isSessionStreaming = (sessionId: string | null = activeThreadId()) =>
+    !!streamingStore.bySession[getConversationSessionId(sessionId)]
+      ?.pendingMessageId
 
   const hasActivePendingMessage = () => {
     return !!activeStreamingEntry()?.pendingMessageId
@@ -1288,6 +1293,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    isSessionStreaming,
     cancelPrompt,
   }
 

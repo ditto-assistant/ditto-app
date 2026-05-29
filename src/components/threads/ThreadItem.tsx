@@ -25,6 +25,7 @@ interface ThreadItemProps {
 }
 
 export function ThreadItem(props: ThreadItemProps) {
+  const title = () => props.session.title || "Untitled Agent"
   const queuedCount = () => props.queuedCount ?? 0
   const isStreaming = () => !!props.isStreaming || (props.runningCount ?? 0) > 0
   const statusLabel = () => {
@@ -35,6 +36,8 @@ export function ThreadItem(props: ThreadItemProps) {
     if (queuedCount() > 0) return `${queuedCount()} queued`
     return ""
   }
+  const accessibleLabel = () =>
+    statusLabel() ? `${title()}, ${statusLabel()}` : title()
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
     const now = new Date()
@@ -74,7 +77,7 @@ export function ThreadItem(props: ThreadItemProps) {
       }}
       aria-current={props.isActive ? "true" : undefined}
       aria-disabled={props.disabled ? "true" : undefined}
-      aria-label={props.session.title || "Untitled Agent"}
+      aria-label={accessibleLabel()}
     >
       <span class="relative flex shrink-0 items-center justify-center">
         <Show
@@ -100,7 +103,7 @@ export function ThreadItem(props: ThreadItemProps) {
         <Show when={isStreaming()}>
           <span
             class="absolute -right-1 -bottom-1 grid h-3 w-3 place-items-center rounded-full bg-background text-primary"
-            aria-label={`${props.session.title || "Untitled Agent"} streaming`}
+            aria-label={`${title()} streaming`}
             title="Streaming"
           >
             <LoaderCircle class="h-2.5 w-2.5 animate-spin" />
@@ -115,7 +118,7 @@ export function ThreadItem(props: ThreadItemProps) {
               props.isActive && "font-medium text-foreground"
             )}
           >
-            {props.session.title || "Untitled Agent"}
+            {title()}
           </div>
           <div class="text-xs text-muted-foreground">
             <Show
@@ -177,7 +180,9 @@ export function ThreadItem(props: ThreadItemProps) {
       <Tooltip placement="right">
         <TooltipTrigger asChild>{renderItem()}</TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
-          {props.session.title || "Untitled Agent"}
+          <Show when={statusLabel()} fallback={title()}>
+            {title()} - {statusLabel()}
+          </Show>
         </TooltipContent>
       </Tooltip>
     </Show>
