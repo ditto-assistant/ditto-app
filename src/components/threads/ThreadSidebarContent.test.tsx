@@ -21,7 +21,7 @@ const threadState = {
   isPending: false,
   isLoading: false,
   isFetching: false,
-  streamingAssistant: false,
+  streamingSessions: new Set<string>(),
   queueSummaries: [] as Array<{
     agentID: string
     queuedCount: number
@@ -105,6 +105,13 @@ vi.mock("@/hooks/useThreads", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useConversationHistory", () => ({
+  useConversationHistory: () => ({
+    isSessionStreaming: (sessionId?: string | null) =>
+      threadState.streamingSessions.has(sessionId ?? "main"),
+  }),
+}))
+
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
     showConfirmationDialog: vi.fn(),
@@ -143,7 +150,7 @@ describe("ThreadSidebarContent", () => {
     threadState.isPending = false
     threadState.isLoading = false
     threadState.isFetching = false
-    threadState.streamingAssistant = false
+    threadState.streamingSessions = new Set()
     threadState.queueSummaries = []
     threadState.mainSurface = "chat"
     mockCreateOpenHandler.mockClear()
@@ -239,5 +246,47 @@ describe("ThreadSidebarContent", () => {
 
     expect(screen.getByText("Streaming")).toBeInTheDocument()
     expect(screen.queryByText("1 queued")).not.toBeInTheDocument()
+  })
+
+  it("shows local foreground streaming status when nothing is queued", () => {
+    threadState.activeThreadId = "agent-1"
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    threadState.streamingSessions.add("agent-1")
+
+    render(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("Streaming")).toBeInTheDocument()
+    expect(screen.queryByText("1 queued")).not.toBeInTheDocument()
+  })
+
+  it("exposes compact local streaming status in the item label", () => {
+    threadState.activeThreadId = "agent-1"
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    threadState.streamingSessions.add("agent-1")
+
+    render(() => <ThreadSidebarContent compact={true} persistent={true} />)
+
+    expect(
+      screen.getByRole("button", { name: "Work, Streaming" })
+    ).toBeInTheDocument()
+    expect(
+      screen
+        .getAllByRole("tooltip")
+        .some((tooltip) => tooltip.textContent === "Work - Streaming")
+    ).toBe(true)
   })
 })
