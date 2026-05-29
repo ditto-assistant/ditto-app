@@ -576,6 +576,28 @@ const canDownloadMarkdownArtifact = (artifact: AgentArtifact) =>
 const canPublishArtifact = (artifact: AgentArtifact) =>
   isMarkdownArtifact(artifact) || isImageArtifact(artifact)
 
+type DeployableArtifactProjectTarget = {
+  projectDir: string
+  serviceUrl: string
+}
+
+export const deployableArtifactProjectTarget = (
+  artifact: AgentArtifact
+): DeployableArtifactProjectTarget | null => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  const fromMeta =
+    typeof meta?.projectDir === "string" ? meta.projectDir.trim() : ""
+
+  if (!fromMeta || meta?.projectType === "code") {
+    return null
+  }
+
+  return {
+    projectDir: fromMeta,
+    serviceUrl: typeof meta?.serviceUrl === "string" ? meta.serviceUrl : "",
+  }
+}
+
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
     return BookmarkCheck
@@ -5510,42 +5532,14 @@ ${instruction}`
                           </Button>
                         </Show>
                         {(() => {
-                          const fresh = () => selectedArtifact() ?? artifact
-                          const freshMeta = () =>
-                            (fresh().metadata as
-                              | Record<string, unknown>
-                              | undefined) ?? undefined
-                          const systemFolders = new Set([
-                            "messages",
-                            "bookmarks",
-                            "notes",
-                            "memories",
-                            "docs",
-                            "workspace",
-                            "generated-images",
-                          ])
-                          // Detect project file by metadata OR by non-system folder path
-                          const projDir = () => {
-                            const fromMeta = freshMeta()?.projectDir as
-                              | string
-                              | undefined
-                            if (fromMeta) return fromMeta
-                            const parts = fresh().path.split("/")
-                            if (
-                              parts.length >= 2 &&
-                              !systemFolders.has(parts[0].toLowerCase())
+                          const target = () =>
+                            deployableArtifactProjectTarget(
+                              selectedArtifact() ?? artifact
                             )
-                              return parts[0]
-                            return undefined
-                          }
-                          const projUrl = () =>
-                            freshMeta()?.serviceUrl as string | undefined
-                          const isCodeProject = () =>
-                            freshMeta()?.projectType === "code"
 
                           return (
                             <Show
-                              when={projDir() && !isCodeProject()}
+                              when={target()}
                               fallback={
                                 <Show when={canPublishArtifact(artifact)}>
                                   <Button
@@ -5598,64 +5592,72 @@ ${instruction}`
                                 </Show>
                               }
                             >
-                              <Show when={projUrl()}>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  class="h-8 min-w-0 px-2 text-xs md:h-7"
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(projUrl()!)
-                                    toast.success("App URL copied")
-                                  }}
-                                >
-                                  <Link2 class="h-4 w-4" />
-                                  <span class="hidden md:inline">
-                                    Copy link
-                                  </span>
-                                </Button>
-                              </Show>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                class={cn(
-                                  "h-8 min-w-0 px-2 text-xs md:h-7",
-                                  projUrl()
-                                    ? "border-green-500/40 bg-green-500/10 text-green-400"
-                                    : "border-muted-foreground/30 text-muted-foreground"
-                                )}
-                                onClick={async () => {
-                                  const dir = projDir()
-                                  if (!dir) return
-                                  const uid = authUser()?.uid
-                                  if (!uid) return
-                                  try {
-                                    const result = await redeployAgentApp(
-                                      uid,
-                                      dir
-                                    )
-                                    toast.success(
-                                      `Published! ${result.serviceUrl}`
-                                    )
-                                    invalidateAllArtifactQueries()
-                                  } catch (err) {
-                                    toast.error(
-                                      `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                    )
-                                  }
-                                }}
-                              >
-                                <Globe
-                                  class={cn(
-                                    "h-4 w-4",
-                                    projUrl()
-                                      ? "text-green-400"
-                                      : "text-muted-foreground"
-                                  )}
-                                />
-                                <span class="hidden md:inline">
-                                  {projUrl() ? "Live" : "Publish"}
-                                </span>
-                              </Button>
+                              {(project) => (
+                                <>
+                                  <Show when={project().serviceUrl}>
+                                    {(url) => (
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                        onClick={() =>
+                                          void handleCopy(url(), "App URL", {
+                                            success: "App URL copied",
+                                            failure: "Could not copy app URL",
+                                          })
+                                        }
+                                      >
+                                        <Link2 class="h-4 w-4" />
+                                        <span class="hidden md:inline">
+                                          Copy link
+                                        </span>
+                                      </Button>
+                                    )}
+                                  </Show>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    class={cn(
+                                      "h-8 min-w-0 px-2 text-xs md:h-7",
+                                      project().serviceUrl
+                                        ? "border-green-500/40 bg-green-500/10 text-green-400"
+                                        : "border-muted-foreground/30 text-muted-foreground"
+                                    )}
+                                    onClick={async () => {
+                                      const uid = authUser()?.uid
+                                      if (!uid) return
+                                      try {
+                                        const result = await redeployAgentApp(
+                                          uid,
+                                          project().projectDir
+                                        )
+                                        toast.success(
+                                          `Published! ${result.serviceUrl}`
+                                        )
+                                        invalidateAllArtifactQueries()
+                                      } catch (err) {
+                                        toast.error(
+                                          `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                        )
+                                      }
+                                    }}
+                                  >
+                                    <Globe
+                                      class={cn(
+                                        "h-4 w-4",
+                                        project().serviceUrl
+                                          ? "text-green-400"
+                                          : "text-muted-foreground"
+                                      )}
+                                    />
+                                    <span class="hidden md:inline">
+                                      {project().serviceUrl
+                                        ? "Live"
+                                        : "Publish"}
+                                    </span>
+                                  </Button>
+                                </>
+                              )}
                             </Show>
                           )
                         })()}
@@ -5910,39 +5912,14 @@ ${instruction}`
                         </Show>
                       </div>
                       {(() => {
-                        const fresh2 = () => selectedArtifact() ?? artifact
-                        const meta2 = () =>
-                          (fresh2().metadata as
-                            | Record<string, unknown>
-                            | undefined) ?? undefined
-                        const systemFolders2 = new Set([
-                          "messages",
-                          "bookmarks",
-                          "notes",
-                          "memories",
-                          "docs",
-                          "workspace",
-                          "generated-images",
-                        ])
-                        const pDir2 = () => {
-                          const d = meta2()?.projectDir as string | undefined
-                          if (d) return d
-                          const parts = fresh2().path.split("/")
-                          if (
-                            parts.length >= 2 &&
-                            !systemFolders2.has(parts[0].toLowerCase())
+                        const target = () =>
+                          deployableArtifactProjectTarget(
+                            selectedArtifact() ?? artifact
                           )
-                            return parts[0]
-                          return undefined
-                        }
-                        const pUrl2 = () =>
-                          meta2()?.serviceUrl as string | undefined
-                        const isCodeProject2 = () =>
-                          meta2()?.projectType === "code"
 
                         return (
                           <Show
-                            when={pDir2() && !isCodeProject2()}
+                            when={target()}
                             fallback={
                               <>
                                 <Button
@@ -6014,62 +5991,70 @@ ${instruction}`
                               </>
                             }
                           >
-                            <Show when={pUrl2()}>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                class="h-8 min-w-0 px-2 text-xs md:h-7"
-                                onClick={() => {
-                                  navigator.clipboard.writeText(pUrl2()!)
-                                  toast.success("App URL copied")
-                                }}
-                              >
-                                <Link2 class="h-4 w-4" />
-                                <span class="hidden md:inline">Copy link</span>
-                              </Button>
-                            </Show>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              class={cn(
-                                "h-8 min-w-0 px-2 text-xs md:h-7",
-                                pUrl2()
-                                  ? "border-green-500/40 bg-green-500/10 text-green-400"
-                                  : "border-muted-foreground/30 text-muted-foreground"
-                              )}
-                              onClick={async () => {
-                                const dir = pDir2()
-                                if (!dir) return
-                                const uid = authUser()?.uid
-                                if (!uid) return
-                                try {
-                                  const result = await redeployAgentApp(
-                                    uid,
-                                    dir
-                                  )
-                                  toast.success(
-                                    `Published! ${result.serviceUrl}`
-                                  )
-                                  invalidateAllArtifactQueries()
-                                } catch (err) {
-                                  toast.error(
-                                    `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                  )
-                                }
-                              }}
-                            >
-                              <Globe
-                                class={cn(
-                                  "h-4 w-4",
-                                  pUrl2()
-                                    ? "text-green-400"
-                                    : "text-muted-foreground"
-                                )}
-                              />
-                              <span class="hidden md:inline">
-                                {pUrl2() ? "Live" : "Publish"}
-                              </span>
-                            </Button>
+                            {(project) => (
+                              <>
+                                <Show when={project().serviceUrl}>
+                                  {(url) => (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                      onClick={() =>
+                                        void handleCopy(url(), "App URL", {
+                                          success: "App URL copied",
+                                          failure: "Could not copy app URL",
+                                        })
+                                      }
+                                    >
+                                      <Link2 class="h-4 w-4" />
+                                      <span class="hidden md:inline">
+                                        Copy link
+                                      </span>
+                                    </Button>
+                                  )}
+                                </Show>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  class={cn(
+                                    "h-8 min-w-0 px-2 text-xs md:h-7",
+                                    project().serviceUrl
+                                      ? "border-green-500/40 bg-green-500/10 text-green-400"
+                                      : "border-muted-foreground/30 text-muted-foreground"
+                                  )}
+                                  onClick={async () => {
+                                    const uid = authUser()?.uid
+                                    if (!uid) return
+                                    try {
+                                      const result = await redeployAgentApp(
+                                        uid,
+                                        project().projectDir
+                                      )
+                                      toast.success(
+                                        `Published! ${result.serviceUrl}`
+                                      )
+                                      invalidateAllArtifactQueries()
+                                    } catch (err) {
+                                      toast.error(
+                                        `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                      )
+                                    }
+                                  }}
+                                >
+                                  <Globe
+                                    class={cn(
+                                      "h-4 w-4",
+                                      project().serviceUrl
+                                        ? "text-green-400"
+                                        : "text-muted-foreground"
+                                    )}
+                                  />
+                                  <span class="hidden md:inline">
+                                    {project().serviceUrl ? "Live" : "Publish"}
+                                  </span>
+                                </Button>
+                              </>
+                            )}
                           </Show>
                         )
                       })()}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
+  deployableArtifactProjectTarget,
   editableElementToMarkdown,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
@@ -99,6 +100,60 @@ describe("shouldIncludeArtifactInSavedList", () => {
     expect(shouldIncludeArtifactInSavedList(artifact("original"), null)).toBe(
       true
     )
+  })
+})
+
+describe("deployableArtifactProjectTarget", () => {
+  it("does not route regular foldered markdown artifacts through app deployment", () => {
+    const document = artifact("research-doc", {
+      path: "research/ditto-code-cloud-agent-stack.md",
+      title: "ditto-code-cloud-agent-stack.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+      editable: true,
+      metadata: {},
+    })
+
+    expect(deployableArtifactProjectTarget(document)).toBeNull()
+  })
+
+  it("keeps metadata-backed app projects deployable", () => {
+    const appFile = artifact("app-file", {
+      path: "spark-app/index.html.md",
+      title: "index.html.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+      editable: true,
+      metadata: {
+        projectDir: "spark-app",
+        projectType: "app",
+        serviceUrl: "https://spark.example.com",
+      },
+    })
+
+    expect(deployableArtifactProjectTarget(appFile)).toEqual({
+      projectDir: "spark-app",
+      serviceUrl: "https://spark.example.com",
+    })
+  })
+
+  it("keeps Ditto Code project files on the file-share publish path", () => {
+    const codeFile = artifact("code-file", {
+      path: "ditto-code/README.md",
+      title: "README.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+      editable: true,
+      metadata: {
+        projectDir: "ditto-code",
+        projectType: "code",
+      },
+    })
+
+    expect(deployableArtifactProjectTarget(codeFile)).toBeNull()
   })
 })
 
