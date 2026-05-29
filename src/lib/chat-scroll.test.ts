@@ -325,4 +325,30 @@ describe("chat-scroll", () => {
 
     vi.useRealTimers()
   })
+
+  it("stops delayed bottom pinning after scroll position changes without height growth", () => {
+    vi.useFakeTimers()
+    const state = {
+      scrollTop: 0,
+      scrollHeight: 1600,
+      clientHeight: 600,
+    }
+    const container = createScrollContainer(state)
+
+    scrollChatFeedToBottomAfterLayout(container, {
+      frames: 0,
+      delaysMs: [50, 150],
+    })
+    expect(state.scrollTop).toBe(1000)
+
+    state.scrollTop = 300
+    vi.advanceTimersByTime(50)
+    expect(state.scrollTop).toBe(300)
+
+    state.scrollHeight = 2200
+    vi.advanceTimersByTime(100)
+    expect(state.scrollTop).toBe(300)
+
+    vi.useRealTimers()
+  })
 })
