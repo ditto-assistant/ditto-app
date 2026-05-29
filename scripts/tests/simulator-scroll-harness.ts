@@ -49,11 +49,33 @@ type HarnessReport = {
   results: ScenarioResult[]
 }
 
-const VIEWPORTS = [
+const parseCsvSet = (value: string | undefined): Set<string> | null => {
+  if (!value) return null
+  const items = value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean)
+  return items.length > 0 ? new Set(items) : null
+}
+
+const ALL_VIEWPORTS = [
   { id: "mobile", width: 390, height: 844 },
   { id: "tablet", width: 768, height: 1024 },
   { id: "desktop", width: 1600, height: 900 },
 ] as const
+
+const VIEWPORT_FILTER = parseCsvSet(process.env.SCROLL_HARNESS_VIEWPORTS)
+const SCENARIO_FILTER = parseCsvSet(process.env.SCROLL_HARNESS_SCENARIOS)
+const VIEWPORTS = VIEWPORT_FILTER
+  ? ALL_VIEWPORTS.filter((viewport) => VIEWPORT_FILTER.has(viewport.id))
+  : ALL_VIEWPORTS
+
+const SHOULD_TRACE = !!process.env.SCROLL_HARNESS_TRACE
+const trace = (...args: unknown[]) => {
+  if (SHOULD_TRACE) {
+    console.error("[scroll-harness]", ...args)
+  }
+}
 
 const isGoodReading = (reading: ScrollReading): reading is GoodScrollReading =>
   !("error" in reading)
@@ -70,6 +92,21 @@ async function readScroll(page: Page): Promise<GoodScrollReading> {
     throw new Error("missing .messages-scroll-view")
   }
   return reading
+}
+
+async function traceScrollState(
+  page: Page,
+  label: string,
+  extra: Record<string, unknown> = {}
+) {
+  if (!SHOULD_TRACE) return
+  trace(label, {
+    ...extra,
+    scroll: await readScroll(page),
+    streamSnapshot: await page.evaluate(
+      () => window.__dittoChatStreamReaderSnapshot ?? null
+    ),
+  })
 }
 
 async function setScrollFraction(
@@ -107,9 +144,41 @@ async function dismissBlockingOverlays(page: Page) {
       hasText: "Terms of Service",
     })
     if (await tosDialog.count()) {
-      await page.locator("#tos-age-acknowledgement").check({ force: true })
-      await page.getByRole("button", { name: "Accept" }).click({ force: true })
-      await page.waitForTimeout(400)
+      trace("dismissBlockingOverlays: accepting Terms of Service")
+      await page.evaluate(() => {
+        const input = document.querySelector<HTMLInputElement>(
+          "#tos-age-acknowledgement"
+        )
+        if (!input) return
+        input.checked = true
+        input.dispatchEvent(new Event("input", { bubbles: true }))
+        input.dispatchEvent(new Event("change", { bubbles: true }))
+      })
+      trace("dismissBlockingOverlays: TOS checkbox acknowledged")
+      const acceptButton = page.getByRole("button", { name: "Accept" })
+      await page.waitForFunction(
+        () => {
+          const buttons = Array.from(document.querySelectorAll("button"))
+          const button = buttons.find(
+            (item) => item.textContent?.trim() === "Accept"
+          ) as HTMLButtonElement | undefined
+          return !!button && !button.disabled
+        },
+        undefined,
+        { timeout: 5_000 }
+      )
+      await acceptButton.evaluate((button) => {
+        ;(button as HTMLButtonElement).click()
+      })
+      await page
+        .waitForFunction(
+          () => !document.querySelector('[data-slot="dialog-overlay"]'),
+          undefined,
+          { timeout: 5_000 }
+        )
+        .catch(() => {
+          trace("dismissBlockingOverlays: TOS overlay still present")
+        })
       continue
     }
 
@@ -118,6 +187,7 @@ async function dismissBlockingOverlays(page: Page) {
       .count()
     if (overlayCount === 0) return
 
+    trace(`dismissBlockingOverlays: closing ${overlayCount} overlay(s)`)
     const closeButton = page.getByRole("button", { name: "Close" })
     if (await closeButton.count()) {
       await closeButton
@@ -141,27 +211,78 @@ async function dismissBlockingOverlays(page: Page) {
 
 async function waitForSimulator(page: Page) {
   await prepareSimulatorContext(page)
+  trace("waitForSimulator: goto")
   await page.goto(process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/", {
-    waitUntil: "domcontentloaded",
-    timeout: 60_000,
+    waitUntil: "commit",
+    timeout: 20_000,
   })
-  await page.waitForFunction(
-    () => !!window.__dittoSimulator && !!window.__dittoReadChatScroll,
-    undefined,
-    { timeout: 45_000 }
-  )
+  trace("waitForSimulator: waiting for globals")
+  try {
+    await page.waitForFunction(
+      () => !!window.__dittoSimulator && !!window.__dittoReadChatScroll,
+      undefined,
+      { timeout: 45_000 }
+    )
+  } catch (error) {
+    const diagnostics = await page
+      .evaluate(() => ({
+        title: document.title,
+        readyState: document.readyState,
+        hasRoot: !!document.querySelector("#root"),
+        bodyText: document.body?.innerText.slice(0, 500) ?? "",
+        hasSimulator: !!window.__dittoSimulator,
+        hasScrollReader: !!window.__dittoReadChatScroll,
+      }))
+      .catch(() => null)
+    throw new Error(
+      `simulator globals unavailable: ${
+        error instanceof Error ? error.message : String(error)
+      }; diagnostics=${JSON.stringify(diagnostics)}`
+    )
+  }
+  trace("waitForSimulator: dismissing overlays")
   await dismissBlockingOverlays(page)
+  trace("waitForSimulator: ready")
 }
 
 async function openLongThread(page: Page) {
+  trace("openLongThread: opening sim-history-long")
   await page.evaluate(() => {
     window.__dittoSimulatorStreamConfig = { paragraphs: 4, chunkMs: 25 }
     window.__dittoSimulator!.openThread("sim-history-long")
   })
-  await page.locator('[data-message-id="sim-long-40"]').waitFor({
-    state: "attached",
-    timeout: 45_000,
+  await page.waitForTimeout(500)
+  await page.evaluate(() => {
+    window.__dittoSimulator!.openThread("sim-history-long")
   })
+  try {
+    await page.locator('[data-message-id="sim-long-40"]').waitFor({
+      state: "attached",
+      timeout: 45_000,
+    })
+  } catch (error) {
+    const bodyText = await page
+      .locator("body")
+      .innerText({ timeout: 1_000 })
+      .catch(() => "")
+    const diagnostics = await page
+      .evaluate(() => ({
+        hasSimulator: !!window.__dittoSimulator,
+        scroll: window.__dittoReadChatScroll?.(),
+        messageIds: Array.from(
+          document.querySelectorAll<HTMLElement>("[data-message-id]")
+        ).map((item) => item.dataset.messageId),
+      }))
+      .catch(() => null)
+    throw new Error(
+      `sim-history-long did not render sim-long-40: ${
+        error instanceof Error ? error.message : String(error)
+      }; diagnostics=${JSON.stringify(diagnostics)}; body=${bodyText.slice(
+        0,
+        500
+      )}`
+    )
+  }
   await page.waitForFunction(
     () => {
       const reading = window.__dittoReadChatScroll?.()
@@ -201,13 +322,19 @@ async function openImageGalleryThread(page: Page) {
 }
 
 async function sendMessage(page: Page, text: string) {
+  trace("sendMessage: waiting for textarea")
   const textarea = page.getByPlaceholder("Message Ditto")
   await textarea.waitFor({ state: "visible", timeout: 45_000 })
+  trace("sendMessage: filling textarea")
   await textarea.fill(text)
+  trace("sendMessage: waiting for send button")
   const sendButton = page.locator('button[aria-label="Send message"]')
   await sendButton.waitFor({ state: "visible", timeout: 45_000 })
+  trace("sendMessage: dismissing overlays")
   await dismissBlockingOverlays(page)
-  await sendButton.click({ force: true })
+  trace("sendMessage: clicking send button")
+  await sendButton.click({ force: true, timeout: 5_000 })
+  trace("sendMessage: clicked send button")
 }
 
 async function clickLoadOlderMessages(page: Page) {
@@ -287,9 +414,13 @@ async function runScenario(
 ): Promise<ScenarioResult> {
   const started = Date.now()
   try {
+    trace(`${viewport}/${id}: waitForSimulator`)
     await waitForSimulator(page)
+    trace(`${viewport}/${id}: openLongThread`)
     await openLongThread(page)
+    trace(`${viewport}/${id}: run`)
     const metrics = (await fn()) ?? {}
+    trace(`${viewport}/${id}: pass`)
     return {
       id,
       viewport,
@@ -309,18 +440,38 @@ async function runScenario(
 }
 
 async function main() {
+  if (VIEWPORTS.length === 0) {
+    throw new Error(
+      `No matching viewports for SCROLL_HARNESS_VIEWPORTS=${process.env.SCROLL_HARNESS_VIEWPORTS}`
+    )
+  }
+
   const browser = await chromium.launch({ headless: true })
   const results: ScenarioResult[] = []
 
   for (const viewport of VIEWPORTS) {
-    const page = await browser.newPage({
-      viewport: { width: viewport.width, height: viewport.height },
-    })
-    page.on("console", (message) => {
-      if (message.type() === "error") {
-        console.error(`[${viewport.id}] ${message.text()}`)
-      }
-    })
+    let page: Page
+    const createScenarioPage = async () => {
+      const nextPage = await browser.newPage({
+        viewport: { width: viewport.width, height: viewport.height },
+      })
+      nextPage.on("console", (message) => {
+        if (message.type() === "error") {
+          console.error(`[${viewport.id}] ${message.text()}`)
+        }
+      })
+      nextPage.on("pageerror", (error) => {
+        console.error(`[${viewport.id}] page error ${error.message}`)
+      })
+      nextPage.on("requestfailed", (request) => {
+        const failure = request.failure()?.errorText ?? "unknown"
+        if (failure === "net::ERR_ABORTED") return
+        console.error(
+          `[${viewport.id}] request failed ${request.url()} ${failure}`
+        )
+      })
+      return nextPage
+    }
 
     const scenarios: Array<{
       id: string
@@ -368,13 +519,22 @@ async function main() {
           await sendMessage(page, `stream-end ${viewport.id}`)
           await page.waitForTimeout(700)
           const before = await setScrollFraction(page, 0.3)
+          trace(`${viewport.id}/stream-end-reader-position: before`, before)
           await waitForStreamParagraph(page, 4)
           await page.waitForTimeout(150)
           const atFinalize = await readScroll(page)
+          trace(
+            `${viewport.id}/stream-end-reader-position: at finalize`,
+            atFinalize
+          )
           assertNotTopReset(before, atFinalize)
           assertScrollTopStable(before, atFinalize, 120)
           await page.waitForTimeout(1100)
           const afterCollapse = await readScroll(page)
+          trace(
+            `${viewport.id}/stream-end-reader-position: after collapse`,
+            afterCollapse
+          )
           assertNotTopReset(before, afterCollapse)
           assertScrollTopStable(before, afterCollapse, 120)
           return {
@@ -420,6 +580,59 @@ async function main() {
           const after = await readScroll(page)
           assertAnchorPreserved(before, after)
           return { beforeTop: before.scrollTop, afterTop: after.scrollTop }
+        },
+      },
+      {
+        id: "sidebar-open-mid-scroll",
+        run: async () => {
+          const before = await setScrollFraction(page, 0.45)
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openFilesPreview()
+          })
+          await page.waitForTimeout(900)
+          const after = await readScroll(page)
+          assertAnchorPreserved(before, after)
+          return {
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            anchor: before.anchor?.messageId,
+          }
+        },
+      },
+      {
+        id: "sidebar-open-while-streaming",
+        run: async () => {
+          await sendMessage(page, `sidebar-stream ${viewport.id}`)
+          await page.waitForTimeout(500)
+          const before = await setScrollFraction(page, 0.35)
+          await traceScrollState(
+            page,
+            `${viewport.id}/sidebar-open-while-streaming: before`,
+            { before }
+          )
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openFilesPreview()
+          })
+          await page.waitForTimeout(120)
+          await traceScrollState(
+            page,
+            `${viewport.id}/sidebar-open-while-streaming: after open`
+          )
+          await page
+            .getByText(/Simulator streamed response paragraph 1/)
+            .waitFor({
+              state: "visible",
+              timeout: 45_000,
+            })
+          await page.waitForTimeout(900)
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 180)
+          return {
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            anchor: before.anchor?.messageId,
+          }
         },
       },
       {
@@ -566,13 +779,25 @@ async function main() {
       },
     ]
 
-    for (const scenario of scenarios) {
-      results.push(
-        await runScenario(page, viewport.id, scenario.id, scenario.run)
+    const selectedScenarios = SCENARIO_FILTER
+      ? scenarios.filter((scenario) => SCENARIO_FILTER.has(scenario.id))
+      : scenarios
+    if (selectedScenarios.length === 0) {
+      throw new Error(
+        `No matching scenarios for SCROLL_HARNESS_SCENARIOS=${process.env.SCROLL_HARNESS_SCENARIOS}`
       )
     }
 
-    await page.close()
+    for (const scenario of selectedScenarios) {
+      page = await createScenarioPage()
+      try {
+        results.push(
+          await runScenario(page, viewport.id, scenario.id, scenario.run)
+        )
+      } finally {
+        await page.close().catch(() => undefined)
+      }
+    }
   }
 
   await browser.close()

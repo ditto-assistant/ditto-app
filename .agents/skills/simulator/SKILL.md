@@ -57,5 +57,6 @@ Run the smallest checks that cover the change:
 - `bun run typecheck`
 - `bun run build:simulator` when simulator files or simulator-visible UI changed
 - `bun run build:simulator-lib` when simulator package output, snapshot generation, or embeddable simulator behavior changed
+- `bun run test:simulator-scroll` when `ChatFeed`, chat message rendering, conversation query cache behavior, sidebar layout, image attachments, streaming, or scroll helpers changed. Start simulator first with `bun run simulator --host 127.0.0.1 --port 3001`, or use `bun run test:simulator-scroll:ci` to start it automatically.
 
 For browser-verified UI fixes, report exactly which route, mode, viewport/theme, and browser were checked.

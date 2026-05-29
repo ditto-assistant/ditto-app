@@ -106,6 +106,7 @@ describe("scroll-preservation", () => {
   afterEach(() => {
     vi.useRealTimers()
     document.body.innerHTML = ""
+    window.__dittoChatStreamReaderSnapshot = null
     globalThis.requestAnimationFrame = originalRAF
   })
 
@@ -170,6 +171,31 @@ describe("scroll-preservation", () => {
 
       // Scroll capture + restore, plus message-height capture + finalize
       expect(calls.filter((s) => s === ".messages-scroll-view").length).toBe(4)
+    })
+
+    it("should use an explicit stream reader snapshot when deferred capture has already reset", () => {
+      const { state } = createScrollContainer(".messages-scroll-view", {
+        scrollTop: 0,
+        scrollHeight: 2200,
+        clientHeight: 600,
+      })
+      window.__dittoChatStreamReaderSnapshot = {
+        scrollTop: 500,
+        scrollHeight: 2200,
+        clientHeight: 600,
+        maxScroll: 1600,
+        distanceFromBottom: 1100,
+        fractionFromTop: 500 / 1600,
+        wasAtBottom: false,
+        wasAtTop: false,
+      }
+
+      withScrollPreservation(() => {
+        setScrollHeight(".messages-scroll-view", 2200)
+      })
+      flushScrollPreservationRAFs()
+
+      expect(state.scrollTop).toBe(500)
     })
   })
 
