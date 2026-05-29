@@ -210,6 +210,52 @@ describe("ThreadSidebarContent", () => {
     expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
   })
 
+  it("does not duplicate a backend main session in the agent list", () => {
+    threadState.sessions = [
+      {
+        id: "main",
+        title: "Main Agent",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    threadState.queueSummaries = [
+      { agentID: "main", queuedCount: 1, runningCount: 1 },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    expect(
+      screen.getAllByRole("button", { name: "Main Agent, Streaming, 1 queued" })
+    ).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+    expect(screen.getByText("Streaming, 1 queued")).toBeInTheDocument()
+  })
+
+  it("treats a backend main session as no named agents for empty state", () => {
+    threadState.sessions = [
+      {
+        id: "main",
+        title: "Main Agent",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    expect(screen.getAllByRole("button", { name: "Main Agent" })).toHaveLength(
+      1
+    )
+    expect(screen.getByText("No agents yet")).toBeInTheDocument()
+  })
+
   it("shows streaming and queued state separately for each agent", () => {
     threadState.sessions = [
       {
