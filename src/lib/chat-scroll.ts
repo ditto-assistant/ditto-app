@@ -310,6 +310,8 @@ export const scrollChatFeedToBottomAfterLayout = (
   const rafIds: number[] = []
   const timerIds: number[] = []
   let canceled = false
+  let lastPinnedScrollTop: number | null = null
+  let lastPinnedMaxScroll: number | null = null
 
   const run = () => {
     if (canceled) return
@@ -321,7 +323,23 @@ export const scrollChatFeedToBottomAfterLayout = (
       canceled = true
       return
     }
+    const maxScroll = Math.max(
+      0,
+      container.scrollHeight - container.clientHeight
+    )
+    const wasMovedAfterPin =
+      lastPinnedScrollTop !== null &&
+      Math.abs(container.scrollTop - lastPinnedScrollTop) > 2
+    const heightChangedAfterPin =
+      lastPinnedMaxScroll === null ||
+      Math.abs(maxScroll - lastPinnedMaxScroll) > 2
+    if (wasMovedAfterPin && !heightChangedAfterPin) {
+      canceled = true
+      return
+    }
     scrollChatFeedToBottom(container)
+    lastPinnedScrollTop = container.scrollTop
+    lastPinnedMaxScroll = maxScroll
   }
 
   const scheduleFrame = (remaining: number) => {
