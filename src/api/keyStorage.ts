@@ -6,6 +6,7 @@ export const KeyStorageProviderSchema = z.object({
   id: z.string(),
   displayName: z.string(),
   category: z.enum(["llm", "search", "link-reader"]),
+  keyType: z.string().optional(),
   docsUrl: z.string(),
 })
 
@@ -18,6 +19,7 @@ export const KeyStorageStatusSchema = z.object({
   provider: z.string(),
   enabled: z.boolean(),
   keyHint: z.string().optional(),
+  keyType: z.string().optional(),
   metadata: z.unknown().optional(),
 })
 
@@ -29,12 +31,14 @@ export const UpsertUserKeySchema = z.object({
   provider: z.string(),
   key: z.string(),
   enabled: z.boolean().optional(),
+  keyType: z.string().optional(),
   metadata: z.unknown().optional(),
 })
 
 export const UpdateUserKeySchema = z.object({
   provider: z.string(),
   enabled: z.boolean().optional(),
+  keyType: z.string().optional(),
   metadata: z.unknown().optional(),
 })
 
