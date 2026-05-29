@@ -77,7 +77,14 @@ const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
 })
 const mockIsAuthLoading = createSignal(false)
-const mockGetToken = vi.fn(async () => "test-token")
+const mockAuthTokenResult = () => ({
+  ok: {
+    token: "test-token",
+    userID: "test-user-123",
+    email: "test@example.com",
+  },
+})
+const mockGetToken = vi.fn(async () => mockAuthTokenResult())
 
 const mockUserRefetch = vi.fn()
 const mockUserData = {
@@ -289,8 +296,11 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: mockAuthUser[0],
     isLoading: mockIsAuthLoading[0],
-    getToken: mockGetToken,
   }),
+}))
+
+vi.mock("@/api/auth", () => ({
+  getToken: (...args: Parameters<typeof mockGetToken>) => mockGetToken(...args),
 }))
 
 vi.mock("@/hooks/useAIDataConsent", () => ({
@@ -816,7 +826,7 @@ beforeEach(() => {
     (_threadId?: string | null) => mockIsWaitingForResponse[0]()
   )
   mockEnsureAIDataConsent.mockResolvedValue(true)
-  mockGetToken.mockResolvedValue("test-token")
+  mockGetToken.mockResolvedValue(mockAuthTokenResult())
   mockPrompt.mockResolvedValue("response")
   mockAgentChatMessagesData = { items: [] }
   mockAgentChatQueueSummaryData = { items: [] }

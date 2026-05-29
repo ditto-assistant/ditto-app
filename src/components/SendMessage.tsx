@@ -31,6 +31,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
+import { getToken as getAuthToken } from "@/api/auth"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   type AgentChatEvent,
@@ -434,7 +435,7 @@ export default function SendMessage(props: SendMessageProps) {
     setSettingsSurfaceTab("usage")
     requestSettings()
   }
-  const { user: authUser, isLoading: isAuthLoading, getToken } = useAuth()
+  const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
   const { gate, isSimulator } = useSimulatorGate()
@@ -754,10 +755,9 @@ export default function SendMessage(props: SendMessageProps) {
   const openAgentChatSocket = async () => {
     const uid = authUser()?.uid
     if (!uid) return null
-    const token =
-      typeof getToken === "function"
-        ? await getToken()
-        : await authUser()?.getIdToken?.()
+    const tokenResult = await getAuthToken()
+    if (tokenResult.err) throw tokenResult.err
+    const token = tokenResult.ok?.token
     if (!token) return null
     const generation = ++agentChatSocketGeneration
     let socket: AgentChatSocket | null = null
