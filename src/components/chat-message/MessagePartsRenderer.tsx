@@ -692,7 +692,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       onClick={(event) => {
                         event.preventDefault()
                         event.stopPropagation()
-                        viewArtifact(imageArtifactId)
+                        const agentId =
+                          imageArtifactLink?.kind === "artifact"
+                            ? imageArtifactLink.agentId
+                            : undefined
+                        if (agentId) viewArtifact(imageArtifactId, agentId)
+                        else viewArtifact(imageArtifactId)
                       }}
                     >
                       Open artifact
@@ -869,6 +874,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             ? toolCallArgsById().get(part.toolCallResponse.id)
             : undefined
           const openArtifact = (item: any) => {
+            const artifactLink = parseDittoLink(
+              typeof item?.artifactURI === "string"
+                ? item.artifactURI
+                : typeof item?.uri === "string"
+                  ? item.uri
+                  : ""
+            )
             const artifactId =
               typeof item?.id === "string"
                 ? item.id
@@ -876,8 +888,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   ? item.artifact_id
                   : typeof item?.artifactId === "string"
                     ? item.artifactId
-                    : ""
-            if (artifactId) viewArtifact(artifactId)
+                    : artifactLink?.kind === "artifact"
+                      ? artifactLink.id
+                      : ""
+            const agentId =
+              typeof item?.agentId === "string"
+                ? item.agentId
+                : typeof item?.agent_id === "string"
+                  ? item.agent_id
+                  : artifactLink?.kind === "artifact"
+                    ? artifactLink.agentId
+                    : undefined
+            if (artifactId) {
+              if (agentId) viewArtifact(artifactId, agentId)
+              else viewArtifact(artifactId)
+            }
           }
           const resultOperationMeta = getArtifactOperationMeta(
             getArtifactOperation(parsedOutput, artifact, toolArgs)

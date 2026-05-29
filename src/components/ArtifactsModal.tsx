@@ -106,6 +106,7 @@ import {
 import { DITTO_AVATAR } from "@/constants"
 import {
   type AgentArtifactListFilters,
+  ALL_AGENT_ARTIFACTS_ID,
   useAgentArtifactRead,
   useAgentArtifactShare,
   useAgentArtifactsInfinite,
@@ -120,6 +121,7 @@ import {
   clearArtifactViewerRequest,
   requestArtifactWorkspaceMode,
   requestedEditWithDitto,
+  selectedArtifactViewerAgentId,
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
   setRequestedEditWithDitto,
@@ -1887,8 +1889,11 @@ const MarkdownWysiwygEditor: Component<{
               const kind = dittoButton.dataset.dittoKind
               const id = dittoButton.dataset.dittoId
               if (id) {
-                if (kind === "artifact") viewArtifact(id)
-                else if (kind === "subject") void viewSubjectById(id)
+                if (kind === "artifact") {
+                  const ownerAgentId = dittoButton.dataset.agentid
+                  if (ownerAgentId) viewArtifact(id, ownerAgentId)
+                  else viewArtifact(id)
+                } else if (kind === "subject") void viewSubjectById(id)
                 else if (kind === "memory") void viewMemory(id)
               }
               return
@@ -2662,10 +2667,19 @@ export const ArtifactsWorkspace: Component<{
     props.agentId === undefined
       ? (activeThreadId() ?? "main")
       : (props.agentId ?? "main")
+  const artifactListAgentId = () => {
+    const selectedAgentId =
+      props.agentId === undefined ? activeThreadId() : props.agentId
+    return selectedAgentId ?? ALL_AGENT_ARTIFACTS_ID
+  }
+  const allArtifactAgentIds = createMemo(() => [
+    "main",
+    ...sessions().map((session) => session.id),
+  ])
   const threadTitle = () => {
     if (props.threadTitle) return props.threadTitle
     const activeId = activeThreadId()
-    if (!activeId) return "Main Agent"
+    if (!activeId) return "All conversations"
     return (
       sessions().find((session) => session.id === activeId)?.title || "Agent"
     )
@@ -2675,7 +2689,7 @@ export const ArtifactsWorkspace: Component<{
     Record<string, ArtifactWorkspaceState>
   >(readArtifactWorkspaceStates())
   const workspaceStateKey = () =>
-    artifactWorkspaceStateKey(authUser()?.uid, agentId())
+    artifactWorkspaceStateKey(authUser()?.uid, artifactListAgentId())
   const workspaceState = createMemo(
     () =>
       workspaceStates()[workspaceStateKey()] ?? defaultArtifactWorkspaceState()
@@ -2703,8 +2717,25 @@ export const ArtifactsWorkspace: Component<{
     })
   }
   const selectedArtifactId = () => workspaceState().selectedArtifactId
-  const setSelectedArtifactId = (id: string | null) =>
-    updateWorkspaceState({ selectedArtifactId: id?.trim() || null })
+  const selectedArtifactStoredAgentId = () =>
+    workspaceState().selectedArtifactAgentId
+  const setSelectedArtifactId = (
+    id: string | null,
+    ownerAgentId?: string | null
+  ) => {
+    const artifactId = id?.trim() || null
+    const normalizedOwnerAgentId = ownerAgentId?.trim() || null
+    updateWorkspaceState((state) => ({
+      ...state,
+      selectedArtifactId: artifactId,
+      selectedArtifactAgentId: artifactId
+        ? (normalizedOwnerAgentId ??
+          (state.selectedArtifactId === artifactId
+            ? state.selectedArtifactAgentId
+            : null))
+        : null,
+    }))
+  }
   const filter = () => workspaceState().filter
   const setFilter = (value: ArtifactFilter) =>
     updateWorkspaceState({ filter: value })
@@ -2850,9 +2881,10 @@ export const ArtifactsWorkspace: Component<{
         ? 100
         : 10
   const artifactsQuery = useAgentArtifactsInfinite(
-    agentId,
+    artifactListAgentId,
     artifactListFilters,
-    artifactPageSize
+    artifactPageSize,
+    { allAgentIds: allArtifactAgentIds }
   )
   const loadedArtifacts = createMemo(() =>
     artifactsQuery.isPending
@@ -2864,24 +2896,41 @@ export const ArtifactsWorkspace: Component<{
     const id = selectedArtifactId()
     return artifacts.find((artifact) => artifact.id === id) ?? null
   })
-  const readQuery = useAgentArtifactRead(agentId, selectedArtifactId, () => {
-    const id = selectedArtifactId()
-    if (!id) return false
-    const artifact = selectedArtifactFromList()
-    if (!artifact) return true
-    return (
-      canReadArtifactContent(artifact) ||
-      isImageArtifact(artifact) ||
-      artifact.artifactType === "attachment" ||
-      isAudioArtifact(artifact)
-    )
-  })
+  const selectedArtifactReadAgentId = () =>
+    selectedArtifactFromList()?.agentId ||
+    selectedArtifactStoredAgentId() ||
+    (artifactListAgentId() === ALL_AGENT_ARTIFACTS_ID
+      ? ALL_AGENT_ARTIFACTS_ID
+      : agentId())
+  const readQuery = useAgentArtifactRead(
+    selectedArtifactReadAgentId,
+    selectedArtifactId,
+    () => {
+      const id = selectedArtifactId()
+      if (!id) return false
+      const artifact = selectedArtifactFromList()
+      if (!artifact) return true
+      return (
+        canReadArtifactContent(artifact) ||
+        isImageArtifact(artifact) ||
+        artifact.artifactType === "attachment" ||
+        isAudioArtifact(artifact)
+      )
+    },
+    { allAgentIds: allArtifactAgentIds }
+  )
   const selectedRead = () => {
     if (readQuery.isPending) return null
     const read = readQuery.data
     if (read?.artifact.id !== selectedArtifactId()) return null
     return read
   }
+  createEffect(() => {
+    const artifact = selectedRead()?.artifact
+    if (!artifact || artifact.id !== selectedArtifactId()) return
+    if (artifact.agentId === selectedArtifactStoredAgentId()) return
+    setSelectedArtifactId(artifact.id, artifact.agentId)
+  })
   const selectedArtifact = createMemo(() => {
     const listArtifact = selectedArtifactFromList()
     if (listArtifact) return listArtifact
@@ -3112,7 +3161,8 @@ export const ArtifactsWorkspace: Component<{
   const updateContent = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
-  const selectedArtifactAgentId = () => selectedArtifact()?.agentId || agentId()
+  const selectedArtifactAgentId = () =>
+    selectedArtifact()?.agentId || selectedArtifactStoredAgentId() || agentId()
   const shareQuery = useAgentArtifactShare(
     selectedArtifactAgentId,
     selectedArtifactId,
@@ -3122,7 +3172,7 @@ export const ArtifactsWorkspace: Component<{
   const unpublishShare = useUnpublishAgentArtifactShare()
 
   const listScrollKey = () =>
-    `${agentId()}::${filter()}::${searchQuery().trim()}`
+    `${artifactListAgentId()}::${filter()}::${searchQuery().trim()}`
 
   const currentListScrollTop = () => listScrollTops()[listScrollKey()] ?? 0
 
@@ -3171,7 +3221,7 @@ export const ArtifactsWorkspace: Component<{
         clearArtifactViewerRequest()
       }
       setNewDocumentPromptOpen(false)
-      setSelectedArtifactId(artifact.id)
+      setSelectedArtifactId(artifact.id, artifact.agentId)
       setConfirmDeleteId(null)
       setViewMode("preview")
       if (
@@ -3332,7 +3382,7 @@ export const ArtifactsWorkspace: Component<{
     track("artifacts", { action: "create" })
     setFilter("markdown")
     setNewDocumentPromptOpen(false)
-    setSelectedArtifactId(artifact.id)
+    setSelectedArtifactId(artifact.id, artifact.agentId)
     setConfirmDeleteId(null)
     setViewMode("edit")
     setWorkspaceScreen("viewer")
@@ -3653,7 +3703,7 @@ export const ArtifactsWorkspace: Component<{
     const requestedId = selectedArtifactViewerId()
     if (!requestedId) return
     setFilter("all")
-    setSelectedArtifactId(requestedId)
+    setSelectedArtifactId(requestedId, selectedArtifactViewerAgentId())
     setViewMode("preview")
     setWorkspaceScreen("viewer")
   })
@@ -3668,14 +3718,12 @@ export const ArtifactsWorkspace: Component<{
         return
       }
 
-      const requestedItemIsVisible = items.some(
-        (item) => item.id === requestedId
-      )
-      if (!requestedItemIsVisible) {
+      const requestedItem = items.find((item) => item.id === requestedId)
+      if (!requestedItem) {
         return
       }
       if (selectedArtifactId() !== requestedId) {
-        setSelectedArtifactId(requestedId)
+        setSelectedArtifactId(requestedId, requestedItem.artifact.agentId)
       }
       setWorkspaceScreen("viewer")
       clearArtifactViewerRequest()
@@ -3953,6 +4001,7 @@ export const ArtifactsWorkspace: Component<{
     }
 
     try {
+      const ownerAgentId = artifact.agentId || selectedArtifactAgentId()
       const nextPath = draftPath().trim()
       const nextTitle = titleFromPath(nextPath, draftTitle())
       const shouldSaveContent = contentIsDirty()
@@ -3960,7 +4009,7 @@ export const ArtifactsWorkspace: Component<{
       const baseRevision = options?.baseRevision ?? read?.revision
       if (shouldSaveContent) {
         await updateContent.mutateAsync({
-          agentId: agentId(),
+          agentId: ownerAgentId,
           artifactId: artifact.id,
           content: draftContent(),
           path: shouldSaveMetadata ? nextPath : undefined,
@@ -3972,7 +4021,7 @@ export const ArtifactsWorkspace: Component<{
 
       if (shouldSaveMetadata && !shouldSaveContent) {
         await renameArtifact.mutateAsync({
-          agentId: agentId(),
+          agentId: ownerAgentId,
           artifactId: artifact.id,
           path: nextPath,
           title: nextTitle,
@@ -4284,7 +4333,7 @@ ${instruction}`
           : [...next, artifact]
       })
       setFilter("image_generation")
-      setSelectedArtifactId(artifact.id)
+      setSelectedArtifactId(artifact.id, artifact.agentId)
     }
     void artifactsQuery.refetch()
   }
@@ -4483,7 +4532,7 @@ ${instruction}`
           },
           ...attachments,
         ],
-        sessionId: agentId(),
+        sessionId: artifact.agentId || selectedArtifactAgentId(),
         source: "artifact_edit",
         inputSummary: [
           {
@@ -4611,7 +4660,7 @@ ${instruction}`
     }
     const scrollTop = currentListScrollTop()
     await deleteArtifact.mutateAsync({
-      agentId: agentId(),
+      agentId: artifact.agentId || agentId(),
       artifactId: artifact.id,
     })
     track("artifacts", { action: "delete", type: artifact.artifactType })
@@ -4625,7 +4674,6 @@ ${instruction}`
     const artifacts = loadedArtifacts().filter((a) =>
       a.path.startsWith(folderPath + "/")
     )
-    const aid = agentId()
     let deleted = 0
 
     // Delete any deployed Cloud Run app service for this project
@@ -4655,7 +4703,7 @@ ${instruction}`
 
     for (const artifact of artifacts) {
       try {
-        await deleteAgentArtifact(aid, artifact.id)
+        await deleteAgentArtifact(artifact.agentId || agentId(), artifact.id)
         deleted++
       } catch {
         // continue deleting remaining files
@@ -6302,7 +6350,7 @@ ${instruction}`
                       selectedImageVersionId={selectedArtifactId() ?? ""}
                       onSelectImageVersion={(version) => {
                         setFilter("image_generation")
-                        setSelectedArtifactId(version.id)
+                        setSelectedArtifactId(version.id, version.agentId)
                       }}
                       canEdit={
                         artifact.editable &&
@@ -6515,7 +6563,7 @@ const ArtifactsModal: Component = () => {
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
   const threadTitle = () => {
     const activeId = activeThreadId()
-    if (!activeId) return "Main Agent"
+    if (!activeId) return "All conversations"
     return (
       sessions().find((session) => session.id === activeId)?.title || "Agent"
     )

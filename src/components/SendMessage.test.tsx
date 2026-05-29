@@ -2540,6 +2540,12 @@ describe("SendMessage", () => {
           fileURL: "https://storage.example.com/generated-cat.png",
         })
       )
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["agent-artifacts"],
+      })
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["agent-artifact", "main", "artifact-1"],
+      })
     })
 
     it("onReasoningContent delegates to addReasoningContent", async () => {

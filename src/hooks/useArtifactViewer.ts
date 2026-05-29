@@ -3,9 +3,10 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { withScrollPreservation } from "@/lib/scroll-preservation"
 
-const [requestedArtifactId, setRequestedArtifactId] = createSignal<
-  string | null
->(null, { equals: false })
+const [requestedArtifact, setRequestedArtifact] = createSignal<{
+  id: string | null
+  agentId: string | null
+}>({ id: null, agentId: null }, { equals: false })
 const [requestedArtifactWorkspaceMode, setRequestedArtifactWorkspaceMode] =
   createSignal<"artifacts" | "bookmarks" | null>(null, { equals: false })
 
@@ -16,19 +17,27 @@ const [requestedEditWithDitto, setRequestedEditWithDitto] = createSignal(false)
 export type RightPaneTab = "files" | "agent-tasks"
 const [rightPaneTab, setRightPaneTab] = createSignal<RightPaneTab>("files")
 
-export const selectedArtifactViewerId = requestedArtifactId
+export const selectedArtifactViewerId = () => requestedArtifact().id
+export const selectedArtifactViewerAgentId = () => requestedArtifact().agentId
 export const selectedArtifactWorkspaceMode = requestedArtifactWorkspaceMode
 export { rightSidebarOpen, setRightSidebarOpen }
 export { rightSidebarFullscreen, setRightSidebarFullscreen }
 export { requestedEditWithDitto, setRequestedEditWithDitto }
 export { rightPaneTab, setRightPaneTab }
 
-export function requestArtifactViewer(artifactId?: string | null) {
-  setRequestedArtifactId(artifactId?.trim() || null)
+export function requestArtifactViewer(
+  artifactId?: string | null,
+  agentId?: string | null
+) {
+  const id = artifactId?.trim() || null
+  setRequestedArtifact({
+    id,
+    agentId: id ? agentId?.trim() || null : null,
+  })
 }
 
 export function clearArtifactViewerRequest() {
-  setRequestedArtifactId(null)
+  setRequestedArtifact({ id: null, agentId: null })
 }
 
 export function requestArtifactWorkspaceMode(
@@ -41,7 +50,10 @@ export function useArtifactViewer() {
   const modal = useModal()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
 
-  const viewArtifact = (artifactId?: string | null) => {
+  const viewArtifact = (
+    artifactId?: string | null,
+    agentId?: string | null
+  ) => {
     const id = artifactId?.trim() || null
     if (typeof document !== "undefined") {
       const activeElement = document.activeElement
@@ -49,7 +61,7 @@ export function useArtifactViewer() {
         activeElement.blur()
       }
     }
-    requestArtifactViewer(id)
+    requestArtifactViewer(id, agentId)
 
     // Match TopBar Files: open the sidebar under scroll preservation without first
     // mounting the fullscreen modal. Opening the modal sync (then having

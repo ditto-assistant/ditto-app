@@ -34,6 +34,7 @@ describe("artifactWorkspaceState", () => {
     writeArtifactWorkspaceStates({
       "user-1::agent-1": {
         selectedArtifactId: "artifact-1",
+        selectedArtifactAgentId: "agent-1",
         workspaceScreen: "viewer",
         filter: "audio",
         viewMode: "preview",
@@ -44,6 +45,7 @@ describe("artifactWorkspaceState", () => {
     expect(readArtifactWorkspaceStates()).toEqual({
       "user-1::agent-1": {
         selectedArtifactId: "artifact-1",
+        selectedArtifactAgentId: "agent-1",
         workspaceScreen: "viewer",
         filter: "audio",
         viewMode: "preview",
@@ -78,12 +80,14 @@ describe("artifactWorkspaceState", () => {
     expect(
       normalizeArtifactWorkspaceState({
         selectedArtifactId: "  artifact-1  ",
+        selectedArtifactAgentId: "  agent-1  ",
         workspaceScreen: "missing",
         filter: "unknown",
         viewMode: "source",
       })
     ).toEqual({
       selectedArtifactId: "artifact-1",
+      selectedArtifactAgentId: "agent-1",
       workspaceScreen: "browser",
       filter: "all",
       viewMode: "preview",
@@ -96,6 +100,7 @@ describe("artifactWorkspaceState", () => {
     const changed = {
       ...current,
       selectedArtifactId: "artifact-1",
+      selectedArtifactAgentId: "agent-1",
     }
 
     expect(artifactWorkspaceStateEquals(current, equivalent)).toBe(true)
