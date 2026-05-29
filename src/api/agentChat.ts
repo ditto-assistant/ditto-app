@@ -109,7 +109,7 @@ export function agentChatWebSocketURL(agentId: string, ticket: string) {
 
 export async function connectAgentChat(
   agentId: string,
-  _token: string,
+  token: string,
   onEvent: (event: AgentChatEvent) => void,
   onError?: (error: Event) => void
 ): Promise<AgentChatSocket> {
@@ -143,7 +143,11 @@ export async function connectAgentChat(
   const session = await fetchDittoAPIOrThrow(
     "/api/v5/agents/chat/ws-session",
     AgentChatWSSessionSchema,
-    { method: "POST", body: {} }
+    {
+      method: "POST",
+      body: {},
+      headers: { Authorization: `Bearer ${token}` },
+    }
   )
   setAgentChatReadEndpointsEnabled(true)
   const socket = new WebSocket(agentChatWebSocketURL(agentId, session.ticket))
