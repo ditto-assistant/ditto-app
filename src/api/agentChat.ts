@@ -189,6 +189,22 @@ export function subscribeAgentChat(socket: AgentChatSocket, agentId: string) {
   socket.send(JSON.stringify({ type: "subscribe", agentID: agentId || "main" }))
 }
 
+export function enqueueAgentChatMessageOverSocket(
+  socket: AgentChatSocket,
+  agentId: string,
+  input: EnqueueAgentMessageInput
+) {
+  return socket.send(
+    JSON.stringify({
+      type: "enqueue",
+      agentID: agentId || "main",
+      clientMessageID: input.clientMessageID,
+      content: input.content,
+      metadata: input.metadata,
+    })
+  )
+}
+
 export function updateQueuedAgentChatMessageOverSocket(
   socket: AgentChatSocket,
   agentId: string,

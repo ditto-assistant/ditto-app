@@ -37,13 +37,13 @@ import {
   type AgentChatHistory,
   agentChatQueueReadsEnabled,
   type AgentChatSocket,
-  cancelAgentChatMessage,
   connectAgentChat,
-  editQueuedAgentChatMessage,
-  enqueueAgentChatMessage,
+  enqueueAgentChatMessageOverSocket,
   listAgentChatMessages,
   listAgentChatQueueSummaries,
   subscribeAgentChat,
+  updateAgentChatMessageStatusOverSocket,
+  updateQueuedAgentChatMessageOverSocket,
 } from "@/api/agentChat"
 import {
   type ArtifactPresentedEventData,
@@ -639,6 +639,118 @@ export default function SendMessage(props: SendMessageProps) {
   const [editingQueueMessageID, setEditingQueueMessageID] = createSignal("")
   const [editingQueueMessageText, setEditingQueueMessageText] = createSignal("")
 
+  function refreshAgentQueue(agentId: string) {
+    queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
+    queryClient.invalidateQueries({
+      queryKey: ["agent-chat-messages", agentId],
+    })
+  }
+
+  function upsertAgentQueueMessage(agentId: string, event: AgentChatEvent) {
+    queryClient.setQueryData(
+      ["agent-chat-messages", agentId],
+      (oldData: AgentChatHistory | undefined) => {
+        const items = oldData?.items ?? []
+        const messageID = event.messageID || event.id
+        const nextItems = items
+          .filter((item) => {
+            const itemID = item.messageID || item.id
+            if (messageID && itemID === messageID) return false
+            return item.clientMessageID !== event.clientMessageID
+          })
+          .concat(event)
+          .sort((a, b) => a.sequence - b.sequence)
+        return { items: nextItems }
+      }
+    )
+  }
+
+  const getAgentQueueMessage = (messageID: string) =>
+    (agentQueueMessagesQuery.data?.items ?? []).find(
+      (item) => item.id === messageID || item.messageID === messageID
+    )
+
+  const createOptimisticAgentChatMessage = (
+    agentId: string,
+    input: {
+      clientMessageID: string
+      content: string
+      metadata?: Record<string, unknown>
+    },
+    existing?: AgentChatEvent
+  ): AgentChatEvent => {
+    const timestamp = new Date().toISOString()
+    return {
+      type: "message",
+      id: existing?.id || input.clientMessageID,
+      messageID: existing?.messageID || existing?.id || input.clientMessageID,
+      clientMessageID: existing?.clientMessageID || input.clientMessageID,
+      status: existing?.status || "queued",
+      sequence: existing?.sequence || Date.now(),
+      agentID: existing?.agentID || agentId,
+      agentTitle: existing?.agentTitle || "",
+      role: existing?.role || "user",
+      content: input.content,
+      metadata: input.metadata ?? existing?.metadata ?? null,
+      error: existing?.error || "",
+      createdAt: existing?.createdAt || timestamp,
+      updatedAt: timestamp,
+    }
+  }
+
+  const createCanceledAgentChatMessage = (
+    agentId: string,
+    messageID: string,
+    existing?: AgentChatEvent
+  ): AgentChatEvent => {
+    const timestamp = new Date().toISOString()
+    return {
+      type: "message",
+      id: existing?.id || messageID,
+      messageID: existing?.messageID || messageID,
+      clientMessageID: existing?.clientMessageID || "",
+      status: "canceled",
+      sequence: existing?.sequence || Date.now(),
+      agentID: existing?.agentID || agentId,
+      agentTitle: existing?.agentTitle || "",
+      role: existing?.role || "user",
+      content: existing?.content || "",
+      metadata: existing?.metadata ?? null,
+      error: existing?.error || "",
+      createdAt: existing?.createdAt || timestamp,
+      updatedAt: timestamp,
+    }
+  }
+
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value)
+
+  const queueEditMetadata = (
+    queuedMessage: AgentChatEvent | undefined,
+    content: string
+  ) => {
+    const metadata = isRecord(queuedMessage?.metadata)
+      ? { ...queuedMessage.metadata }
+      : {}
+    const input = Array.isArray(metadata.input) ? metadata.input : []
+    let replacedText = false
+    const nextInput = input.map((item) => {
+      if (replacedText || !isRecord(item) || item.type !== "text") return item
+      replacedText = true
+      return { ...item, content }
+    })
+    metadata.input = replacedText
+      ? nextInput
+      : [{ type: "text", content }, ...input]
+    return metadata
+  }
+
+  const getWritableAgentChatSocket = async () => {
+    const socket = agentChatSocket() ?? (await openAgentChatSocket())
+    if (!socket) throw new Error("Agent chat WebSocket unavailable")
+    return socket
+  }
+
   const openAgentChatSocket = async () => {
     const uid = authUser()?.uid
     if (!uid) return null
@@ -654,6 +766,9 @@ export default function SendMessage(props: SendMessageProps) {
         activeAgentId(),
         token,
         (event) => {
+          if (event.type === "message") {
+            upsertAgentQueueMessage(event.agentID || activeAgentId(), event)
+          }
           if (event.type === "message" || event.type === "subscribed") {
             queryClient.invalidateQueries({
               queryKey: ["agent-chat-queue-summary"],
@@ -712,31 +827,6 @@ export default function SendMessage(props: SendMessageProps) {
   onCleanup(() => {
     agentChatSocket()?.close()
   })
-
-  const refreshAgentQueue = (agentId: string) => {
-    queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
-    queryClient.invalidateQueries({
-      queryKey: ["agent-chat-messages", agentId],
-    })
-  }
-  const upsertAgentQueueMessage = (agentId: string, event: AgentChatEvent) => {
-    queryClient.setQueryData(
-      ["agent-chat-messages", agentId],
-      (oldData: AgentChatHistory | undefined) => {
-        const items = oldData?.items ?? []
-        const messageID = event.messageID || event.id
-        const nextItems = items
-          .filter((item) => {
-            const itemID = item.messageID || item.id
-            if (messageID && itemID === messageID) return false
-            return item.clientMessageID !== event.clientMessageID
-          })
-          .concat(event)
-          .sort((a, b) => a.sequence - b.sequence)
-        return { items: nextItems }
-      }
-    )
-  }
 
   // Check stream status using query with placeholder data (non-blocking).
   // Only disabled when this device is streaming for the active agent.
@@ -1027,11 +1117,21 @@ export default function SendMessage(props: SendMessageProps) {
           originalFilename,
         }))
       )
-      const queuedMessage = await enqueueAgentChatMessage(targetAgentId, {
+      const queuedInput = {
         clientMessageID: crypto.randomUUID(),
         content: input.find((item) => item.type === "text")?.content ?? "",
         metadata: { input },
-      })
+      }
+      const socket = await getWritableAgentChatSocket()
+      if (
+        !enqueueAgentChatMessageOverSocket(socket, targetAgentId, queuedInput)
+      ) {
+        throw new Error("Agent chat WebSocket is closed")
+      }
+      const queuedMessage = createOptimisticAgentChatMessage(
+        targetAgentId,
+        queuedInput
+      )
       setMessage("")
       blobUrlsRef.forEach((url) => {
         URL.revokeObjectURL(url)
@@ -1062,10 +1162,27 @@ export default function SendMessage(props: SendMessageProps) {
     }
     try {
       const targetAgentId = activeAgentId()
-      const updatedMessage = await editQueuedAgentChatMessage(
+      const queuedMessage = getAgentQueueMessage(messageID)
+      const metadata = queueEditMetadata(queuedMessage, content)
+      const socket = await getWritableAgentChatSocket()
+      if (
+        !updateQueuedAgentChatMessageOverSocket(
+          socket,
+          targetAgentId,
+          messageID,
+          { content, metadata }
+        )
+      ) {
+        throw new Error("Agent chat WebSocket is closed")
+      }
+      const updatedMessage = createOptimisticAgentChatMessage(
         targetAgentId,
-        messageID,
-        { content }
+        {
+          clientMessageID: queuedMessage?.clientMessageID || messageID,
+          content,
+          metadata,
+        },
+        queuedMessage
       )
       setEditingQueueMessageID("")
       setEditingQueueMessageText("")
@@ -1081,9 +1198,22 @@ export default function SendMessage(props: SendMessageProps) {
   const cancelQueuedMessage = async (messageID: string) => {
     try {
       const targetAgentId = activeAgentId()
-      const updatedMessage = await cancelAgentChatMessage(
+      const queuedMessage = getAgentQueueMessage(messageID)
+      const socket = await getWritableAgentChatSocket()
+      if (
+        !updateAgentChatMessageStatusOverSocket(
+          socket,
+          targetAgentId,
+          messageID,
+          "canceled"
+        )
+      ) {
+        throw new Error("Agent chat WebSocket is closed")
+      }
+      const updatedMessage = createCanceledAgentChatMessage(
         targetAgentId,
-        messageID
+        messageID,
+        queuedMessage
       )
       upsertAgentQueueMessage(targetAgentId, updatedMessage)
       refreshAgentQueue(targetAgentId)
