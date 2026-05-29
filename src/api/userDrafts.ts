@@ -1,5 +1,8 @@
 import { z } from "zod"
+import { createSignal } from "solid-js"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import type { Result } from "@/types/common"
+import { DittoHTTPError } from "@/types/errors"
 
 export const UserDraftSchema = z.object({
   agentID: z.string().optional().default("main"),
@@ -10,13 +13,24 @@ export const UserDraftSchema = z.object({
 
 export type UserDraft = z.infer<typeof UserDraftSchema>
 
-export function savePromptDraft(
+const [agentDraftAPIEnabled, setAgentDraftAPIEnabled] = createSignal(true)
+
+export const agentDraftsEnabled = agentDraftAPIEnabled
+
+function isHTMLFallback(error: DittoHTTPError): boolean {
+  return (
+    error.status === 200 && error.message.toLowerCase().includes("text/html")
+  )
+}
+
+export async function savePromptDraft(
   prompt: string,
   agentId = "main",
   metadata?: Record<string, unknown>
-) {
+): Promise<Result<UserDraft | void>> {
   if (agentId && agentId !== "main") {
-    return fetchDittoAPI(
+    if (!agentDraftAPIEnabled()) return { ok: undefined }
+    const result = await fetchDittoAPI(
       `/api/v5/agents/${encodeURIComponent(agentId)}/draft`,
       UserDraftSchema,
       {
@@ -24,6 +38,11 @@ export function savePromptDraft(
         body: { prompt, metadata },
       }
     )
+    if (result.err instanceof DittoHTTPError && isHTMLFallback(result.err)) {
+      setAgentDraftAPIEnabled(false)
+      return { ok: undefined }
+    }
+    return result
   }
   return fetchDittoAPI((userID) => `/api/v3/users/${userID}/drafts`, z.void(), {
     method: "PATCH",

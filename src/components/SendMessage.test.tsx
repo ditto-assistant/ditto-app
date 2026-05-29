@@ -77,6 +77,7 @@ const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
 })
 const mockIsAuthLoading = createSignal(false)
+const mockGetToken = vi.fn(async () => "test-token")
 
 const mockUserRefetch = vi.fn()
 const mockUserData = {
@@ -138,10 +139,11 @@ const mockDispatchMemoryUpdated = vi.fn()
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
-const mockConnectAgentChat = vi.fn(async () => ({
+const mockAgentChatSocket = {
   send: vi.fn(() => true),
   close: vi.fn(),
-}))
+}
+const mockConnectAgentChat = vi.fn(async () => mockAgentChatSocket)
 const mockSubscribeAgentChat = vi.fn()
 const mockListAgentChatMessages = vi.fn(async () => ({ items: [] }))
 const mockListAgentChatQueueSummaries = vi.fn(async () => ({ items: [] }))
@@ -170,31 +172,33 @@ let mockAgentChatQueueSummaryData: {
     lastActivityAt: string
   }>
 } = { items: [] }
-const mockEnqueueAgentChatMessage = vi.fn(
-  async (
-    agentId: string,
+const mockEnqueueAgentChatMessageOverSocket = vi.fn(
+  (
+    socket: { send: (value: string) => boolean },
+    _agentId: string,
     input: {
       clientMessageID: string
       content: string
       metadata?: Record<string, unknown>
     }
-  ) => ({
-    type: "message",
-    id: input.clientMessageID,
-    messageID: input.clientMessageID,
-    clientMessageID: input.clientMessageID,
-    status: "queued",
-    sequence: mockEnqueueAgentChatMessage.mock.calls.length,
-    agentID: agentId,
-    role: "user",
-    content: input.content,
-    metadata: input.metadata ?? null,
-    createdAt: "",
-    updatedAt: "",
-  })
+  ) =>
+    socket.send(
+      JSON.stringify({
+        type: "enqueue",
+        clientMessageID: input.clientMessageID,
+        content: input.content,
+        metadata: input.metadata,
+      })
+    )
 )
-const mockEditQueuedAgentChatMessage = vi.fn()
-const mockCancelAgentChatMessage = vi.fn()
+const mockUpdateQueuedAgentChatMessageOverSocket = vi.fn(
+  (socket: { send: (value: string) => boolean }) =>
+    socket.send(JSON.stringify({ type: "update" }))
+)
+const mockUpdateAgentChatMessageStatusOverSocket = vi.fn(
+  (socket: { send: (value: string) => boolean }) =>
+    socket.send(JSON.stringify({ type: "status" }))
+)
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockQueryClient = {
   invalidateQueries: vi.fn(),
@@ -285,6 +289,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: mockAuthUser[0],
     isLoading: mockIsAuthLoading[0],
+    getToken: mockGetToken,
   }),
 }))
 
@@ -406,15 +411,15 @@ vi.mock("@/api/agentChat", () => ({
   listAgentChatQueueSummaries: (
     ...args: Parameters<typeof mockListAgentChatQueueSummaries>
   ) => mockListAgentChatQueueSummaries(...args),
-  enqueueAgentChatMessage: (
-    ...args: Parameters<typeof mockEnqueueAgentChatMessage>
-  ) => mockEnqueueAgentChatMessage(...args),
-  editQueuedAgentChatMessage: (
-    ...args: Parameters<typeof mockEditQueuedAgentChatMessage>
-  ) => mockEditQueuedAgentChatMessage(...args),
-  cancelAgentChatMessage: (
-    ...args: Parameters<typeof mockCancelAgentChatMessage>
-  ) => mockCancelAgentChatMessage(...args),
+  enqueueAgentChatMessageOverSocket: (
+    ...args: Parameters<typeof mockEnqueueAgentChatMessageOverSocket>
+  ) => mockEnqueueAgentChatMessageOverSocket(...args),
+  updateQueuedAgentChatMessageOverSocket: (
+    ...args: Parameters<typeof mockUpdateQueuedAgentChatMessageOverSocket>
+  ) => mockUpdateQueuedAgentChatMessageOverSocket(...args),
+  updateAgentChatMessageStatusOverSocket: (
+    ...args: Parameters<typeof mockUpdateAgentChatMessageStatusOverSocket>
+  ) => mockUpdateAgentChatMessageStatusOverSocket(...args),
 }))
 
 vi.mock("@/api/userContent", () => ({
@@ -811,39 +816,13 @@ beforeEach(() => {
     (_threadId?: string | null) => mockIsWaitingForResponse[0]()
   )
   mockEnsureAIDataConsent.mockResolvedValue(true)
+  mockGetToken.mockResolvedValue("test-token")
   mockPrompt.mockResolvedValue("response")
   mockAgentChatMessagesData = { items: [] }
   mockAgentChatQueueSummaryData = { items: [] }
+  mockAgentChatSocket.send.mockReturnValue(true)
   mockListAgentChatMessages.mockResolvedValue({ items: [] })
   mockListAgentChatQueueSummaries.mockResolvedValue({ items: [] })
-  mockEditQueuedAgentChatMessage.mockResolvedValue({
-    type: "message",
-    id: "queued-1",
-    messageID: "queued-1",
-    clientMessageID: "client-queued-1",
-    status: "queued",
-    sequence: 1,
-    agentID: "agent-b",
-    role: "user",
-    content: "edited queued message",
-    metadata: null,
-    createdAt: "",
-    updatedAt: "",
-  })
-  mockCancelAgentChatMessage.mockResolvedValue({
-    type: "message",
-    id: "queued-1",
-    messageID: "queued-1",
-    clientMessageID: "client-queued-1",
-    status: "canceled",
-    sequence: 1,
-    agentID: "agent-b",
-    role: "user",
-    content: "queued original",
-    metadata: null,
-    createdAt: "",
-    updatedAt: "",
-  })
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
     downloadURL: `https://example.com/${file.name}`,
@@ -1413,7 +1392,7 @@ describe("SendMessage", () => {
       )
     })
 
-    it("queues active-agent follow-ups through the acknowledged v5 endpoint", async () => {
+    it("queues active-agent follow-ups through the agent chat WebSocket", async () => {
       mockActiveThreadId[1]("agent-b")
       mockIsThreadWaitingForResponse.mockImplementation(
         (threadId?: string | null) => threadId === "agent-b"
@@ -1425,11 +1404,12 @@ describe("SendMessage", () => {
       fireEvent.keyDown(textarea, { key: "Enter" })
 
       await vi.waitFor(() => {
-        expect(mockEnqueueAgentChatMessage).toHaveBeenCalled()
+        expect(mockEnqueueAgentChatMessageOverSocket).toHaveBeenCalled()
       })
 
       expect(mockPrompt).not.toHaveBeenCalled()
-      expect(mockEnqueueAgentChatMessage).toHaveBeenCalledWith(
+      expect(mockEnqueueAgentChatMessageOverSocket).toHaveBeenCalledWith(
+        mockAgentChatSocket,
         "agent-b",
         expect.objectContaining({
           content: "queued follow-up",
@@ -1464,9 +1444,11 @@ describe("SendMessage", () => {
       }
 
       expect(mockPrompt).not.toHaveBeenCalled()
-      expect(mockEnqueueAgentChatMessage).toHaveBeenCalledTimes(8)
+      expect(mockEnqueueAgentChatMessageOverSocket).toHaveBeenCalledTimes(8)
       expect(
-        mockEnqueueAgentChatMessage.mock.calls.map(([, input]) => input.content)
+        mockEnqueueAgentChatMessageOverSocket.mock.calls.map(
+          ([, , input]) => input.content
+        )
       ).toEqual([
         "queued follow-up 0",
         "queued follow-up 1",
@@ -1524,10 +1506,16 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByText("Save"))
 
       await vi.waitFor(() => {
-        expect(mockEditQueuedAgentChatMessage).toHaveBeenCalledWith(
+        expect(mockUpdateQueuedAgentChatMessageOverSocket).toHaveBeenCalledWith(
+          mockAgentChatSocket,
           "agent-b",
           "queued-1",
-          { content: "edited queued message" }
+          {
+            content: "edited queued message",
+            metadata: {
+              input: [{ type: "text", content: "edited queued message" }],
+            },
+          }
         )
       })
       expect(mockQueryClient.setQueryData).toHaveBeenCalledWith(
@@ -1573,9 +1561,11 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Cancel queued message"))
 
       await vi.waitFor(() => {
-        expect(mockCancelAgentChatMessage).toHaveBeenCalledWith(
+        expect(mockUpdateAgentChatMessageStatusOverSocket).toHaveBeenCalledWith(
+          mockAgentChatSocket,
           "agent-b",
-          "queued-1"
+          "queued-1",
+          "canceled"
         )
       })
       expect(mockQueryClient.setQueryData).toHaveBeenCalledWith(

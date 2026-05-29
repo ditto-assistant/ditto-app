@@ -1,7 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { debounce } from "perfect-debounce"
 import { Accessor } from "solid-js"
-import { savePromptDraft, UserDraftSchema } from "@/api/userDrafts"
+import {
+  agentDraftsEnabled,
+  savePromptDraft,
+  UserDraftSchema,
+} from "@/api/userDrafts"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -37,8 +41,16 @@ export function usePromptStorage(
         ? `/api/v3/users/${userId}/drafts`
         : `/api/v5/agents/${encodeURIComponent(agentId())}/draft`,
     schema: UserDraftSchema,
+    enabled: () => agentId() === "main" || agentDraftsEnabled(),
+    fallback: {
+      agentID: agentId(),
+      prompt: "",
+      metadata: {},
+      updatedAt: "",
+    },
     staleTime: 60 * 1000, // 60 seconds - prevent refetch while user is typing
     refetchOnMount: false, // Only fetch on initial load, not on remount
+    retry: false,
   })
 
   // Mutation to save prompt
