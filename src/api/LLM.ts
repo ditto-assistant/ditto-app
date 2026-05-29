@@ -449,6 +449,7 @@ export async function prompt(opts: {
             }
 
             case "chat.done":
+            case "done":
               break
 
             case "error": {
