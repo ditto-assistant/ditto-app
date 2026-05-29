@@ -284,6 +284,72 @@ export const scrollChatFeedToBottom = (
   )
 }
 
+interface ScrollChatFeedToBottomAfterLayoutOptions {
+  frames?: number
+  delaysMs?: number[]
+  shouldContinue?: () => boolean
+}
+
+const INITIAL_BOTTOM_PIN_FRAMES = 6
+const INITIAL_BOTTOM_PIN_DELAYS_MS = [50, 150, 320, 700]
+
+/**
+ * Initial thread opens can grow the scroll height across multiple browser
+ * layout passes, especially in Safari. Keep pinning briefly, but let callers
+ * cancel on user scroll intent so we do not fight an immediate manual scroll.
+ */
+export const scrollChatFeedToBottomAfterLayout = (
+  containerOrSelector?: HTMLElement | string | null,
+  options: ScrollChatFeedToBottomAfterLayoutOptions = {}
+): (() => void) => {
+  const container = resolveContainer(containerOrSelector)
+  if (!container) return () => {}
+
+  const frames = Math.max(0, options.frames ?? INITIAL_BOTTOM_PIN_FRAMES)
+  const delaysMs = options.delaysMs ?? INITIAL_BOTTOM_PIN_DELAYS_MS
+  const rafIds: number[] = []
+  const timerIds: number[] = []
+  let canceled = false
+
+  const run = () => {
+    if (canceled) return
+    if (options.shouldContinue?.() === false) {
+      canceled = true
+      return
+    }
+    if (!container.isConnected) {
+      canceled = true
+      return
+    }
+    scrollChatFeedToBottom(container)
+  }
+
+  const scheduleFrame = (remaining: number) => {
+    if (remaining <= 0) return
+    const rafId = requestAnimationFrame(() => {
+      run()
+      scheduleFrame(remaining - 1)
+    })
+    rafIds.push(rafId)
+  }
+
+  run()
+  scheduleFrame(frames)
+  for (const delay of delaysMs) {
+    timerIds.push(window.setTimeout(run, delay))
+  }
+
+  return () => {
+    canceled = true
+    for (const rafId of rafIds) {
+      cancelAnimationFrame(rafId)
+    }
+    for (const timerId of timerIds) {
+      window.clearTimeout(timerId)
+    }
+  }
+}
+
 const GESTURE_BUFFER_VALUE = "clamp(320px, 50vh, 640px)"
 const GESTURE_BUFFER_COLLAPSE_FALLBACK_MS = 450
 
