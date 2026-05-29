@@ -29,7 +29,9 @@ export function usePromptStorage(
   const debounceSave = debounce(async (prompt: string) => {
     const result = await savePromptDraft(prompt, agentId())
     if (result.err) {
-      console.error("Error saving draft:", result.err)
+      if (import.meta.env.DEV) {
+        console.warn("Error saving draft:", result.err)
+      }
     }
   }, 300)
 

@@ -17,6 +17,8 @@ const [agentDraftAPIEnabled, setAgentDraftAPIEnabled] = createSignal(true)
 
 export const agentDraftsEnabled = agentDraftAPIEnabled
 
+const skipRemoteDrafts = import.meta.env.MODE === "staging"
+
 function isHTMLFallback(error: DittoHTTPError): boolean {
   return (
     error.status === 200 && error.message.toLowerCase().includes("text/html")
@@ -28,6 +30,7 @@ export async function savePromptDraft(
   agentId = "main",
   metadata?: Record<string, unknown>
 ): Promise<Result<UserDraft | void>> {
+  if (skipRemoteDrafts) return { ok: undefined }
   if (agentId && agentId !== "main") {
     if (!agentDraftAPIEnabled()) return { ok: undefined }
     const result = await fetchDittoAPI(
