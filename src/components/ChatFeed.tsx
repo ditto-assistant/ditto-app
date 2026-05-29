@@ -63,9 +63,16 @@ import {
   messageHeightFreezes,
 } from "@/lib/message-height-preservation"
 import {
+  captureChatScrollState,
+  type ChatScrollSnapshot,
   collapseGestureBuffer,
+  DEFAULT_CHAT_SCROLL_SELECTOR,
   expandGestureBuffer,
+  getChatStreamReaderSnapshot,
+  rememberChatStreamReaderSnapshot,
+  restoreReaderScrollAfterLayout,
   scrollChatFeedToBottom,
+  shouldPreserveChatScroll,
 } from "@/lib/chat-scroll"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
@@ -850,7 +857,111 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   let containerRef!: HTMLDivElement
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
   let collapseCleanup: (() => void) | undefined
+  let streamReaderSnapshot: ChatScrollSnapshot | null = null
+  let userScrollDuringStream = false
+  let streamScrollGuardActive = false
+  let lastStreamScrollIntentAt = 0
   const prefersReducedMotion = useReducedMotion()
+  const PROGRAMMATIC_TOP_RESET_GRACE_MS = 120
+
+  const getStreamScrollContainer = () =>
+    (containerRef?.closest(DEFAULT_CHAT_SCROLL_SELECTOR) ??
+      document.querySelector(
+        DEFAULT_CHAT_SCROLL_SELECTOR
+      )) as HTMLElement | null
+
+  const restoreStreamReaderSnapshotAfterLayout = (frames = 2) => {
+    if (!userScrollDuringStream) return
+    const scrollContainer = getStreamScrollContainer()
+    if (!scrollContainer) return
+    const snapshot = streamReaderSnapshot ?? getChatStreamReaderSnapshot()
+    restoreReaderScrollAfterLayout(snapshot, {
+      container: scrollContainer,
+      frames,
+    })
+  }
+
+  const captureStreamReaderSnapshot = () => {
+    if (!userScrollDuringStream) return
+    const scrollContainer = getStreamScrollContainer()
+    const existingSnapshot =
+      streamReaderSnapshot ?? getChatStreamReaderSnapshot()
+    const snapshot = captureChatScrollState(scrollContainer)
+    if (
+      snapshot?.wasAtTop &&
+      existingSnapshot &&
+      performance.now() - lastStreamScrollIntentAt >
+        PROGRAMMATIC_TOP_RESET_GRACE_MS
+    ) {
+      restoreStreamReaderSnapshotAfterLayout(1)
+      return
+    }
+    if (shouldPreserveChatScroll(snapshot)) {
+      streamReaderSnapshot = rememberChatStreamReaderSnapshot(snapshot)
+    }
+  }
+
+  const shouldTrackStreamReaderScroll = () => streamScrollGuardActive
+
+  onMount(() => {
+    const isFromChatScroll = (event: Event) => {
+      const scrollContainer = getStreamScrollContainer()
+      return (
+        !!scrollContainer &&
+        event.target instanceof Node &&
+        scrollContainer.contains(event.target)
+      )
+    }
+
+    const markUserScroll = (event: Event) => {
+      const scrollContainer = getStreamScrollContainer()
+      if (!scrollContainer || !isFromChatScroll(event)) return
+      if (!shouldTrackStreamReaderScroll()) return
+      scrollContainer.scrollTo({
+        top: scrollContainer.scrollTop,
+        behavior: "auto",
+      })
+      userScrollDuringStream = true
+      lastStreamScrollIntentAt = performance.now()
+      requestAnimationFrame(captureStreamReaderSnapshot)
+    }
+    const handleScroll = () => {
+      if (!shouldTrackStreamReaderScroll() || !userScrollDuringStream) return
+      captureStreamReaderSnapshot()
+    }
+
+    document.addEventListener("wheel", markUserScroll, {
+      passive: true,
+    })
+    document.addEventListener("touchstart", markUserScroll, {
+      passive: true,
+    })
+    document.addEventListener("pointerdown", markUserScroll, {
+      passive: true,
+    })
+    getStreamScrollContainer()?.addEventListener("scroll", handleScroll, {
+      passive: true,
+    })
+    document.addEventListener("scroll", handleScroll, {
+      passive: true,
+      capture: true,
+    })
+    document.addEventListener("ditto:simulated-user-scroll", markUserScroll)
+
+    onCleanup(() => {
+      document.removeEventListener("wheel", markUserScroll)
+      document.removeEventListener("touchstart", markUserScroll)
+      document.removeEventListener("pointerdown", markUserScroll)
+      getStreamScrollContainer()?.removeEventListener("scroll", handleScroll)
+      document.removeEventListener("scroll", handleScroll, {
+        capture: true,
+      })
+      document.removeEventListener(
+        "ditto:simulated-user-scroll",
+        markUserScroll
+      )
+    })
+  })
 
   // Gesture buffer: extra space below the feed during streaming so users can
   // scroll the latest exchange above the sticky composer. Collapse after stream
@@ -862,6 +973,9 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         if (!containerRef) return
 
         if (isStreaming) {
+          streamReaderSnapshot = null
+          userScrollDuringStream = false
+          streamScrollGuardActive = true
           if (collapseTimer) {
             clearTimeout(collapseTimer)
             collapseTimer = undefined
@@ -876,10 +990,30 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             collapseCleanup?.()
             collapseCleanup = collapseGestureBuffer(containerRef, {
               instant: prefersReducedMotion() === true,
+              preserveSnapshot: streamReaderSnapshot,
             })
+            streamReaderSnapshot = null
+            userScrollDuringStream = false
+            window.setTimeout(() => {
+              streamScrollGuardActive = false
+            }, 1000)
           }, 600)
         }
       }
+    )
+  )
+
+  createEffect(
+    on(
+      () => [
+        props.messages.map((message) => message.id).join("|"),
+        props.streamingAssistant?.output.length ?? 0,
+      ],
+      () => {
+        if (!shouldTrackStreamReaderScroll()) return
+        restoreStreamReaderSnapshotAfterLayout(2)
+      },
+      { defer: true }
     )
   )
 

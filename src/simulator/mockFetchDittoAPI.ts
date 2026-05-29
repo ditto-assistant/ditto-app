@@ -216,13 +216,25 @@ let simulatorArtifacts = [
 ]
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
-let simulatorTOSAccepted = false
+let simulatorTOSAccepted = true
+const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
 let simulatorUserAcknowledgements: Array<{
   acknowledgementKey: string
   metadata?: Record<string, unknown>
   createdAt?: string
   updatedAt?: string
-}> = []
+}> = [
+  {
+    acknowledgementKey: `ai-data-sharing-consent:${simulatorAIDataConsentVersion}`,
+    metadata: {
+      version: simulatorAIDataConsentVersion,
+      acceptedAt: simulatorTimestamp,
+      surface: "simulator",
+    },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+]
 
 let simulatorBookmarks = [
   {
@@ -1390,6 +1402,22 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (/^\/api\/v2\/users\/[^/]+\/github\/status/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { connected: false, connection: null },
+    }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/github\/repos/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { repos: [] },
+    }
+  }
+
   if (/^\/api\/v4\/users\/[^/]+\/personality\/assessments/.test(path)) {
     return {
       handled: true,
@@ -1494,6 +1522,22 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: listSimulatorSessions(),
+    }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/agent\/jobs(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { jobs: [], total: 0 },
+    }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/agent\/jobs\/[^/]+\/events/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { events: [] },
     }
   }
 

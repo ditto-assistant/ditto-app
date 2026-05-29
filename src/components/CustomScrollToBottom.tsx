@@ -12,7 +12,6 @@ import { ChevronDown } from "lucide-solid"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { scrollChatFeedToBottom } from "@/lib/chat-scroll"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import {
   A11Y_CONSTANTS,
   SCROLL_CONSTANTS,
@@ -53,7 +52,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
 
   let hasScrolledOnReady = false
-  let scrollResetGuard: ReturnType<typeof installScrollResetGuard> | undefined
 
   createEffect(
     on(
@@ -63,7 +61,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 
         if (resetKey !== prevResetKey && resetKey !== undefined) {
           hasScrolledOnReady = false
-          scrollResetGuard?.reset(0)
         }
 
         if (isReady && !was?.[0] && scrollContainerRef && !hasScrolledOnReady) {
@@ -87,42 +84,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   }
 
   const handleScroll = checkOverflow
-
-  // Preserve scroll position across layout reflows (e.g. sidebar content changes
-  // that resize the main content area). Without this, the browser resets scrollTop
-  // to 0 when the container width changes.
-  createEffect(() => {
-    const el = scrollContainerRef
-    if (!el) return
-    scrollResetGuard = installScrollResetGuard(el)
-    let savedScrollTop = el.scrollTop
-    let savedClientWidth = el.clientWidth
-    const onScroll = () => {
-      savedScrollTop = el.scrollTop
-    }
-    el.addEventListener("scroll", onScroll, { passive: true })
-
-    const observer = new ResizeObserver(() => {
-      const newWidth = el.clientWidth
-      if (newWidth !== savedClientWidth && savedScrollTop > 0) {
-        // Width changed (layout reflow) — restore scroll synchronously to avoid flash
-        el.scrollTop = savedScrollTop
-      }
-      savedClientWidth = newWidth
-      // Also check if scroll was reset by a layout change (e.g. right pane content swap)
-      if (el.scrollTop === 0 && savedScrollTop > 0) {
-        el.scrollTop = savedScrollTop
-      }
-    })
-    observer.observe(el)
-
-    onCleanup(() => {
-      el.removeEventListener("scroll", onScroll)
-      observer.disconnect()
-      scrollResetGuard?.dispose()
-      scrollResetGuard = undefined
-    })
-  })
 
   createEffect(() => {
     const el = scrollContainerRef

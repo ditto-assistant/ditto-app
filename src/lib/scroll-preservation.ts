@@ -4,6 +4,7 @@
 import {
   captureChatScrollState,
   DEFAULT_CHAT_SCROLL_SELECTOR,
+  getChatStreamReaderSnapshot,
   restoreChatScrollState,
 } from "@/lib/chat-scroll"
 import {
@@ -41,42 +42,53 @@ export function withScrollPreservation(
     clearTransitionTimeout()
   }
 
+  const runWithSnapshot = (
+    snapshot: ReturnType<typeof captureChatScrollState>
+  ) => {
+    captureMessageHeightFreezes(scrollSelector)
+
+    action()
+
+    // Restore scroll position after layout settles
+    // Triple RAF ensures the browser has painted the new layout and transitions have started
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (!snapshot) {
+            transitionTimeoutId = setTimeout(() => {
+              transitionTimeoutId = null
+            }, 100)
+            return
+          }
+
+          restoreChatScrollState(snapshot, {
+            selector: scrollSelector,
+            mode: "ratio",
+          })
+
+          finalizeMessageHeightFreezes(scrollSelector)
+
+          // Clear timeout reference after restoration
+          transitionTimeoutId = setTimeout(() => {
+            transitionTimeoutId = null
+          }, 100)
+        })
+      })
+    })
+  }
+
+  const streamSnapshot = getChatStreamReaderSnapshot()
+  if (streamSnapshot) {
+    runWithSnapshot(streamSnapshot)
+    return
+  }
+
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       // If we could not read the scroll container before the layout action,
       // skip programmatic restore and let the browser keep whatever position
       // it had after reflow.
-      const snapshot = captureChatScrollState(scrollSelector)
-      captureMessageHeightFreezes(scrollSelector)
-
-      action()
-
-      // Restore scroll position after layout settles
-      // Triple RAF ensures the browser has painted the new layout and transitions have started
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            if (!snapshot) {
-              transitionTimeoutId = setTimeout(() => {
-                transitionTimeoutId = null
-              }, 100)
-              return
-            }
-
-            restoreChatScrollState(snapshot, {
-              selector: scrollSelector,
-              mode: "ratio",
-            })
-
-            finalizeMessageHeightFreezes(scrollSelector)
-
-            // Clear timeout reference after restoration
-            transitionTimeoutId = setTimeout(() => {
-              transitionTimeoutId = null
-            }, 100)
-          })
-        })
-      })
+      runWithSnapshot(captureChatScrollState(scrollSelector))
     })
   })
 }

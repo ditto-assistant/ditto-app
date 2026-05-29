@@ -2,6 +2,16 @@
 
 ## Scroll Position Preservation
 
+### Ditto ChatFeed Exception
+
+For `.messages-scroll-view`, use the dedicated
+`../chatfeed-scroll-stability/SKILL.md` workflow. Do not apply a generic
+`setTimeout` ratio restore or browser `overflow-anchor`-only fix to ChatFeed.
+The chat feed needs stable message-ID row keys, explicit visible-anchor
+restoration for mid-history readers, bottom pinning during animated streaming
+buffer collapse, simulator mock coverage for adjacent queries, and
+`bun run test:simulator-scroll` validation.
+
 ### Problem
 
 When container dimensions change (sidebar toggle, layout change), absolute `scrollTop` breaks because content reflows.

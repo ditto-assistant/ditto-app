@@ -27,6 +27,12 @@ export interface ChatScrollSnapshot extends ChatScrollMetrics {
 
 export type ChatScrollRestoreMode = "ratio" | "prepend" | "anchor-only"
 
+declare global {
+  interface Window {
+    __dittoChatStreamReaderSnapshot?: ChatScrollSnapshot | null
+  }
+}
+
 interface RestoreOptions {
   container?: HTMLElement | null
   selector?: string
@@ -209,7 +215,38 @@ export const restoreChatScrollStateAfterFrames = (
 export const shouldPreserveChatScroll = (
   snapshot: ChatScrollSnapshot | null
 ): snapshot is ChatScrollSnapshot =>
-  !!snapshot && !snapshot.wasAtBottom && snapshot.maxScroll > 300
+  !!snapshot &&
+  !snapshot.wasAtBottom &&
+  !snapshot.wasAtTop &&
+  snapshot.maxScroll > 300
+
+export const getChatStreamReaderSnapshot = (): ChatScrollSnapshot | null =>
+  typeof window === "undefined"
+    ? null
+    : (window.__dittoChatStreamReaderSnapshot ?? null)
+
+export const rememberChatStreamReaderSnapshot = (
+  snapshot: ChatScrollSnapshot | null
+): ChatScrollSnapshot | null => {
+  if (!shouldPreserveChatScroll(snapshot) || typeof window === "undefined") {
+    return null
+  }
+
+  window.__dittoChatStreamReaderSnapshot = snapshot
+  return snapshot
+}
+
+export const clearChatStreamReaderSnapshot = (
+  snapshot?: ChatScrollSnapshot | null
+) => {
+  if (typeof window === "undefined") return
+  if (
+    snapshot === undefined ||
+    window.__dittoChatStreamReaderSnapshot === snapshot
+  ) {
+    window.__dittoChatStreamReaderSnapshot = null
+  }
+}
 
 /** Restore a mid-history reading position after layout/DOM changes. */
 export const restoreReaderScrollAfterLayout = (
@@ -248,6 +285,7 @@ export const scrollChatFeedToBottom = (
 }
 
 const GESTURE_BUFFER_VALUE = "clamp(320px, 50vh, 640px)"
+const GESTURE_BUFFER_COLLAPSE_FALLBACK_MS = 450
 
 /** Expand streaming gesture buffer instantly (no expand animation). */
 export const expandGestureBuffer = (listContainer: HTMLElement) => {
@@ -259,36 +297,95 @@ export const expandGestureBuffer = (listContainer: HTMLElement) => {
 }
 
 interface CollapseGestureBufferOptions {
-  /** Skip the padding-bottom animation (reduced motion preference). */
+  /** Skip the padding-bottom animation (reduced motion or mid-history reader). */
   instant?: boolean
+  /** Reader position captured when the user intentionally moved during stream. */
+  preserveSnapshot?: ChatScrollSnapshot | null
 }
 
 /**
- * Collapse the streaming gesture buffer.
- *
- * With `overflow-anchor: auto` re-enabled on the scroll container, the browser
- * natively keeps the viewport stable as the bottom padding shrinks. We do not
- * issue any imperative scroll commands here — no RAF loops, no ratio restore,
- * no snapshot capture. The browser picks an anchor element in the viewport and
- * maintains its position as the layout changes.
- *
- * - Bottom-pinned users: the browser keeps the bottom in view naturally.
- * - Mid-history readers: the browser keeps their reading anchor stable.
- * - Reduced-motion users: instant collapse, no animation.
+ * Collapse the streaming gesture buffer. Mid-history readers get an instant
+ * collapse with anchor preservation; bottom-pinned users get the smooth CSS
+ * transition with scroll explicitly pinned during the animation.
  */
 export const collapseGestureBuffer = (
   listContainer: HTMLElement,
   options: CollapseGestureBufferOptions = {}
 ): (() => void) => {
-  if (options.instant) {
-    listContainer.style.setProperty("transition", "none")
-    listContainer.style.setProperty("--gesture-buffer", "0px")
-    requestAnimationFrame(() => {
-      listContainer.style.removeProperty("transition")
-    })
+  const scrollContainer = listContainer.closest(
+    DEFAULT_CHAT_SCROLL_SELECTOR
+  ) as HTMLElement | null
+  const explicitSnapshot =
+    options.preserveSnapshot ?? getChatStreamReaderSnapshot()
+  const snapshot =
+    explicitSnapshot ??
+    (scrollContainer ? captureChatScrollState(scrollContainer) : null)
+  const hasExplicitReaderSnapshot = shouldPreserveChatScroll(explicitSnapshot)
+  const instant =
+    options.instant === true ||
+    hasExplicitReaderSnapshot ||
+    shouldPreserveChatScroll(snapshot)
+
+  if (instant) {
+    const collapseInstantly = () => {
+      listContainer.style.setProperty("transition", "none")
+      listContainer.style.setProperty("--gesture-buffer", "0px")
+      requestAnimationFrame(() => {
+        listContainer.style.removeProperty("transition")
+      })
+    }
+
+    if (
+      snapshot?.wasAtBottom &&
+      scrollContainer &&
+      !hasExplicitReaderSnapshot
+    ) {
+      collapseInstantly()
+      scrollChatFeedToBottom(scrollContainer)
+      requestAnimationFrame(() => scrollChatFeedToBottom(scrollContainer))
+    } else {
+      collapseInstantly()
+      restoreReaderScrollAfterLayout(
+        snapshot,
+        scrollContainer ? { container: scrollContainer } : {}
+      )
+    }
+    clearChatStreamReaderSnapshot(explicitSnapshot)
     return () => {}
   }
 
   listContainer.style.setProperty("--gesture-buffer", "0px")
-  return () => {}
+  if (!scrollContainer) return () => {}
+
+  let rafId = 0
+  let done = false
+
+  const finish = () => {
+    if (done) return
+    done = true
+    cancelAnimationFrame(rafId)
+    listContainer.removeEventListener("transitionend", onTransitionEnd)
+    scrollChatFeedToBottom(scrollContainer)
+  }
+
+  const pinToBottom = () => {
+    if (done) return
+    scrollChatFeedToBottom(scrollContainer)
+    rafId = requestAnimationFrame(pinToBottom)
+  }
+
+  const onTransitionEnd = (event: TransitionEvent) => {
+    if (event.propertyName !== "padding-bottom") return
+    finish()
+  }
+
+  rafId = requestAnimationFrame(pinToBottom)
+  listContainer.addEventListener("transitionend", onTransitionEnd)
+  const fallbackTimer = setTimeout(finish, GESTURE_BUFFER_COLLAPSE_FALLBACK_MS)
+
+  return () => {
+    clearTimeout(fallbackTimer)
+    finish()
+    clearChatStreamReaderSnapshot(explicitSnapshot)
+  }
 }

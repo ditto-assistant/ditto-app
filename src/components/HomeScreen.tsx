@@ -36,7 +36,10 @@ export default function HomeScreen() {
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
   // Prefetch lazy-loaded modal chunks after app is interactive
-  onMount(() => prefetchModals())
+  onMount(() => {
+    if (import.meta.env.VITE_SIMULATOR) return
+    prefetchModals()
+  })
 
   // Handle URL parameters for opening modals - runs once on mount
   // Uses onMount + direct URL parsing to avoid SolidJS reactive system issues
