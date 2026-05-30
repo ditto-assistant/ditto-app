@@ -44,7 +44,7 @@ export type ConnectFooterLink = {
 }
 
 export type ConnectBrand = {
-  /** Plausible event name fired on landing + nav, e.g. "connect_openclaw". */
+  /** Analytics event name fired on landing + nav, e.g. "connect_openclaw". */
   trackEvent: string
   /** `mcp_keys` `context` value used for create/revoke events. */
   trackContext: string
