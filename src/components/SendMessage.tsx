@@ -36,12 +36,11 @@ import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   type AgentChatEvent,
   type AgentChatHistory,
-  agentChatQueueReadsEnabled,
+  type AgentChatQueueSummary,
+  type AgentChatQueueSummaryList,
   type AgentChatSocket,
   connectAgentChat,
   enqueueAgentChatMessageOverSocket,
-  listAgentChatMessages,
-  listAgentChatQueueSummaries,
   readAgentChatLastEventID,
   subscribeAgentChat,
   updateAgentChatMessageStatusOverSocket,
@@ -51,11 +50,15 @@ import {
 import {
   type ArtifactPresentedEventData,
   cancelPrompt,
-  getStreamStatus,
   prompt,
   type PromptV2Content,
   type ToolCallInfo,
 } from "@/api/LLM"
+import type {
+  AgentJob,
+  AgentJobEvent,
+  AgentJobListResponse,
+} from "@/api/agentJobs"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
@@ -585,15 +588,10 @@ export default function SendMessage(props: SendMessageProps) {
     viewArtifact(artifactId, agentId)
   }
 
-  // Track if THIS device has an active SSE stream
-  // Different from isWaitingForResponse which is UI state (loading indicator)
-  // Query polling should continue when !isLocalStreamActive (other device may be streaming)
+  // Track if THIS device has an active SSE stream.
+  // Cross-device prompt status is pushed over the agent chat WebSocket.
   const activeAgentId = () => activeThreadId() || "main"
-  const [localStreamAgentIds, setLocalStreamAgentIds] = createSignal<
-    Record<string, boolean>
-  >({})
-  const isAgentLocalStreamActive = (agentId: string) =>
-    !!localStreamAgentIds()[agentId]
+  const [, setLocalStreamAgentIds] = createSignal<Record<string, boolean>>({})
   const setAgentLocalStreamActive = (agentId: string, isActive: boolean) => {
     setLocalStreamAgentIds((prev) => {
       if (isActive) return { ...prev, [agentId]: true }
@@ -604,9 +602,6 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const isActiveAgentWaiting = createMemo(() =>
     isThreadWaitingForResponse(activeAgentId())
-  )
-  const isActiveAgentLocalStreamActive = createMemo(() =>
-    isAgentLocalStreamActive(activeAgentId())
   )
   const [agentChatSocket, setAgentChatSocket] =
     createSignal<AgentChatSocket | null>(null)
@@ -620,10 +615,9 @@ export default function SendMessage(props: SendMessageProps) {
   const finalizedAgentChatMessageIDOrder: string[] = []
   const agentQueueSummaryQuery = useQuery(() => ({
     queryKey: ["agent-chat-queue-summary"],
-    queryFn: () => listAgentChatQueueSummaries(),
-    enabled: !!authUser()?.uid && agentChatQueueReadsEnabled(),
-    refetchInterval: 5000,
-    refetchIntervalInBackground: false,
+    queryFn: async (): Promise<AgentChatQueueSummaryList> => ({ items: [] }),
+    enabled: false,
+    initialData: { items: [] } satisfies AgentChatQueueSummaryList,
     refetchOnWindowFocus: false,
     retry: false,
   }))
@@ -638,10 +632,9 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const agentQueueMessagesQuery = useQuery(() => ({
     queryKey: ["agent-chat-messages", activeAgentId()],
-    queryFn: () => listAgentChatMessages(activeAgentId()),
-    enabled: !!authUser()?.uid && agentChatQueueReadsEnabled(),
-    refetchInterval: 3000,
-    refetchIntervalInBackground: false,
+    queryFn: async (): Promise<AgentChatHistory> => ({ items: [] }),
+    enabled: false,
+    initialData: { items: [] } satisfies AgentChatHistory,
     refetchOnWindowFocus: false,
     retry: false,
   }))
@@ -653,28 +646,135 @@ export default function SendMessage(props: SendMessageProps) {
   const [editingQueueMessageID, setEditingQueueMessageID] = createSignal("")
   const [editingQueueMessageText, setEditingQueueMessageText] = createSignal("")
 
-  function refreshAgentQueue(agentId: string) {
-    queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
-    queryClient.invalidateQueries({
-      queryKey: ["agent-chat-messages", agentId],
-    })
+  const setAgentQueueSummarySnapshot = (
+    snapshot: AgentChatQueueSummaryList
+  ) => {
+    queryClient.setQueryData(["agent-chat-queue-summary"], snapshot)
+  }
+
+  const updateAgentQueueSummaryForMessages = (
+    agentId: string,
+    messages: AgentChatEvent[],
+    agentTitle = ""
+  ) => {
+    const queuedCount = messages.filter(
+      (item) => item.status === "queued"
+    ).length
+    const runningCount = messages.filter(
+      (item) => item.status === "running"
+    ).length
+    const lastActivityAt =
+      messages.reduce((latest, item) => {
+        const value = item.updatedAt || item.createdAt
+        if (!value) return latest
+        if (!latest || value > latest) return value
+        return latest
+      }, "") || new Date().toISOString()
+
+    queryClient.setQueryData(
+      ["agent-chat-queue-summary"],
+      (oldData: AgentChatQueueSummaryList | undefined) => {
+        const existing = oldData?.items ?? []
+        const remaining = existing.filter((item) => item.agentID !== agentId)
+        if (queuedCount + runningCount === 0) {
+          return { items: remaining }
+        }
+        const previous = existing.find((item) => item.agentID === agentId)
+        const nextSummary: AgentChatQueueSummary = {
+          agentID: agentId,
+          agentTitle: agentTitle || previous?.agentTitle || "",
+          queuedCount,
+          runningCount,
+          lastActivityAt,
+        }
+        return {
+          items: [nextSummary, ...remaining].sort((a, b) =>
+            b.lastActivityAt.localeCompare(a.lastActivityAt)
+          ),
+        }
+      }
+    )
+  }
+
+  const setAgentQueueMessagesSnapshot = (
+    agentId: string,
+    snapshot: AgentChatHistory
+  ) => {
+    queryClient.setQueryData(["agent-chat-messages", agentId], snapshot)
+    updateAgentQueueSummaryForMessages(agentId, snapshot.items)
   }
 
   function upsertAgentQueueMessage(agentId: string, event: AgentChatEvent) {
+    const current = queryClient.getQueryData<AgentChatHistory>([
+      "agent-chat-messages",
+      agentId,
+    ])
+    const items = current?.items ?? []
+    const messageID = event.messageID || event.id
+    const nextItems = items
+      .filter((item) => {
+        const itemID = item.messageID || item.id
+        if (messageID && itemID === messageID) return false
+        return item.clientMessageID !== event.clientMessageID
+      })
+      .concat(event)
+      .sort((a, b) => a.sequence - b.sequence)
+    queryClient.setQueryData(["agent-chat-messages", agentId], {
+      items: nextItems,
+    } satisfies AgentChatHistory)
+    updateAgentQueueSummaryForMessages(agentId, nextItems, event.agentTitle)
+  }
+
+  const upsertAgentJob = (job: AgentJob) => {
+    queryClient.setQueryData(["agent-job", job.id], job)
     queryClient.setQueryData(
-      ["agent-chat-messages", agentId],
-      (oldData: AgentChatHistory | undefined) => {
-        const items = oldData?.items ?? []
-        const messageID = event.messageID || event.id
-        const nextItems = items
-          .filter((item) => {
-            const itemID = item.messageID || item.id
-            if (messageID && itemID === messageID) return false
-            return item.clientMessageID !== event.clientMessageID
-          })
-          .concat(event)
-          .sort((a, b) => a.sequence - b.sequence)
-        return { items: nextItems }
+      ["agent-jobs", "all"],
+      (oldData: AgentJobListResponse | undefined) => {
+        const jobs = (oldData?.jobs ?? [])
+          .filter((item) => item.id !== job.id)
+          .concat(job)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        return { jobs, total: jobs.length }
+      }
+    )
+    queryClient.setQueryData(
+      ["agent-jobs", "running"],
+      (oldData: AgentJobListResponse | undefined) => {
+        const withoutJob = (oldData?.jobs ?? []).filter(
+          (item) => item.id !== job.id
+        )
+        const jobs =
+          job.status === "running"
+            ? [job, ...withoutJob].sort((a, b) =>
+                b.updatedAt.localeCompare(a.updatedAt)
+              )
+            : withoutJob
+        return { jobs, total: jobs.length }
+      }
+    )
+  }
+
+  const removeAgentJob = (jobID: string) => {
+    queryClient.removeQueries({ queryKey: ["agent-job", jobID] })
+    for (const status of ["all", "running"] as const) {
+      queryClient.setQueryData(
+        ["agent-jobs", status],
+        (oldData: AgentJobListResponse | undefined) => {
+          if (!oldData) return oldData
+          const jobs = oldData.jobs.filter((item) => item.id !== jobID)
+          return { jobs, total: jobs.length }
+        }
+      )
+    }
+  }
+
+  const appendAgentJobEvent = (event: AgentJobEvent) => {
+    queryClient.setQueryData(
+      ["agent-job-events", event.jobId],
+      (oldData: { events: AgentJobEvent[] } | undefined) => {
+        const events = oldData?.events ?? []
+        if (events.some((item) => item.id === event.id)) return oldData
+        return { events: [...events, event] }
       }
     )
   }
@@ -740,6 +840,43 @@ export default function SendMessage(props: SendMessageProps) {
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value)
+
+  const agentChatHistoryFromData = (
+    value: unknown
+  ): AgentChatHistory | null => {
+    if (!isRecord(value) || !Array.isArray(value.items)) return null
+    return { items: value.items as AgentChatEvent[] }
+  }
+
+  const agentChatQueueSummaryFromData = (
+    value: unknown
+  ): AgentChatQueueSummaryList | null => {
+    if (!isRecord(value) || !Array.isArray(value.items)) return null
+    return { items: value.items as AgentChatQueueSummary[] }
+  }
+
+  const isStreamingFromData = (value: unknown) =>
+    isRecord(value) && value.isStreaming === true
+
+  const agentJobFromData = (value: unknown): AgentJob | null => {
+    if (!isRecord(value) || typeof value.id !== "string") return null
+    return value as AgentJob
+  }
+
+  const agentJobEventFromData = (value: unknown): AgentJobEvent | null => {
+    if (!isRecord(value) || typeof value.jobId !== "string") return null
+    return {
+      id: typeof value.id === "number" ? value.id : Date.now(),
+      jobId: value.jobId,
+      eventType:
+        typeof value.eventType === "string" ? value.eventType : "message",
+      payload: isRecord(value.payload) ? value.payload : {},
+      createdAt:
+        typeof value.createdAt === "string"
+          ? value.createdAt
+          : new Date().toISOString(),
+    }
+  }
 
   const queueEditMetadata = (
     queuedMessage: AgentChatEvent | undefined,
@@ -865,7 +1002,6 @@ export default function SendMessage(props: SendMessageProps) {
       setAgentLocalStreamActive(targetAgentId, false)
       setThreadWaitingForResponse(targetAgentId, false)
       setRollbackData(null, targetAgentId)
-      refreshAgentQueue(targetAgentId)
       if (!user.isLoading) {
         user.refetch()
       }
@@ -1034,8 +1170,49 @@ export default function SendMessage(props: SendMessageProps) {
         token,
         (event) => {
           if (!rememberAgentChatEvent(event)) return
+          if (event.type === "keepalive" || event.type === "ready") {
+            return
+          }
           if (event.type === "sync.required") {
             invalidateAgentChatRealtimeState()
+            return
+          }
+          if (event.type === "queue.summary.snapshot") {
+            const snapshot = agentChatQueueSummaryFromData(event.data)
+            if (snapshot) setAgentQueueSummarySnapshot(snapshot)
+            return
+          }
+          if (event.type === "queue.messages.snapshot") {
+            const snapshot = agentChatHistoryFromData(event.data)
+            if (snapshot) {
+              setAgentQueueMessagesSnapshot(
+                event.agentID || activeAgentId(),
+                snapshot
+              )
+            }
+            return
+          }
+          if (event.type === "prompt.status") {
+            const targetAgentId = event.agentID || activeAgentId()
+            const isStreaming = isStreamingFromData(event.data)
+            if (!isArtifactAssistantStreamActive()) {
+              setThreadWaitingForResponse(targetAgentId, isStreaming)
+            }
+            if (!isStreaming) setAgentLocalStreamActive(targetAgentId, false)
+            return
+          }
+          if (event.type === "agent.job") {
+            const job = agentJobFromData(event.data)
+            if (job) upsertAgentJob(job)
+            return
+          }
+          if (event.type === "agent.job.event") {
+            const jobEvent = agentJobEventFromData(event.data)
+            if (jobEvent?.eventType === "deleted") {
+              removeAgentJob(jobEvent.jobId)
+              return
+            }
+            if (jobEvent) appendAgentJobEvent(jobEvent)
             return
           }
           if (handleAgentChatStreamEvent(event)) {
@@ -1045,15 +1222,6 @@ export default function SendMessage(props: SendMessageProps) {
             upsertAgentQueueMessage(event.agentID || activeAgentId(), event)
           }
           if (event.type === "message" || event.type === "subscribed") {
-            queryClient.invalidateQueries({
-              queryKey: ["agent-chat-queue-summary"],
-            })
-            queryClient.invalidateQueries({
-              queryKey: [
-                "agent-chat-messages",
-                event.agentID || activeAgentId(),
-              ],
-            })
             if (event.status === "running") {
               const targetAgentId = event.agentID || activeAgentId()
               setThreadWaitingForResponse(targetAgentId, true)
@@ -1133,52 +1301,6 @@ export default function SendMessage(props: SendMessageProps) {
     clearAgentChatReconnectTimer()
     agentChatSocket()?.close()
   })
-
-  // Check stream status using query with placeholder data (non-blocking).
-  // Only disabled when this device is streaming for the active agent.
-  // Other agents and devices still need polling to detect stream completion.
-  const streamStatusQuery = useQuery(() => ({
-    queryKey: ["stream-status", authUser()?.uid, activeAgentId()],
-    queryFn: () => getStreamStatus(authUser()!.uid, activeAgentId()),
-    enabled: !!authUser()?.uid && !isActiveAgentLocalStreamActive(),
-    placeholderData: { isStreaming: false }, // Non-blocking fallback
-    refetchInterval: 4000, // Poll for cross-device stream detection
-    refetchIntervalInBackground: false, // Don't poll when tab is hidden
-  }))
-
-  // Sync stream status from backend polling
-  // - Detects streams started on other devices
-  // - Handles completion for streams detected via polling
-  createEffect(
-    on(
-      () => !streamStatusQuery.isLoading && streamStatusQuery.data,
-      (status) => {
-        if (!status) return
-        // Skip placeholder data - only react to real backend responses
-        if (streamStatusQuery.isPlaceholderData) return
-        if (isArtifactAssistantStreamActive()) return
-        // Detect active stream (started on this or another device)
-        if (status.isStreaming && !isActiveAgentWaiting()) {
-          setThreadWaitingForResponse(activeAgentId(), true)
-        }
-        // Reset state when stream completes (for streams detected via polling)
-        // Local streams handle completion via SSE callback, but this also fires
-        // which is fine - idempotent state reset
-        if (
-          !status.isStreaming &&
-          isActiveAgentWaiting() &&
-          !isActiveAgentLocalStreamActive()
-        ) {
-          setThreadWaitingForResponse(activeAgentId(), false)
-          // No invalidateQueries here — the message is already in cache via
-          // finalizeOptimisticMessage. A full refetch replaces all Memory
-          // object references, causing SolidJS For to recreate the entire
-          // DOM list and reset scrollTop to 0.
-        }
-      },
-      { defer: true } // Don't run on initial mount before query fetches
-    )
-  )
 
   const handleStopGeneration = () => {
     if (isArtifactAssistantStreamActive()) return
@@ -1447,7 +1569,6 @@ export default function SendMessage(props: SendMessageProps) {
       setDocuments([])
       setAudios([])
       upsertAgentQueueMessage(targetAgentId, queuedMessage)
-      refreshAgentQueue(targetAgentId)
       toast.success("Queued for this agent")
     } catch (error) {
       console.error("Failed to queue follow-up message:", error)
@@ -1493,7 +1614,6 @@ export default function SendMessage(props: SendMessageProps) {
       setEditingQueueMessageID("")
       setEditingQueueMessageText("")
       upsertAgentQueueMessage(targetAgentId, updatedMessage)
-      refreshAgentQueue(targetAgentId)
       toast.success("Queued message updated")
     } catch (error) {
       console.error("Failed to update queued message:", error)
@@ -1522,7 +1642,6 @@ export default function SendMessage(props: SendMessageProps) {
         queuedMessage
       )
       upsertAgentQueueMessage(targetAgentId, updatedMessage)
-      refreshAgentQueue(targetAgentId)
       toast.success("Queued message canceled")
     } catch (error) {
       console.error("Failed to cancel queued message:", error)
@@ -2636,11 +2755,13 @@ export default function SendMessage(props: SendMessageProps) {
                       variant="ghost"
                       size="sm"
                       class="h-7 px-2 text-xs"
-                      onClick={() =>
-                        queryClient.invalidateQueries({
-                          queryKey: ["agent-chat-messages", activeAgentId()],
-                        })
-                      }
+                      onClick={() => {
+                        void getWritableAgentChatSocket()
+                          .then((socket) =>
+                            subscribeAgentChat(socket, activeAgentId())
+                          )
+                          .catch(() => toast.error("Queue refresh unavailable"))
+                      }}
                     >
                       Refresh
                     </Button>

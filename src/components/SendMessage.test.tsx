@@ -556,8 +556,8 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
   ),
 }))
 
-// Mock @tanstack/solid-query — SendMessage uses useQuery for queue state and
-// stream status polling.
+// Mock @tanstack/solid-query — SendMessage observes query cache state that is
+// hydrated by the agent chat WebSocket in production.
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => mockQueryClient,
   useQuery: (
@@ -1450,7 +1450,7 @@ describe("SendMessage", () => {
       )
       expect(mockQueryClient.setQueryData).toHaveBeenCalledWith(
         ["agent-chat-messages", "agent-b"],
-        expect.any(Function)
+        expect.objectContaining({ items: expect.any(Array) })
       )
       expect(mockSetMessage).toHaveBeenCalledWith("")
       expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
@@ -1840,7 +1840,7 @@ describe("SendMessage", () => {
       })
       expect(mockQueryClient.setQueryData).toHaveBeenCalledWith(
         ["agent-chat-messages", "agent-b"],
-        expect.any(Function)
+        expect.objectContaining({ items: expect.any(Array) })
       )
       expect(toast.success).toHaveBeenCalledWith("Queued message updated")
     })
@@ -1890,7 +1890,7 @@ describe("SendMessage", () => {
       })
       expect(mockQueryClient.setQueryData).toHaveBeenCalledWith(
         ["agent-chat-messages", "agent-b"],
-        expect.any(Function)
+        expect.objectContaining({ items: expect.any(Array) })
       )
       expect(toast.success).toHaveBeenCalledWith("Queued message canceled")
     })

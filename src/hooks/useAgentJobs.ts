@@ -27,8 +27,8 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
       return `/api/v2/users/${userId}/agent/jobs${qs ? `?${qs}` : ""}`
     },
     schema: AgentJobListResponseSchema,
-    refetchInterval: 15_000,
-    staleTime: 0,
+    refetchInterval: false,
+    staleTime: Number.POSITIVE_INFINITY,
     fallback: EMPTY_LIST,
   })
   return query
@@ -41,8 +41,8 @@ export function useAgentJobDetail(jobId: () => string | undefined) {
     url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}`,
     schema: AgentJobSchema,
     enabled: () => !!jobId(),
-    refetchInterval: 5_000,
-    staleTime: 0,
+    refetchInterval: false,
+    staleTime: Number.POSITIVE_INFINITY,
   })
 }
 
@@ -64,8 +64,8 @@ export function useAgentJobEvents(
     url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}/events`,
     schema: AgentJobEventsResponseSchema,
     enabled: () => !!jobId(),
-    refetchInterval: isRunning() ? 3_000 : false,
-    staleTime: 1_000,
+    refetchInterval: false,
+    staleTime: isRunning() ? 1_000 : Number.POSITIVE_INFINITY,
   })
 }
 

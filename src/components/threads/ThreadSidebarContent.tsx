@@ -2,10 +2,7 @@ import { useQuery } from "@tanstack/solid-query"
 import { Bot, Home, LoaderCircle, Plus } from "lucide-solid"
 import { createMemo, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import {
-  agentChatQueueReadsEnabled,
-  listAgentChatQueueSummaries,
-} from "@/api/agentChat"
+import type { AgentChatQueueSummaryList } from "@/api/agentChat"
 import { Session } from "@/api/sessions"
 import { ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
@@ -23,7 +20,6 @@ import {
   requestMainAgent,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
-import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -48,7 +44,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     deleteThread,
   } = useThreads()
   const { isSessionStreaming } = useConversationHistory()
-  const { user } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
   const modal = useModal()
   const navigationLocked = createMemo(() => false)
@@ -77,10 +72,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   )
   const agentQueueSummaryQuery = useQuery(() => ({
     queryKey: ["agent-chat-queue-summary"],
-    queryFn: () => listAgentChatQueueSummaries(),
-    enabled: !!user()?.uid && agentChatQueueReadsEnabled(),
-    refetchInterval: 5000,
-    refetchIntervalInBackground: false,
+    queryFn: async (): Promise<AgentChatQueueSummaryList> => ({ items: [] }),
+    enabled: false,
+    initialData: { items: [] } satisfies AgentChatQueueSummaryList,
     refetchOnWindowFocus: false,
     retry: false,
   }))
