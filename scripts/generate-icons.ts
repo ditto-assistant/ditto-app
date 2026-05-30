@@ -63,6 +63,23 @@ const ffmpeg = (
 const ffmpegSimple = (input: string, scale: string, output: string) =>
   $`ffmpeg -i ${input} -vf scale=${scale} ${output} -y`.quiet()
 
+const opaqueCenteredIcon = (
+  input: string,
+  canvasSize: number,
+  iconSize: number,
+  output: string,
+  background = "0xf6f4ee"
+) => {
+  const lavfi = `color=c=${background}:s=${canvasSize}x${canvasSize}:r=1`
+  const fc = `[1:v]scale=${iconSize}:${iconSize}:flags=lanczos[icon];[0:v][icon]overlay=(W-w)/2:(H-h)/2:shortest=1,format=rgb24`
+  return $`ffmpeg -f lavfi -i ${lavfi} -i ${input} -filter_complex ${fc} -frames:v 1 ${output} -y`.quiet()
+}
+
+const maskableWebIcon = (size: number, output: string) => {
+  const safeDiameter = Math.round(size * 0.8)
+  return opaqueCenteredIcon(paperDittoRaster, size, safeDiameter, output)
+}
+
 console.log("Generating all icons in parallel...")
 
 // Run ALL commands in parallel (chaining dependent ones with .then())
@@ -135,6 +152,8 @@ await Promise.all([
     "1024:1024",
     `${squareIconsDir}/ditto-icon-square.png`
   ),
+  maskableWebIcon(512, `${squareIconsDir}/ditto-icon-maskable-512x512.png`),
+  maskableWebIcon(1024, `${squareIconsDir}/ditto-icon-maskable-1024x1024.png`),
 
   // Placeholders
   ffmpegSimple(
@@ -179,11 +198,7 @@ const opaqueSquareIcon = (
   size: number,
   output: string,
   background = "0xf6f4ee"
-) => {
-  const lavfi = `color=c=${background}:s=${size}x${size}:r=1`
-  const fc = `[1:v]scale=${size}:${size}:flags=lanczos[icon];[0:v][icon]overlay=(W-w)/2:(H-h)/2:shortest=1,format=rgb24`
-  return $`ffmpeg -f lavfi -i ${lavfi} -i ${paperDittoRaster} -filter_complex ${fc} -frames:v 1 ${output} -y`.quiet()
-}
+) => opaqueCenteredIcon(paperDittoRaster, size, size, output, background)
 
 // Circular-cropped icon (uses round ditto icon, clips to circle)
 const roundIcon = (size: number, output: string) => {
