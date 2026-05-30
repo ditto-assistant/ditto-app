@@ -42,9 +42,11 @@ import {
   enqueueAgentChatMessageOverSocket,
   listAgentChatMessages,
   listAgentChatQueueSummaries,
+  readAgentChatLastEventID,
   subscribeAgentChat,
   updateAgentChatMessageStatusOverSocket,
   updateQueuedAgentChatMessageOverSocket,
+  writeAgentChatLastEventID,
 } from "@/api/agentChat"
 import {
   type ArtifactPresentedEventData,
@@ -407,6 +409,9 @@ export default function SendMessage(props: SendMessageProps) {
     addOptimisticMessage,
     updateOptimisticResponse,
     finalizeOptimisticMessage,
+    completeOptimisticMessageWithoutPair,
+    invalidateConversation,
+    invalidateAllConversations,
     rollbackOptimisticMessage,
     setImagePartial,
     setImageCompleted,
@@ -606,6 +611,13 @@ export default function SendMessage(props: SendMessageProps) {
   const [agentChatSocket, setAgentChatSocket] =
     createSignal<AgentChatSocket | null>(null)
   let agentChatSocketGeneration = 0
+  let agentChatReconnectTimer: ReturnType<typeof setTimeout> | undefined
+  let agentChatReconnectStopped = false
+  const processedAgentChatEventIDs = new Set<string>()
+  const processedAgentChatEventIDOrder: string[] = []
+  const activeQueuedStreamMessageIDs = new Map<string, string>()
+  const finalizedAgentChatMessageIDs = new Set<string>()
+  const finalizedAgentChatMessageIDOrder: string[] = []
   const agentQueueSummaryQuery = useQuery(() => ({
     queryKey: ["agent-chat-queue-summary"],
     queryFn: () => listAgentChatQueueSummaries(),
@@ -684,6 +696,7 @@ export default function SendMessage(props: SendMessageProps) {
     const timestamp = new Date().toISOString()
     return {
       type: "message",
+      eventID: existing?.eventID || "",
       id: existing?.id || input.clientMessageID,
       messageID: existing?.messageID || existing?.id || input.clientMessageID,
       clientMessageID: existing?.clientMessageID || input.clientMessageID,
@@ -708,6 +721,7 @@ export default function SendMessage(props: SendMessageProps) {
     const timestamp = new Date().toISOString()
     return {
       type: "message",
+      eventID: existing?.eventID || "",
       id: existing?.id || messageID,
       messageID: existing?.messageID || messageID,
       clientMessageID: existing?.clientMessageID || "",
@@ -759,6 +773,43 @@ export default function SendMessage(props: SendMessageProps) {
     return ""
   }
 
+  const agentChatEventMessageID = (event: AgentChatEvent) =>
+    firstString(event.messageID, event.id, event.clientMessageID)
+
+  const rememberAgentChatEvent = (event: AgentChatEvent) => {
+    if (!event.eventID) return true
+    if (processedAgentChatEventIDs.has(event.eventID)) return false
+    processedAgentChatEventIDs.add(event.eventID)
+    processedAgentChatEventIDOrder.push(event.eventID)
+    while (processedAgentChatEventIDOrder.length > 1000) {
+      const oldest = processedAgentChatEventIDOrder.shift()
+      if (oldest) processedAgentChatEventIDs.delete(oldest)
+    }
+    const uid = authUser()?.uid
+    if (uid) writeAgentChatLastEventID(uid, event.eventID)
+    return true
+  }
+
+  const rememberFinalizedAgentChatMessage = (messageID: string) => {
+    if (!messageID) return
+    finalizedAgentChatMessageIDs.add(messageID)
+    finalizedAgentChatMessageIDOrder.push(messageID)
+    while (finalizedAgentChatMessageIDOrder.length > 200) {
+      const oldest = finalizedAgentChatMessageIDOrder.shift()
+      if (oldest) finalizedAgentChatMessageIDs.delete(oldest)
+    }
+  }
+
+  const invalidateAgentChatRealtimeState = (agentId?: string) => {
+    queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
+    queryClient.invalidateQueries({ queryKey: ["agent-chat-messages"] })
+    if (agentId) {
+      invalidateConversation(agentId)
+      return
+    }
+    invalidateAllConversations()
+  }
+
   const stringifyStreamValue = (value: unknown) => {
     if (typeof value === "string") return value
     if (value == null) return ""
@@ -804,11 +855,13 @@ export default function SendMessage(props: SendMessageProps) {
   const handleAgentChatStreamEvent = (event: AgentChatEvent) => {
     if (!event.type.startsWith("stream.")) return false
     const targetAgentId = event.agentID || activeAgentId()
+    const messageID = agentChatEventMessageID(event)
     const streamEventType = event.type.slice("stream.".length)
     const payload = streamPayload(event)
     const data = streamPayloadData(event)
 
     const completeQueuedStream = () => {
+      if (messageID) activeQueuedStreamMessageIDs.delete(targetAgentId)
       setAgentLocalStreamActive(targetAgentId, false)
       setThreadWaitingForResponse(targetAgentId, false)
       setRollbackData(null, targetAgentId)
@@ -821,6 +874,15 @@ export default function SendMessage(props: SendMessageProps) {
     switch (streamEventType) {
       case "start": {
         const input = queuedInputForStreamEvent(event)
+        const activeMessageID = activeQueuedStreamMessageIDs.get(targetAgentId)
+        if (
+          (!activeMessageID || !messageID || activeMessageID !== messageID) &&
+          isSessionStreaming(targetAgentId)
+        ) {
+          completeOptimisticMessageWithoutPair(targetAgentId)
+        }
+        if (messageID)
+          activeQueuedStreamMessageIDs.set(targetAgentId, messageID)
         if (input.length > 0 && !isSessionStreaming(targetAgentId)) {
           setRollbackData(null, targetAgentId)
           addOptimisticMessage(input, targetAgentId)
@@ -906,16 +968,22 @@ export default function SendMessage(props: SendMessageProps) {
         return true
       case "pair.created": {
         const pairID = firstString(payload.id)
-        if (pairID) finalizeOptimisticMessage(pairID, targetAgentId)
+        if (pairID) {
+          finalizeOptimisticMessage(pairID, targetAgentId)
+          rememberFinalizedAgentChatMessage(messageID)
+        }
+        if (messageID) activeQueuedStreamMessageIDs.delete(targetAgentId)
         return true
       }
       case "done":
       case "chat.done":
+        completeOptimisticMessageWithoutPair(targetAgentId)
         completeQueuedStream()
         dispatchMemoryUpdated({ action: "created" })
         return true
       case "error": {
         completeQueuedStream()
+        if (messageID) activeQueuedStreamMessageIDs.delete(targetAgentId)
         rollbackOptimisticMessage(targetAgentId)
         toast.error(
           firstString(payload.message, event.error) || "Queued message failed"
@@ -933,6 +1001,24 @@ export default function SendMessage(props: SendMessageProps) {
     return socket
   }
 
+  const clearAgentChatReconnectTimer = () => {
+    if (!agentChatReconnectTimer) return
+    clearTimeout(agentChatReconnectTimer)
+    agentChatReconnectTimer = undefined
+  }
+
+  const scheduleAgentChatReconnect = () => {
+    if (agentChatReconnectStopped || !authUser()?.uid) return
+    clearAgentChatReconnectTimer()
+    agentChatReconnectTimer = setTimeout(() => {
+      agentChatReconnectTimer = undefined
+      if (agentChatReconnectStopped || agentChatSocket() || !authUser()?.uid) {
+        return
+      }
+      void openAgentChatSocket()
+    }, 1000)
+  }
+
   const openAgentChatSocket = async () => {
     const uid = authUser()?.uid
     if (!uid) return null
@@ -947,6 +1033,11 @@ export default function SendMessage(props: SendMessageProps) {
         activeAgentId(),
         token,
         (event) => {
+          if (!rememberAgentChatEvent(event)) return
+          if (event.type === "sync.required") {
+            invalidateAgentChatRealtimeState()
+            return
+          }
           if (handleAgentChatStreamEvent(event)) {
             return
           }
@@ -969,8 +1060,14 @@ export default function SendMessage(props: SendMessageProps) {
             }
             if (event.status === "completed") {
               const targetAgentId = event.agentID || activeAgentId()
+              const messageID = agentChatEventMessageID(event)
               setAgentLocalStreamActive(targetAgentId, false)
               setThreadWaitingForResponse(targetAgentId, false)
+              if (!messageID || !finalizedAgentChatMessageIDs.has(messageID)) {
+                const completedLocal =
+                  completeOptimisticMessageWithoutPair(targetAgentId)
+                if (!completedLocal) invalidateConversation(targetAgentId)
+              }
               dispatchMemoryUpdated({ action: "created" })
             }
             if (event.status === "failed" || event.status === "canceled") {
@@ -984,12 +1081,20 @@ export default function SendMessage(props: SendMessageProps) {
         () => {
           if (agentChatSocket() === socket) {
             setAgentChatSocket(null)
+            scheduleAgentChatReconnect()
           }
+        },
+        {
+          sinceEventID: readAgentChatLastEventID(uid),
+          replayActiveStreams: true,
         }
       )
     } catch (error) {
       if (import.meta.env.DEV) {
         console.warn("[SendMessage] Agent chat socket unavailable:", error)
+      }
+      if (generation === agentChatSocketGeneration) {
+        scheduleAgentChatReconnect()
       }
       return null
     }
@@ -1007,9 +1112,11 @@ export default function SendMessage(props: SendMessageProps) {
       () => authUser()?.uid,
       async (uid) => {
         agentChatSocketGeneration++
+        clearAgentChatReconnectTimer()
         agentChatSocket()?.close()
         setAgentChatSocket(null)
         if (!uid) return
+        agentChatReconnectStopped = false
         await openAgentChatSocket()
       }
     )
@@ -1022,6 +1129,8 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   onCleanup(() => {
+    agentChatReconnectStopped = true
+    clearAgentChatReconnectTimer()
     agentChatSocket()?.close()
   })
 

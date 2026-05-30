@@ -9,6 +9,7 @@ const DateStringSchema = z.string().optional().default("")
 
 export const AgentChatEventSchema = z.object({
   type: z.string(),
+  eventID: z.string().optional().default(""),
   id: z.string().optional().default(""),
   clientMessageID: z.string().optional().default(""),
   messageID: z.string().optional().default(""),
@@ -63,12 +64,40 @@ export interface AgentChatSocket {
   close: () => void
 }
 
+export interface AgentChatConnectOptions {
+  sinceEventID?: string
+  replayActiveStreams?: boolean
+}
+
 const emptyAgentChatHistory: AgentChatHistory = { items: [] }
 const emptyAgentChatQueueSummaryList: AgentChatQueueSummaryList = { items: [] }
 const [agentChatReadEndpointsEnabled, setAgentChatReadEndpointsEnabled] =
   createSignal(true)
 
 export const agentChatQueueReadsEnabled = agentChatReadEndpointsEnabled
+
+const agentChatLastEventIDStoragePrefix = "ditto:agent-chat:last-event:"
+
+export function readAgentChatLastEventID(userID: string) {
+  if (!userID || typeof localStorage === "undefined") return ""
+  try {
+    return (
+      localStorage.getItem(agentChatLastEventIDStoragePrefix + userID) ?? ""
+    )
+  } catch {
+    return ""
+  }
+}
+
+export function writeAgentChatLastEventID(userID: string, eventID: string) {
+  if (!userID || !eventID || typeof localStorage === "undefined") return
+  try {
+    localStorage.setItem(agentChatLastEventIDStoragePrefix + userID, eventID)
+  } catch {
+    // Best-effort resume state. Private browsing/storage failures should not
+    // affect chat delivery.
+  }
+}
 
 function handleAgentChatReadError(
   scope: string,
@@ -97,13 +126,19 @@ function isDatastarFallback(error: DittoHTTPError): boolean {
   )
 }
 
-export function agentChatWebSocketURL(agentId: string, ticket: string) {
+export function agentChatWebSocketURL(
+  agentId: string,
+  ticket: string,
+  options: AgentChatConnectOptions = {}
+) {
   const baseURL = new URL(getAPIBaseURL())
   baseURL.protocol = baseURL.protocol === "https:" ? "wss:" : "ws:"
   baseURL.pathname = "/api/v5/agents/chat/ws"
   const params = new URLSearchParams()
   params.set("agentID", agentId || "main")
   params.set("ticket", ticket)
+  if (options.sinceEventID) params.set("sinceEventID", options.sinceEventID)
+  if (options.replayActiveStreams) params.set("replayActive", "true")
   baseURL.search = params.toString()
   return baseURL.toString()
 }
@@ -112,7 +147,8 @@ export async function connectAgentChat(
   agentId: string,
   token: string,
   onEvent: (event: AgentChatEvent) => void,
-  onError?: (error: Event) => void
+  onError?: (error: Event) => void,
+  options: AgentChatConnectOptions = {}
 ): Promise<AgentChatSocket> {
   if (import.meta.env.VITE_SIMULATOR) {
     return {
@@ -151,7 +187,9 @@ export async function connectAgentChat(
     }
   )
   setAgentChatReadEndpointsEnabled(true)
-  const socket = new WebSocket(agentChatWebSocketURL(agentId, session.ticket))
+  const socket = new WebSocket(
+    agentChatWebSocketURL(agentId, session.ticket, options)
+  )
   let isOpen = false
   const pendingSends: string[] = []
 

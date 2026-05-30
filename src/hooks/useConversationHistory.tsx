@@ -111,6 +111,9 @@ interface ConversationContextType {
     finalizedPairId: string,
     sessionId?: string | null
   ) => void
+  completeOptimisticMessageWithoutPair: (sessionId?: string | null) => boolean
+  invalidateConversation: (sessionId?: string | null) => void
+  invalidateAllConversations: () => void
   rollbackOptimisticMessage: (sessionId?: string | null) => RollbackData | null
   setImagePartial: (
     toolCallId: string,
@@ -450,6 +453,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // (slice handles visiblePageCount > pages.length gracefully)
     setVisiblePageCount((prev) => prev + 1)
     query.fetchNextPage()
+  }
+
+  const invalidateConversation = (
+    sessionId: string | null = activeThreadId()
+  ) => {
+    const uid = user()?.uid
+    if (!uid) return
+    queryClient.invalidateQueries({
+      queryKey: conversationKeys.list(uid, getConversationSessionId(sessionId)),
+    })
+  }
+
+  const invalidateAllConversations = () => {
+    const uid = user()?.uid
+    if (!uid) return
+    queryClient.invalidateQueries({ queryKey: ["conversations", uid] })
   }
 
   // Listen for memory updates (deletions) — optimistically remove from cache
@@ -800,6 +819,73 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (scrollSnapshot) {
       restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
     }
+  }
+
+  const completeOptimisticMessageWithoutPair = (
+    sessionId: string | null = activeThreadId()
+  ) => {
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const entry = streamingStore.bySession[cacheSessionId]
+    const pendingId = entry?.pendingMessageId
+    if (!pendingId) return false
+
+    const pendingInput = entry?.pendingInput ?? []
+    const streamedOutput = entry?.output ?? []
+    const queryKey = conversationKeys.list(user()?.uid ?? "", cacheSessionId)
+    queryClient.setQueryData(
+      queryKey,
+      (oldData: InfiniteData<ConversationResponse> | undefined) => {
+        const completedMessage: Memory = {
+          id: pendingId,
+          input: pendingInput,
+          output: streamedOutput,
+          timestamp: new Date(),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        }
+        if (!oldData) {
+          return {
+            pages: [{ items: [completedMessage], nextCursor: "" }],
+            pageParams: [""],
+          }
+        }
+        let foundPending = false
+        const nextData = {
+          ...oldData,
+          pages: oldData.pages.map((page, idx) => {
+            if (idx !== 0) return page
+            return {
+              ...page,
+              items: page.items.map((item) => {
+                if (item.id !== pendingId) return item
+                foundPending = true
+                return { ...item, output: streamedOutput }
+              }),
+            }
+          }),
+        }
+        if (foundPending) return nextData
+        return {
+          ...nextData,
+          pages: [
+            {
+              ...nextData.pages[0],
+              items: [completedMessage, ...(nextData.pages[0]?.items ?? [])],
+            },
+            ...nextData.pages.slice(1),
+          ],
+        }
+      }
+    )
+    setStreamingStore("bySession", cacheSessionId, emptyStreamingEntry(null))
+    clearStreamingArgsForSession(cacheSessionId)
+    if (refetchTimer) clearTimeout(refetchTimer)
+    refetchTimer = setTimeout(() => {
+      invalidateConversation(cacheSessionId)
+      refetchTimer = undefined
+    }, 250)
+    return true
   }
 
   // Image generation progressive updates (partial frames)
@@ -1283,6 +1369,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addOptimisticMessage,
     updateOptimisticResponse,
     finalizeOptimisticMessage,
+    completeOptimisticMessageWithoutPair,
+    invalidateConversation,
+    invalidateAllConversations,
     rollbackOptimisticMessage,
     setImagePartial,
     setImageCompleted,
