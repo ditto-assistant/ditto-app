@@ -231,6 +231,54 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     expect(mockViewArtifact).toHaveBeenCalledWith("artifact-1")
   })
 
+  it("opens listed artifact results that only provide artifactURI", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-list",
+          name: "artifacts",
+          args: `{"operation":"list"}`,
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-list",
+          output: JSON.stringify({
+            artifacts: [
+              {
+                artifactURI: "ditto://artifact/agent-1/artifact-uri",
+                title: "URI artifact",
+                path: "docs/uri-artifact.md",
+              },
+            ],
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="artifact-list-uri" />
+    ))
+
+    openActivity()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle artifact result details" })
+    )
+
+    const itemButton = screen
+      .getByText("docs/uri-artifact.md")
+      .closest("button")
+    expect(itemButton).not.toBeNull()
+    expect(itemButton).not.toBeDisabled()
+    fireEvent.click(itemButton!)
+
+    expect(mockViewArtifact).toHaveBeenCalledWith("artifact-uri", "agent-1")
+  })
+
   it("renders artifact tool errors as error results", () => {
     const parts: ContentV2[] = [
       {

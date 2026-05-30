@@ -444,7 +444,9 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       artifactButton.classList.add("loading")
 
       try {
-        viewArtifact(artifactID)
+        const agentID = artifactButton.dataset.agentid
+        if (agentID) viewArtifact(artifactID, agentID)
+        else viewArtifact(artifactID)
       } finally {
         artifactButton.classList.remove("loading")
       }

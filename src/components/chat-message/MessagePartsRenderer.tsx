@@ -692,7 +692,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       onClick={(event) => {
                         event.preventDefault()
                         event.stopPropagation()
-                        viewArtifact(imageArtifactId)
+                        const agentId =
+                          imageArtifactLink?.kind === "artifact"
+                            ? imageArtifactLink.agentId
+                            : undefined
+                        if (agentId) viewArtifact(imageArtifactId, agentId)
+                        else viewArtifact(imageArtifactId)
                       }}
                     >
                       Open artifact
@@ -868,7 +873,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const toolArgs = part.toolCallResponse?.id
             ? toolCallArgsById().get(part.toolCallResponse.id)
             : undefined
-          const openArtifact = (item: any) => {
+          const artifactOpenTarget = (item: any) => {
+            const artifactLink = parseDittoLink(
+              typeof item?.artifactURI === "string"
+                ? item.artifactURI
+                : typeof item?.uri === "string"
+                  ? item.uri
+                  : ""
+            )
             const artifactId =
               typeof item?.id === "string"
                 ? item.id
@@ -876,20 +888,38 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   ? item.artifact_id
                   : typeof item?.artifactId === "string"
                     ? item.artifactId
-                    : ""
-            if (artifactId) viewArtifact(artifactId)
+                    : artifactLink?.kind === "artifact"
+                      ? artifactLink.id
+                      : ""
+            const agentId =
+              typeof item?.agentId === "string"
+                ? item.agentId
+                : typeof item?.agent_id === "string"
+                  ? item.agent_id
+                  : artifactLink?.kind === "artifact"
+                    ? artifactLink.agentId
+                    : undefined
+            return { artifactId, agentId }
+          }
+          const canOpenArtifact = (item: any) =>
+            !!artifactOpenTarget(item).artifactId
+          const openArtifact = (item: any) => {
+            const { artifactId, agentId } = artifactOpenTarget(item)
+            if (artifactId) {
+              if (agentId) viewArtifact(artifactId, agentId)
+              else viewArtifact(artifactId)
+            }
           }
           const resultOperationMeta = getArtifactOperationMeta(
             getArtifactOperation(parsedOutput, artifact, toolArgs)
           )
           const primaryArtifactId =
-            typeof primaryArtifact?.id === "string"
-              ? primaryArtifact.id
-              : typeof parsedOutput.artifact_id === "string"
-                ? parsedOutput.artifact_id
-                : typeof parsedOutput.artifactId === "string"
-                  ? parsedOutput.artifactId
-                  : ""
+            artifactOpenTarget(primaryArtifact).artifactId ||
+            (typeof parsedOutput.artifact_id === "string"
+              ? parsedOutput.artifact_id
+              : typeof parsedOutput.artifactId === "string"
+                ? parsedOutput.artifactId
+                : "")
           const title =
             artifact?.title ||
             artifact?.path ||
@@ -988,7 +1018,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         <button
                           type="button"
                           onClick={() => openArtifact(artifact)}
-                          disabled={!artifact?.id}
+                          disabled={!canOpenArtifact(artifact)}
                           class="w-full rounded border border-blue-200/70 bg-background/60 p-2 text-left transition-colors enabled:hover:bg-blue-100/60 disabled:cursor-default dark:border-blue-800/70 dark:enabled:hover:bg-blue-950/40"
                         >
                           <div class="font-medium">
@@ -1012,7 +1042,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                           <button
                             type="button"
                             onClick={() => openArtifact(item)}
-                            disabled={!item.id}
+                            disabled={!canOpenArtifact(item)}
                             class="w-full rounded border border-blue-200/70 bg-background/60 p-2 text-left transition-colors enabled:hover:bg-blue-100/60 disabled:cursor-default dark:border-blue-800/70 dark:enabled:hover:bg-blue-950/40"
                           >
                             <div class="truncate text-xs font-medium text-blue-900 dark:text-blue-100">

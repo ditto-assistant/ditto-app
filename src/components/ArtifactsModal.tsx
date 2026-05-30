@@ -106,6 +106,7 @@ import {
 import { DITTO_AVATAR } from "@/constants"
 import {
   type AgentArtifactListFilters,
+  ALL_AGENT_ARTIFACTS_ID,
   useAgentArtifactRead,
   useAgentArtifactShare,
   useAgentArtifactsInfinite,
@@ -120,6 +121,7 @@ import {
   clearArtifactViewerRequest,
   requestArtifactWorkspaceMode,
   requestedEditWithDitto,
+  selectedArtifactViewerAgentId,
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
   setRequestedEditWithDitto,
@@ -194,6 +196,10 @@ import {
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
+type ArtifactFolderTarget = {
+  path: string
+  agentId?: string | null
+}
 type NewDocumentPathSuggestion = {
   path: string
   label: string
@@ -241,6 +247,8 @@ type ArtifactTreeNode =
       id: string
       name: string
       path: string
+      canonicalPath: string
+      agentId?: string
       count: number
       children: ArtifactTreeNode[]
     }
@@ -421,19 +429,50 @@ const canOpenSourceMemory = (artifact: AgentArtifact) =>
 
 // --- Project grouping ---
 interface ProjectGroup {
+  key: string
   name: string
   description: string
   entrypoint: string
   projectType: string // "app" or "code"
   repos: string[] // GitHub repos for code projects
   projectDir: string
+  agentId?: string
+  folderKey: string
   fileCount: number
   created: string
   serviceUrl: string
   entrypointArtifact: AgentArtifact | undefined
 }
 
-function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
+const normalizeArtifactAgentId = (agentId?: string | null) =>
+  agentId?.trim() || "main"
+
+const artifactBelongsToAgent = (
+  artifact: AgentArtifact,
+  targetAgentId: string
+) => normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+
+export const artifactPathExistsForAgent = (
+  artifacts: AgentArtifact[],
+  path: string,
+  targetAgentId: string
+) =>
+  artifacts.some(
+    (artifact) =>
+      artifactBelongsToAgent(artifact, targetAgentId) &&
+      artifact.path.toLowerCase() === path.toLowerCase()
+  )
+
+const scopedArtifactGroupKey = (agentId: string | undefined, value: string) =>
+  `${normalizeArtifactAgentId(agentId)}::${value}`
+
+const artifactFolderId = (path: string, agentId?: string) =>
+  `folder:${agentId ? scopedArtifactGroupKey(agentId, path) : path}`
+
+export function groupArtifactsByProject(
+  artifacts: AgentArtifact[],
+  options: { namespaceByAgent?: boolean } = {}
+): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>()
   for (const artifact of artifacts) {
     const meta = artifact.metadata as Record<string, unknown> | undefined
@@ -479,21 +518,30 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
 
     if (!dir) continue
 
-    let group = groups.get(dir)
+    const groupAgentId = options.namespaceByAgent
+      ? normalizeArtifactAgentId(artifact.agentId)
+      : undefined
+    const groupKey = groupAgentId
+      ? scopedArtifactGroupKey(groupAgentId, dir)
+      : dir
+    let group = groups.get(groupKey)
     if (!group) {
       group = {
+        key: groupKey,
         name: projectName || dir,
         description: projectDesc,
         entrypoint: entrypointFile,
         projectType,
         repos: projectRepos,
         projectDir: dir,
+        agentId: groupAgentId,
+        folderKey: artifactFolderId(dir, groupAgentId),
         fileCount: 0,
         created: projectCreated || artifact.createdAt || "",
         serviceUrl: "",
         entrypointArtifact: undefined,
       }
-      groups.set(dir, group)
+      groups.set(groupKey, group)
     }
     group.fileCount++
     if (!group.serviceUrl && meta?.serviceUrl) {
@@ -701,9 +749,10 @@ const artifactDisplayPath = (artifact: AgentArtifact) =>
 const stripMdWrapper = (name: string): string =>
   /\.\w+\.md$/i.test(name) ? name.replace(/\.md$/i, "") : name
 
-const buildArtifactTree = (
+export const buildArtifactTree = (
   items: SavedItem[],
-  hiddenRootSegment = ""
+  hiddenRootSegment = "",
+  options: { namespaceByAgent?: boolean } = {}
 ): ArtifactTreeNode[] => {
   const normalizedHiddenRootSegment = hiddenRootSegment.toLowerCase()
   const root: ArtifactTreeNode & { type: "folder" } = {
@@ -711,6 +760,7 @@ const buildArtifactTree = (
     id: "root",
     name: "",
     path: "",
+    canonicalPath: "",
     count: 0,
     children: [],
   }
@@ -721,39 +771,53 @@ const buildArtifactTree = (
 
   const ensureFolder = (
     parent: ArtifactTreeNode & { type: "folder" },
-    name: string
+    name: string,
+    canonicalPath: string,
+    agentId?: string
   ) => {
     const path = parent.path ? `${parent.path}/${name}` : name
-    const existing = folders.get(path)
+    const folderId = artifactFolderId(path, agentId)
+    const folderKey = options.namespaceByAgent
+      ? scopedArtifactGroupKey(agentId, path)
+      : path
+    const existing = folders.get(folderKey)
     if (existing) return existing
 
     const folder: ArtifactTreeNode & { type: "folder" } = {
       type: "folder",
-      id: `folder:${path}`,
+      id: folderId,
       name,
       path,
+      canonicalPath,
+      ...(agentId ? { agentId } : {}),
       count: 0,
       children: [],
     }
-    folders.set(path, folder)
+    folders.set(folderKey, folder)
     parent.children.push(folder)
     return folder
   }
 
   for (const item of items) {
-    const parts = artifactDisplayPath(item.artifact)
+    const ownerAgentId = options.namespaceByAgent
+      ? normalizeArtifactAgentId(item.artifact.agentId)
+      : undefined
+    const rawParts = artifactDisplayPath(item.artifact)
       .split("/")
       .map((part) => part.trim())
       .filter(Boolean)
-    if (
+    const hiddenRootOffset =
       normalizedHiddenRootSegment &&
-      parts[0]?.toLowerCase() === normalizedHiddenRootSegment
-    ) {
-      parts.shift()
-    }
+      rawParts[0]?.toLowerCase() === normalizedHiddenRootSegment
+        ? 1
+        : 0
+    const parts = rawParts.slice(hiddenRootOffset)
     let parent = root
-    for (const folderName of parts.slice(0, -1)) {
-      parent = ensureFolder(parent, folderName)
+    for (const [index, folderName] of parts.slice(0, -1).entries()) {
+      const canonicalPath = rawParts
+        .slice(0, hiddenRootOffset + index + 1)
+        .join("/")
+      parent = ensureFolder(parent, folderName, canonicalPath, ownerAgentId)
       parent.count += 1
     }
     root.count += 1
@@ -1909,8 +1973,11 @@ const MarkdownWysiwygEditor: Component<{
               const kind = dittoButton.dataset.dittoKind
               const id = dittoButton.dataset.dittoId
               if (id) {
-                if (kind === "artifact") viewArtifact(id)
-                else if (kind === "subject") void viewSubjectById(id)
+                if (kind === "artifact") {
+                  const ownerAgentId = dittoButton.dataset.agentid
+                  if (ownerAgentId) viewArtifact(id, ownerAgentId)
+                  else viewArtifact(id)
+                } else if (kind === "subject") void viewSubjectById(id)
                 else if (kind === "memory") void viewMemory(id)
               }
               return
@@ -2684,10 +2751,19 @@ export const ArtifactsWorkspace: Component<{
     props.agentId === undefined
       ? (activeThreadId() ?? "main")
       : (props.agentId ?? "main")
+  const artifactListAgentId = () => {
+    const selectedAgentId =
+      props.agentId === undefined ? activeThreadId() : props.agentId
+    return selectedAgentId ?? ALL_AGENT_ARTIFACTS_ID
+  }
+  const allArtifactAgentIds = createMemo(() => [
+    "main",
+    ...sessions().map((session) => session.id),
+  ])
   const threadTitle = () => {
     if (props.threadTitle) return props.threadTitle
     const activeId = activeThreadId()
-    if (!activeId) return "Main Agent"
+    if (!activeId) return "All conversations"
     return (
       sessions().find((session) => session.id === activeId)?.title || "Agent"
     )
@@ -2697,7 +2773,7 @@ export const ArtifactsWorkspace: Component<{
     Record<string, ArtifactWorkspaceState>
   >(readArtifactWorkspaceStates())
   const workspaceStateKey = () =>
-    artifactWorkspaceStateKey(authUser()?.uid, agentId())
+    artifactWorkspaceStateKey(authUser()?.uid, artifactListAgentId())
   const workspaceState = createMemo(
     () =>
       workspaceStates()[workspaceStateKey()] ?? defaultArtifactWorkspaceState()
@@ -2725,8 +2801,25 @@ export const ArtifactsWorkspace: Component<{
     })
   }
   const selectedArtifactId = () => workspaceState().selectedArtifactId
-  const setSelectedArtifactId = (id: string | null) =>
-    updateWorkspaceState({ selectedArtifactId: id?.trim() || null })
+  const selectedArtifactStoredAgentId = () =>
+    workspaceState().selectedArtifactAgentId
+  const setSelectedArtifactId = (
+    id: string | null,
+    ownerAgentId?: string | null
+  ) => {
+    const artifactId = id?.trim() || null
+    const normalizedOwnerAgentId = ownerAgentId?.trim() || null
+    updateWorkspaceState((state) => ({
+      ...state,
+      selectedArtifactId: artifactId,
+      selectedArtifactAgentId: artifactId
+        ? (normalizedOwnerAgentId ??
+          (state.selectedArtifactId === artifactId
+            ? state.selectedArtifactAgentId
+            : null))
+        : null,
+    }))
+  }
   const filter = () => workspaceState().filter
   const setFilter = (value: ArtifactFilter) =>
     updateWorkspaceState({ filter: value })
@@ -2872,10 +2965,13 @@ export const ArtifactsWorkspace: Component<{
         ? 100
         : 10
   const artifactsQuery = useAgentArtifactsInfinite(
-    agentId,
+    artifactListAgentId,
     artifactListFilters,
-    artifactPageSize
+    artifactPageSize,
+    { allAgentIds: allArtifactAgentIds }
   )
+  const isAllConversationsList = () =>
+    artifactListAgentId() === ALL_AGENT_ARTIFACTS_ID
   const loadedArtifacts = createMemo(() =>
     artifactsQuery.isPending
       ? []
@@ -2886,24 +2982,41 @@ export const ArtifactsWorkspace: Component<{
     const id = selectedArtifactId()
     return artifacts.find((artifact) => artifact.id === id) ?? null
   })
-  const readQuery = useAgentArtifactRead(agentId, selectedArtifactId, () => {
-    const id = selectedArtifactId()
-    if (!id) return false
-    const artifact = selectedArtifactFromList()
-    if (!artifact) return true
-    return (
-      canReadArtifactContent(artifact) ||
-      isImageArtifact(artifact) ||
-      artifact.artifactType === "attachment" ||
-      isAudioArtifact(artifact)
-    )
-  })
+  const selectedArtifactReadAgentId = () =>
+    selectedArtifactFromList()?.agentId ||
+    selectedArtifactStoredAgentId() ||
+    (artifactListAgentId() === ALL_AGENT_ARTIFACTS_ID
+      ? ALL_AGENT_ARTIFACTS_ID
+      : agentId())
+  const readQuery = useAgentArtifactRead(
+    selectedArtifactReadAgentId,
+    selectedArtifactId,
+    () => {
+      const id = selectedArtifactId()
+      if (!id) return false
+      const artifact = selectedArtifactFromList()
+      if (!artifact) return true
+      return (
+        canReadArtifactContent(artifact) ||
+        isImageArtifact(artifact) ||
+        artifact.artifactType === "attachment" ||
+        isAudioArtifact(artifact)
+      )
+    },
+    { allAgentIds: allArtifactAgentIds }
+  )
   const selectedRead = () => {
     if (readQuery.isPending) return null
     const read = readQuery.data
     if (read?.artifact.id !== selectedArtifactId()) return null
     return read
   }
+  createEffect(() => {
+    const artifact = selectedRead()?.artifact
+    if (!artifact || artifact.id !== selectedArtifactId()) return
+    if (artifact.agentId === selectedArtifactStoredAgentId()) return
+    setSelectedArtifactId(artifact.id, artifact.agentId)
+  })
   const selectedArtifact = createMemo(() => {
     const listArtifact = selectedArtifactFromList()
     if (listArtifact) return listArtifact
@@ -3134,7 +3247,8 @@ export const ArtifactsWorkspace: Component<{
   const updateContent = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
-  const selectedArtifactAgentId = () => selectedArtifact()?.agentId || agentId()
+  const selectedArtifactAgentId = () =>
+    selectedArtifact()?.agentId || selectedArtifactStoredAgentId() || agentId()
   const shareQuery = useAgentArtifactShare(
     selectedArtifactAgentId,
     selectedArtifactId,
@@ -3144,7 +3258,7 @@ export const ArtifactsWorkspace: Component<{
   const unpublishShare = useUnpublishAgentArtifactShare()
 
   const listScrollKey = () =>
-    `${agentId()}::${filter()}::${searchQuery().trim()}`
+    `${artifactListAgentId()}::${filter()}::${searchQuery().trim()}`
 
   const currentListScrollTop = () => listScrollTops()[listScrollKey()] ?? 0
 
@@ -3193,7 +3307,7 @@ export const ArtifactsWorkspace: Component<{
         clearArtifactViewerRequest()
       }
       setNewDocumentPromptOpen(false)
-      setSelectedArtifactId(artifact.id)
+      setSelectedArtifactId(artifact.id, artifact.agentId)
       setConfirmDeleteId(null)
       setViewMode("preview")
       if (
@@ -3217,9 +3331,13 @@ export const ArtifactsWorkspace: Component<{
     return raw
   }
 
+  const newDocumentWriteAgentId = () => normalizeArtifactAgentId(agentId())
+
   const pathExists = (path: string) =>
-    loadedArtifacts().some(
-      (artifact) => artifact.path.toLowerCase() === path.toLowerCase()
+    artifactPathExistsForAgent(
+      loadedArtifacts(),
+      path,
+      newDocumentWriteAgentId()
     )
 
   const promptPathFromArtifactPath = (path: string) =>
@@ -3242,8 +3360,10 @@ export const ArtifactsWorkspace: Component<{
 
   const existingPromptFolderPaths = createMemo(() => {
     const folders = new Set<string>()
+    const targetAgentId = newDocumentWriteAgentId()
     for (const artifact of loadedArtifacts()) {
       if (artifact.fileType !== "markdown") continue
+      if (!artifactBelongsToAgent(artifact, targetAgentId)) continue
       const promptPath = promptPathFromArtifactPath(artifact.path)
       const parts = promptPath.split("/").filter(Boolean)
       for (let index = 1; index < parts.length; index += 1) {
@@ -3345,8 +3465,13 @@ export const ArtifactsWorkspace: Component<{
       const parts = promptFolder.split("/")
       setExpandedFolders((current) => {
         const next = { ...current }
+        const ownerAgentId = isAllConversationsList()
+          ? normalizeArtifactAgentId(artifact.agentId)
+          : undefined
         for (let index = 1; index <= parts.length; index += 1) {
-          next[parts.slice(0, index).join("/")] = true
+          next[
+            artifactFolderId(parts.slice(0, index).join("/"), ownerAgentId)
+          ] = true
         }
         return next
       })
@@ -3354,7 +3479,7 @@ export const ArtifactsWorkspace: Component<{
     track("artifacts", { action: "create" })
     setFilter("markdown")
     setNewDocumentPromptOpen(false)
-    setSelectedArtifactId(artifact.id)
+    setSelectedArtifactId(artifact.id, artifact.agentId)
     setConfirmDeleteId(null)
     setViewMode("edit")
     setWorkspaceScreen("viewer")
@@ -3537,7 +3662,9 @@ export const ArtifactsWorkspace: Component<{
     }
   }
   const artifactTree = createMemo(() =>
-    buildArtifactTree(filteredItems(), hiddenTreeRootSegment())
+    buildArtifactTree(filteredItems(), hiddenTreeRootSegment(), {
+      namespaceByAgent: isAllConversationsList(),
+    })
   )
 
   const listIsLoading = () =>
@@ -3545,12 +3672,14 @@ export const ArtifactsWorkspace: Component<{
   const listHasError = () => artifactsQuery.error
   const listIsFetchingMore = () => artifactsQuery.isFetchingNextPage
   const listHasNextPage = () => !!artifactsQuery.hasNextPage
-  const folderIsExpanded = (path: string) =>
-    !!searchQuery().trim() || expandedFolders()[path] === true
-  const toggleFolder = (path: string) => {
+  const folderIsExpanded = (folderKey: string, folderPath?: string) =>
+    !!searchQuery().trim() ||
+    expandedFolders()[folderKey] === true ||
+    (!!folderPath && expandedFolders()[folderPath] === true)
+  const toggleFolder = (folderKey: string) => {
     setExpandedFolders((current) => ({
       ...current,
-      [path]: !current[path],
+      [folderKey]: !current[folderKey],
     }))
   }
   const fetchNextArtifactsPage = () => {
@@ -3675,7 +3804,7 @@ export const ArtifactsWorkspace: Component<{
     const requestedId = selectedArtifactViewerId()
     if (!requestedId) return
     setFilter("all")
-    setSelectedArtifactId(requestedId)
+    setSelectedArtifactId(requestedId, selectedArtifactViewerAgentId())
     setViewMode("preview")
     setWorkspaceScreen("viewer")
   })
@@ -3690,14 +3819,12 @@ export const ArtifactsWorkspace: Component<{
         return
       }
 
-      const requestedItemIsVisible = items.some(
-        (item) => item.id === requestedId
-      )
-      if (!requestedItemIsVisible) {
+      const requestedItem = items.find((item) => item.id === requestedId)
+      if (!requestedItem) {
         return
       }
       if (selectedArtifactId() !== requestedId) {
-        setSelectedArtifactId(requestedId)
+        setSelectedArtifactId(requestedId, requestedItem.artifact.agentId)
       }
       setWorkspaceScreen("viewer")
       clearArtifactViewerRequest()
@@ -3975,6 +4102,7 @@ export const ArtifactsWorkspace: Component<{
     }
 
     try {
+      const ownerAgentId = artifact.agentId || selectedArtifactAgentId()
       const nextPath = draftPath().trim()
       const nextTitle = titleFromPath(nextPath, draftTitle())
       const shouldSaveContent = contentIsDirty()
@@ -3982,7 +4110,7 @@ export const ArtifactsWorkspace: Component<{
       const baseRevision = options?.baseRevision ?? read?.revision
       if (shouldSaveContent) {
         await updateContent.mutateAsync({
-          agentId: agentId(),
+          agentId: ownerAgentId,
           artifactId: artifact.id,
           content: draftContent(),
           path: shouldSaveMetadata ? nextPath : undefined,
@@ -3994,7 +4122,7 @@ export const ArtifactsWorkspace: Component<{
 
       if (shouldSaveMetadata && !shouldSaveContent) {
         await renameArtifact.mutateAsync({
-          agentId: agentId(),
+          agentId: ownerAgentId,
           artifactId: artifact.id,
           path: nextPath,
           title: nextTitle,
@@ -4306,7 +4434,7 @@ ${instruction}`
           : [...next, artifact]
       })
       setFilter("image_generation")
-      setSelectedArtifactId(artifact.id)
+      setSelectedArtifactId(artifact.id, artifact.agentId)
     }
     void artifactsQuery.refetch()
   }
@@ -4505,7 +4633,7 @@ ${instruction}`
           },
           ...attachments,
         ],
-        sessionId: agentId(),
+        sessionId: artifact.agentId || selectedArtifactAgentId(),
         source: "artifact_edit",
         inputSummary: [
           {
@@ -4633,7 +4761,7 @@ ${instruction}`
     }
     const scrollTop = currentListScrollTop()
     await deleteArtifact.mutateAsync({
-      agentId: agentId(),
+      agentId: artifact.agentId || agentId(),
       artifactId: artifact.id,
     })
     track("artifacts", { action: "delete", type: artifact.artifactType })
@@ -4643,11 +4771,18 @@ ${instruction}`
     scheduleListScrollRestore(scrollTop)
   }
 
-  const handleDeleteFolder = async (folderPath: string) => {
-    const artifacts = loadedArtifacts().filter((a) =>
-      a.path.startsWith(folderPath + "/")
-    )
-    const aid = agentId()
+  const handleDeleteFolder = async (target: ArtifactFolderTarget) => {
+    const folderPath = target.path
+    const targetAgentId = target.agentId
+      ? normalizeArtifactAgentId(target.agentId)
+      : ""
+    const artifacts = loadedArtifacts().filter((artifact) => {
+      if (!artifact.path.startsWith(folderPath + "/")) return false
+      return (
+        !targetAgentId ||
+        normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+      )
+    })
     let deleted = 0
 
     // Delete any deployed Cloud Run app service for this project
@@ -4671,13 +4806,13 @@ ${instruction}`
     // Delete workspace snapshot from GCS (best-effort)
     // This runs regardless of whether the app was published, since
     // ClearServiceURL only triggers on service delete.
-    if (uid) {
+    if (uid && !targetAgentId) {
       deleteAgentSnapshot(uid, folderPath).catch(() => {})
     }
 
     for (const artifact of artifacts) {
       try {
-        await deleteAgentArtifact(aid, artifact.id)
+        await deleteAgentArtifact(artifact.agentId || agentId(), artifact.id)
         deleted++
       } catch {
         // continue deleting remaining files
@@ -5030,6 +5165,7 @@ ${instruction}`
                   fallback={
                     <ProjectCardList
                       artifacts={loadedArtifacts()}
+                      namespaceByAgent={isAllConversationsList()}
                       onSelectArtifact={(artifact) => {
                         selectSavedItem({
                           id: artifact.id,
@@ -6287,7 +6423,7 @@ ${instruction}`
                       selectedImageVersionId={selectedArtifactId() ?? ""}
                       onSelectImageVersion={(version) => {
                         setFilter("image_generation")
-                        setSelectedArtifactId(version.id)
+                        setSelectedArtifactId(version.id, version.agentId)
                       }}
                       canEdit={
                         artifact.editable &&
@@ -6500,7 +6636,7 @@ const ArtifactsModal: Component = () => {
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
   const threadTitle = () => {
     const activeId = activeThreadId()
-    if (!activeId) return "Main Agent"
+    if (!activeId) return "All conversations"
     return (
       sessions().find((session) => session.id === activeId)?.title || "Agent"
     )
@@ -6608,10 +6744,10 @@ const ArtifactTreeList: Component<{
   nodes: ArtifactTreeNode[]
   selectedId: string | null
   depth?: number
-  isExpanded: (path: string) => boolean
+  isExpanded: (path: string, fallbackPath?: string) => boolean
   onToggle: (path: string) => void
   onSelect: (item: SavedItem) => void
-  onDeleteFolder?: (folderPath: string) => void
+  onDeleteFolder?: (target: ArtifactFolderTarget) => void
   confirmDeleteFolder?: string | null
   onConfirmDeleteFolder?: (folderPath: string | null) => void
 }> = (props) => {
@@ -6646,7 +6782,7 @@ const ArtifactTreeList: Component<{
                 ArtifactTreeNode,
                 { type: "folder" }
               >
-              const expanded = () => props.isExpanded(folder.path)
+              const expanded = () => props.isExpanded(folder.id, folder.path)
               return (
                 <div>
                   <div
@@ -6659,7 +6795,7 @@ const ArtifactTreeList: Component<{
                       type="button"
                       class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 pr-2 text-left"
                       aria-expanded={expanded()}
-                      onClick={() => props.onToggle(folder.path)}
+                      onClick={() => props.onToggle(folder.id)}
                     >
                       <Show
                         when={expanded()}
@@ -6687,22 +6823,25 @@ const ArtifactTreeList: Component<{
                         type="button"
                         class={cn(
                           "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all",
-                          props.confirmDeleteFolder === folder.path
+                          props.confirmDeleteFolder === folder.id
                             ? "bg-red-500/20 text-red-400"
                             : "text-muted-foreground/0 hover:bg-red-500/10 hover:text-red-400 group-hover/folder:text-muted-foreground/50"
                         )}
                         title={
-                          props.confirmDeleteFolder === folder.path
+                          props.confirmDeleteFolder === folder.id
                             ? "Click again to confirm"
                             : "Delete folder"
                         }
                         onClick={(e) => {
                           e.stopPropagation()
-                          if (props.confirmDeleteFolder === folder.path) {
-                            props.onDeleteFolder?.(folder.path)
+                          if (props.confirmDeleteFolder === folder.id) {
+                            props.onDeleteFolder?.({
+                              path: folder.canonicalPath,
+                              agentId: folder.agentId,
+                            })
                             props.onConfirmDeleteFolder?.(null)
                           } else {
-                            props.onConfirmDeleteFolder?.(folder.path)
+                            props.onConfirmDeleteFolder?.(folder.id)
                           }
                         }}
                       >
@@ -7494,13 +7633,20 @@ const ArtifactBody: Component<{
 
 function ProjectCardList(props: {
   artifacts: AgentArtifact[]
+  namespaceByAgent?: boolean
   onSelectArtifact: (artifact: AgentArtifact) => void
-  onDeleteProject?: (folderPath: string) => void
+  onDeleteProject?: (target: ArtifactFolderTarget) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
 }) {
-  const projects = createMemo(() => groupArtifactsByProject(props.artifacts))
+  const projects = createMemo(() =>
+    groupArtifactsByProject(props.artifacts, {
+      namespaceByAgent: props.namespaceByAgent,
+    })
+  )
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
+  const confirmDeleteProject = () =>
+    projects().find((project) => project.key === confirmDelete()) ?? null
   const [redeploying, setRedeploying] = createSignal<string | null>(null)
   const [unpublishing, setUnpublishing] = createSignal<string | null>(null)
 
@@ -7531,7 +7677,7 @@ function ProjectCardList(props: {
                     new CustomEvent("ditto:set-artifact-filter", {
                       detail: {
                         filter: "docs",
-                        expandFolder: project.projectDir,
+                        expandFolder: project.folderKey,
                       },
                     })
                   )
@@ -7619,7 +7765,7 @@ function ProjectCardList(props: {
                               new CustomEvent("ditto:set-artifact-filter", {
                                 detail: {
                                   filter: "docs",
-                                  expandFolder: project.projectDir,
+                                  expandFolder: project.folderKey,
                                 },
                               })
                             )
@@ -7633,7 +7779,7 @@ function ProjectCardList(props: {
                           <DropdownMenuItem
                             variant="destructive"
                             onSelect={() => {
-                              setConfirmDelete(project.projectDir)
+                              setConfirmDelete(project.key)
                             }}
                           >
                             <Trash2 class="h-4 w-4" />
@@ -7699,7 +7845,7 @@ function ProjectCardList(props: {
                       <DropdownMenuItem
                         variant="destructive"
                         onSelect={() => {
-                          setConfirmDelete(project.projectDir)
+                          setConfirmDelete(project.key)
                         }}
                       >
                         <Trash2 class="h-4 w-4" />
@@ -7723,8 +7869,9 @@ function ProjectCardList(props: {
           <DialogHeader>
             <DialogTitle>Delete project</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete <strong>{confirmDelete()}</strong>{" "}
-              and all its files? This cannot be undone.
+              Are you sure you want to delete{" "}
+              <strong>{confirmDeleteProject()?.projectDir}</strong> and all its
+              files? This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter class="flex gap-2">
@@ -7734,9 +7881,12 @@ function ProjectCardList(props: {
             <Button
               variant="destructive"
               onClick={() => {
-                const dir = confirmDelete()
-                if (dir) {
-                  props.onDeleteProject?.(dir)
+                const project = confirmDeleteProject()
+                if (project) {
+                  props.onDeleteProject?.({
+                    path: project.projectDir,
+                    agentId: project.agentId,
+                  })
                 }
                 setConfirmDelete(null)
               }}

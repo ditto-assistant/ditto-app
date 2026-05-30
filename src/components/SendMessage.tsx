@@ -550,12 +550,11 @@ export default function SendMessage(props: SendMessageProps) {
       )
     }
 
-    const listKey = agentArtifactKeys.list(agentId)
-    queryClient.invalidateQueries({ queryKey: listKey })
+    queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
     queryClient.invalidateQueries({
       queryKey: agentArtifactKeys.detail(agentId, artifactId),
     })
-    viewArtifact(artifactId)
+    viewArtifact(artifactId, agentId)
   }
 
   // Track if THIS device has an active SSE stream
