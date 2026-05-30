@@ -66,19 +66,19 @@ export default defineConfig({
                   purpose: "any",
                 },
                 {
-                  src: "icons/round/ditto-icon-512x512.png",
+                  src: "icons/square/ditto-icon-512x512.png",
                   sizes: "512x512",
                   type: "image/png",
                   purpose: "any",
                 },
                 {
-                  src: "icons/square/ditto-icon-512x512.png",
+                  src: "icons/square/ditto-icon-maskable-512x512.png",
                   sizes: "512x512",
                   type: "image/png",
                   purpose: "maskable",
                 },
                 {
-                  src: "icons/square/ditto-icon-square.png",
+                  src: "icons/square/ditto-icon-maskable-1024x1024.png",
                   sizes: "1024x1024",
                   type: "image/png",
                   purpose: "maskable",
