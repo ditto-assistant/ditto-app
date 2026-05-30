@@ -71,39 +71,54 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
   const { count: runningJobCount } = useRunningJobCount()
 
+  // Reveal the Agent Tasks surface: switch the files center-pane tab if it's
+  // open there, otherwise point the right pane at agent-tasks and open it
+  // (preserving the chat scroll position). Shared by the running-jobs
+  // auto-open and the approval-card "ditto:open-agent-tasks" event so a
+  // pending approval brings the panel into view the moment it's prompted.
+  const openAgentTasksPanel = () => {
+    const filesInCenter = document.querySelector('[data-main-surface="files"]')
+    if (filesInCenter) {
+      window.dispatchEvent(
+        new CustomEvent("ditto:set-files-tab", {
+          detail: { tab: "agent-tasks" },
+        })
+      )
+      return
+    }
+    setRightPaneTab("agent-tasks")
+    if (!rightSidebarOpen()) {
+      const scrollEl = document.querySelector(
+        ".messages-scroll-view"
+      ) as HTMLElement | null
+      const savedScroll = scrollEl?.scrollTop ?? 0
+      setRightSidebarOpen(true)
+      if (scrollEl) {
+        requestAnimationFrame(() => {
+          scrollEl.scrollTop = savedScroll
+        })
+      }
+    }
+  }
+
   // Auto-open agent tasks only when count transitions from 0 → positive.
   // Avoids re-triggering on every poll cycle while jobs are already running.
   let prevRunningCount = 0
   createEffect(() => {
     const count = runningJobCount()
     if (count > 0 && prevRunningCount === 0) {
-      const filesInCenter = document.querySelector(
-        '[data-main-surface="files"]'
-      )
-      if (filesInCenter) {
-        window.dispatchEvent(
-          new CustomEvent("ditto:set-files-tab", {
-            detail: { tab: "agent-tasks" },
-          })
-        )
-      } else {
-        setRightPaneTab("agent-tasks")
-        if (!rightSidebarOpen()) {
-          const scrollEl = document.querySelector(
-            ".messages-scroll-view"
-          ) as HTMLElement | null
-          const savedScroll = scrollEl?.scrollTop ?? 0
-          setRightSidebarOpen(true)
-          if (scrollEl) {
-            requestAnimationFrame(() => {
-              scrollEl.scrollTop = savedScroll
-            })
-          }
-        }
-      }
+      openAgentTasksPanel()
     }
     prevRunningCount = count
   })
+
+  // Approval cards (job + workflow) dispatch this when they mount so the panel
+  // opens as soon as the user is prompted to approve, before any job runs.
+  const handleOpenAgentTasks = () => openAgentTasksPanel()
+  window.addEventListener("ditto:open-agent-tasks", handleOpenAgentTasks)
+  onCleanup(() =>
+    window.removeEventListener("ditto:open-agent-tasks", handleOpenAgentTasks)
+  )
 
   // Widescreen keeps artifact inspection attached to the chat instead of
   // opening a fullscreen modal.
