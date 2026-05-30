@@ -161,8 +161,8 @@ describe("MCPKeysTabContent", () => {
     const primaryCommand = cliBlocks[0].textContent ?? ""
 
     expect(primaryCommand).toContain("codex mcp add ditto --url")
-    expect(primaryCommand).toContain("codex mcp login ditto")
-    expect(primaryCommand).toContain("codex mcp list")
+    expect(primaryCommand).not.toContain("codex mcp login ditto")
+    expect(primaryCommand).not.toContain("codex mcp list")
     expect(primaryCommand).not.toContain("export")
     expect(primaryCommand).not.toContain("--bearer-token-env-var")
   })
