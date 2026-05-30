@@ -10,6 +10,8 @@ function makeUser(overrides: Partial<User> = {}): User {
     lastName: "User",
     username: "peyton",
     handle: "peyton",
+    profileDescription: "",
+    profileLinks: [],
     subscriptionStatus: "active",
     cancelAtPeriodEnd: false,
     planTier: 1,

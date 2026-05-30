@@ -19,7 +19,6 @@ import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
 import { useFontSize } from "@/hooks/useFontSize"
 import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
-import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -52,6 +51,8 @@ interface ChatMessageProps {
   /** Feedback data from conversations endpoint */
   feedbackType?: "like" | "dislike"
   feedbackComment?: string
+  /** Profile avatar URL resolved once by the chat feed for user messages. */
+  userAvatarSrc?: string | null
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -64,9 +65,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     rawProps
   )
 
-  const userAvatar = useUserAvatar()
   // Memoize the user avatar so streamed assistant tokens do not force image work.
-  const avatar = createMemo(() => userAvatar ?? DEFAULT_USER_AVATAR)
+  const avatar = createMemo(() => props.userAvatarSrc ?? DEFAULT_USER_AVATAR)
   const { fontSize } = useFontSize()
   const { confirmMemoryDeletion } = createMemoryDeletion()
 

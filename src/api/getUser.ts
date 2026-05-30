@@ -37,6 +37,11 @@ const BYOKKeyStatusSchema = z.object({
   keyHint: z.string().optional(),
 })
 
+export const ProfileLinkSchema = z.object({
+  title: z.string(),
+  url: z.string().url(),
+})
+
 // Define the preferences schema
 const UserPreferencesSchema = z.object({
   preferredModels: PreferredModelsSchema,
@@ -59,6 +64,9 @@ export const UserSchema = z.object({
   lastName: z.string().optional(),
   username: z.string().optional().default(""),
   handle: z.string().optional().default(""),
+  avatarURL: z.string().url().optional(),
+  profileDescription: z.string().optional().default(""),
+  profileLinks: z.array(ProfileLinkSchema).optional().default([]),
   subscriptionStatus: z.enum([
     "free",
     "active",
@@ -90,6 +98,7 @@ export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
 export type VoicePreferences = z.infer<typeof VoicePreferencesSchema>
+export type ProfileLink = z.infer<typeof ProfileLinkSchema>
 export type User = z.infer<typeof UserSchema>
 
 export function normalizeUserHandle(user: User): User {

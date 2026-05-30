@@ -16,6 +16,10 @@ import {
   ResponseValidationError,
 } from "@/types/errors"
 import { fetchWithDittoHeaders } from "./mockFetch"
+import {
+  clearSimulatorProfileAvatar,
+  getSimulatorProfileAvatarURL,
+} from "./mockProfileState"
 import { SIMULATOR_EMAIL, SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
   listSimulatorConversations,
@@ -250,6 +254,12 @@ const simulatorUser = {
   firstName: "Maya",
   lastName: "Rivera",
   username: "mayarivera",
+  profileDescription:
+    "Product-minded founder using Ditto to keep launch decisions and research connected.",
+  profileLinks: [
+    { title: "Website", url: "https://heyditto.ai" },
+    { title: "Demo notes", url: "https://example.com/ditto-demo" },
+  ],
   subscriptionStatus: "active",
   cancelAtPeriodEnd: false,
   planTier: 2,
@@ -282,6 +292,11 @@ const simulatorUser = {
     reasoningEffort: "",
   },
 }
+
+const simulatorUserResponse = () => ({
+  ...simulatorUser,
+  avatarURL: getSimulatorProfileAvatarURL(),
+})
 
 const simulatorKeyStorageProviders = [
   {
@@ -1292,7 +1307,38 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: simulatorUser,
+      body: simulatorUserResponse(),
+    }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/profile$/.test(path)) {
+    if (method !== "PATCH") return { handled: true, status: 405 }
+
+    const body = (options.body ?? {}) as {
+      profileDescription?: string
+      profileLinks?: Array<{ title: string; url: string }>
+    }
+    if (body.profileDescription !== undefined) {
+      simulatorUser.profileDescription = body.profileDescription
+    }
+    if (body.profileLinks !== undefined) {
+      simulatorUser.profileLinks = body.profileLinks
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorUserResponse(),
+    }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/profile\/avatar$/.test(path)) {
+    if (method !== "DELETE") return { handled: true, status: 405 }
+
+    clearSimulatorProfileAvatar()
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorUserResponse(),
     }
   }
 

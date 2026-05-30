@@ -50,6 +50,8 @@ import {
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
+import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
+import { useUser } from "@/hooks/useUser"
 import {
   type StreamingAssistant,
   useConversationHistory,
@@ -94,9 +96,14 @@ interface ChatFeedProps {
 const ChatFeed: Component<ChatFeedProps> = (props) => {
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
-  const { isLoading: isAuthLoading } = useAuth()
+  const { isLoading: isAuthLoading, user: authUser } = useAuth()
+  const userQuery = useUser()
   const { activeThreadId, sessions } = useThreads()
   const liveMode = useLiveMode()
+  const userAvatarSource = createMemo(
+    () => userQuery.data?.avatarURL || authUser()?.photoURL
+  )
+  const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
   let pendingMessageScrollRun = 0
 
   // Track thread switches to show loading skeleton instead of stale messages.
@@ -390,6 +397,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 <MessagesList
                   messages={displayMessages()}
                   streamingAssistant={streamingAssistant()}
+                  userAvatarSrc={userAvatarSrc()}
                   isStreaming={!!streamingAssistant()}
                   isSummarizing={liveMode.isSummarizing()}
                 />
@@ -832,6 +840,7 @@ const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
 interface MessagesListProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
+  userAvatarSrc: string
   isStreaming: boolean
   isSummarizing: boolean
 }
@@ -884,6 +893,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       <ServerMessages
         messages={props.messages}
         streamingAssistant={props.streamingAssistant}
+        userAvatarSrc={props.userAvatarSrc}
       />
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
@@ -935,6 +945,7 @@ const SummarizingIndicator: Component = () => {
 interface ServerMessagesProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
+  userAvatarSrc: string
 }
 
 // ----------------------------------------------------------------------------
@@ -946,6 +957,7 @@ interface ServerMessagesProps {
 interface MessageRowProps {
   message: Memory
   streamingAssistant: StreamingAssistant | null
+  userAvatarSrc: string
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
@@ -1007,6 +1019,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           inputParts={props.message.input}
           timestamp={props.message.timestamp}
           isUser={true}
+          userAvatarSrc={props.userAvatarSrc}
           menuProps={{
             id: props.message.id,
           }}
@@ -1089,6 +1102,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
         <MessageRow
           message={messagesById().get(messageId)!}
           streamingAssistant={props.streamingAssistant}
+          userAvatarSrc={props.userAvatarSrc}
         />
       )}
     </For>

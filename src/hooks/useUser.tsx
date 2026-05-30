@@ -19,12 +19,16 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 import { isPaymentRequiredError } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
 
+export const USER_QUERY_BASE_KEY = "user"
+export const userQueryKey = (userId: string | undefined) =>
+  [USER_QUERY_BASE_KEY, userId] as const
+
 /**
  * Hook to fetch user profile data
  */
 export function useUser() {
   return useDittoQuery({
-    queryKey: "user",
+    queryKey: USER_QUERY_BASE_KEY,
     url: (userId) => `/api/v2/users/${userId}`,
     schema: UserSchema,
     transform: normalizeUserHandle,

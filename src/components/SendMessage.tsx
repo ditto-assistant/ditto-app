@@ -1582,6 +1582,34 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
 
+  const isEditableElement = (element: Element | null) => {
+    if (!(element instanceof HTMLElement)) return false
+    if (element.isContentEditable) return true
+    if (element instanceof HTMLTextAreaElement) return true
+    if (element instanceof HTMLSelectElement) return true
+    if (!(element instanceof HTMLInputElement)) return false
+    if (element.disabled || element.readOnly) return false
+
+    const type = element.type.toLowerCase()
+    return (
+      !type ||
+      [
+        "date",
+        "datetime-local",
+        "email",
+        "month",
+        "number",
+        "password",
+        "search",
+        "tel",
+        "text",
+        "time",
+        "url",
+        "week",
+      ].includes(type)
+    )
+  }
+
   const focusTextarea = () => {
     if (
       !shouldAutoFocusTextarea() ||
@@ -1591,6 +1619,13 @@ export default function SendMessage(props: SendMessageProps) {
     )
       return
     if (document.visibilityState === "hidden") return
+    const activeElement = document.activeElement
+    if (activeElement && activeElement !== textAreaRef) {
+      if (isEditableElement(activeElement)) {
+        clearPendingFocusTimeouts()
+        return
+      }
+    }
     textAreaRef.focus({ preventScroll: true })
     requestAnimationFrame(scrollTextareaIntoView)
   }

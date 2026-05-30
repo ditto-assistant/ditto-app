@@ -171,6 +171,47 @@ describe("UserSchema", () => {
       expect(result.firecrawlKey?.keyHint).toBe("fc-...off")
     })
 
+    it("should parse profile fields", () => {
+      const result = UserSchema.parse(
+        validUserData({
+          avatarURL: "https://cdn.example.com/avatar.png",
+          profileDescription: "Building useful tools.",
+          profileLinks: [
+            { title: "Website", url: "https://example.com" },
+            { title: "Newsletter", url: "https://example.com/news" },
+          ],
+        })
+      )
+
+      expect(result.avatarURL).toBe("https://cdn.example.com/avatar.png")
+      expect(result.profileDescription).toBe("Building useful tools.")
+      expect(result.profileLinks).toHaveLength(2)
+    })
+
+    it("should reject invalid profile link URLs", () => {
+      expect(() =>
+        UserSchema.parse(
+          validUserData({
+            profileLinks: [{ title: "Website", url: "not-a-url" }],
+          })
+        )
+      ).toThrow()
+    })
+
+    it("should reject invalid avatar URLs", () => {
+      expect(() =>
+        UserSchema.parse(validUserData({ avatarURL: "not-a-url" }))
+      ).toThrow()
+    })
+
+    it("should default omitted profile fields", () => {
+      const result = UserSchema.parse(validUserData())
+
+      expect(result.avatarURL).toBeUndefined()
+      expect(result.profileDescription).toBe("")
+      expect(result.profileLinks).toEqual([])
+    })
+
     it("should coerce ISO date strings to Date", () => {
       const data = validUserData({
         currentPeriodEnd: "2024-02-29T12:00:00.000Z",
