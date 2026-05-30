@@ -19,6 +19,7 @@ export const AgentChatEventSchema = z.object({
   role: z.string().optional().default(""),
   content: z.string().optional().default(""),
   metadata: MetadataSchema,
+  data: z.unknown().optional(),
   error: z.string().optional().default(""),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,

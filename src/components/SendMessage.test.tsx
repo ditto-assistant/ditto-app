@@ -72,6 +72,7 @@ const mockAddToolResult = vi.fn()
 const mockAddReasoningContent = vi.fn()
 const mockSetReasoningComplete = vi.fn()
 const mockAddSeedMemories = vi.fn()
+const mockIsSessionStreaming = vi.fn((_sessionId?: string | null) => false)
 
 const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
@@ -289,6 +290,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     addReasoningContent: mockAddReasoningContent,
     setReasoningComplete: mockSetReasoningComplete,
     addSeedMemories: mockAddSeedMemories,
+    isSessionStreaming: mockIsSessionStreaming,
   }),
 }))
 
@@ -821,6 +823,7 @@ beforeEach(() => {
 
   // Reset mock implementations
   mockRollbackOptimisticMessage.mockReturnValue(null)
+  mockIsSessionStreaming.mockReturnValue(false)
   mockBeforeSubmit.mockReturnValue(undefined)
   mockIsThreadWaitingForResponse.mockImplementation(
     (_threadId?: string | null) => mockIsWaitingForResponse[0]()
@@ -1469,6 +1472,72 @@ describe("SendMessage", () => {
         "queued follow-up 6",
         "queued follow-up 7",
       ])
+    })
+
+    it("streams queued follow-up output from agent chat WebSocket events", async () => {
+      mockActiveThreadId[1]("agent-b")
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockConnectAgentChat).toHaveBeenCalled()
+      })
+
+      const connectCall = mockConnectAgentChat.mock.calls.at(-1) as
+        | [
+            unknown,
+            unknown,
+            (event: {
+              type: string
+              agentID?: string
+              content?: string
+              metadata?: Record<string, unknown>
+              data?: unknown
+            }) => void,
+          ]
+        | undefined
+      const onEvent = connectCall?.[2]
+      expect(onEvent).toBeDefined()
+
+      const input = [{ type: "text", content: "queued follow-up" }]
+      onEvent?.({
+        type: "stream.start",
+        agentID: "agent-b",
+        content: "queued follow-up",
+        metadata: { input },
+      })
+      onEvent?.({
+        type: "stream.chat.content",
+        agentID: "agent-b",
+        content: "streamed chunk",
+        data: { data: "streamed chunk" },
+      })
+      onEvent?.({
+        type: "stream.pair.created",
+        agentID: "agent-b",
+        data: { id: "queued-pair-1" },
+      })
+      onEvent?.({ type: "stream.done", agentID: "agent-b", data: {} })
+
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(input, "agent-b")
+      expect(mockSetThreadWaitingForResponse).toHaveBeenCalledWith(
+        "agent-b",
+        true
+      )
+      expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith(
+        "streamed chunk",
+        "agent-b"
+      )
+      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith(
+        "queued-pair-1",
+        "agent-b"
+      )
+      expect(mockSetThreadWaitingForResponse).toHaveBeenCalledWith(
+        "agent-b",
+        false
+      )
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        action: "created",
+      })
     })
 
     it("shows queued follow-up text and lets users edit it", async () => {

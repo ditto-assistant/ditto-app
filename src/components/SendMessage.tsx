@@ -52,6 +52,7 @@ import {
   getStreamStatus,
   prompt,
   type PromptV2Content,
+  type ToolCallInfo,
 } from "@/api/LLM"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
@@ -416,6 +417,7 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    isSessionStreaming,
   } = useConversationHistory()
   const { activeThreadId, setActiveThreadId } = useThreads()
   const { viewArtifact } = useArtifactViewer()
@@ -745,6 +747,186 @@ export default function SendMessage(props: SendMessageProps) {
     return metadata
   }
 
+  const streamPayload = (event: AgentChatEvent) =>
+    isRecord(event.data) ? event.data : {}
+
+  const streamPayloadData = (event: AgentChatEvent) => streamPayload(event).data
+
+  const firstString = (...values: unknown[]) => {
+    for (const value of values) {
+      if (typeof value === "string" && value.length > 0) return value
+    }
+    return ""
+  }
+
+  const stringifyStreamValue = (value: unknown) => {
+    if (typeof value === "string") return value
+    if (value == null) return ""
+    try {
+      return JSON.stringify(value)
+    } catch {
+      return String(value)
+    }
+  }
+
+  const queuedInputForStreamEvent = (event: AgentChatEvent) => {
+    const payload = streamPayload(event)
+    const metadata = isRecord(payload.metadata)
+      ? payload.metadata
+      : isRecord(event.metadata)
+        ? event.metadata
+        : {}
+    const input = metadata.input
+    if (Array.isArray(input) && input.length > 0) {
+      return input as PromptV2Content[]
+    }
+    const content = firstString(payload.content, event.content)
+    return content ? [{ type: "text", content } as PromptV2Content] : []
+  }
+
+  const routeAgentChatToolProgress = (
+    value: unknown,
+    targetAgentId: string
+  ) => {
+    if (!isRecord(value)) return
+    if (value.type === "image_preview") {
+      const tcId = firstString(value.id)
+      const index = Number(value.index ?? 0)
+      const b64 = firstString(value.b64)
+      if (!Number.isNaN(index) && b64) {
+        setImagePartial(tcId, index, b64, targetAgentId)
+      }
+      return
+    }
+    addToolCallProgress(value, targetAgentId)
+  }
+
+  const handleAgentChatStreamEvent = (event: AgentChatEvent) => {
+    if (!event.type.startsWith("stream.")) return false
+    const targetAgentId = event.agentID || activeAgentId()
+    const streamEventType = event.type.slice("stream.".length)
+    const payload = streamPayload(event)
+    const data = streamPayloadData(event)
+
+    const completeQueuedStream = () => {
+      setAgentLocalStreamActive(targetAgentId, false)
+      setThreadWaitingForResponse(targetAgentId, false)
+      setRollbackData(null, targetAgentId)
+      refreshAgentQueue(targetAgentId)
+      if (!user.isLoading) {
+        user.refetch()
+      }
+    }
+
+    switch (streamEventType) {
+      case "start": {
+        const input = queuedInputForStreamEvent(event)
+        if (input.length > 0 && !isSessionStreaming(targetAgentId)) {
+          setRollbackData(null, targetAgentId)
+          addOptimisticMessage(input, targetAgentId)
+        }
+        setThreadWaitingForResponse(targetAgentId, true)
+        setAgentLocalStreamActive(targetAgentId, true)
+        return true
+      }
+      case "chat.content": {
+        const content = firstString(data, event.content)
+        if (content) updateOptimisticResponse(content, targetAgentId)
+        return true
+      }
+      case "reasoning.content": {
+        const content = firstString(data)
+        if (content) addReasoningContent(content, targetAgentId)
+        return true
+      }
+      case "reasoning.complete":
+        setReasoningComplete(targetAgentId)
+        return true
+      case "tool.calls":
+        if (Array.isArray(data) && data.length > 0) {
+          addToolCalls(data as ToolCallInfo[], targetAgentId)
+        }
+        return true
+      case "tool.call.progress":
+        routeAgentChatToolProgress(data, targetAgentId)
+        return true
+      case "tool.call.completed":
+        if (isRecord(data)) {
+          const id = firstString(data.id)
+          if (id)
+            addToolCallCompleted(id, firstString(data.name), targetAgentId)
+        }
+        return true
+      case "tool.result":
+        if (isRecord(data)) {
+          const id = firstString(data.id, data.ID)
+          const output = stringifyStreamValue(data.output ?? data.Output)
+          if (id && output) addToolResult({ id, output }, targetAgentId)
+        }
+        return true
+      case "artifact.present":
+        if (isRecord(data)) {
+          handleArtifactPresented(
+            data as ArtifactPresentedEventData,
+            targetAgentId
+          )
+        }
+        return true
+      case "image.partial":
+        if (isRecord(data)) {
+          const index = Number(data.index ?? 0)
+          const b64 = firstString(data.b64)
+          if (!Number.isNaN(index) && b64) {
+            setImagePartial(firstString(data.id), index, b64, targetAgentId)
+          }
+        }
+        return true
+      case "image.completed":
+        if (isRecord(data)) {
+          const toolCallId = firstString(data.id, data.toolCallId)
+          const url = firstString(data.url, data.downloadURL, data.fileURL)
+          if (toolCallId && url) {
+            setImageCompleted(
+              toolCallId,
+              url,
+              firstString(data.alt, data.title),
+              {},
+              targetAgentId
+            )
+          }
+        }
+        return true
+      case "seed.memories":
+        if (isRecord(data)) {
+          addSeedMemories(
+            data as Parameters<typeof addSeedMemories>[0],
+            targetAgentId
+          )
+        }
+        return true
+      case "pair.created": {
+        const pairID = firstString(payload.id)
+        if (pairID) finalizeOptimisticMessage(pairID, targetAgentId)
+        return true
+      }
+      case "done":
+      case "chat.done":
+        completeQueuedStream()
+        dispatchMemoryUpdated({ action: "created" })
+        return true
+      case "error": {
+        completeQueuedStream()
+        rollbackOptimisticMessage(targetAgentId)
+        toast.error(
+          firstString(payload.message, event.error) || "Queued message failed"
+        )
+        return true
+      }
+      default:
+        return true
+    }
+  }
+
   const getWritableAgentChatSocket = async () => {
     const socket = agentChatSocket() ?? (await openAgentChatSocket())
     if (!socket) throw new Error("Agent chat WebSocket unavailable")
@@ -765,6 +947,9 @@ export default function SendMessage(props: SendMessageProps) {
         activeAgentId(),
         token,
         (event) => {
+          if (handleAgentChatStreamEvent(event)) {
+            return
+          }
           if (event.type === "message") {
             upsertAgentQueueMessage(event.agentID || activeAgentId(), event)
           }
@@ -778,8 +963,21 @@ export default function SendMessage(props: SendMessageProps) {
                 event.agentID || activeAgentId(),
               ],
             })
+            if (event.status === "running") {
+              const targetAgentId = event.agentID || activeAgentId()
+              setThreadWaitingForResponse(targetAgentId, true)
+            }
             if (event.status === "completed") {
+              const targetAgentId = event.agentID || activeAgentId()
+              setAgentLocalStreamActive(targetAgentId, false)
+              setThreadWaitingForResponse(targetAgentId, false)
               dispatchMemoryUpdated({ action: "created" })
+            }
+            if (event.status === "failed" || event.status === "canceled") {
+              const targetAgentId = event.agentID || activeAgentId()
+              setAgentLocalStreamActive(targetAgentId, false)
+              setThreadWaitingForResponse(targetAgentId, false)
+              rollbackOptimisticMessage(targetAgentId)
             }
           }
         },
