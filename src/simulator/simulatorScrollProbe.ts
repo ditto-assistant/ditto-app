@@ -130,6 +130,13 @@ export function installSimulatorScrollProbe(): void {
   window.__dittoSetChatScrollTop = (scrollTop) => {
     const el = getScrollView()
     if (!el) return { error: "no_scroll_view" }
+    const deltaY = scrollTop - el.scrollTop || 1
+    el.dispatchEvent(
+      new WheelEvent("wheel", {
+        bubbles: true,
+        deltaY,
+      })
+    )
     const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
     el.scrollTop = Math.min(Math.max(scrollTop, 0), maxScroll)
     el.scrollTo({ top: el.scrollTop, behavior: "auto" })

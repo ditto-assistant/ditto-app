@@ -71,7 +71,7 @@ import {
   getChatStreamReaderSnapshot,
   rememberChatStreamReaderSnapshot,
   restoreReaderScrollAfterLayout,
-  scrollChatFeedToBottom,
+  scrollChatFeedToBottomAfterLayout,
   shouldPreserveChatScroll,
 } from "@/lib/chat-scroll"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
@@ -112,6 +112,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
   let pendingMessageScrollRun = 0
+  let cancelHomeDismissBottomPin: (() => void) | undefined
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
@@ -123,6 +124,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   onCleanup(() => {
     clearTimeout(switchTimer)
     clearTimeout(pendingScrollTimeout)
+    cancelHomeDismissBottomPin?.()
   })
 
   createEffect(
@@ -280,9 +282,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   createEffect(
     on(showHome, (showing, prev) => {
       if (prev === true && showing === false) {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => scrollChatFeedToBottom())
-        })
+        cancelHomeDismissBottomPin?.()
+        cancelHomeDismissBottomPin = scrollChatFeedToBottomAfterLayout(
+          DEFAULT_CHAT_SCROLL_SELECTOR,
+          {
+            frames: 8,
+            delaysMs: [50, 150, 320, 700, 1100],
+          }
+        )
       }
     })
   )

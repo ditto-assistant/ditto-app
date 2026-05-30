@@ -91,6 +91,12 @@ const NewChat: Component = () => {
     setSelectedAgentId(sessionId)
   }
 
+  const keepMainInputFocused = () => {
+    queueMicrotask(() => focusMainInput())
+    requestAnimationFrame(() => focusMainInput())
+    window.setTimeout(() => focusMainInput(), 120)
+  }
+
   const handleOpenSelectedAgent = () => {
     const agentId = selectedAgentId()
     track("new_chat", {
@@ -99,7 +105,7 @@ const NewChat: Component = () => {
     })
     setActiveThreadId(agentId)
     requestThreadView()
-    requestAnimationFrame(() => focusMainInput())
+    keepMainInputFocused()
   }
 
   onMount(() => {
@@ -203,6 +209,7 @@ const NewChat: Component = () => {
                       "border border-border/80 text-primary transition-colors",
                       "hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
                     )}
+                    onPointerDown={(event) => event.preventDefault()}
                     onClick={handleOpenSelectedAgent}
                     aria-label={`Open ${selectedAgentName()} chat`}
                   >
