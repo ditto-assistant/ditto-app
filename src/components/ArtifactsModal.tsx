@@ -196,6 +196,10 @@ import {
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
+type ArtifactFolderTarget = {
+  path: string
+  agentId?: string | null
+}
 type NewDocumentPathSuggestion = {
   path: string
   label: string
@@ -243,6 +247,8 @@ type ArtifactTreeNode =
       id: string
       name: string
       path: string
+      canonicalPath: string
+      agentId?: string
       count: number
       children: ArtifactTreeNode[]
     }
@@ -423,19 +429,50 @@ const canOpenSourceMemory = (artifact: AgentArtifact) =>
 
 // --- Project grouping ---
 interface ProjectGroup {
+  key: string
   name: string
   description: string
   entrypoint: string
   projectType: string // "app" or "code"
   repos: string[] // GitHub repos for code projects
   projectDir: string
+  agentId?: string
+  folderKey: string
   fileCount: number
   created: string
   serviceUrl: string
   entrypointArtifact: AgentArtifact | undefined
 }
 
-function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
+const normalizeArtifactAgentId = (agentId?: string | null) =>
+  agentId?.trim() || "main"
+
+const artifactBelongsToAgent = (
+  artifact: AgentArtifact,
+  targetAgentId: string
+) => normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+
+export const artifactPathExistsForAgent = (
+  artifacts: AgentArtifact[],
+  path: string,
+  targetAgentId: string
+) =>
+  artifacts.some(
+    (artifact) =>
+      artifactBelongsToAgent(artifact, targetAgentId) &&
+      artifact.path.toLowerCase() === path.toLowerCase()
+  )
+
+const scopedArtifactGroupKey = (agentId: string | undefined, value: string) =>
+  `${normalizeArtifactAgentId(agentId)}::${value}`
+
+const artifactFolderId = (path: string, agentId?: string) =>
+  `folder:${agentId ? scopedArtifactGroupKey(agentId, path) : path}`
+
+export function groupArtifactsByProject(
+  artifacts: AgentArtifact[],
+  options: { namespaceByAgent?: boolean } = {}
+): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>()
   for (const artifact of artifacts) {
     const meta = artifact.metadata as Record<string, unknown> | undefined
@@ -481,21 +518,30 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
 
     if (!dir) continue
 
-    let group = groups.get(dir)
+    const groupAgentId = options.namespaceByAgent
+      ? normalizeArtifactAgentId(artifact.agentId)
+      : undefined
+    const groupKey = groupAgentId
+      ? scopedArtifactGroupKey(groupAgentId, dir)
+      : dir
+    let group = groups.get(groupKey)
     if (!group) {
       group = {
+        key: groupKey,
         name: projectName || dir,
         description: projectDesc,
         entrypoint: entrypointFile,
         projectType,
         repos: projectRepos,
         projectDir: dir,
+        agentId: groupAgentId,
+        folderKey: artifactFolderId(dir, groupAgentId),
         fileCount: 0,
         created: projectCreated || artifact.createdAt || "",
         serviceUrl: "",
         entrypointArtifact: undefined,
       }
-      groups.set(dir, group)
+      groups.set(groupKey, group)
     }
     group.fileCount++
     if (!group.serviceUrl && meta?.serviceUrl) {
@@ -577,6 +623,28 @@ const canDownloadMarkdownArtifact = (artifact: AgentArtifact) =>
 
 const canPublishArtifact = (artifact: AgentArtifact) =>
   isMarkdownArtifact(artifact) || isImageArtifact(artifact)
+
+type DeployableArtifactProjectTarget = {
+  projectDir: string
+  serviceUrl: string
+}
+
+export const deployableArtifactProjectTarget = (
+  artifact: AgentArtifact
+): DeployableArtifactProjectTarget | null => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  const fromMeta =
+    typeof meta?.projectDir === "string" ? meta.projectDir.trim() : ""
+
+  if (!fromMeta || meta?.projectType === "code") {
+    return null
+  }
+
+  return {
+    projectDir: fromMeta,
+    serviceUrl: typeof meta?.serviceUrl === "string" ? meta.serviceUrl : "",
+  }
+}
 
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
@@ -681,9 +749,10 @@ const artifactDisplayPath = (artifact: AgentArtifact) =>
 const stripMdWrapper = (name: string): string =>
   /\.\w+\.md$/i.test(name) ? name.replace(/\.md$/i, "") : name
 
-const buildArtifactTree = (
+export const buildArtifactTree = (
   items: SavedItem[],
-  hiddenRootSegment = ""
+  hiddenRootSegment = "",
+  options: { namespaceByAgent?: boolean } = {}
 ): ArtifactTreeNode[] => {
   const normalizedHiddenRootSegment = hiddenRootSegment.toLowerCase()
   const root: ArtifactTreeNode & { type: "folder" } = {
@@ -691,6 +760,7 @@ const buildArtifactTree = (
     id: "root",
     name: "",
     path: "",
+    canonicalPath: "",
     count: 0,
     children: [],
   }
@@ -701,39 +771,53 @@ const buildArtifactTree = (
 
   const ensureFolder = (
     parent: ArtifactTreeNode & { type: "folder" },
-    name: string
+    name: string,
+    canonicalPath: string,
+    agentId?: string
   ) => {
     const path = parent.path ? `${parent.path}/${name}` : name
-    const existing = folders.get(path)
+    const folderId = artifactFolderId(path, agentId)
+    const folderKey = options.namespaceByAgent
+      ? scopedArtifactGroupKey(agentId, path)
+      : path
+    const existing = folders.get(folderKey)
     if (existing) return existing
 
     const folder: ArtifactTreeNode & { type: "folder" } = {
       type: "folder",
-      id: `folder:${path}`,
+      id: folderId,
       name,
       path,
+      canonicalPath,
+      ...(agentId ? { agentId } : {}),
       count: 0,
       children: [],
     }
-    folders.set(path, folder)
+    folders.set(folderKey, folder)
     parent.children.push(folder)
     return folder
   }
 
   for (const item of items) {
-    const parts = artifactDisplayPath(item.artifact)
+    const ownerAgentId = options.namespaceByAgent
+      ? normalizeArtifactAgentId(item.artifact.agentId)
+      : undefined
+    const rawParts = artifactDisplayPath(item.artifact)
       .split("/")
       .map((part) => part.trim())
       .filter(Boolean)
-    if (
+    const hiddenRootOffset =
       normalizedHiddenRootSegment &&
-      parts[0]?.toLowerCase() === normalizedHiddenRootSegment
-    ) {
-      parts.shift()
-    }
+      rawParts[0]?.toLowerCase() === normalizedHiddenRootSegment
+        ? 1
+        : 0
+    const parts = rawParts.slice(hiddenRootOffset)
     let parent = root
-    for (const folderName of parts.slice(0, -1)) {
-      parent = ensureFolder(parent, folderName)
+    for (const [index, folderName] of parts.slice(0, -1).entries()) {
+      const canonicalPath = rawParts
+        .slice(0, hiddenRootOffset + index + 1)
+        .join("/")
+      parent = ensureFolder(parent, folderName, canonicalPath, ownerAgentId)
       parent.count += 1
     }
     root.count += 1
@@ -2886,6 +2970,8 @@ export const ArtifactsWorkspace: Component<{
     artifactPageSize,
     { allAgentIds: allArtifactAgentIds }
   )
+  const isAllConversationsList = () =>
+    artifactListAgentId() === ALL_AGENT_ARTIFACTS_ID
   const loadedArtifacts = createMemo(() =>
     artifactsQuery.isPending
       ? []
@@ -3245,9 +3331,13 @@ export const ArtifactsWorkspace: Component<{
     return raw
   }
 
+  const newDocumentWriteAgentId = () => normalizeArtifactAgentId(agentId())
+
   const pathExists = (path: string) =>
-    loadedArtifacts().some(
-      (artifact) => artifact.path.toLowerCase() === path.toLowerCase()
+    artifactPathExistsForAgent(
+      loadedArtifacts(),
+      path,
+      newDocumentWriteAgentId()
     )
 
   const promptPathFromArtifactPath = (path: string) =>
@@ -3270,8 +3360,10 @@ export const ArtifactsWorkspace: Component<{
 
   const existingPromptFolderPaths = createMemo(() => {
     const folders = new Set<string>()
+    const targetAgentId = newDocumentWriteAgentId()
     for (const artifact of loadedArtifacts()) {
       if (artifact.fileType !== "markdown") continue
+      if (!artifactBelongsToAgent(artifact, targetAgentId)) continue
       const promptPath = promptPathFromArtifactPath(artifact.path)
       const parts = promptPath.split("/").filter(Boolean)
       for (let index = 1; index < parts.length; index += 1) {
@@ -3373,8 +3465,13 @@ export const ArtifactsWorkspace: Component<{
       const parts = promptFolder.split("/")
       setExpandedFolders((current) => {
         const next = { ...current }
+        const ownerAgentId = isAllConversationsList()
+          ? normalizeArtifactAgentId(artifact.agentId)
+          : undefined
         for (let index = 1; index <= parts.length; index += 1) {
-          next[parts.slice(0, index).join("/")] = true
+          next[
+            artifactFolderId(parts.slice(0, index).join("/"), ownerAgentId)
+          ] = true
         }
         return next
       })
@@ -3565,7 +3662,9 @@ export const ArtifactsWorkspace: Component<{
     }
   }
   const artifactTree = createMemo(() =>
-    buildArtifactTree(filteredItems(), hiddenTreeRootSegment())
+    buildArtifactTree(filteredItems(), hiddenTreeRootSegment(), {
+      namespaceByAgent: isAllConversationsList(),
+    })
   )
 
   const listIsLoading = () =>
@@ -3573,12 +3672,14 @@ export const ArtifactsWorkspace: Component<{
   const listHasError = () => artifactsQuery.error
   const listIsFetchingMore = () => artifactsQuery.isFetchingNextPage
   const listHasNextPage = () => !!artifactsQuery.hasNextPage
-  const folderIsExpanded = (path: string) =>
-    !!searchQuery().trim() || expandedFolders()[path] === true
-  const toggleFolder = (path: string) => {
+  const folderIsExpanded = (folderKey: string, folderPath?: string) =>
+    !!searchQuery().trim() ||
+    expandedFolders()[folderKey] === true ||
+    (!!folderPath && expandedFolders()[folderPath] === true)
+  const toggleFolder = (folderKey: string) => {
     setExpandedFolders((current) => ({
       ...current,
-      [path]: !current[path],
+      [folderKey]: !current[folderKey],
     }))
   }
   const fetchNextArtifactsPage = () => {
@@ -4670,10 +4771,18 @@ ${instruction}`
     scheduleListScrollRestore(scrollTop)
   }
 
-  const handleDeleteFolder = async (folderPath: string) => {
-    const artifacts = loadedArtifacts().filter((a) =>
-      a.path.startsWith(folderPath + "/")
-    )
+  const handleDeleteFolder = async (target: ArtifactFolderTarget) => {
+    const folderPath = target.path
+    const targetAgentId = target.agentId
+      ? normalizeArtifactAgentId(target.agentId)
+      : ""
+    const artifacts = loadedArtifacts().filter((artifact) => {
+      if (!artifact.path.startsWith(folderPath + "/")) return false
+      return (
+        !targetAgentId ||
+        normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+      )
+    })
     let deleted = 0
 
     // Delete any deployed Cloud Run app service for this project
@@ -4697,7 +4806,7 @@ ${instruction}`
     // Delete workspace snapshot from GCS (best-effort)
     // This runs regardless of whether the app was published, since
     // ClearServiceURL only triggers on service delete.
-    if (uid) {
+    if (uid && !targetAgentId) {
       deleteAgentSnapshot(uid, folderPath).catch(() => {})
     }
 
@@ -5056,6 +5165,7 @@ ${instruction}`
                   fallback={
                     <ProjectCardList
                       artifacts={loadedArtifacts()}
+                      namespaceByAgent={isAllConversationsList()}
                       onSelectArtifact={(artifact) => {
                         selectSavedItem({
                           id: artifact.id,
@@ -5558,42 +5668,14 @@ ${instruction}`
                           </Button>
                         </Show>
                         {(() => {
-                          const fresh = () => selectedArtifact() ?? artifact
-                          const freshMeta = () =>
-                            (fresh().metadata as
-                              | Record<string, unknown>
-                              | undefined) ?? undefined
-                          const systemFolders = new Set([
-                            "messages",
-                            "bookmarks",
-                            "notes",
-                            "memories",
-                            "docs",
-                            "workspace",
-                            "generated-images",
-                          ])
-                          // Detect project file by metadata OR by non-system folder path
-                          const projDir = () => {
-                            const fromMeta = freshMeta()?.projectDir as
-                              | string
-                              | undefined
-                            if (fromMeta) return fromMeta
-                            const parts = fresh().path.split("/")
-                            if (
-                              parts.length >= 2 &&
-                              !systemFolders.has(parts[0].toLowerCase())
+                          const target = () =>
+                            deployableArtifactProjectTarget(
+                              selectedArtifact() ?? artifact
                             )
-                              return parts[0]
-                            return undefined
-                          }
-                          const projUrl = () =>
-                            freshMeta()?.serviceUrl as string | undefined
-                          const isCodeProject = () =>
-                            freshMeta()?.projectType === "code"
 
                           return (
                             <Show
-                              when={projDir() && !isCodeProject()}
+                              when={target()}
                               fallback={
                                 <Show when={canPublishArtifact(artifact)}>
                                   <Button
@@ -5646,64 +5728,72 @@ ${instruction}`
                                 </Show>
                               }
                             >
-                              <Show when={projUrl()}>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  class="h-8 min-w-0 px-2 text-xs md:h-7"
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(projUrl()!)
-                                    toast.success("App URL copied")
-                                  }}
-                                >
-                                  <Link2 class="h-4 w-4" />
-                                  <span class="hidden md:inline">
-                                    Copy link
-                                  </span>
-                                </Button>
-                              </Show>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                class={cn(
-                                  "h-8 min-w-0 px-2 text-xs md:h-7",
-                                  projUrl()
-                                    ? "border-green-500/40 bg-green-500/10 text-green-400"
-                                    : "border-muted-foreground/30 text-muted-foreground"
-                                )}
-                                onClick={async () => {
-                                  const dir = projDir()
-                                  if (!dir) return
-                                  const uid = authUser()?.uid
-                                  if (!uid) return
-                                  try {
-                                    const result = await redeployAgentApp(
-                                      uid,
-                                      dir
-                                    )
-                                    toast.success(
-                                      `Published! ${result.serviceUrl}`
-                                    )
-                                    invalidateAllArtifactQueries()
-                                  } catch (err) {
-                                    toast.error(
-                                      `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                    )
-                                  }
-                                }}
-                              >
-                                <Globe
-                                  class={cn(
-                                    "h-4 w-4",
-                                    projUrl()
-                                      ? "text-green-400"
-                                      : "text-muted-foreground"
-                                  )}
-                                />
-                                <span class="hidden md:inline">
-                                  {projUrl() ? "Live" : "Publish"}
-                                </span>
-                              </Button>
+                              {(project) => (
+                                <>
+                                  <Show when={project().serviceUrl}>
+                                    {(url) => (
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                        onClick={() =>
+                                          void handleCopy(url(), "App URL", {
+                                            success: "App URL copied",
+                                            failure: "Could not copy app URL",
+                                          })
+                                        }
+                                      >
+                                        <Link2 class="h-4 w-4" />
+                                        <span class="hidden md:inline">
+                                          Copy link
+                                        </span>
+                                      </Button>
+                                    )}
+                                  </Show>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    class={cn(
+                                      "h-8 min-w-0 px-2 text-xs md:h-7",
+                                      project().serviceUrl
+                                        ? "border-green-500/40 bg-green-500/10 text-green-400"
+                                        : "border-muted-foreground/30 text-muted-foreground"
+                                    )}
+                                    onClick={async () => {
+                                      const uid = authUser()?.uid
+                                      if (!uid) return
+                                      try {
+                                        const result = await redeployAgentApp(
+                                          uid,
+                                          project().projectDir
+                                        )
+                                        toast.success(
+                                          `Published! ${result.serviceUrl}`
+                                        )
+                                        invalidateAllArtifactQueries()
+                                      } catch (err) {
+                                        toast.error(
+                                          `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                        )
+                                      }
+                                    }}
+                                  >
+                                    <Globe
+                                      class={cn(
+                                        "h-4 w-4",
+                                        project().serviceUrl
+                                          ? "text-green-400"
+                                          : "text-muted-foreground"
+                                      )}
+                                    />
+                                    <span class="hidden md:inline">
+                                      {project().serviceUrl
+                                        ? "Live"
+                                        : "Publish"}
+                                    </span>
+                                  </Button>
+                                </>
+                              )}
                             </Show>
                           )
                         })()}
@@ -5958,39 +6048,14 @@ ${instruction}`
                         </Show>
                       </div>
                       {(() => {
-                        const fresh2 = () => selectedArtifact() ?? artifact
-                        const meta2 = () =>
-                          (fresh2().metadata as
-                            | Record<string, unknown>
-                            | undefined) ?? undefined
-                        const systemFolders2 = new Set([
-                          "messages",
-                          "bookmarks",
-                          "notes",
-                          "memories",
-                          "docs",
-                          "workspace",
-                          "generated-images",
-                        ])
-                        const pDir2 = () => {
-                          const d = meta2()?.projectDir as string | undefined
-                          if (d) return d
-                          const parts = fresh2().path.split("/")
-                          if (
-                            parts.length >= 2 &&
-                            !systemFolders2.has(parts[0].toLowerCase())
+                        const target = () =>
+                          deployableArtifactProjectTarget(
+                            selectedArtifact() ?? artifact
                           )
-                            return parts[0]
-                          return undefined
-                        }
-                        const pUrl2 = () =>
-                          meta2()?.serviceUrl as string | undefined
-                        const isCodeProject2 = () =>
-                          meta2()?.projectType === "code"
 
                         return (
                           <Show
-                            when={pDir2() && !isCodeProject2()}
+                            when={target()}
                             fallback={
                               <>
                                 <Button
@@ -6062,62 +6127,70 @@ ${instruction}`
                               </>
                             }
                           >
-                            <Show when={pUrl2()}>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                class="h-8 min-w-0 px-2 text-xs md:h-7"
-                                onClick={() => {
-                                  navigator.clipboard.writeText(pUrl2()!)
-                                  toast.success("App URL copied")
-                                }}
-                              >
-                                <Link2 class="h-4 w-4" />
-                                <span class="hidden md:inline">Copy link</span>
-                              </Button>
-                            </Show>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              class={cn(
-                                "h-8 min-w-0 px-2 text-xs md:h-7",
-                                pUrl2()
-                                  ? "border-green-500/40 bg-green-500/10 text-green-400"
-                                  : "border-muted-foreground/30 text-muted-foreground"
-                              )}
-                              onClick={async () => {
-                                const dir = pDir2()
-                                if (!dir) return
-                                const uid = authUser()?.uid
-                                if (!uid) return
-                                try {
-                                  const result = await redeployAgentApp(
-                                    uid,
-                                    dir
-                                  )
-                                  toast.success(
-                                    `Published! ${result.serviceUrl}`
-                                  )
-                                  invalidateAllArtifactQueries()
-                                } catch (err) {
-                                  toast.error(
-                                    `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                  )
-                                }
-                              }}
-                            >
-                              <Globe
-                                class={cn(
-                                  "h-4 w-4",
-                                  pUrl2()
-                                    ? "text-green-400"
-                                    : "text-muted-foreground"
-                                )}
-                              />
-                              <span class="hidden md:inline">
-                                {pUrl2() ? "Live" : "Publish"}
-                              </span>
-                            </Button>
+                            {(project) => (
+                              <>
+                                <Show when={project().serviceUrl}>
+                                  {(url) => (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                      onClick={() =>
+                                        void handleCopy(url(), "App URL", {
+                                          success: "App URL copied",
+                                          failure: "Could not copy app URL",
+                                        })
+                                      }
+                                    >
+                                      <Link2 class="h-4 w-4" />
+                                      <span class="hidden md:inline">
+                                        Copy link
+                                      </span>
+                                    </Button>
+                                  )}
+                                </Show>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  class={cn(
+                                    "h-8 min-w-0 px-2 text-xs md:h-7",
+                                    project().serviceUrl
+                                      ? "border-green-500/40 bg-green-500/10 text-green-400"
+                                      : "border-muted-foreground/30 text-muted-foreground"
+                                  )}
+                                  onClick={async () => {
+                                    const uid = authUser()?.uid
+                                    if (!uid) return
+                                    try {
+                                      const result = await redeployAgentApp(
+                                        uid,
+                                        project().projectDir
+                                      )
+                                      toast.success(
+                                        `Published! ${result.serviceUrl}`
+                                      )
+                                      invalidateAllArtifactQueries()
+                                    } catch (err) {
+                                      toast.error(
+                                        `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                      )
+                                    }
+                                  }}
+                                >
+                                  <Globe
+                                    class={cn(
+                                      "h-4 w-4",
+                                      project().serviceUrl
+                                        ? "text-green-400"
+                                        : "text-muted-foreground"
+                                    )}
+                                  />
+                                  <span class="hidden md:inline">
+                                    {project().serviceUrl ? "Live" : "Publish"}
+                                  </span>
+                                </Button>
+                              </>
+                            )}
                           </Show>
                         )
                       })()}
@@ -6671,10 +6744,10 @@ const ArtifactTreeList: Component<{
   nodes: ArtifactTreeNode[]
   selectedId: string | null
   depth?: number
-  isExpanded: (path: string) => boolean
+  isExpanded: (path: string, fallbackPath?: string) => boolean
   onToggle: (path: string) => void
   onSelect: (item: SavedItem) => void
-  onDeleteFolder?: (folderPath: string) => void
+  onDeleteFolder?: (target: ArtifactFolderTarget) => void
   confirmDeleteFolder?: string | null
   onConfirmDeleteFolder?: (folderPath: string | null) => void
 }> = (props) => {
@@ -6709,7 +6782,7 @@ const ArtifactTreeList: Component<{
                 ArtifactTreeNode,
                 { type: "folder" }
               >
-              const expanded = () => props.isExpanded(folder.path)
+              const expanded = () => props.isExpanded(folder.id, folder.path)
               return (
                 <div>
                   <div
@@ -6722,7 +6795,7 @@ const ArtifactTreeList: Component<{
                       type="button"
                       class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 pr-2 text-left"
                       aria-expanded={expanded()}
-                      onClick={() => props.onToggle(folder.path)}
+                      onClick={() => props.onToggle(folder.id)}
                     >
                       <Show
                         when={expanded()}
@@ -6750,22 +6823,25 @@ const ArtifactTreeList: Component<{
                         type="button"
                         class={cn(
                           "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all",
-                          props.confirmDeleteFolder === folder.path
+                          props.confirmDeleteFolder === folder.id
                             ? "bg-red-500/20 text-red-400"
                             : "text-muted-foreground/0 hover:bg-red-500/10 hover:text-red-400 group-hover/folder:text-muted-foreground/50"
                         )}
                         title={
-                          props.confirmDeleteFolder === folder.path
+                          props.confirmDeleteFolder === folder.id
                             ? "Click again to confirm"
                             : "Delete folder"
                         }
                         onClick={(e) => {
                           e.stopPropagation()
-                          if (props.confirmDeleteFolder === folder.path) {
-                            props.onDeleteFolder?.(folder.path)
+                          if (props.confirmDeleteFolder === folder.id) {
+                            props.onDeleteFolder?.({
+                              path: folder.canonicalPath,
+                              agentId: folder.agentId,
+                            })
                             props.onConfirmDeleteFolder?.(null)
                           } else {
-                            props.onConfirmDeleteFolder?.(folder.path)
+                            props.onConfirmDeleteFolder?.(folder.id)
                           }
                         }}
                       >
@@ -7557,13 +7633,20 @@ const ArtifactBody: Component<{
 
 function ProjectCardList(props: {
   artifacts: AgentArtifact[]
+  namespaceByAgent?: boolean
   onSelectArtifact: (artifact: AgentArtifact) => void
-  onDeleteProject?: (folderPath: string) => void
+  onDeleteProject?: (target: ArtifactFolderTarget) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
 }) {
-  const projects = createMemo(() => groupArtifactsByProject(props.artifacts))
+  const projects = createMemo(() =>
+    groupArtifactsByProject(props.artifacts, {
+      namespaceByAgent: props.namespaceByAgent,
+    })
+  )
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
+  const confirmDeleteProject = () =>
+    projects().find((project) => project.key === confirmDelete()) ?? null
   const [redeploying, setRedeploying] = createSignal<string | null>(null)
   const [unpublishing, setUnpublishing] = createSignal<string | null>(null)
 
@@ -7594,7 +7677,7 @@ function ProjectCardList(props: {
                     new CustomEvent("ditto:set-artifact-filter", {
                       detail: {
                         filter: "docs",
-                        expandFolder: project.projectDir,
+                        expandFolder: project.folderKey,
                       },
                     })
                   )
@@ -7682,7 +7765,7 @@ function ProjectCardList(props: {
                               new CustomEvent("ditto:set-artifact-filter", {
                                 detail: {
                                   filter: "docs",
-                                  expandFolder: project.projectDir,
+                                  expandFolder: project.folderKey,
                                 },
                               })
                             )
@@ -7696,7 +7779,7 @@ function ProjectCardList(props: {
                           <DropdownMenuItem
                             variant="destructive"
                             onSelect={() => {
-                              setConfirmDelete(project.projectDir)
+                              setConfirmDelete(project.key)
                             }}
                           >
                             <Trash2 class="h-4 w-4" />
@@ -7762,7 +7845,7 @@ function ProjectCardList(props: {
                       <DropdownMenuItem
                         variant="destructive"
                         onSelect={() => {
-                          setConfirmDelete(project.projectDir)
+                          setConfirmDelete(project.key)
                         }}
                       >
                         <Trash2 class="h-4 w-4" />
@@ -7786,8 +7869,9 @@ function ProjectCardList(props: {
           <DialogHeader>
             <DialogTitle>Delete project</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete <strong>{confirmDelete()}</strong>{" "}
-              and all its files? This cannot be undone.
+              Are you sure you want to delete{" "}
+              <strong>{confirmDeleteProject()?.projectDir}</strong> and all its
+              files? This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter class="flex gap-2">
@@ -7797,9 +7881,12 @@ function ProjectCardList(props: {
             <Button
               variant="destructive"
               onClick={() => {
-                const dir = confirmDelete()
-                if (dir) {
-                  props.onDeleteProject?.(dir)
+                const project = confirmDeleteProject()
+                if (project) {
+                  props.onDeleteProject?.({
+                    path: project.projectDir,
+                    agentId: project.agentId,
+                  })
                 }
                 setConfirmDelete(null)
               }}

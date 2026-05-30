@@ -376,10 +376,9 @@ const SetupInstructions: Component<{
     () => `claude mcp add --transport http ditto ${getCurrentMCPURL()} \\
   --header "Authorization: Bearer ${apiKeyPlaceholder()}"`
 
-  // OAuth-first: codex mcp add then codex mcp login. No env var, no bearer flag.
-  const codexCliCommand = () => `codex mcp add ditto --url ${getCurrentMCPURL()}
-codex mcp login ditto
-codex mcp list`
+  // OAuth-first: `codex mcp add` starts the login flow. No env var, no bearer flag.
+  const codexCliCommand = () =>
+    `codex mcp add ditto --url ${getCurrentMCPURL()}`
 
   // Advanced fallback: inline the env var on the same line so nothing leaks
   // into shell history via `export`.
@@ -521,9 +520,8 @@ opencode mcp list`
             { label: "Auth", value: "OAuth (PKCE)", copyable: false },
           ],
           steps: [
-            "Run the commands below to register Ditto and sign in.",
+            "Run the command below to register Ditto and start the OAuth sign-in flow.",
             "If you previously registered with a bearer token, run codex mcp remove ditto first — Codex skips the OAuth handshake when an Authorization header is already configured.",
-            "Confirm Ditto appears in codex mcp list.",
           ],
           codeLabel: "Copy Codex CLI command",
           code: codexCliCommand(),
