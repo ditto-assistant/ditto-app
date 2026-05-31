@@ -229,7 +229,9 @@ export async function connectAgentChat(
 }
 
 export function subscribeAgentChat(socket: AgentChatSocket, agentId: string) {
-  socket.send(JSON.stringify({ type: "subscribe", agentID: agentId || "main" }))
+  return socket.send(
+    JSON.stringify({ type: "subscribe", agentID: agentId || "main" })
+  )
 }
 
 export function enqueueAgentChatMessageOverSocket(

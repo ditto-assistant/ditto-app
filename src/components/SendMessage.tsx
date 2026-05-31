@@ -606,6 +606,7 @@ export default function SendMessage(props: SendMessageProps) {
   const [agentChatSocket, setAgentChatSocket] =
     createSignal<AgentChatSocket | null>(null)
   let agentChatSocketGeneration = 0
+  let agentChatSocketOpenPromise: Promise<AgentChatSocket | null> | undefined
   let agentChatReconnectTimer: ReturnType<typeof setTimeout> | undefined
   let agentChatReconnectStopped = false
   const processedAgentChatEventIDs = new Set<string>()
@@ -1132,9 +1133,26 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const getWritableAgentChatSocket = async () => {
-    const socket = agentChatSocket() ?? (await openAgentChatSocket())
+    const socket = await openAgentChatSocket()
     if (!socket) throw new Error("Agent chat WebSocket unavailable")
     return socket
+  }
+
+  const sendAgentChatSocketCommand = async (
+    send: (socket: AgentChatSocket) => boolean
+  ) => {
+    const socket = await getWritableAgentChatSocket()
+    if (send(socket)) return
+
+    if (agentChatSocket() === socket) {
+      setAgentChatSocket(null)
+    }
+    socket.close()
+
+    const retrySocket = await openAgentChatSocket({ force: true })
+    if (retrySocket && send(retrySocket)) return
+
+    throw new Error("Agent chat WebSocket is closed")
   }
 
   const clearAgentChatReconnectTimer = () => {
@@ -1155,124 +1173,149 @@ export default function SendMessage(props: SendMessageProps) {
     }, 1000)
   }
 
-  const openAgentChatSocket = async () => {
+  const openAgentChatSocket = async (options?: { force?: boolean }) => {
+    if (!options?.force) {
+      const existingSocket = agentChatSocket()
+      if (existingSocket) return existingSocket
+      if (agentChatSocketOpenPromise) return agentChatSocketOpenPromise
+    } else {
+      agentChatSocketGeneration++
+      agentChatSocketOpenPromise = undefined
+      const existingSocket = agentChatSocket()
+      setAgentChatSocket(null)
+      existingSocket?.close()
+    }
+
     const uid = authUser()?.uid
     if (!uid) return null
     const tokenResult = await getAuthToken()
     if (tokenResult.err) throw tokenResult.err
     const token = tokenResult.ok?.token
     if (!token) return null
-    const generation = ++agentChatSocketGeneration
-    let socket: AgentChatSocket | null = null
-    try {
-      socket = await connectAgentChat(
-        activeAgentId(),
-        token,
-        (event) => {
-          if (!rememberAgentChatEvent(event)) return
-          if (event.type === "keepalive" || event.type === "ready") {
-            return
-          }
-          if (event.type === "sync.required") {
-            invalidateAgentChatRealtimeState()
-            return
-          }
-          if (event.type === "queue.summary.snapshot") {
-            const snapshot = agentChatQueueSummaryFromData(event.data)
-            if (snapshot) setAgentQueueSummarySnapshot(snapshot)
-            return
-          }
-          if (event.type === "queue.messages.snapshot") {
-            const snapshot = agentChatHistoryFromData(event.data)
-            if (snapshot) {
-              setAgentQueueMessagesSnapshot(
-                event.agentID || activeAgentId(),
-                snapshot
-              )
-            }
-            return
-          }
-          if (event.type === "prompt.status") {
-            const targetAgentId = event.agentID || activeAgentId()
-            const isStreaming = isStreamingFromData(event.data)
-            if (!isArtifactAssistantStreamActive()) {
-              setThreadWaitingForResponse(targetAgentId, isStreaming)
-            }
-            if (!isStreaming) setAgentLocalStreamActive(targetAgentId, false)
-            return
-          }
-          if (event.type === "agent.job") {
-            const job = agentJobFromData(event.data)
-            if (job) upsertAgentJob(job)
-            return
-          }
-          if (event.type === "agent.job.event") {
-            const jobEvent = agentJobEventFromData(event.data)
-            if (jobEvent?.eventType === "deleted") {
-              removeAgentJob(jobEvent.jobId)
+    const generation = agentChatSocketGeneration
+    const openPromise = (async () => {
+      let socket: AgentChatSocket | null = null
+      try {
+        socket = await connectAgentChat(
+          activeAgentId(),
+          token,
+          (event) => {
+            if (!rememberAgentChatEvent(event)) return
+            if (event.type === "keepalive" || event.type === "ready") {
               return
             }
-            if (jobEvent) appendAgentJobEvent(jobEvent)
-            return
-          }
-          if (handleAgentChatStreamEvent(event)) {
-            return
-          }
-          if (event.type === "message") {
-            upsertAgentQueueMessage(event.agentID || activeAgentId(), event)
-          }
-          if (event.type === "message" || event.type === "subscribed") {
-            if (event.status === "running") {
-              const targetAgentId = event.agentID || activeAgentId()
-              setThreadWaitingForResponse(targetAgentId, true)
+            if (event.type === "sync.required") {
+              invalidateAgentChatRealtimeState()
+              return
             }
-            if (event.status === "completed") {
-              const targetAgentId = event.agentID || activeAgentId()
-              const messageID = agentChatEventMessageID(event)
-              setAgentLocalStreamActive(targetAgentId, false)
-              setThreadWaitingForResponse(targetAgentId, false)
-              if (!messageID || !finalizedAgentChatMessageIDs.has(messageID)) {
-                const completedLocal =
-                  completeOptimisticMessageWithoutPair(targetAgentId)
-                if (!completedLocal) invalidateConversation(targetAgentId)
+            if (event.type === "queue.summary.snapshot") {
+              const snapshot = agentChatQueueSummaryFromData(event.data)
+              if (snapshot) setAgentQueueSummarySnapshot(snapshot)
+              return
+            }
+            if (event.type === "queue.messages.snapshot") {
+              const snapshot = agentChatHistoryFromData(event.data)
+              if (snapshot) {
+                setAgentQueueMessagesSnapshot(
+                  event.agentID || activeAgentId(),
+                  snapshot
+                )
               }
-              dispatchMemoryUpdated({ action: "created" })
+              return
             }
-            if (event.status === "failed" || event.status === "canceled") {
+            if (event.type === "prompt.status") {
               const targetAgentId = event.agentID || activeAgentId()
-              setAgentLocalStreamActive(targetAgentId, false)
-              setThreadWaitingForResponse(targetAgentId, false)
-              rollbackOptimisticMessage(targetAgentId)
+              const isStreaming = isStreamingFromData(event.data)
+              if (!isArtifactAssistantStreamActive()) {
+                setThreadWaitingForResponse(targetAgentId, isStreaming)
+              }
+              if (!isStreaming) setAgentLocalStreamActive(targetAgentId, false)
+              return
             }
+            if (event.type === "agent.job") {
+              const job = agentJobFromData(event.data)
+              if (job) upsertAgentJob(job)
+              return
+            }
+            if (event.type === "agent.job.event") {
+              const jobEvent = agentJobEventFromData(event.data)
+              if (jobEvent?.eventType === "deleted") {
+                removeAgentJob(jobEvent.jobId)
+                return
+              }
+              if (jobEvent) appendAgentJobEvent(jobEvent)
+              return
+            }
+            if (handleAgentChatStreamEvent(event)) {
+              return
+            }
+            if (event.type === "message") {
+              upsertAgentQueueMessage(event.agentID || activeAgentId(), event)
+            }
+            if (event.type === "message" || event.type === "subscribed") {
+              if (event.status === "running") {
+                const targetAgentId = event.agentID || activeAgentId()
+                setThreadWaitingForResponse(targetAgentId, true)
+              }
+              if (event.status === "completed") {
+                const targetAgentId = event.agentID || activeAgentId()
+                const messageID = agentChatEventMessageID(event)
+                setAgentLocalStreamActive(targetAgentId, false)
+                setThreadWaitingForResponse(targetAgentId, false)
+                if (
+                  !messageID ||
+                  !finalizedAgentChatMessageIDs.has(messageID)
+                ) {
+                  const completedLocal =
+                    completeOptimisticMessageWithoutPair(targetAgentId)
+                  if (!completedLocal) invalidateConversation(targetAgentId)
+                }
+                dispatchMemoryUpdated({ action: "created" })
+              }
+              if (event.status === "failed" || event.status === "canceled") {
+                const targetAgentId = event.agentID || activeAgentId()
+                setAgentLocalStreamActive(targetAgentId, false)
+                setThreadWaitingForResponse(targetAgentId, false)
+                rollbackOptimisticMessage(targetAgentId)
+              }
+            }
+          },
+          () => {
+            if (agentChatSocket() === socket) {
+              setAgentChatSocket(null)
+              scheduleAgentChatReconnect()
+            }
+          },
+          {
+            sinceEventID: readAgentChatLastEventID(uid),
+            replayActiveStreams: true,
           }
-        },
-        () => {
-          if (agentChatSocket() === socket) {
-            setAgentChatSocket(null)
-            scheduleAgentChatReconnect()
-          }
-        },
-        {
-          sinceEventID: readAgentChatLastEventID(uid),
-          replayActiveStreams: true,
+        )
+      } catch (error) {
+        if (import.meta.env.DEV) {
+          console.warn("[SendMessage] Agent chat socket unavailable:", error)
         }
-      )
-    } catch (error) {
-      if (import.meta.env.DEV) {
-        console.warn("[SendMessage] Agent chat socket unavailable:", error)
+        if (generation === agentChatSocketGeneration) {
+          scheduleAgentChatReconnect()
+        }
+        return null
       }
-      if (generation === agentChatSocketGeneration) {
-        scheduleAgentChatReconnect()
+      if (generation !== agentChatSocketGeneration) {
+        socket.close()
+        return null
       }
-      return null
+      setAgentChatSocket(socket)
+      subscribeAgentChat(socket, activeAgentId())
+      return socket
+    })()
+    agentChatSocketOpenPromise = openPromise
+    try {
+      return await openPromise
+    } finally {
+      if (agentChatSocketOpenPromise === openPromise) {
+        agentChatSocketOpenPromise = undefined
+      }
     }
-    if (generation !== agentChatSocketGeneration) {
-      socket.close()
-      return null
-    }
-    setAgentChatSocket(socket)
-    subscribeAgentChat(socket, activeAgentId())
-    return socket
   }
 
   createEffect(
@@ -1280,6 +1323,7 @@ export default function SendMessage(props: SendMessageProps) {
       () => authUser()?.uid,
       async (uid) => {
         agentChatSocketGeneration++
+        agentChatSocketOpenPromise = undefined
         clearAgentChatReconnectTimer()
         agentChatSocket()?.close()
         setAgentChatSocket(null)
@@ -1550,12 +1594,9 @@ export default function SendMessage(props: SendMessageProps) {
         content: input.find((item) => item.type === "text")?.content ?? "",
         metadata: { input },
       }
-      const socket = await getWritableAgentChatSocket()
-      if (
-        !enqueueAgentChatMessageOverSocket(socket, targetAgentId, queuedInput)
-      ) {
-        throw new Error("Agent chat WebSocket is closed")
-      }
+      await sendAgentChatSocketCommand((socket) =>
+        enqueueAgentChatMessageOverSocket(socket, targetAgentId, queuedInput)
+      )
       const queuedMessage = createOptimisticAgentChatMessage(
         targetAgentId,
         queuedInput
@@ -1591,17 +1632,14 @@ export default function SendMessage(props: SendMessageProps) {
       const targetAgentId = activeAgentId()
       const queuedMessage = getAgentQueueMessage(messageID)
       const metadata = queueEditMetadata(queuedMessage, content)
-      const socket = await getWritableAgentChatSocket()
-      if (
-        !updateQueuedAgentChatMessageOverSocket(
+      await sendAgentChatSocketCommand((socket) =>
+        updateQueuedAgentChatMessageOverSocket(
           socket,
           targetAgentId,
           messageID,
           { content, metadata }
         )
-      ) {
-        throw new Error("Agent chat WebSocket is closed")
-      }
+      )
       const updatedMessage = createOptimisticAgentChatMessage(
         targetAgentId,
         {
@@ -1625,17 +1663,14 @@ export default function SendMessage(props: SendMessageProps) {
     try {
       const targetAgentId = activeAgentId()
       const queuedMessage = getAgentQueueMessage(messageID)
-      const socket = await getWritableAgentChatSocket()
-      if (
-        !updateAgentChatMessageStatusOverSocket(
+      await sendAgentChatSocketCommand((socket) =>
+        updateAgentChatMessageStatusOverSocket(
           socket,
           targetAgentId,
           messageID,
           "canceled"
         )
-      ) {
-        throw new Error("Agent chat WebSocket is closed")
-      }
+      )
       const updatedMessage = createCanceledAgentChatMessage(
         targetAgentId,
         messageID,
@@ -2756,11 +2791,9 @@ export default function SendMessage(props: SendMessageProps) {
                       size="sm"
                       class="h-7 px-2 text-xs"
                       onClick={() => {
-                        void getWritableAgentChatSocket()
-                          .then((socket) =>
-                            subscribeAgentChat(socket, activeAgentId())
-                          )
-                          .catch(() => toast.error("Queue refresh unavailable"))
+                        void sendAgentChatSocketCommand((socket) =>
+                          subscribeAgentChat(socket, activeAgentId())
+                        ).catch(() => toast.error("Queue refresh unavailable"))
                       }}
                     >
                       Refresh

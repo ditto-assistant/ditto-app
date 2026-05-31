@@ -155,7 +155,10 @@ const mockAgentChatSocket = {
   close: vi.fn(),
 }
 const mockConnectAgentChat = vi.fn(async () => mockAgentChatSocket)
-const mockSubscribeAgentChat = vi.fn()
+const mockSubscribeAgentChat = vi.fn(
+  (socket: { send: (value: string) => boolean }, agentId: string) =>
+    socket.send(JSON.stringify({ type: "subscribe", agentID: agentId }))
+)
 const mockReadAgentChatLastEventID = vi.fn(() => "")
 const mockWriteAgentChatLastEventID = vi.fn()
 const mockListAgentChatMessages = vi.fn(async () => ({ items: [] }))
@@ -1489,6 +1492,84 @@ describe("SendMessage", () => {
         "queued follow-up 6",
         "queued follow-up 7",
       ])
+    })
+
+    it("shares an in-flight websocket connection across queued follow-ups", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockIsThreadWaitingForResponse.mockImplementation(
+        (threadId?: string | null) => threadId === "agent-b"
+      )
+      const socket = {
+        send: vi.fn(() => true),
+        close: vi.fn(),
+      }
+      const deferredSocket = createDeferred<typeof socket>()
+      mockConnectAgentChat.mockReturnValueOnce(deferredSocket.promise)
+
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockConnectAgentChat).toHaveBeenCalledTimes(1)
+      })
+      const submit = mockRegisterSubmitCallback.mock.calls.at(-1)?.[0] as
+        | (() => Promise<void>)
+        | undefined
+      expect(submit).toBeDefined()
+
+      mockMessage[1]("queued while connecting 1")
+      const firstSubmit = submit?.()
+      mockMessage[1]("queued while connecting 2")
+      const secondSubmit = submit?.()
+
+      expect(mockConnectAgentChat).toHaveBeenCalledTimes(1)
+      deferredSocket.resolve(socket)
+      await Promise.all([firstSubmit, secondSubmit])
+
+      expect(mockConnectAgentChat).toHaveBeenCalledTimes(1)
+      expect(
+        mockEnqueueAgentChatMessageOverSocket.mock.calls.map(
+          ([, , input]) => input.content
+        )
+      ).toEqual(["queued while connecting 1", "queued while connecting 2"])
+    })
+
+    it("reopens and retries when a cached websocket closes before queue send", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockIsThreadWaitingForResponse.mockImplementation(
+        (threadId?: string | null) => threadId === "agent-b"
+      )
+      const staleSocket = {
+        send: vi.fn(() => false),
+        close: vi.fn(),
+      }
+      const freshSocket = {
+        send: vi.fn(() => true),
+        close: vi.fn(),
+      }
+      mockConnectAgentChat
+        .mockResolvedValueOnce(staleSocket)
+        .mockResolvedValueOnce(freshSocket)
+      mockMessage[1]("queued after reconnect")
+
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockConnectAgentChat).toHaveBeenCalledTimes(1)
+      })
+      const submit = mockRegisterSubmitCallback.mock.calls.at(-1)?.[0] as
+        | (() => Promise<void>)
+        | undefined
+      await submit?.()
+
+      expect(staleSocket.close).toHaveBeenCalled()
+      expect(mockConnectAgentChat).toHaveBeenCalledTimes(2)
+      expect(mockEnqueueAgentChatMessageOverSocket).toHaveBeenCalledTimes(2)
+      expect(mockEnqueueAgentChatMessageOverSocket).toHaveBeenLastCalledWith(
+        freshSocket,
+        "agent-b",
+        expect.objectContaining({ content: "queued after reconnect" })
+      )
+      expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
     })
 
     it("streams queued follow-up output from agent chat WebSocket events", async () => {
