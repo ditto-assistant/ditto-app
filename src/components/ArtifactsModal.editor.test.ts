@@ -3,6 +3,7 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   artifactPathExistsForAgent,
   buildArtifactTree,
+  canPublishArtifact,
   deployableArtifactProjectTarget,
   editableElementToMarkdown,
   groupArtifactsByProject,
@@ -270,6 +271,34 @@ describe("deployableArtifactProjectTarget", () => {
     })
 
     expect(deployableArtifactProjectTarget(codeFile)).toBeNull()
+  })
+})
+
+describe("canPublishArtifact", () => {
+  it("allows PDF artifacts that the backend share endpoint supports", () => {
+    const pdf = artifact("report", {
+      path: "files/report.pdf",
+      title: "Report",
+      artifactType: "attachment",
+      fileType: "pdf",
+      contentType: "application/pdf",
+      originalFilename: "report.pdf",
+    })
+
+    expect(canPublishArtifact(pdf)).toBe(true)
+  })
+
+  it("continues blocking unsupported artifact file types", () => {
+    const audio = artifact("recording", {
+      path: "recording.wav",
+      title: "Recording",
+      artifactType: "attachment",
+      fileType: "wav",
+      contentType: "audio/wav",
+      originalFilename: "recording.wav",
+    })
+
+    expect(canPublishArtifact(audio)).toBe(false)
   })
 })
 

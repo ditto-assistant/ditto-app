@@ -621,8 +621,10 @@ const canCopyArtifactValue = (artifact: AgentArtifact) =>
 const canDownloadMarkdownArtifact = (artifact: AgentArtifact) =>
   isMarkdownArtifact(artifact)
 
-const canPublishArtifact = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact) || isImageArtifact(artifact)
+export const canPublishArtifact = (artifact: AgentArtifact): boolean =>
+  isMarkdownArtifact(artifact) ||
+  isImageArtifact(artifact) ||
+  isPdfArtifact(artifact)
 
 type DeployableArtifactProjectTarget = {
   projectDir: string
