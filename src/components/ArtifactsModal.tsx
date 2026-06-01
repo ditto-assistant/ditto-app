@@ -151,6 +151,7 @@ import {
   isAudioArtifact,
   isBookmarkArtifact,
   isGeneratedPdfArtifact,
+  isHtmlArtifact,
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
@@ -6219,7 +6220,8 @@ ${instruction}`
                         </Show>
                         <Show
                           when={
-                            isGeneratedPdfArtifact(artifact) &&
+                            (isGeneratedPdfArtifact(artifact) ||
+                              isHtmlArtifact(artifact)) &&
                             artifact.editable &&
                             !isReaderMode()
                           }
@@ -6227,8 +6229,12 @@ ${instruction}`
                           <ArtifactHeaderAction
                             label={
                               viewMode() === "edit"
-                                ? "Show PDF preview"
-                                : "Edit PDF source"
+                                ? isGeneratedPdfArtifact(artifact)
+                                  ? "Show PDF preview"
+                                  : "Show HTML preview"
+                                : isGeneratedPdfArtifact(artifact)
+                                  ? "Edit PDF source"
+                                  : "Edit HTML source"
                             }
                             onClick={() => {
                               const next =
@@ -6615,7 +6621,8 @@ ${instruction}`
                       viewMode={
                         artifact.editable &&
                         !isReaderMode() &&
-                        !isGeneratedPdfArtifact(artifact)
+                        !isGeneratedPdfArtifact(artifact) &&
+                        !isHtmlArtifact(artifact)
                           ? "edit"
                           : viewMode()
                       }
