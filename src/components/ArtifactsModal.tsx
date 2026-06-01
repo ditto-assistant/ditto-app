@@ -7429,6 +7429,77 @@ const ArtifactAudioPreview: Component<{
   )
 }
 
+const escapeSourceHTML = (value: string) =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+
+const highlightHTMLSource = (value: string) => {
+  const escaped = escapeSourceHTML(value)
+  return escaped.replace(
+    /(&lt;!--[\s\S]*?--&gt;)|(&lt;\/?)([a-zA-Z][\w:-]*)((?:(?!&gt;)[\s\S])*?)(&gt;)/g,
+    (match, comment, opener, tag, attrs, closer) => {
+      if (comment) {
+        return `<span class="text-muted-foreground/70">${comment}</span>`
+      }
+      const highlightedAttrs = String(attrs).replace(
+        /([\w:-]+)(\s*=\s*)(&quot;.*?&quot;|'.*?'|[^\s&]+)/g,
+        '<span class="text-amber-700 dark:text-amber-300">$1</span>$2<span class="text-emerald-700 dark:text-emerald-300">$3</span>'
+      )
+      return `<span class="text-primary">${opener}</span><span class="text-sky-700 dark:text-sky-300">${tag}</span>${highlightedAttrs}<span class="text-primary">${closer}</span>`
+    }
+  )
+}
+
+const SourceCodeEditor: Component<{
+  label: string
+  value: string
+  setValue: (value: string) => void
+  onSave: () => void | Promise<void>
+}> = (props) => {
+  let highlightRef: HTMLPreElement | undefined
+
+  return (
+    <div class="flex h-full min-h-0 flex-col bg-background">
+      <div class="shrink-0 border-b border-border bg-muted/30 px-4 py-2">
+        <span class="text-[11px] font-medium text-muted-foreground">
+          {props.label}
+        </span>
+      </div>
+      <div class="relative min-h-0 flex-1 overflow-hidden bg-background">
+        <pre
+          ref={highlightRef}
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-0 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-xs leading-relaxed text-foreground"
+        >
+          <code innerHTML={highlightHTMLSource(props.value)} />
+        </pre>
+        <Textarea
+          value={props.value}
+          onInput={(event) => props.setValue(event.currentTarget.value)}
+          onScroll={(event) => {
+            if (!highlightRef) return
+            highlightRef.scrollTop = event.currentTarget.scrollTop
+            highlightRef.scrollLeft = event.currentTarget.scrollLeft
+          }}
+          onBlur={() => void props.onSave()}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === "s") {
+              event.preventDefault()
+              void props.onSave()
+            }
+          }}
+          spellcheck={false}
+          class="absolute inset-0 h-full min-h-0 resize-none rounded-none border-0 bg-transparent p-4 font-mono text-xs leading-relaxed text-transparent caret-foreground shadow-none outline-none selection:bg-primary/25 focus-visible:ring-0"
+          style={{ "overflow-wrap": "break-word" }}
+        />
+      </div>
+    </div>
+  )
+}
+
 const ArtifactBody: Component<{
   artifact: AgentArtifact
   readLoading: boolean
@@ -7513,26 +7584,12 @@ const ArtifactBody: Component<{
           displayKind() === "html" && props.viewMode === "edit" && props.canEdit
         }
       >
-        <div class="flex h-full min-h-0 flex-col bg-background">
-          <div class="shrink-0 border-b border-border bg-muted/30 px-4 py-2">
-            <span class="text-[11px] font-medium text-muted-foreground">
-              HTML Source
-            </span>
-          </div>
-          <Textarea
-            value={props.content}
-            onInput={(event) => props.setContent(event.currentTarget.value)}
-            onBlur={() => void props.onSave()}
-            onKeyDown={(event) => {
-              if ((event.metaKey || event.ctrlKey) && event.key === "s") {
-                event.preventDefault()
-                void props.onSave()
-              }
-            }}
-            spellcheck={false}
-            class="min-h-0 flex-1 resize-none rounded-none border-0 bg-background p-4 font-mono text-xs leading-relaxed shadow-none outline-none focus-visible:ring-0"
-          />
-        </div>
+        <SourceCodeEditor
+          label="HTML Source"
+          value={props.content}
+          setValue={props.setContent}
+          onSave={props.onSave}
+        />
       </Match>
       <Match when={displayKind() === "html"}>
         {(() => {
@@ -7823,26 +7880,12 @@ const ArtifactBody: Component<{
           props.canEdit
         }
       >
-        <div class="flex h-full min-h-0 flex-col bg-background">
-          <div class="shrink-0 border-b border-border bg-muted/30 px-4 py-2">
-            <span class="text-[11px] font-medium text-muted-foreground">
-              PDF HTML Source
-            </span>
-          </div>
-          <Textarea
-            value={props.content}
-            onInput={(event) => props.setContent(event.currentTarget.value)}
-            onBlur={() => void props.onSave()}
-            onKeyDown={(event) => {
-              if ((event.metaKey || event.ctrlKey) && event.key === "s") {
-                event.preventDefault()
-                void props.onSave()
-              }
-            }}
-            spellcheck={false}
-            class="min-h-0 flex-1 resize-none rounded-none border-0 bg-background p-4 font-mono text-xs leading-relaxed shadow-none outline-none focus-visible:ring-0"
-          />
-        </div>
+        <SourceCodeEditor
+          label="PDF HTML Source"
+          value={props.content}
+          setValue={props.setContent}
+          onSave={props.onSave}
+        />
       </Match>
       <Match when={displayKind() === "pdf" && openURL()}>
         <div class="flex h-full min-h-0 flex-col bg-background">
