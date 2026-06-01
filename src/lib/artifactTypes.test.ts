@@ -115,6 +115,23 @@ describe("artifactDisplayKind", () => {
     ).toBe("pdf")
   })
 
+  it("keeps generated PDFs in the PDF viewer with editable HTML source", () => {
+    const generated = artifact("generated-pdf", {
+      path: "report.pdf",
+      artifactType: "attachment",
+      fileType: "pdf",
+      contentType: "application/pdf",
+      editable: true,
+      metadata: {
+        generatedFrom: "html",
+        sourceContentType: "text/html",
+      },
+    })
+
+    expect(artifactDisplayKind(generated)).toBe("pdf")
+    expect(artifactSourceKind(generated)).toBe("html")
+  })
+
   it("uses attachment metadata for generic image artifacts", () => {
     expect(
       artifactDisplayKind(
@@ -188,9 +205,31 @@ describe("artifactCapabilities", () => {
       })
     )
 
-    expect(html.canCopy).toBe(false)
+    expect(html.canCopy).toBe(true)
     expect(html.canDownloadMarkdown).toBe(false)
     expect(html.canDownloadPdf).toBe(false)
+  })
+
+  it("enables source editing for generated PDF artifacts", () => {
+    const pdf = artifactActionCapabilities(
+      artifact("generated-pdf", {
+        path: "report.pdf",
+        artifactType: "attachment",
+        fileType: "pdf",
+        contentType: "application/pdf",
+        editable: true,
+        metadata: {
+          generatedFrom: "html",
+          sourceContentType: "text/html",
+        },
+      })
+    )
+
+    expect(pdf.canReadContent).toBe(true)
+    expect(pdf.canEdit).toBe(true)
+    expect(pdf.canCopy).toBe(true)
+    expect(pdf.canDownloadMarkdown).toBe(false)
+    expect(pdf.canDownloadPdf).toBe(false)
   })
 
   it("keeps source actions available for Markdown-wrapped HTML", () => {

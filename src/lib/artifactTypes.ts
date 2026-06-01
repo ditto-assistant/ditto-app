@@ -104,6 +104,15 @@ export const isPdfArtifact = (artifact: AgentArtifact) =>
   artifact.fileType.toLowerCase() === "pdf" ||
   artifactExtension(artifact) === "pdf"
 
+export const isGeneratedPdfArtifact = (artifact: AgentArtifact) => {
+  if (!isPdfArtifact(artifact)) return false
+  const metadata = artifact.metadata as Record<string, unknown> | undefined
+  return (
+    metadata?.generatedFrom === "html" ||
+    metadata?.sourceContentType === "text/html"
+  )
+}
+
 export const isAudioArtifact = (artifact: AgentArtifact) => {
   const contentType = artifact.contentType.toLowerCase()
   const fileType = artifact.fileType.toLowerCase()
@@ -187,6 +196,7 @@ export const artifactSourceKind = (
   // Source routing answers "what can be edited/exported as source?" A wrapped
   // HTML app is still a Markdown file, even though its display route is HTML.
   if (isHtmlWrappedArtifact(artifact, options.content ?? "")) return "markdown"
+  if (isGeneratedPdfArtifact(artifact)) return "html"
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
   if (isImageArtifact(artifact, options.attachment)) return "image"
@@ -212,8 +222,9 @@ export const artifactViewerCapabilities = (
   const displayKind = artifactDisplayKind(artifact, options)
   const sourceKind = artifactSourceKind(artifact, options)
   const markdownSource = sourceKind === "markdown"
+  const textSource = markdownSource || sourceKind === "html"
   const image = displayKind === "image"
-  const canReadContent = markdownSource
+  const canReadContent = textSource
   const readBusy = !!options.readLoading
   const readUnavailable = !!options.readError || !!options.truncated
   const assistantBusy = !!options.saving || !!options.assistantApplying
@@ -223,11 +234,11 @@ export const artifactViewerCapabilities = (
     canUseArtifactAssistant:
       !options.readerMode &&
       !assistantBusy &&
-      ((markdownSource && canReadContent && !readBusy && !readUnavailable) ||
+      ((textSource && canReadContent && !readBusy && !readUnavailable) ||
         image),
-    shouldShowDocumentChrome: markdownSource,
-    shouldShowLineCount: !isBookmarkArtifact(artifact) && markdownSource,
-    shouldShowViewerPath: markdownSource && !!artifact.path,
+    shouldShowDocumentChrome: textSource,
+    shouldShowLineCount: !isBookmarkArtifact(artifact) && textSource,
+    shouldShowViewerPath: textSource && !!artifact.path,
   }
 }
 
@@ -241,15 +252,16 @@ export const artifactActionCapabilities = (
   const displayKind = artifactDisplayKind(artifact, options)
   const sourceKind = artifactSourceKind(artifact, options)
   const markdownSource = sourceKind === "markdown"
+  const textSource = markdownSource || sourceKind === "html"
   const image = displayKind === "image"
 
   return {
-    canReadContent: markdownSource,
-    canEdit: markdownSource && artifact.editable,
-    canCopy: markdownSource,
+    canReadContent: textSource,
+    canEdit: textSource && artifact.editable,
+    canCopy: textSource,
     canDownloadMarkdown: markdownSource,
     canDownloadPdf: markdownSource,
-    canPublish: markdownSource || image,
+    canPublish: textSource || image,
   }
 }
 

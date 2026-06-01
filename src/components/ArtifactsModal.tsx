@@ -150,6 +150,7 @@ import {
   artifactViewerCapabilities,
   isAudioArtifact,
   isBookmarkArtifact,
+  isGeneratedPdfArtifact,
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
@@ -7214,6 +7215,9 @@ const ArtifactBody: Component<{
   const audioOpenURL = () =>
     getAttachmentOpenURL(props.attachment) || openURL() || audioURL()
   const audioFilename = () => props.attachment?.filename || filename()
+  const generatedPdfSource = createMemo(() =>
+    isGeneratedPdfArtifact(props.artifact)
+  )
 
   return (
     <Switch>
@@ -7236,6 +7240,44 @@ const ArtifactBody: Component<{
               not be read.
             </p>
           </div>
+        </div>
+      </Match>
+      <Match
+        when={
+          displayKind() === "html" &&
+          props.readLoading &&
+          props.viewMode === "edit"
+        }
+      >
+        <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+          <Loader2 class="h-5 w-5 animate-spin" />
+          Loading HTML source
+        </div>
+      </Match>
+      <Match
+        when={
+          displayKind() === "html" && props.viewMode === "edit" && props.canEdit
+        }
+      >
+        <div class="flex h-full min-h-0 flex-col bg-background">
+          <div class="shrink-0 border-b border-border bg-muted/30 px-4 py-2">
+            <span class="text-[11px] font-medium text-muted-foreground">
+              HTML Source
+            </span>
+          </div>
+          <Textarea
+            value={props.content}
+            onInput={(event) => props.setContent(event.currentTarget.value)}
+            onBlur={() => void props.onSave()}
+            onKeyDown={(event) => {
+              if ((event.metaKey || event.ctrlKey) && event.key === "s") {
+                event.preventDefault()
+                void props.onSave()
+              }
+            }}
+            spellcheck={false}
+            class="min-h-0 flex-1 resize-none rounded-none border-0 bg-background p-4 font-mono text-xs leading-relaxed shadow-none outline-none focus-visible:ring-0"
+          />
         </div>
       </Match>
       <Match when={displayKind() === "html"}>
@@ -7504,6 +7546,48 @@ const ArtifactBody: Component<{
               />
             </button>
           </div>
+        </div>
+      </Match>
+      <Match
+        when={
+          displayKind() === "pdf" &&
+          generatedPdfSource() &&
+          props.readLoading &&
+          props.viewMode === "edit"
+        }
+      >
+        <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+          <Loader2 class="h-5 w-5 animate-spin" />
+          Loading PDF source
+        </div>
+      </Match>
+      <Match
+        when={
+          displayKind() === "pdf" &&
+          generatedPdfSource() &&
+          props.viewMode === "edit" &&
+          props.canEdit
+        }
+      >
+        <div class="flex h-full min-h-0 flex-col bg-background">
+          <div class="shrink-0 border-b border-border bg-muted/30 px-4 py-2">
+            <span class="text-[11px] font-medium text-muted-foreground">
+              PDF HTML Source
+            </span>
+          </div>
+          <Textarea
+            value={props.content}
+            onInput={(event) => props.setContent(event.currentTarget.value)}
+            onBlur={() => void props.onSave()}
+            onKeyDown={(event) => {
+              if ((event.metaKey || event.ctrlKey) && event.key === "s") {
+                event.preventDefault()
+                void props.onSave()
+              }
+            }}
+            spellcheck={false}
+            class="min-h-0 flex-1 resize-none rounded-none border-0 bg-background p-4 font-mono text-xs leading-relaxed shadow-none outline-none focus-visible:ring-0"
+          />
         </div>
       </Match>
       <Match when={displayKind() === "pdf" && openURL()}>
