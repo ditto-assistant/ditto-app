@@ -1,3 +1,7 @@
+import { EditorState } from "@codemirror/state"
+import { EditorView, keymap } from "@codemirror/view"
+import { html } from "@codemirror/lang-html"
+import { basicSetup } from "codemirror"
 import {
   AlertCircle,
   ArrowLeft,
@@ -7429,29 +7433,41 @@ const ArtifactAudioPreview: Component<{
   )
 }
 
-const escapeSourceHTML = (value: string) =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-
-const highlightHTMLSource = (value: string) => {
-  const escaped = escapeSourceHTML(value)
-  return escaped.replace(
-    /(&lt;!--[\s\S]*?--&gt;)|(&lt;\/?)([a-zA-Z][\w:-]*)((?:(?!&gt;)[\s\S])*?)(&gt;)/g,
-    (match, comment, opener, tag, attrs, closer) => {
-      if (comment) {
-        return `<span class="text-muted-foreground/70">${comment}</span>`
-      }
-      const highlightedAttrs = String(attrs).replace(
-        /([\w:-]+)(\s*=\s*)(&quot;.*?&quot;|'.*?'|[^\s&]+)/g,
-        '<span class="text-amber-700 dark:text-amber-300">$1</span>$2<span class="text-emerald-700 dark:text-emerald-300">$3</span>'
-      )
-      return `<span class="text-primary">${opener}</span><span class="text-sky-700 dark:text-sky-300">${tag}</span>${highlightedAttrs}<span class="text-primary">${closer}</span>`
-    }
-  )
-}
+const sourceEditorTheme = EditorView.theme({
+  "&": {
+    backgroundColor: "hsl(var(--background))",
+    color: "hsl(var(--foreground))",
+    height: "100%",
+    fontSize: "0.75rem",
+  },
+  ".cm-scroller": {
+    fontFamily:
+      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+    lineHeight: "1.625",
+    overflow: "auto",
+  },
+  ".cm-content": {
+    minHeight: "100%",
+    padding: "1rem",
+  },
+  ".cm-gutters": {
+    backgroundColor: "hsl(var(--muted) / 0.3)",
+    borderRight: "1px solid hsl(var(--border))",
+    color: "hsl(var(--muted-foreground))",
+  },
+  ".cm-activeLineGutter, .cm-activeLine": {
+    backgroundColor: "hsl(var(--muted) / 0.45)",
+  },
+  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
+    backgroundColor: "hsl(var(--primary) / 0.22)",
+  },
+  ".cm-cursor": {
+    borderLeftColor: "hsl(var(--foreground))",
+  },
+  "&.cm-focused": {
+    outline: "none",
+  },
+})
 
 const SourceCodeEditor: Component<{
   label: string
@@ -7459,7 +7475,59 @@ const SourceCodeEditor: Component<{
   setValue: (value: string) => void
   onSave: () => void | Promise<void>
 }> = (props) => {
-  let highlightRef: HTMLPreElement | undefined
+  let hostRef: HTMLDivElement | undefined
+  let editorView: EditorView | undefined
+
+  onMount(() => {
+    if (!hostRef) return
+    editorView = new EditorView({
+      parent: hostRef,
+      state: EditorState.create({
+        doc: props.value,
+        extensions: [
+          basicSetup,
+          html(),
+          sourceEditorTheme,
+          keymap.of([
+            {
+              key: "Mod-s",
+              run: () => {
+                void props.onSave()
+                return true
+              },
+            },
+          ]),
+          EditorView.domEventHandlers({
+            blur: () => {
+              void props.onSave()
+            },
+          }),
+          EditorView.updateListener.of((update) => {
+            if (!update.docChanged) return
+            props.setValue(update.state.doc.toString())
+          }),
+        ],
+      }),
+    })
+  })
+
+  createEffect(() => {
+    const nextValue = props.value
+    if (!editorView) return
+    const currentValue = editorView.state.doc.toString()
+    if (currentValue === nextValue) return
+    editorView.dispatch({
+      changes: {
+        from: 0,
+        to: currentValue.length,
+        insert: nextValue,
+      },
+    })
+  })
+
+  onCleanup(() => {
+    editorView?.destroy()
+  })
 
   return (
     <div class="flex h-full min-h-0 flex-col bg-background">
@@ -7468,34 +7536,12 @@ const SourceCodeEditor: Component<{
           {props.label}
         </span>
       </div>
-      <div class="relative min-h-0 flex-1 overflow-hidden bg-background">
-        <pre
-          ref={highlightRef}
-          aria-hidden="true"
-          class="pointer-events-none absolute inset-0 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-xs leading-relaxed text-foreground"
-        >
-          <code innerHTML={highlightHTMLSource(props.value)} />
-        </pre>
-        <Textarea
-          value={props.value}
-          onInput={(event) => props.setValue(event.currentTarget.value)}
-          onScroll={(event) => {
-            if (!highlightRef) return
-            highlightRef.scrollTop = event.currentTarget.scrollTop
-            highlightRef.scrollLeft = event.currentTarget.scrollLeft
-          }}
-          onBlur={() => void props.onSave()}
-          onKeyDown={(event) => {
-            if ((event.metaKey || event.ctrlKey) && event.key === "s") {
-              event.preventDefault()
-              void props.onSave()
-            }
-          }}
-          spellcheck={false}
-          class="absolute inset-0 h-full min-h-0 resize-none rounded-none border-0 bg-transparent p-4 font-mono text-xs leading-relaxed text-transparent caret-foreground shadow-none outline-none selection:bg-primary/25 focus-visible:ring-0"
-          style={{ "overflow-wrap": "break-word" }}
-        />
-      </div>
+      <div
+        ref={(element) => {
+          hostRef = element
+        }}
+        class="min-h-0 flex-1 overflow-hidden bg-background"
+      />
     </div>
   )
 }
