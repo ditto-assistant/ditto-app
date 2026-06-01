@@ -4752,7 +4752,9 @@ ${instruction}`
           ...attachments,
         ],
         sessionId: artifact.agentId || selectedArtifactAgentId(),
-        source: "artifact_edit",
+        source: isGeneratedPdfArtifact(artifact)
+          ? "artifact_pdf_source_edit"
+          : "artifact_edit",
         inputSummary: [
           {
             type: "text",
