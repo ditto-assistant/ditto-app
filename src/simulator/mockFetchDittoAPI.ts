@@ -1549,6 +1549,14 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (/^\/api\/v2\/users\/[^/]+\/agent\/jobs(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { jobs: [], total: 0 },
+    }
+  }
+
   if (/^\/api\/v2\/users\/[^/]+\/conversations(?:\?|$)/.test(path)) {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     const sessionId = params.get("session_id") || "main"
