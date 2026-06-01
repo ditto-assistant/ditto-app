@@ -105,19 +105,19 @@ function clearTransitionTimeout() {
 
 /**
  * Like withScrollPreservation but captures the snapshot synchronously (before
- * the action fires) and restores after a configurable delay. Use this when the
- * action triggers a CSS transition whose intermediate frames would corrupt a
- * ratio-based restore scheduled only a few RAFs out.
+ * the action fires) and continuously restores anchor position on every frame
+ * until the CSS transition settles. This prevents the chat from jumping to
+ * top during the 300ms sidebar width transition.
  */
 export function withScrollPreservationSync(
   action: () => void,
   options: {
     scrollSelector?: string
-    restoreDelayMs?: number
+    durationMs?: number
   } = {}
 ): void {
   const scrollSelector = options.scrollSelector ?? DEFAULT_CHAT_SCROLL_SELECTOR
-  const restoreDelayMs = options.restoreDelayMs ?? 350
+  const durationMs = options.durationMs ?? 400
 
   const streamSnapshot =
     scrollSelector === DEFAULT_CHAT_SCROLL_SELECTOR
@@ -125,28 +125,34 @@ export function withScrollPreservationSync(
       : null
   const snapshot = streamSnapshot ?? captureChatScrollState(scrollSelector)
 
-  captureMessageHeightFreezes(scrollSelector)
   action()
 
   if (!snapshot) return
 
+  const container = document.querySelector(scrollSelector) as HTMLElement | null
+  if (!container) return
+
   const restore = () => {
     restoreChatScrollState(snapshot, {
-      selector: scrollSelector,
-      mode: "ratio",
+      container,
+      mode: snapshot.anchor ? "anchor-only" : "ratio",
     })
-    finalizeMessageHeightFreezes(scrollSelector)
   }
 
-  // Restore once immediately (covers instant / no-transition cases)
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      restore()
-    })
-  })
+  // Continuously restore on every frame for the duration of the CSS transition.
+  // This prevents any intermediate reflow from resetting scrollTop to 0.
+  const start = performance.now()
+  let rafId = 0
 
-  // Restore again after the CSS transition completes
-  setTimeout(() => {
-    requestAnimationFrame(() => restore())
-  }, restoreDelayMs)
+  const tick = () => {
+    restore()
+    if (performance.now() - start < durationMs) {
+      rafId = requestAnimationFrame(tick)
+    }
+  }
+
+  rafId = requestAnimationFrame(tick)
+
+  // Safety cleanup
+  setTimeout(() => cancelAnimationFrame(rafId), durationMs + 50)
 }
