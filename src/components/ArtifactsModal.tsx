@@ -223,6 +223,12 @@ type PendingArtifactAssistantEdit = {
   nextContent: string
   changes: string[]
 }
+type GeneratedPdfSourceRewrite = {
+  artifactId: string
+  baseRevision: number
+  content: string
+  summary?: string
+}
 type ArtifactAssistantMessage = {
   id: string
   role: "user" | "assistant"
@@ -4077,6 +4083,67 @@ export const ArtifactsWorkspace: Component<{
     return null
   }
 
+  const parseGeneratedPdfSourceRewrite = (
+    value: unknown
+  ): GeneratedPdfSourceRewrite | null => {
+    const parseCandidate = (
+      candidate: unknown,
+      depth = 0
+    ): GeneratedPdfSourceRewrite | null => {
+      if (depth > 4) return null
+      if (typeof candidate === "string") {
+        const stripped = candidate
+          .trim()
+          .replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1")
+        try {
+          return parseCandidate(JSON.parse(stripped), depth + 1)
+        } catch {
+          const firstBrace = stripped.indexOf("{")
+          const lastBrace = stripped.lastIndexOf("}")
+          if (firstBrace < 0 || lastBrace <= firstBrace) return null
+          try {
+            return parseCandidate(
+              JSON.parse(stripped.slice(firstBrace, lastBrace + 1)),
+              depth + 1
+            )
+          } catch {
+            return null
+          }
+        }
+      }
+      if (Array.isArray(candidate)) {
+        for (const item of candidate) {
+          const parsed = parseCandidate(item, depth + 1)
+          if (parsed) return parsed
+        }
+        return null
+      }
+      if (!candidate || typeof candidate !== "object") return null
+      const record = candidate as Record<string, unknown>
+      if (
+        record.type === "artifact.source_rewrite" &&
+        typeof record.artifactId === "string" &&
+        typeof record.baseRevision === "number" &&
+        typeof record.content === "string"
+      ) {
+        return {
+          artifactId: record.artifactId,
+          baseRevision: record.baseRevision,
+          content: record.content,
+          summary:
+            typeof record.summary === "string" ? record.summary : undefined,
+        }
+      }
+      for (const key of ["data", "output", "result", "rewrite"]) {
+        const parsed = parseCandidate(record[key], depth + 1)
+        if (parsed) return parsed
+      }
+      return null
+    }
+
+    return parseCandidate(value)
+  }
+
   const shortBlockLabel = (markdown: string) => {
     const firstLine = markdown
       .split(/\r?\n/, 1)[0]
@@ -4197,6 +4264,67 @@ User request:
 ${instruction}`
   }
 
+  const buildGeneratedPdfSourceEditPrompt = (
+    artifact: AgentArtifact,
+    revision: number,
+    content: string,
+    instruction: string,
+    conversation: ArtifactAssistantMessage[]
+  ) => `${artifactEditPromptMarker}
+
+You are in a compact chat attached to a generated PDF artifact in Ditto. The PDF is rendered from editable HTML source. The user is editing the PDF's source, not creating a separate HTML file.
+
+If the user is asking a question, brainstorming, asking what you would change, or clarifying intent, answer conversationally and do not call tools.
+
+When the user asks you to actually change the PDF, return only one JSON object with this exact shape:
+{
+  "type": "artifact.source_rewrite",
+  "artifactId": "${artifact.id}",
+  "baseRevision": ${revision},
+  "content": "<complete updated HTML document source>",
+  "summary": "Short description of the change"
+}
+
+Rules:
+- Do not call tools.
+- Do not create an HTML artifact.
+- Do not create a new PDF artifact.
+- Do not change the path or file extension.
+- Preserve a complete HTML document in content.
+- Set artifactId and baseRevision exactly as provided.
+- The app will PATCH the existing PDF artifact and the backend will regenerate the PDF bytes from the HTML source.
+
+Current generated PDF artifact:
+${JSON.stringify(
+  {
+    artifactId: artifact.id,
+    agentId: artifact.agentId || agentId(),
+    path: artifact.path,
+    title: artifact.title,
+    baseRevision: revision,
+    fileType: artifact.fileType,
+    contentType: artifact.contentType,
+  },
+  null,
+  2
+)}
+
+Current HTML source:
+${content}
+
+Conversation so far:
+${JSON.stringify(
+  conversation.map((message) => ({
+    role: message.role,
+    content: message.content,
+  })),
+  null,
+  2
+)}
+
+User request:
+${instruction}`
+
   const buildImageArtifactEditPrompt = (
     artifact: AgentArtifact,
     imageURL: string,
@@ -4277,6 +4405,57 @@ ${instruction}`
     flushEditHistoryCommit()
     await handleSave({ auto: true, baseRevision: plan.baseRevision })
     track("artifacts", { action: "assistant_edit" })
+  }
+
+  const applyGeneratedPdfSourceRewrite = async (
+    rewrite: GeneratedPdfSourceRewrite,
+    submittedContent: string,
+    submittedArtifactId: string,
+    submittedRevision: number
+  ) => {
+    const artifact = selectedArtifact()
+    if (
+      !artifact ||
+      artifact.id !== submittedArtifactId ||
+      !isGeneratedPdfArtifact(artifact)
+    ) {
+      toast.error("That PDF changed before Ditto finished. Try again.")
+      return
+    }
+    if (rewrite.artifactId !== submittedArtifactId) {
+      toast.error("Ditto returned an edit for a different PDF.")
+      return
+    }
+    if (rewrite.baseRevision !== submittedRevision) {
+      toast.error("Ditto edited an older PDF revision. Try again.")
+      return
+    }
+    if (draftContent() !== submittedContent) {
+      toast.error("The PDF source changed while Ditto was editing. Try again.")
+      return
+    }
+
+    const nextContent = rewrite.content
+    updateDraftContent(nextContent)
+    setEditorRestoreToken((token) => token + 1)
+    flushEditHistoryCommit()
+    await updateContent.mutateAsync({
+      agentId: artifact.agentId || selectedArtifactAgentId(),
+      artifactId: artifact.id,
+      content: nextContent,
+      title: draftTitle(),
+      baseRevision: rewrite.baseRevision,
+      silent: false,
+    })
+    const signature = draftSignatureFor(
+      artifact.id,
+      draftTitle(),
+      draftPath(),
+      nextContent
+    )
+    setDraftSourceSignature(signature)
+    setLastSavedDraftSignature(signature)
+    track("artifacts", { action: "assistant_pdf_source_rewrite" })
   }
 
   const applyPendingArtifactAssistantEdit = async () => {
@@ -4554,13 +4733,21 @@ ${instruction}`
         input: [
           {
             type: "text",
-            content: buildArtifactEditPrompt(
-              artifact,
-              submittedRevision,
-              submittedContent,
-              instruction,
-              conversation
-            ),
+            content: isGeneratedPdfArtifact(artifact)
+              ? buildGeneratedPdfSourceEditPrompt(
+                  artifact,
+                  submittedRevision,
+                  submittedContent,
+                  instruction,
+                  conversation
+                )
+              : buildArtifactEditPrompt(
+                  artifact,
+                  submittedRevision,
+                  submittedContent,
+                  instruction,
+                  conversation
+                ),
           },
           ...attachments,
         ],
@@ -4579,6 +4766,34 @@ ${instruction}`
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
+      if (isGeneratedPdfArtifact(artifact)) {
+        const rewrite = parseGeneratedPdfSourceRewrite([
+          ...toolOutputs,
+          responseText,
+          responseChunks.join(""),
+        ])
+        if (!rewrite) {
+          const reply = (responseText || responseChunks.join("")).trim()
+          appendArtifactAssistantMessage(
+            "assistant",
+            reply ||
+              "I can edit this PDF source, but I need a specific change to apply."
+          )
+          return
+        }
+        await applyGeneratedPdfSourceRewrite(
+          rewrite,
+          submittedContent,
+          submittedArtifactId,
+          submittedRevision
+        )
+        appendArtifactAssistantMessage(
+          "assistant",
+          rewrite.summary || "Updated the PDF source and regenerated the PDF.",
+          false
+        )
+        return
+      }
       const plan = parseFirstArtifactEditPlan([
         ...toolOutputs,
         responseText,
