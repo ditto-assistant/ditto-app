@@ -5377,17 +5377,19 @@ ${instruction}`
               )
             }
             return (
-              isMarkdownArtifact(artifact) &&
+              artifact.editable &&
               canReadArtifactContent(artifact, draftContent()) &&
               !selectedIsTruncated() &&
               !readQuery.error
             )
           }
           const artifactAssistantDisabled = () =>
-            (isMarkdownArtifact(artifact) &&
-              (readQuery.isLoading || readQuery.isFetching)) ||
+            (canReadArtifactContent(artifact, draftContent()) &&
+              readQuery.isLoading) ||
             isSaving() ||
             artifactAssistantApplying()
+          const artifactBodyReadLoading = () =>
+            readQuery.isLoading || (readQuery.isFetching && !selectedRead())
           const artifactAssistantEmptyText = () =>
             isImageArtifact(artifact)
               ? "Ask Ditto to edit this image"
@@ -6365,7 +6367,7 @@ ${instruction}`
                   <div class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
                     <ArtifactBody
                       artifact={artifact}
-                      readLoading={readQuery.isLoading || readQuery.isFetching}
+                      readLoading={artifactBodyReadLoading()}
                       readError={readQuery.error}
                       viewMode={
                         artifact.editable &&
