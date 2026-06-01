@@ -6368,7 +6368,9 @@ ${instruction}`
                       readLoading={readQuery.isLoading || readQuery.isFetching}
                       readError={readQuery.error}
                       viewMode={
-                        artifact.editable && !isReaderMode()
+                        artifact.editable &&
+                        !isReaderMode() &&
+                        !isGeneratedPdfArtifact(artifact)
                           ? "edit"
                           : viewMode()
                       }
