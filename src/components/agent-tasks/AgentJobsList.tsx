@@ -14,6 +14,19 @@ export function AgentJobsList() {
   const [selectedJobId, setSelectedJobId] = createSignal<string | undefined>()
   const detailQuery = useAgentJobDetail(selectedJobId)
   const { deleteJob, cancelJob } = useAgentJobActions()
+  let containerRef: HTMLDivElement | undefined
+
+  const scrollToTop = () => {
+    requestAnimationFrame(() => {
+      const scrollParent = containerRef?.closest("[class*='overflow-y-auto']")
+      scrollParent?.scrollTo({ top: 0, behavior: "smooth" })
+    })
+  }
+
+  const selectJob = (id: string) => {
+    setSelectedJobId(id)
+    scrollToTop()
+  }
 
   // Auto-select a running job only when one first appears (not on every poll)
   let lastAutoSelectedId: string | undefined
@@ -46,25 +59,30 @@ export function AgentJobsList() {
   }
 
   return (
-    <Show
-      when={selectedJobId() && selectedJob()}
-      fallback={
-        <JobListView
-          query={query}
-          onSelect={setSelectedJobId}
+    <div ref={containerRef}>
+      <Show
+        when={selectedJobId() && selectedJob()}
+        fallback={
+          <JobListView
+            query={query}
+            onSelect={selectJob}
+            onDelete={handleDelete}
+            onCancel={cancelJob}
+            selectedId={selectedJobId()}
+          />
+        }
+      >
+        <AgentJobDetail
+          job={selectedJob()!}
+          onBack={() => {
+            setSelectedJobId(undefined)
+            scrollToTop()
+          }}
           onDelete={handleDelete}
           onCancel={cancelJob}
-          selectedId={selectedJobId()}
         />
-      }
-    >
-      <AgentJobDetail
-        job={selectedJob()!}
-        onBack={() => setSelectedJobId(undefined)}
-        onDelete={handleDelete}
-        onCancel={cancelJob}
-      />
-    </Show>
+      </Show>
+    </div>
   )
 }
 

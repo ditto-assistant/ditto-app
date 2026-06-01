@@ -9,7 +9,7 @@ import {
   requestNewChat,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
-import { withScrollPreservation } from "@/lib/scroll-preservation"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
 
@@ -72,7 +72,7 @@ export function installSimulatorControls(
     },
     openFilesPreview: () => {
       requestArtifactWorkspaceMode("artifacts")
-      withScrollPreservation(() => setRightSidebarOpen(true))
+      withScrollPreservationSync(() => setRightSidebarOpen(true))
     },
     invalidateConversations: async () => {
       await queryClient.invalidateQueries({

@@ -102,3 +102,51 @@ function clearTransitionTimeout() {
     transitionTimeoutId = null
   }
 }
+
+/**
+ * Like withScrollPreservation but captures the snapshot synchronously (before
+ * the action fires) and restores after a configurable delay. Use this when the
+ * action triggers a CSS transition whose intermediate frames would corrupt a
+ * ratio-based restore scheduled only a few RAFs out.
+ */
+export function withScrollPreservationSync(
+  action: () => void,
+  options: {
+    scrollSelector?: string
+    restoreDelayMs?: number
+  } = {}
+): void {
+  const scrollSelector = options.scrollSelector ?? DEFAULT_CHAT_SCROLL_SELECTOR
+  const restoreDelayMs = options.restoreDelayMs ?? 350
+
+  const streamSnapshot =
+    scrollSelector === DEFAULT_CHAT_SCROLL_SELECTOR
+      ? getChatStreamReaderSnapshot()
+      : null
+  const snapshot = streamSnapshot ?? captureChatScrollState(scrollSelector)
+
+  captureMessageHeightFreezes(scrollSelector)
+  action()
+
+  if (!snapshot) return
+
+  const restore = () => {
+    restoreChatScrollState(snapshot, {
+      selector: scrollSelector,
+      mode: "ratio",
+    })
+    finalizeMessageHeightFreezes(scrollSelector)
+  }
+
+  // Restore once immediately (covers instant / no-transition cases)
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      restore()
+    })
+  })
+
+  // Restore again after the CSS transition completes
+  setTimeout(() => {
+    requestAnimationFrame(() => restore())
+  }, restoreDelayMs)
+}
