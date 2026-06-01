@@ -6,6 +6,7 @@ import {
   useAgentJobDetail,
   useAgentJobsList,
 } from "@/hooks/useAgentJobs"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { AgentJobCard } from "./AgentJobCard"
 import { AgentJobDetail } from "./AgentJobDetail"
 
@@ -16,7 +17,7 @@ export function AgentJobsList() {
   const { deleteJob, cancelJob } = useAgentJobActions()
   let containerRef: HTMLDivElement | undefined
 
-  const scrollToTop = () => {
+  const scrollSidebarToTop = () => {
     requestAnimationFrame(() => {
       const scrollParent = containerRef?.closest("[class*='overflow-y-auto']")
       scrollParent?.scrollTo({ top: 0, behavior: "smooth" })
@@ -24,8 +25,13 @@ export function AgentJobsList() {
   }
 
   const selectJob = (id: string) => {
-    setSelectedJobId(id)
-    scrollToTop()
+    withScrollPreservationSync(() => setSelectedJobId(id))
+    scrollSidebarToTop()
+  }
+
+  const deselectJob = () => {
+    withScrollPreservationSync(() => setSelectedJobId(undefined))
+    scrollSidebarToTop()
   }
 
   // Auto-select a running job only when one first appears (not on every poll)
@@ -74,10 +80,7 @@ export function AgentJobsList() {
       >
         <AgentJobDetail
           job={selectedJob()!}
-          onBack={() => {
-            setSelectedJobId(undefined)
-            scrollToTop()
-          }}
+          onBack={deselectJob}
           onDelete={handleDelete}
           onCancel={cancelJob}
         />

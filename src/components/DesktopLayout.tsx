@@ -347,7 +347,11 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                             ? "bg-muted text-foreground"
                             : "text-muted-foreground hover:text-foreground"
                         )}
-                        onClick={() => setRightPaneTab("files")}
+                        onClick={() =>
+                          withScrollPreservationSync(() =>
+                            setRightPaneTab("files")
+                          )
+                        }
                       >
                         <Briefcase class="h-3.5 w-3.5" />
                         Files
@@ -361,7 +365,9 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                             : "text-muted-foreground hover:text-foreground"
                         )}
                         onClick={() => {
-                          setRightPaneTab("agent-tasks")
+                          withScrollPreservationSync(() => {
+                            setRightPaneTab("agent-tasks")
+                          })
                           requestAnimationFrame(() => {
                             agentTasksContainerRef?.scrollTo({
                               top: 0,
