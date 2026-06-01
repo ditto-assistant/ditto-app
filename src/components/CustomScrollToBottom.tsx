@@ -12,6 +12,7 @@ import { ChevronDown } from "lucide-solid"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { scrollChatFeedToBottom } from "@/lib/chat-scroll"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import {
   A11Y_CONSTANTS,
   SCROLL_CONSTANTS,
@@ -52,6 +53,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
 
   let hasScrolledOnReady = false
+  let scrollResetGuard: ReturnType<typeof installScrollResetGuard> | undefined
 
   createEffect(
     on(
@@ -61,6 +63,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 
         if (resetKey !== prevResetKey && resetKey !== undefined) {
           hasScrolledOnReady = false
+          scrollResetGuard?.reset(0)
         }
 
         if (isReady && !was?.[0] && scrollContainerRef && !hasScrolledOnReady) {
@@ -91,6 +94,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   createEffect(() => {
     const el = scrollContainerRef
     if (!el) return
+    scrollResetGuard = installScrollResetGuard(el)
     let savedScrollTop = el.scrollTop
     let savedClientWidth = el.clientWidth
     const onScroll = () => {
@@ -115,6 +119,8 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     onCleanup(() => {
       el.removeEventListener("scroll", onScroll)
       observer.disconnect()
+      scrollResetGuard?.dispose()
+      scrollResetGuard = undefined
     })
   })
 

@@ -793,6 +793,27 @@ describe("SendMessage", () => {
       focusSpy.mockRestore()
     })
 
+    it("does not steal focus from another editable element during delayed autofocus", () => {
+      vi.useFakeTimers()
+      const otherInput = document.createElement("input")
+      otherInput.type = "text"
+      document.body.appendChild(otherInput)
+
+      try {
+        renderSendMessage()
+        otherInput.focus()
+
+        expect(document.activeElement).toBe(otherInput)
+
+        vi.advanceTimersByTime(1000)
+
+        expect(document.activeElement).toBe(otherInput)
+      } finally {
+        otherInput.remove()
+        vi.useRealTimers()
+      }
+    })
+
     it("renders the send button", () => {
       renderSendMessage()
       const sendBtn = screen.getByLabelText("Send message")

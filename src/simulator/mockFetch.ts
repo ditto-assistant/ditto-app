@@ -15,9 +15,51 @@ import {
   simulatorRawResponse,
   updateSimulatorSession,
 } from "./mockChatState"
+import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
 
 const BASE_URL =
   import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"
+
+const simulatorProfileUploadResponse = () => ({
+  balance: 2500,
+  email: SIMULATOR_EMAIL,
+  firstName: "Maya",
+  lastName: "Rivera",
+  username: "mayarivera",
+  avatarURL: setSimulatorProfileAvatarUploaded(),
+  profileDescription:
+    "Product-minded founder using Ditto to keep launch decisions and research connected.",
+  profileLinks: [
+    { title: "Website", url: "https://heyditto.ai" },
+    { title: "Demo notes", url: "https://example.com/ditto-demo" },
+  ],
+  subscriptionStatus: "active",
+  cancelAtPeriodEnd: false,
+  planTier: 2,
+  preferences: {
+    preferredModels: {
+      mainModel: "gpt-5.4-mini",
+      programmerModel: "gpt-5.4-mini",
+      imageModel: "gpt-image-1",
+      imageModelSize: "1024x1024",
+    },
+    theme: "dark",
+    tools: {
+      imageGeneration: true,
+      googleSearch: true,
+      readLinks: true,
+    },
+    memory: {
+      shortTermMemoryCount: 20,
+      longTermMemoryChain: [],
+    },
+    enterKeyBehavior: "send",
+    voice: {
+      readAloudVoice: "en-US-Chirp3-HD-Charon",
+    },
+    reasoningEffort: "",
+  },
+})
 
 /** No-op — auth is always "ready" in simulator mode */
 export function waitForAuthReady(): Promise<any> {
@@ -91,6 +133,12 @@ export async function fetchWithDittoHeaders(
       method === "POST" ? { id: Date.now() } : { thought_trains: [] },
       { status: method === "POST" ? 201 : 200 }
     )
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/profile\/avatar$/.test(path)) {
+    if (method === "POST") {
+      return simulatorRawResponse(simulatorProfileUploadResponse())
+    }
   }
 
   return fetch(url, { ...options, headers })

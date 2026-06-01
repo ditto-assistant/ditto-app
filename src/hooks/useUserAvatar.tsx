@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/solid-query"
+import { type Accessor, createMemo } from "solid-js"
 import { DEFAULT_USER_AVATAR } from "@/constants"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -28,7 +29,7 @@ export const preloadAvatar = (photoURL: string | null | undefined) => {
 
 export function useUserAvatar(
   fallbackAvatar = DEFAULT_USER_AVATAR
-): string | null {
+): Accessor<string | null> {
   const { user } = useAuth()
   const photoURL = () => user()?.photoURL
   // Use Solid Query to efficiently fetch and cache the image
@@ -126,5 +127,7 @@ export function useUserAvatar(
   }))
 
   // Always return a valid avatar URL - access query properties directly for reactivity
-  return query.isError ? fallbackAvatar : (query.data ?? fallbackAvatar)
+  return createMemo(() =>
+    query.isError ? fallbackAvatar : (query.data ?? fallbackAvatar)
+  )
 }
