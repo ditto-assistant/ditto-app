@@ -221,6 +221,7 @@ export const artifactViewerCapabilities = (
   const sourceKind = artifactSourceKind(artifact, options)
   const markdownSource = sourceKind === "markdown"
   const textSource = markdownSource || sourceKind === "html"
+  const documentSource = textSource && displayKind !== "pdf"
   const image = displayKind === "image"
   const canReadContent = textSource
   const readBusy = !!options.readLoading
@@ -234,9 +235,9 @@ export const artifactViewerCapabilities = (
       !assistantBusy &&
       ((textSource && canReadContent && !readBusy && !readUnavailable) ||
         image),
-    shouldShowDocumentChrome: textSource,
-    shouldShowLineCount: !isBookmarkArtifact(artifact) && textSource,
-    shouldShowViewerPath: textSource && !!artifact.path,
+    shouldShowDocumentChrome: documentSource,
+    shouldShowLineCount: !isBookmarkArtifact(artifact) && documentSource,
+    shouldShowViewerPath: documentSource && !!artifact.path,
   }
 }
 

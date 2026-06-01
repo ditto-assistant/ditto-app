@@ -211,25 +211,28 @@ describe("artifactCapabilities", () => {
   })
 
   it("enables source editing for generated PDF artifacts", () => {
-    const pdf = artifactActionCapabilities(
-      artifact("generated-pdf", {
-        path: "report.pdf",
-        artifactType: "attachment",
-        fileType: "pdf",
-        contentType: "application/pdf",
-        editable: true,
-        metadata: {
-          generatedFrom: "html",
-          sourceContentType: "text/html",
-        },
-      })
-    )
+    const generatedPdf = artifact("generated-pdf", {
+      path: "report.pdf",
+      artifactType: "attachment",
+      fileType: "pdf",
+      contentType: "application/pdf",
+      editable: true,
+      metadata: {
+        generatedFrom: "html",
+        sourceContentType: "text/html",
+      },
+    })
+    const pdf = artifactActionCapabilities(generatedPdf)
+    const viewer = artifactViewerCapabilities(generatedPdf)
 
     expect(pdf.canReadContent).toBe(true)
     expect(pdf.canEdit).toBe(true)
     expect(pdf.canCopy).toBe(true)
     expect(pdf.canDownloadMarkdown).toBe(false)
     expect(pdf.canDownloadPdf).toBe(false)
+    expect(pdf.canPublish).toBe(true)
+    expect(viewer.shouldShowDocumentChrome).toBe(false)
+    expect(viewer.shouldShowLineCount).toBe(false)
   })
 
   it("keeps source actions available for Markdown-wrapped HTML", () => {

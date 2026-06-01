@@ -6000,6 +6000,32 @@ ${instruction}`
                             </Show>
                           </div>
                         </Show>
+                        <Show
+                          when={
+                            isGeneratedPdfArtifact(artifact) &&
+                            artifact.editable &&
+                            !isReaderMode()
+                          }
+                        >
+                          <ArtifactHeaderAction
+                            label={
+                              viewMode() === "edit"
+                                ? "Show PDF preview"
+                                : "Edit PDF source"
+                            }
+                            onClick={() => {
+                              const next =
+                                viewMode() === "edit" ? "preview" : "edit"
+                              setViewMode(next)
+                              if (next === "edit") {
+                                setEditorFocusToken((token) => token + 1)
+                              }
+                            }}
+                            disabled={readQuery.isLoading && !draftContent()}
+                          >
+                            <PencilLine class="h-4 w-4" />
+                          </ArtifactHeaderAction>
+                        </Show>
                       </div>
                       {(() => {
                         const target = () =>
