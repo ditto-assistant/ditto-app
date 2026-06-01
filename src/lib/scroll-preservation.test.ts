@@ -106,6 +106,7 @@ describe("scroll-preservation", () => {
   afterEach(() => {
     vi.useRealTimers()
     document.body.innerHTML = ""
+    window.__dittoChatStreamReaderSnapshot = null
     globalThis.requestAnimationFrame = originalRAF
   })
 
@@ -170,6 +171,31 @@ describe("scroll-preservation", () => {
 
       // Scroll capture + restore, plus message-height capture + finalize
       expect(calls.filter((s) => s === ".messages-scroll-view").length).toBe(4)
+    })
+
+    it("should use an explicit stream reader snapshot when deferred capture has already reset", () => {
+      const { state } = createScrollContainer(".messages-scroll-view", {
+        scrollTop: 0,
+        scrollHeight: 2200,
+        clientHeight: 600,
+      })
+      window.__dittoChatStreamReaderSnapshot = {
+        scrollTop: 500,
+        scrollHeight: 2200,
+        clientHeight: 600,
+        maxScroll: 1600,
+        distanceFromBottom: 1100,
+        fractionFromTop: 500 / 1600,
+        wasAtBottom: false,
+        wasAtTop: false,
+      }
+
+      withScrollPreservation(() => {
+        setScrollHeight(".messages-scroll-view", 2200)
+      })
+      flushScrollPreservationRAFs()
+
+      expect(state.scrollTop).toBe(500)
     })
   })
 
@@ -476,6 +502,32 @@ describe("scroll-preservation", () => {
       flushScrollPreservationRAFs()
 
       // distance = 600-500 = 100 < 150 → at bottom → pin to new bottom
+      expect(state.scrollTop).toBe(800)
+    })
+
+    it("should ignore chat stream snapshots for custom selectors", () => {
+      const { state } = createScrollContainer(".custom-scroll", {
+        scrollTop: 500,
+        scrollHeight: 1000,
+        clientHeight: 400,
+      })
+      window.__dittoChatStreamReaderSnapshot = {
+        scrollTop: 250,
+        scrollHeight: 2200,
+        clientHeight: 600,
+        maxScroll: 1600,
+        distanceFromBottom: 1350,
+        fractionFromTop: 250 / 1600,
+        wasAtBottom: false,
+        wasAtTop: false,
+      }
+
+      withScrollPreservation(() => {
+        setScrollHeight(".custom-scroll", 1200)
+      }, ".custom-scroll")
+      flushScrollPreservationRAFs()
+
+      // Custom containers should preserve from their own captured metrics.
       expect(state.scrollTop).toBe(800)
     })
 

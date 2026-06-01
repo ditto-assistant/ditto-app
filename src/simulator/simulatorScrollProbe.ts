@@ -3,7 +3,10 @@
  * automated browser runs. No impact outside VITE_SIMULATOR builds.
  */
 
-import { captureChatScrollState } from "@/lib/chat-scroll"
+import {
+  captureChatScrollState,
+  rememberChatStreamReaderSnapshot,
+} from "@/lib/chat-scroll"
 
 const SCROLL_VIEW = ".messages-scroll-view"
 
@@ -129,6 +132,12 @@ export function installSimulatorScrollProbe(): void {
     if (!el) return { error: "no_scroll_view" }
     const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
     el.scrollTop = Math.min(Math.max(scrollTop, 0), maxScroll)
+    el.scrollTo({ top: el.scrollTop, behavior: "auto" })
+    const snapshot = captureChatScrollState(el)
+    rememberChatStreamReaderSnapshot(snapshot)
+    el.dispatchEvent(
+      new CustomEvent("ditto:simulated-user-scroll", { bubbles: true })
+    )
     el.dispatchEvent(new Event("scroll", { bubbles: true }))
     return window.__dittoReadChatScroll?.() ?? { error: "no_scroll_view" }
   }

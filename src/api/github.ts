@@ -71,6 +71,10 @@ export async function exchangeGitHubCode(
 }
 
 export async function getGitHubStatus(userId: string): Promise<GitHubStatus> {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return { connected: false, connection: null }
+  }
+
   const res = await fetchWithDittoHeaders(
     `${getAPIBaseURL()}/api/v2/users/${userId}/github/status`
   )
@@ -94,6 +98,10 @@ export async function disconnectGitHub(userId: string): Promise<void> {
 }
 
 export async function listGitHubRepos(userId: string): Promise<GitHubRepo[]> {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return []
+  }
+
   const res = await fetchWithDittoHeaders(
     `${getAPIBaseURL()}/api/v2/users/${userId}/github/repos`
   )

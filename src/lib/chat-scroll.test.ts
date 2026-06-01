@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   captureChatScrollState,
+  collapseGestureBuffer,
   readChatScrollMetrics,
   restoreChatScrollState,
+  shouldPreserveChatScroll,
 } from "./chat-scroll"
 
 function createScrollContainer(state: {
@@ -76,6 +78,7 @@ function addMessageRow(
 describe("chat-scroll", () => {
   afterEach(() => {
     document.body.innerHTML = ""
+    window.__dittoChatStreamReaderSnapshot = null
   })
 
   it("reads normalized scroll metrics", () => {
@@ -169,5 +172,112 @@ describe("chat-scroll", () => {
       restoreChatScrollState(snapshot, { container, mode: "anchor-only" })
     ).toBe(false)
     expect(state.scrollTop).toBe(500)
+  })
+
+  it("does not treat a top reset as a preservable reader position", () => {
+    expect(
+      shouldPreserveChatScroll({
+        scrollTop: 0,
+        scrollHeight: 2200,
+        clientHeight: 600,
+        maxScroll: 1600,
+        distanceFromBottom: 1600,
+        fractionFromTop: 0,
+        wasAtBottom: false,
+        wasAtTop: true,
+      })
+    ).toBe(false)
+  })
+
+  it("restores a mid-history anchor when streaming buffer collapse resets scrollTop", () => {
+    const raf = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callback(0)
+        return 1
+      })
+    const cancelRaf = vi
+      .spyOn(window, "cancelAnimationFrame")
+      .mockImplementation(() => {})
+
+    const state = {
+      scrollTop: 500,
+      scrollHeight: 2200,
+      clientHeight: 600,
+    }
+    const container = createScrollContainer(state)
+    const list = document.createElement("div")
+    container.appendChild(list)
+    addMessageRow(container, state, "visible-top", () => 520)
+
+    const setProperty = list.style.setProperty.bind(list.style)
+    vi.spyOn(list.style, "setProperty").mockImplementation((name, value) => {
+      setProperty(name, value)
+      if (name === "--gesture-buffer" && value === "0px") {
+        state.scrollTop = 0
+      }
+    })
+
+    collapseGestureBuffer(list)
+
+    expect(state.scrollTop).toBe(500)
+
+    raf.mockRestore()
+    cancelRaf.mockRestore()
+  })
+
+  it("pins a bottom reader when instant streaming buffer collapse resets scrollTop", () => {
+    const raf = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callback(0)
+        return 1
+      })
+    const cancelRaf = vi
+      .spyOn(window, "cancelAnimationFrame")
+      .mockImplementation(() => {})
+
+    const state = {
+      scrollTop: 1600,
+      scrollHeight: 2200,
+      clientHeight: 600,
+    }
+    const container = createScrollContainer(state)
+    const list = document.createElement("div")
+    container.appendChild(list)
+
+    const setProperty = list.style.setProperty.bind(list.style)
+    vi.spyOn(list.style, "setProperty").mockImplementation((name, value) => {
+      setProperty(name, value)
+      if (name === "--gesture-buffer" && value === "0px") {
+        state.scrollTop = 0
+      }
+    })
+
+    collapseGestureBuffer(list, { instant: true })
+
+    expect(state.scrollTop).toBe(1600)
+
+    raf.mockRestore()
+    cancelRaf.mockRestore()
+  })
+
+  it("clears a stale stream snapshot when collapsing without a scroll container", () => {
+    const staleSnapshot = {
+      scrollTop: 0,
+      scrollHeight: 2200,
+      clientHeight: 600,
+      maxScroll: 1600,
+      distanceFromBottom: 1600,
+      fractionFromTop: 0,
+      wasAtBottom: false,
+      wasAtTop: true,
+    }
+    window.__dittoChatStreamReaderSnapshot = staleSnapshot
+    const list = document.createElement("div")
+
+    collapseGestureBuffer(list)
+
+    expect(window.__dittoChatStreamReaderSnapshot).toBeNull()
   })
 })

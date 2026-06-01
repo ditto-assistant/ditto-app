@@ -30,7 +30,7 @@
 ## Key Files & Components
 
 - **src/App.tsx**: Main application component with router configuration
-- **src/components/ChatFeed.jsx**: Main conversation display component
+- **src/components/ChatFeed.tsx**: Main conversation display component
 - **src/components/ComposeModal.tsx**: Modal for composing longer messages
 - **src/components/SendMessage.jsx**: Primary user input component
 - **src/components/ui/modals/Modal.tsx**: Core resizable modal component with tab support, draggable and resizable windows
@@ -298,6 +298,11 @@ profile.data // Profile | undefined — check isLoading before use
   - Preserve custom scroll implementations that handle infinite scrolling, position maintenance, and dynamic content loading
   - Use a hybrid approach: keep core scroll functionality CSS while applying Tailwind for non-scroll-related styling
   - Document preserved CSS files with explanatory comments
+  - Treat `src/components/ChatFeed.tsx`, `src/components/CustomScrollToBottom.tsx`, `src/hooks/useConversationHistory.tsx`, `src/lib/chat-scroll.ts`, `src/lib/scroll-preservation.ts`, and `scripts/tests/simulator-scroll-harness.ts` as one regression surface.
+  - Do not rely on browser `overflow-anchor` alone for ChatFeed streaming, sidebar, image, or query-invalidation changes. Preserve anchors explicitly for mid-history readers and pin bottom-pinned readers during animated buffer collapse.
+  - Keep message row identity keyed by stable message IDs, not `Memory` object references. Background refetches create fresh objects and can otherwise recreate the whole DOM list.
+  - When adding any new query used by ChatFeed-adjacent surfaces, add simulator mock coverage so the scroll harness does not fall through to a real backend or retry unrelated failures.
+  - Run `bun run test:simulator-scroll` against `bun run simulator --host 127.0.0.1 --port 3001` after touching this surface. CI runs the same harness via `bun run test:simulator-scroll:ci`.
 - **CSS Transition Strategy**:
   - Replace component-specific CSS files with Tailwind utility classes when possible
   - Use `cn()` utility from `lib/utils.ts` for conditional class names

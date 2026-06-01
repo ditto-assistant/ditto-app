@@ -28,6 +28,7 @@
     "generate:icons": "bun scripts/generate-icons.ts",
     "test:login": "bun scripts/tests/playwright-login.ts",
     "test:simulator-scroll": "bun scripts/tests/simulator-scroll-harness.ts",
+    "test:simulator-scroll:ci": "bash scripts/tests/run-simulator-scroll-ci.sh",
     "browsertools": "bun scripts/browsertools.ts",
     "firebase:auth-domains": "./scripts/sync-firebase-auth-domains.sh",
     "firebase:auth-domains:apply": "./scripts/sync-firebase-auth-domains.sh --apply",

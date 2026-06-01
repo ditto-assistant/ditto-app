@@ -102,10 +102,10 @@
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden; /* Prevent horizontal scroll leak */
-  /* overflow-anchor: auto is the browser default and keeps the viewport stable
-     during content mutations (image edits, streaming tokens, etc.). We removed
-     the explicit `none` override because it caused scroll jumps when image
-     heights changed during lazy-load or edit operations. */
+  /* Keep browser anchoring enabled as a baseline, but do not treat it as the
+     full ChatFeed fix. Streaming buffer collapse, sidebar reflow, pagination,
+     and image geometry changes still need the explicit anchor/bottom-pin
+     helpers in src/lib/chat-scroll.ts. */
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
 }
