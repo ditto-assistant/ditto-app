@@ -125,9 +125,14 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
       role="button"
       tabIndex={0}
       onClick={props.onClick}
-      onKeyDown={(e) => e.key === "Enter" && props.onClick()}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
+          props.onClick()
+        }
+      }}
       class={cn(
-        "group w-full cursor-pointer rounded-xl border border-white/[0.08] p-4 text-left transition-colors",
+        "group w-full cursor-pointer rounded-xl border border-white/[0.08] p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
         props.selected
           ? "bg-white/[0.04] ring-1 ring-primary/50"
           : "hover:bg-white/[0.03]"

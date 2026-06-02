@@ -81,7 +81,7 @@ export async function listAgentJobs(
   if (options?.limit) params.set("limit", String(options.limit))
   if (options?.offset) params.set("offset", String(options.offset))
   const qs = params.toString()
-  const url = `/api/v2/users/${userId}/agent/jobs${qs ? `?${qs}` : ""}`
+  const url = `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs${qs ? `?${qs}` : ""}`
   return fetchDittoAPIOrThrow(url, AgentJobListResponseSchema)
 }
 
@@ -90,7 +90,7 @@ export async function getAgentJob(
   jobId: string
 ): Promise<AgentJob> {
   return fetchDittoAPIOrThrow(
-    `/api/v2/users/${userId}/agent/jobs/${jobId}`,
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}`,
     AgentJobSchema
   )
 }
@@ -115,7 +115,7 @@ export async function createAgentJob(
   payload: CreateAgentJobPayload
 ): Promise<AgentJob> {
   return fetchDittoAPIOrThrow(
-    `/api/v2/users/${userId}/agent/jobs`,
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs`,
     AgentJobSchema,
     { method: "POST", body: payload }
   )
@@ -126,7 +126,7 @@ export async function deleteAgentJob(
   jobId: string
 ): Promise<void> {
   await fetchDittoAPIOrThrow(
-    `/api/v2/users/${userId}/agent/jobs/${jobId}`,
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}`,
     z.any(),
     { method: "DELETE" }
   )
@@ -137,7 +137,7 @@ export async function cancelAgentJob(
   jobId: string
 ): Promise<void> {
   await fetchDittoAPIOrThrow(
-    `/api/v2/users/${userId}/agent/jobs/${jobId}/cancel`,
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/cancel`,
     z.object({ status: z.string() }),
     { method: "POST" }
   )
@@ -167,7 +167,7 @@ export async function approveAgentJob(
   jobId: string
 ): Promise<ApproveAgentJobResponse> {
   return fetchDittoAPIOrThrow(
-    `/api/v2/users/${userId}/agent/jobs/${jobId}/approve`,
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/approve`,
     ApproveAgentJobResponseSchema,
     { method: "POST" }
   )
@@ -182,7 +182,7 @@ export async function listAgentJobEvents(
   if (since !== undefined) params.set("since", String(since))
   const qs = params.toString()
   const res = await fetchDittoAPIOrThrow(
-    `/api/v2/users/${userId}/agent/jobs/${jobId}/events${qs ? `?${qs}` : ""}`,
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/events${qs ? `?${qs}` : ""}`,
     AgentJobEventsResponseSchema
   )
   return res.events
@@ -197,7 +197,7 @@ export async function deleteAgentApp(
   if (!user) return
   const token = await user.getIdToken()
   await fetch(
-    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${serviceName}`,
+    `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(userId)}/agent/apps/${encodeURIComponent(serviceName)}`,
     {
       method: "DELETE",
       headers: { Authorization: `Bearer ${token}` },

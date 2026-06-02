@@ -110,7 +110,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
                 const jobId = () => props.workflow.jobIds[i()] ?? undefined
                 return (
                   <div
-                    class="rounded-lg border border-border/60 bg-muted/20 p-3"
+                    class="rounded-lg border border-border/60 bg-muted/20 p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                     role={jobId() ? "button" : undefined}
                     tabIndex={jobId() ? 0 : undefined}
                     onClick={() => {
@@ -118,9 +118,11 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
                       if (id) props.onSelectJob?.(id)
                     }}
                     onKeyDown={(e) => {
-                      if (e.key !== "Enter") return
+                      if (e.key !== "Enter" && e.key !== " ") return
                       const id = jobId()
-                      if (id) props.onSelectJob?.(id)
+                      if (!id) return
+                      e.preventDefault()
+                      props.onSelectJob?.(id)
                     }}
                     style={{ cursor: jobId() ? "pointer" : "default" }}
                   >
@@ -128,7 +130,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
                       <span class="rounded bg-blue-400/10 px-1.5 py-0.5 font-mono text-[10px] text-blue-400">
                         {st.label}
                       </span>
-                      <Show when={st.estimate?.costMillicents}>
+                      <Show when={st.estimate?.costMillicents != null}>
                         <span class="text-[11px] text-muted-foreground">
                           est. {formatCost(st.estimate?.costMillicents ?? 0)}
                         </span>

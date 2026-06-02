@@ -55,7 +55,14 @@ export function AgentJobsList() {
   }
 
   const deselectWorkflow = () => {
-    withScrollPreservationSync(() => setSelectedWorkflowId(undefined))
+    withScrollPreservationSync(() => {
+      setSelectedWorkflowId(undefined)
+      // Clear any background job selection too — both auto-select effects can
+      // fire independently, so a running standalone job may have set
+      // selectedJobId while the workflow was open. Without this, leaving the
+      // workflow detail would drop onto a job detail instead of the list.
+      setSelectedJobId(undefined)
+    })
     scrollSidebarToTop()
   }
 
@@ -90,9 +97,11 @@ export function AgentJobsList() {
   let lastAutoSelectedId: string | undefined
   createEffect(
     on(
-      () => query.data?.jobs,
-      (jobs) => {
+      () => [query.data?.jobs, workflowsQuery.data?.workflows] as const,
+      ([jobs]) => {
         if (!jobs) return
+        // Re-runs when workflows change too, so a job newly absorbed into a
+        // workflow is excluded from standalone auto-selection.
         const exclude = workflowJobIds()
         const running = jobs.find(
           (j) =>

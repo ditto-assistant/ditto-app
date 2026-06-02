@@ -148,7 +148,7 @@ export const WorkflowApprovalCard: Component<{
                   <span class="line-clamp-1 flex-1 text-foreground">
                     {st.prompt}
                   </span>
-                  <Show when={st.estimate?.costMillicents}>
+                  <Show when={st.estimate?.costMillicents != null}>
                     <span class="shrink-0 text-xs text-muted-foreground">
                       {formatCost(st.estimate?.costMillicents ?? 0)}
                     </span>
