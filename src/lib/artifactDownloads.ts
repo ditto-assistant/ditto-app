@@ -24,7 +24,14 @@ type PdfImageLine = {
   image?: PdfImageAsset
 }
 
-type PdfLine = PdfTextLine | PdfImageLine
+type PdfTableLine = {
+  type: "table"
+  headers: string[]
+  rows: string[][]
+  gapBefore?: number
+}
+
+type PdfLine = PdfTextLine | PdfImageLine | PdfTableLine
 
 export type PdfImageAsset = {
   dataHex: string
@@ -120,6 +127,49 @@ const wrapText = (text: string, maxChars: number) => {
 const isThematicBreak = (line: string) =>
   /^\s{0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)
 
+const splitMarkdownTableRow = (line: string) => {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "")
+  const cells: string[] = []
+  let cell = ""
+  let escaped = false
+
+  for (const character of trimmed) {
+    if (escaped) {
+      cell += character
+      escaped = false
+      continue
+    }
+
+    if (character === "\\") {
+      escaped = true
+      continue
+    }
+
+    if (character === "|") {
+      cells.push(cell.trim())
+      cell = ""
+      continue
+    }
+
+    cell += character
+  }
+
+  cells.push(cell.trim())
+  return cells
+}
+
+const isMarkdownTableSeparator = (line: string) => {
+  const cells = splitMarkdownTableRow(line)
+  return (
+    cells.length > 1 && cells.every((cell) => /^:?-{3,}:?$/.test(cell.trim()))
+  )
+}
+
+const isMarkdownTableStart = (lines: string[], index: number) =>
+  index + 1 < lines.length &&
+  lines[index].includes("|") &&
+  isMarkdownTableSeparator(lines[index + 1])
+
 const parseMarkdownImageLine = (line: string) => {
   const trimmed = line.trim()
   const image =
@@ -137,7 +187,9 @@ const markdownToPdfLines = (markdown: string) => {
   const lines: PdfLine[] = []
 
   let inCodeBlock = false
-  for (const rawLine of markdown.replace(/\r\n/g, "\n").split("\n")) {
+  const markdownLines = markdown.replace(/\r\n/g, "\n").split("\n")
+  for (let index = 0; index < markdownLines.length; index += 1) {
+    const rawLine = markdownLines[index]
     if (rawLine.trim().startsWith("```")) {
       inCodeBlock = !inCodeBlock
       continue
@@ -151,6 +203,34 @@ const markdownToPdfLines = (markdown: string) => {
         size: 9,
         indent: 12,
         gapBefore: lines.length ? 2 : 0,
+      })
+      continue
+    }
+
+    if (isMarkdownTableStart(markdownLines, index)) {
+      const tableRows = [rawLine, markdownLines[index + 1]]
+      index += 2
+      while (
+        index < markdownLines.length &&
+        markdownLines[index].includes("|")
+      ) {
+        tableRows.push(markdownLines[index])
+        index += 1
+      }
+      index -= 1
+
+      const headers = splitMarkdownTableRow(tableRows[0]).map(
+        markdownLineToText
+      )
+      const rows = tableRows
+        .slice(2)
+        .map((row) => splitMarkdownTableRow(row).map(markdownLineToText))
+
+      lines.push({
+        type: "table",
+        headers,
+        rows,
+        gapBefore: lines.length ? 8 : 0,
       })
       continue
     }
@@ -439,9 +519,88 @@ const buildPdf = (lines: PdfLine[]) => {
     y -= ruleHeight
   }
 
+  const addTable = (line: PdfTableLine) => {
+    const columnCount = Math.max(
+      1,
+      line.headers.length,
+      ...line.rows.map((row) => row.length)
+    )
+    const tableWidth = CONTENT_WIDTH
+    const columnWidth = tableWidth / columnCount
+    const cellPadding = 5
+    const cellLineHeight = 12
+    const tableFontSize = 9
+    const maxCellChars = Math.max(
+      6,
+      Math.floor((columnWidth - cellPadding * 2) / (tableFontSize * 0.52))
+    )
+    const rows = [line.headers, ...line.rows]
+    let effectiveGap = line.gapBefore ?? 0
+
+    const addTableRow = (row: string[], rowIndex: number) => {
+      const isHeader = rowIndex === 0
+      const wrappedCells = Array.from({ length: columnCount }, (_, index) =>
+        wrapText(row[index] ?? "", maxCellChars)
+      )
+      const contentLineCount = Math.max(
+        1,
+        ...wrappedCells.map((cell) => cell.length)
+      )
+      const rowHeight = contentLineCount * cellLineHeight + cellPadding * 2
+
+      if (y - effectiveGap - rowHeight < PAGE_MARGIN) {
+        startNewPage()
+        effectiveGap = 0
+      }
+      y -= effectiveGap
+      effectiveGap = 0
+
+      const rowTop = y
+      const rowBottom = rowTop - rowHeight
+      for (let columnIndex = 0; columnIndex < columnCount; columnIndex += 1) {
+        const cellX = PAGE_MARGIN + columnIndex * columnWidth
+        if (isHeader) {
+          currentCommands.push(
+            `q 0.94 g ${cellX.toFixed(1)} ${rowBottom.toFixed(
+              1
+            )} ${columnWidth.toFixed(1)} ${rowHeight.toFixed(1)} re f Q`
+          )
+        }
+        currentCommands.push(
+          `q 0.65 G ${cellX.toFixed(1)} ${rowBottom.toFixed(
+            1
+          )} ${columnWidth.toFixed(1)} ${rowHeight.toFixed(1)} re S Q`
+        )
+
+        wrappedCells[columnIndex].forEach((text, textIndex) => {
+          const textX = cellX + cellPadding
+          const textY =
+            rowTop - cellPadding - tableFontSize - textIndex * cellLineHeight
+          currentCommands.push(
+            `BT /${isHeader ? "F2" : "F1"} ${tableFontSize.toFixed(
+              1
+            )} Tf ${textX.toFixed(1)} ${textY.toFixed(1)} Td (${escapePdfText(
+              text
+            )}) Tj ET`
+          )
+        })
+      }
+
+      y -= rowHeight
+    }
+
+    rows.forEach(addTableRow)
+    y -= 6
+  }
+
   for (const line of lines) {
     if (line.type === "image") {
       addImage(line)
+      continue
+    }
+
+    if (line.type === "table") {
+      addTable(line)
       continue
     }
 

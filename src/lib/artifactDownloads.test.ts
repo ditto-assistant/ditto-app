@@ -29,6 +29,62 @@ describe("markdownToPdfBlob", () => {
     expect(pdf).toContain("54.0 684.0 m 558.0 684.0 l S")
   })
 
+  it("renders Markdown tables as PDF table cells", async () => {
+    const blob = await markdownToPdfBlob(
+      [
+        "# Table Export",
+        "",
+        "| Name | Status |",
+        "| --- | --- |",
+        "| Alpha | Ready |",
+        "| Beta | Needs review |",
+      ].join("\n"),
+      "Table Export"
+    )
+    const pdf = await blob.text()
+
+    expect(pdf).toContain("(Name)")
+    expect(pdf).toContain("(Status)")
+    expect(pdf).toContain("(Alpha)")
+    expect(pdf).toContain("(Ready)")
+    expect(pdf).toContain("(Beta)")
+    expect(pdf).toContain("(Needs review)")
+    expect(pdf).not.toContain("(---)")
+    expect(pdf).toContain(" re S Q")
+  })
+
+  it("keeps escaped pipes inside Markdown table cells", async () => {
+    const blob = await markdownToPdfBlob(
+      ["| Pattern | Meaning |", "| --- | --- |", "| `a\\|b` | Either |"].join(
+        "\n"
+      ),
+      "Escaped Pipe Export"
+    )
+    const pdf = await blob.text()
+
+    expect(pdf).toContain("(a|b)")
+    expect(pdf).toContain("(Either)")
+  })
+
+  it("wraps long Markdown table cells instead of dropping content", async () => {
+    const blob = await markdownToPdfBlob(
+      [
+        "| Feature | Notes |",
+        "| --- | --- |",
+        "| Tables | This cell has enough words to wrap across multiple PDF text lines while staying inside the table grid. |",
+      ].join("\n"),
+      "Long Table Export"
+    )
+    const pdf = await blob.text()
+
+    expect(pdf).toContain(
+      "(This cell has enough words to wrap across multiple)"
+    )
+    expect(pdf).toContain(
+      "(PDF text lines while staying inside the table grid.)"
+    )
+  })
+
   it("renders Markdown image lines as inline PDF images", async () => {
     const blob = await markdownToPdfBlob(
       "Intro\n\n![Launch sketch](https://example.com/launch.jpg)\n\nOutro",

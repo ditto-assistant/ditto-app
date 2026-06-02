@@ -1,3 +1,7 @@
+import { EditorState } from "@codemirror/state"
+import { EditorView, keymap } from "@codemirror/view"
+import { html } from "@codemirror/lang-html"
+import { basicSetup } from "codemirror"
 import {
   AlertCircle,
   ArrowLeft,
@@ -145,6 +149,18 @@ import {
   markdownToPdfBlob,
 } from "@/lib/artifactDownloads"
 import {
+  artifactActionCapabilities,
+  artifactDisplayKind,
+  artifactViewerCapabilities,
+  isAudioArtifact,
+  isBookmarkArtifact,
+  isGeneratedPdfArtifact,
+  isHtmlArtifact,
+  isImageArtifact,
+  isMarkdownArtifact,
+  isPdfArtifact,
+} from "@/lib/artifactTypes"
+import {
   type ArtifactEditHistory,
   type ArtifactEditSnapshot,
   canRedoArtifactEdit,
@@ -211,6 +227,12 @@ type PendingArtifactAssistantEdit = {
   submittedRevision: number
   nextContent: string
   changes: string[]
+}
+type GeneratedPdfSourceRewrite = {
+  artifactId: string
+  baseRevision: number
+  content: string
+  summary?: string
 }
 type ArtifactAssistantMessage = {
   id: string
@@ -334,89 +356,6 @@ const draftSignatureFor = (
     path: path.trim(),
     content,
   })
-
-const imageFileTypes = new Set(["png", "jpg", "jpeg", "webp", "gif"])
-const audioFileTypes = new Set([
-  "aac",
-  "flac",
-  "m4a",
-  "mp3",
-  "mp4",
-  "mpga",
-  "oga",
-  "ogg",
-  "opus",
-  "pcm",
-  "wav",
-  "weba",
-  "webm",
-])
-
-const artifactExtension = (artifact: AgentArtifact) => {
-  const source = artifact.originalFilename || artifact.path || artifact.title
-  const match = source.toLowerCase().match(/\.([a-z0-9]+)(?:[?#].*)?$/)
-  return match?.[1] ?? ""
-}
-
-const attachmentExtension = (attachment?: AgentArtifactAttachment | null) => {
-  const source =
-    attachment?.filename || attachment?.url || attachment?.fileURL || ""
-  const match = source.toLowerCase().match(/\.([a-z0-9]+)(?:[?#].*)?$/)
-  return match?.[1] ?? ""
-}
-
-const isBookmarkArtifact = (artifact: AgentArtifact) =>
-  artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
-
-const isImageAttachment = (attachment?: AgentArtifactAttachment | null) => {
-  if (!attachment) return false
-  const contentType = attachment.contentType.toLowerCase()
-  const fileType = attachment.fileType.toLowerCase()
-  return (
-    contentType.startsWith("image/") ||
-    imageFileTypes.has(fileType) ||
-    imageFileTypes.has(attachmentExtension(attachment))
-  )
-}
-
-const isImageArtifact = (
-  artifact: AgentArtifact,
-  attachment?: AgentArtifactAttachment | null
-) =>
-  artifact.artifactType === "image_generation" ||
-  artifact.contentType.toLowerCase().startsWith("image/") ||
-  imageFileTypes.has(artifact.fileType.toLowerCase()) ||
-  imageFileTypes.has(artifactExtension(artifact)) ||
-  isImageAttachment(attachment)
-
-const isPdfArtifact = (artifact: AgentArtifact) =>
-  artifact.contentType.toLowerCase().includes("application/pdf") ||
-  artifact.fileType.toLowerCase() === "pdf" ||
-  artifactExtension(artifact) === "pdf"
-
-const isAudioArtifact = (artifact: AgentArtifact) => {
-  const contentType = artifact.contentType.toLowerCase()
-  const fileType = artifact.fileType.toLowerCase()
-  return (
-    contentType.startsWith("audio/") ||
-    fileType.startsWith("audio/") ||
-    audioFileTypes.has(fileType) ||
-    audioFileTypes.has(artifactExtension(artifact))
-  )
-}
-
-const isMarkdownArtifact = (artifact: AgentArtifact) =>
-  artifact.editable ||
-  artifact.artifactType === "markdown" ||
-  artifact.fileType === "markdown"
-
-const isHtmlWrappedArtifact = (artifact: AgentArtifact, content: string) => {
-  const path = (artifact.path || artifact.title || "").toLowerCase()
-  return (
-    (path.endsWith(".html.md") || path.endsWith(".htm.md")) &&
-    content.trimStart().startsWith("```htm")
-  )
-}
 
 function extractHtmlFromCodeBlock(content: string): string {
   const match = content.match(/^```html?\s*\n([\s\S]*?)\n```\s*$/m)
@@ -603,26 +542,28 @@ const getAttachmentPreviewURL = (attachment?: AgentArtifactAttachment | null) =>
 const getAttachmentOpenURL = (attachment?: AgentArtifactAttachment | null) =>
   attachment?.url || attachment?.fileURL || attachment?.previewURL || ""
 
-const shouldShowLineCount = (artifact: AgentArtifact) =>
-  !isBookmarkArtifact(artifact) && isMarkdownArtifact(artifact)
+const shouldShowLineCount = (artifact: AgentArtifact, content?: string) =>
+  artifactViewerCapabilities(artifact, { content }).shouldShowLineCount
 
-const canReadArtifactContent = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact)
+const canReadArtifactContent = (artifact: AgentArtifact, content?: string) =>
+  artifactViewerCapabilities(artifact, { content }).canReadContent
 
-const shouldShowViewerPath = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact) && !!artifact.path
+const shouldShowViewerPath = (artifact: AgentArtifact, content?: string) =>
+  artifactViewerCapabilities(artifact, { content }).shouldShowViewerPath
 
-const shouldShowDocumentChrome = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact)
+const shouldShowDocumentChrome = (artifact: AgentArtifact, content?: string) =>
+  artifactViewerCapabilities(artifact, { content }).shouldShowDocumentChrome
 
-const canCopyArtifactValue = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact)
+const canCopyArtifactValue = (artifact: AgentArtifact, content?: string) =>
+  artifactActionCapabilities(artifact, { content }).canCopy
 
-const canDownloadMarkdownArtifact = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact)
+const canDownloadMarkdownArtifact = (
+  artifact: AgentArtifact,
+  content?: string
+) => artifactActionCapabilities(artifact, { content }).canDownloadMarkdown
 
 const canPublishArtifact = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact) || isImageArtifact(artifact)
+  artifactActionCapabilities(artifact).canPublish
 
 type DeployableArtifactProjectTarget = {
   projectDir: string
@@ -2997,7 +2938,7 @@ export const ArtifactsWorkspace: Component<{
       const artifact = selectedArtifactFromList()
       if (!artifact) return true
       return (
-        canReadArtifactContent(artifact) ||
+        canReadArtifactContent(artifact, artifact.content) ||
         isImageArtifact(artifact) ||
         artifact.artifactType === "attachment" ||
         isAudioArtifact(artifact)
@@ -3899,7 +3840,7 @@ export const ArtifactsWorkspace: Component<{
     }
 
     const artifactChanged = draftSourceArtifactId() !== artifact.id
-    if (!canReadArtifactContent(artifact)) {
+    if (!canReadArtifactContent(artifact, draftContent())) {
       const signature = draftSignatureFor(
         artifact.id,
         artifact.title,
@@ -4147,6 +4088,67 @@ export const ArtifactsWorkspace: Component<{
     return null
   }
 
+  const parseGeneratedPdfSourceRewrite = (
+    value: unknown
+  ): GeneratedPdfSourceRewrite | null => {
+    const parseCandidate = (
+      candidate: unknown,
+      depth = 0
+    ): GeneratedPdfSourceRewrite | null => {
+      if (depth > 4) return null
+      if (typeof candidate === "string") {
+        const stripped = candidate
+          .trim()
+          .replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1")
+        try {
+          return parseCandidate(JSON.parse(stripped), depth + 1)
+        } catch {
+          const firstBrace = stripped.indexOf("{")
+          const lastBrace = stripped.lastIndexOf("}")
+          if (firstBrace < 0 || lastBrace <= firstBrace) return null
+          try {
+            return parseCandidate(
+              JSON.parse(stripped.slice(firstBrace, lastBrace + 1)),
+              depth + 1
+            )
+          } catch {
+            return null
+          }
+        }
+      }
+      if (Array.isArray(candidate)) {
+        for (const item of candidate) {
+          const parsed = parseCandidate(item, depth + 1)
+          if (parsed) return parsed
+        }
+        return null
+      }
+      if (!candidate || typeof candidate !== "object") return null
+      const record = candidate as Record<string, unknown>
+      if (
+        record.type === "artifact.source_rewrite" &&
+        typeof record.artifactId === "string" &&
+        typeof record.baseRevision === "number" &&
+        typeof record.content === "string"
+      ) {
+        return {
+          artifactId: record.artifactId,
+          baseRevision: record.baseRevision,
+          content: record.content,
+          summary:
+            typeof record.summary === "string" ? record.summary : undefined,
+        }
+      }
+      for (const key of ["data", "output", "result", "rewrite"]) {
+        const parsed = parseCandidate(record[key], depth + 1)
+        if (parsed) return parsed
+      }
+      return null
+    }
+
+    return parseCandidate(value)
+  }
+
   const shortBlockLabel = (markdown: string) => {
     const firstLine = markdown
       .split(/\r?\n/, 1)[0]
@@ -4267,6 +4269,67 @@ User request:
 ${instruction}`
   }
 
+  const buildGeneratedPdfSourceEditPrompt = (
+    artifact: AgentArtifact,
+    revision: number,
+    content: string,
+    instruction: string,
+    conversation: ArtifactAssistantMessage[]
+  ) => `${artifactEditPromptMarker}
+
+You are in a compact chat attached to a generated PDF artifact in Ditto. The PDF is rendered from editable HTML source. The user is editing the PDF's source, not creating a separate HTML file.
+
+If the user is asking a question, brainstorming, asking what you would change, or clarifying intent, answer conversationally and do not call tools.
+
+When the user asks you to actually change the PDF, return only one JSON object with this exact shape:
+{
+  "type": "artifact.source_rewrite",
+  "artifactId": "${artifact.id}",
+  "baseRevision": ${revision},
+  "content": "<complete updated HTML document source>",
+  "summary": "Short description of the change"
+}
+
+Rules:
+- Do not call tools.
+- Do not create an HTML artifact.
+- Do not create a new PDF artifact.
+- Do not change the path or file extension.
+- Preserve a complete HTML document in content.
+- Set artifactId and baseRevision exactly as provided.
+- The app will PATCH the existing PDF artifact and the backend will regenerate the PDF bytes from the HTML source.
+
+Current generated PDF artifact:
+${JSON.stringify(
+  {
+    artifactId: artifact.id,
+    agentId: artifact.agentId || agentId(),
+    path: artifact.path,
+    title: artifact.title,
+    baseRevision: revision,
+    fileType: artifact.fileType,
+    contentType: artifact.contentType,
+  },
+  null,
+  2
+)}
+
+Current HTML source:
+${content}
+
+Conversation so far:
+${JSON.stringify(
+  conversation.map((message) => ({
+    role: message.role,
+    content: message.content,
+  })),
+  null,
+  2
+)}
+
+User request:
+${instruction}`
+
   const buildImageArtifactEditPrompt = (
     artifact: AgentArtifact,
     imageURL: string,
@@ -4347,6 +4410,57 @@ ${instruction}`
     flushEditHistoryCommit()
     await handleSave({ auto: true, baseRevision: plan.baseRevision })
     track("artifacts", { action: "assistant_edit" })
+  }
+
+  const applyGeneratedPdfSourceRewrite = async (
+    rewrite: GeneratedPdfSourceRewrite,
+    submittedContent: string,
+    submittedArtifactId: string,
+    submittedRevision: number
+  ) => {
+    const artifact = selectedArtifact()
+    if (
+      !artifact ||
+      artifact.id !== submittedArtifactId ||
+      !isGeneratedPdfArtifact(artifact)
+    ) {
+      toast.error("That PDF changed before Ditto finished. Try again.")
+      return
+    }
+    if (rewrite.artifactId !== submittedArtifactId) {
+      toast.error("Ditto returned an edit for a different PDF.")
+      return
+    }
+    if (rewrite.baseRevision !== submittedRevision) {
+      toast.error("Ditto edited an older PDF revision. Try again.")
+      return
+    }
+    if (draftContent() !== submittedContent) {
+      toast.error("The PDF source changed while Ditto was editing. Try again.")
+      return
+    }
+
+    const nextContent = rewrite.content
+    updateDraftContent(nextContent)
+    setEditorRestoreToken((token) => token + 1)
+    flushEditHistoryCommit()
+    await updateContent.mutateAsync({
+      agentId: artifact.agentId || selectedArtifactAgentId(),
+      artifactId: artifact.id,
+      content: nextContent,
+      title: draftTitle(),
+      baseRevision: rewrite.baseRevision,
+      silent: false,
+    })
+    const signature = draftSignatureFor(
+      artifact.id,
+      draftTitle(),
+      draftPath(),
+      nextContent
+    )
+    setDraftSourceSignature(signature)
+    setLastSavedDraftSignature(signature)
+    track("artifacts", { action: "assistant_pdf_source_rewrite" })
   }
 
   const applyPendingArtifactAssistantEdit = async () => {
@@ -4602,7 +4716,8 @@ ${instruction}`
     }
     const read = selectedRead()
     if (!read) return
-    if (!canReadArtifactContent(artifact) || !artifact.editable) return
+    if (!canReadArtifactContent(artifact, draftContent()) || !artifact.editable)
+      return
 
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
@@ -4623,18 +4738,28 @@ ${instruction}`
         input: [
           {
             type: "text",
-            content: buildArtifactEditPrompt(
-              artifact,
-              submittedRevision,
-              submittedContent,
-              instruction,
-              conversation
-            ),
+            content: isGeneratedPdfArtifact(artifact)
+              ? buildGeneratedPdfSourceEditPrompt(
+                  artifact,
+                  submittedRevision,
+                  submittedContent,
+                  instruction,
+                  conversation
+                )
+              : buildArtifactEditPrompt(
+                  artifact,
+                  submittedRevision,
+                  submittedContent,
+                  instruction,
+                  conversation
+                ),
           },
           ...attachments,
         ],
         sessionId: artifact.agentId || selectedArtifactAgentId(),
-        source: "artifact_edit",
+        source: isGeneratedPdfArtifact(artifact)
+          ? "artifact_pdf_source_edit"
+          : "artifact_edit",
         inputSummary: [
           {
             type: "text",
@@ -4648,6 +4773,34 @@ ${instruction}`
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
+      if (isGeneratedPdfArtifact(artifact)) {
+        const rewrite = parseGeneratedPdfSourceRewrite([
+          ...toolOutputs,
+          responseText,
+          responseChunks.join(""),
+        ])
+        if (!rewrite) {
+          const reply = (responseText || responseChunks.join("")).trim()
+          appendArtifactAssistantMessage(
+            "assistant",
+            reply ||
+              "I can edit this PDF source, but I need a specific change to apply."
+          )
+          return
+        }
+        await applyGeneratedPdfSourceRewrite(
+          rewrite,
+          submittedContent,
+          submittedArtifactId,
+          submittedRevision
+        )
+        appendArtifactAssistantMessage(
+          "assistant",
+          rewrite.summary || "Updated the PDF source and regenerated the PDF.",
+          false
+        )
+        return
+      }
       const plan = parseFirstArtifactEditPlan([
         ...toolOutputs,
         responseText,
@@ -5446,17 +5599,19 @@ ${instruction}`
               )
             }
             return (
-              isMarkdownArtifact(artifact) &&
-              canReadArtifactContent(artifact) &&
+              artifact.editable &&
+              canReadArtifactContent(artifact, draftContent()) &&
               !selectedIsTruncated() &&
               !readQuery.error
             )
           }
           const artifactAssistantDisabled = () =>
-            (isMarkdownArtifact(artifact) &&
-              (readQuery.isLoading || readQuery.isFetching)) ||
+            (canReadArtifactContent(artifact, draftContent()) &&
+              readQuery.isLoading) ||
             isSaving() ||
             artifactAssistantApplying()
+          const artifactBodyReadLoading = () =>
+            readQuery.isLoading || (readQuery.isFetching && !selectedRead())
           const artifactAssistantEmptyText = () =>
             isImageArtifact(artifact)
               ? "Ask Ditto to edit this image"
@@ -5495,7 +5650,11 @@ ${instruction}`
                           <span>Back</span>
                         </Button>
                       </Show>
-                      <Show when={!shouldShowDocumentChrome(artifact)}>
+                      <Show
+                        when={
+                          !shouldShowDocumentChrome(artifact, draftContent())
+                        }
+                      >
                         <ArtifactIcon class="hidden h-4 w-4 text-primary md:block" />
                         <h3
                           class={cn(
@@ -5516,12 +5675,22 @@ ${instruction}`
                         <Show
                           when={artifact.editable}
                           fallback={
-                            <Show when={shouldShowDocumentChrome(artifact)}>
+                            <Show
+                              when={shouldShowDocumentChrome(
+                                artifact,
+                                draftContent()
+                              )}
+                            >
                               <div class="hidden min-w-0 md:block">
                                 <h3 class="max-w-[48rem] truncate font-mono text-sm font-semibold leading-5">
                                   {artifact.title || artifact.path}
                                 </h3>
-                                <Show when={shouldShowViewerPath(artifact)}>
+                                <Show
+                                  when={shouldShowViewerPath(
+                                    artifact,
+                                    draftContent()
+                                  )}
+                                >
                                   <p class="truncate font-mono text-[11px] leading-4 text-muted-foreground">
                                     {artifact.path}
                                   </p>
@@ -5613,7 +5782,7 @@ ${instruction}`
                   </div>
 
                   <Show
-                    when={shouldShowDocumentChrome(artifact)}
+                    when={shouldShowDocumentChrome(artifact, draftContent())}
                     fallback={
                       <div
                         class={cn(
@@ -5974,7 +6143,9 @@ ${instruction}`
                             <Redo2 class="h-4 w-4" />
                           </ArtifactHeaderAction>
                         </Show>
-                        <Show when={canCopyArtifactValue(artifact)}>
+                        <Show
+                          when={canCopyArtifactValue(artifact, draftContent())}
+                        >
                           <ArtifactHeaderAction
                             label="Copy markdown"
                             onClick={() =>
@@ -5986,7 +6157,12 @@ ${instruction}`
                             <Copy class="h-4 w-4" />
                           </ArtifactHeaderAction>
                         </Show>
-                        <Show when={canDownloadMarkdownArtifact(artifact)}>
+                        <Show
+                          when={canDownloadMarkdownArtifact(
+                            artifact,
+                            draftContent()
+                          )}
+                        >
                           <div class="relative hidden md:block">
                             <Tooltip>
                               <TooltipTrigger asChild>
@@ -6045,6 +6221,37 @@ ${instruction}`
                               </div>
                             </Show>
                           </div>
+                        </Show>
+                        <Show
+                          when={
+                            (isGeneratedPdfArtifact(artifact) ||
+                              isHtmlArtifact(artifact)) &&
+                            artifact.editable &&
+                            !isReaderMode()
+                          }
+                        >
+                          <ArtifactHeaderAction
+                            label={
+                              viewMode() === "edit"
+                                ? isGeneratedPdfArtifact(artifact)
+                                  ? "Show PDF preview"
+                                  : "Show HTML preview"
+                                : isGeneratedPdfArtifact(artifact)
+                                  ? "Edit PDF source"
+                                  : "Edit HTML source"
+                            }
+                            onClick={() => {
+                              const next =
+                                viewMode() === "edit" ? "preview" : "edit"
+                              setViewMode(next)
+                              if (next === "edit") {
+                                setEditorFocusToken((token) => token + 1)
+                              }
+                            }}
+                            disabled={readQuery.isLoading && !draftContent()}
+                          >
+                            <PencilLine class="h-4 w-4" />
+                          </ArtifactHeaderAction>
                         </Show>
                       </div>
                       {(() => {
@@ -6194,7 +6401,12 @@ ${instruction}`
                           </Show>
                         )
                       })()}
-                      <Show when={canDownloadMarkdownArtifact(artifact)}>
+                      <Show
+                        when={canDownloadMarkdownArtifact(
+                          artifact,
+                          draftContent()
+                        )}
+                      >
                         <div class="relative md:hidden">
                           <Tooltip>
                             <TooltipTrigger asChild>
@@ -6315,7 +6527,12 @@ ${instruction}`
                             <MoreHorizontal class="h-4 w-4 text-primary" />
                           </DropdownMenuTrigger>
                           <DropdownMenuContent class="w-44" align="end">
-                            <Show when={canCopyArtifactValue(artifact)}>
+                            <Show
+                              when={canCopyArtifactValue(
+                                artifact,
+                                draftContent()
+                              )}
+                            >
                               <DropdownMenuItem
                                 disabled={
                                   readQuery.isLoading && !draftContent()
@@ -6403,10 +6620,13 @@ ${instruction}`
                   <div class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
                     <ArtifactBody
                       artifact={artifact}
-                      readLoading={readQuery.isLoading || readQuery.isFetching}
+                      readLoading={artifactBodyReadLoading()}
                       readError={readQuery.error}
                       viewMode={
-                        artifact.editable && !isReaderMode()
+                        artifact.editable &&
+                        !isReaderMode() &&
+                        !isGeneratedPdfArtifact(artifact) &&
+                        !isHtmlArtifact(artifact)
                           ? "edit"
                           : viewMode()
                       }
@@ -6952,7 +7172,9 @@ const SavedItemListItem: Component<{
               fallback={
                 <>
                   <span>{getArtifactKindLabel(artifact())}</span>
-                  <Show when={shouldShowLineCount(artifact())}>
+                  <Show
+                    when={shouldShowLineCount(artifact(), artifact().content)}
+                  >
                     <span>{artifact().totalLines} lines</span>
                   </Show>
                   <span>{formatTimestamp(artifact().updatedAt)}</span>
@@ -7211,6 +7433,119 @@ const ArtifactAudioPreview: Component<{
   )
 }
 
+const sourceEditorTheme = EditorView.theme({
+  "&": {
+    backgroundColor: "hsl(var(--background))",
+    color: "hsl(var(--foreground))",
+    height: "100%",
+    fontSize: "0.75rem",
+  },
+  ".cm-scroller": {
+    fontFamily:
+      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+    lineHeight: "1.625",
+    overflow: "auto",
+  },
+  ".cm-content": {
+    minHeight: "100%",
+    padding: "1rem",
+  },
+  ".cm-gutters": {
+    backgroundColor: "hsl(var(--muted) / 0.3)",
+    borderRight: "1px solid hsl(var(--border))",
+    color: "hsl(var(--muted-foreground))",
+  },
+  ".cm-activeLineGutter, .cm-activeLine": {
+    backgroundColor: "hsl(var(--muted) / 0.45)",
+  },
+  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
+    backgroundColor: "hsl(var(--primary) / 0.22)",
+  },
+  ".cm-cursor": {
+    borderLeftColor: "hsl(var(--foreground))",
+  },
+  "&.cm-focused": {
+    outline: "none",
+  },
+})
+
+const SourceCodeEditor: Component<{
+  label: string
+  value: string
+  setValue: (value: string) => void
+  onSave: () => void | Promise<void>
+}> = (props) => {
+  let hostRef: HTMLDivElement | undefined
+  let editorView: EditorView | undefined
+
+  onMount(() => {
+    if (!hostRef) return
+    editorView = new EditorView({
+      parent: hostRef,
+      state: EditorState.create({
+        doc: props.value,
+        extensions: [
+          basicSetup,
+          html(),
+          sourceEditorTheme,
+          keymap.of([
+            {
+              key: "Mod-s",
+              run: () => {
+                void props.onSave()
+                return true
+              },
+            },
+          ]),
+          EditorView.domEventHandlers({
+            blur: () => {
+              void props.onSave()
+            },
+          }),
+          EditorView.updateListener.of((update) => {
+            if (!update.docChanged) return
+            props.setValue(update.state.doc.toString())
+          }),
+        ],
+      }),
+    })
+  })
+
+  createEffect(() => {
+    const nextValue = props.value
+    if (!editorView) return
+    const currentValue = editorView.state.doc.toString()
+    if (currentValue === nextValue) return
+    editorView.dispatch({
+      changes: {
+        from: 0,
+        to: currentValue.length,
+        insert: nextValue,
+      },
+    })
+  })
+
+  onCleanup(() => {
+    editorView?.destroy()
+  })
+
+  return (
+    <div class="flex h-full min-h-0 flex-col bg-background">
+      <div class="shrink-0 border-b border-border bg-muted/30 px-4 py-2">
+        <span class="text-[11px] font-medium text-muted-foreground">
+          {props.label}
+        </span>
+      </div>
+      <div
+        ref={(element) => {
+          hostRef = element
+        }}
+        class="min-h-0 flex-1 overflow-hidden bg-background"
+      />
+    </div>
+  )
+}
+
 const ArtifactBody: Component<{
   artifact: AgentArtifact
   readLoading: boolean
@@ -7233,6 +7568,12 @@ const ArtifactBody: Component<{
   readerMode?: boolean
 }> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
+  const displayKind = createMemo(() =>
+    artifactDisplayKind(props.artifact, {
+      attachment: props.attachment,
+      content: props.content,
+    })
+  )
   const previewURL = () =>
     getArtifactPreviewURL(props.artifact, props.attachment)
   const openURL = () => getArtifactOpenURL(props.artifact, props.attachment)
@@ -7245,33 +7586,22 @@ const ArtifactBody: Component<{
   const audioOpenURL = () =>
     getAttachmentOpenURL(props.attachment) || openURL() || audioURL()
   const audioFilename = () => props.attachment?.filename || filename()
+  const generatedPdfSource = createMemo(() =>
+    isGeneratedPdfArtifact(props.artifact)
+  )
 
   return (
     <Switch>
       <Match when={isBookmarkArtifact(props.artifact)}>
         <BookmarkArtifactBody artifact={props.artifact} />
       </Match>
-      <Match
-        when={
-          (props.artifact.editable ||
-            props.artifact.artifactType === "markdown" ||
-            props.artifact.fileType === "markdown") &&
-          props.readLoading
-        }
-      >
+      <Match when={displayKind() === "markdown" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
           Loading artifact content
         </div>
       </Match>
-      <Match
-        when={
-          (props.artifact.editable ||
-            props.artifact.artifactType === "markdown" ||
-            props.artifact.fileType === "markdown") &&
-          props.readError
-        }
-      >
+      <Match when={displayKind() === "markdown" && props.readError}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <AlertCircle class="h-8 w-8 text-destructive" />
           <div>
@@ -7283,8 +7613,31 @@ const ArtifactBody: Component<{
           </div>
         </div>
       </Match>
-      {/* HTML preview for .html.md artifacts */}
-      <Match when={isHtmlWrappedArtifact(props.artifact, props.content)}>
+      <Match
+        when={
+          displayKind() === "html" &&
+          props.readLoading &&
+          props.viewMode === "edit"
+        }
+      >
+        <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+          <Loader2 class="h-5 w-5 animate-spin" />
+          Loading HTML source
+        </div>
+      </Match>
+      <Match
+        when={
+          displayKind() === "html" && props.viewMode === "edit" && props.canEdit
+        }
+      >
+        <SourceCodeEditor
+          label="HTML Source"
+          value={props.content}
+          setValue={props.setContent}
+          onSave={props.onSave}
+        />
+      </Match>
+      <Match when={displayKind() === "html"}>
         {(() => {
           const { user: bodyAuthUser } = useAuth()
           // Memoize serviceUrl so iframe doesn't reload on every query refetch
@@ -7435,13 +7788,7 @@ const ArtifactBody: Component<{
           )
         })()}
       </Match>
-      <Match
-        when={
-          props.artifact.editable ||
-          props.artifact.artifactType === "markdown" ||
-          props.artifact.fileType === "markdown"
-        }
-      >
+      <Match when={displayKind() === "markdown"}>
         <Show
           when={props.viewMode === "edit" && props.canEdit}
           fallback={
@@ -7493,9 +7840,7 @@ const ArtifactBody: Component<{
           />
         </Show>
       </Match>
-      <Match
-        when={isImageArtifact(props.artifact, props.attachment) && previewURL()}
-      >
+      <Match when={displayKind() === "image" && previewURL()}>
         <div class="flex h-full min-h-0 flex-col bg-background">
           <Show when={(props.imageVersions?.length ?? 0) > 1}>
             <div class="shrink-0 border-b border-border/60 bg-background px-3 py-2">
@@ -7560,27 +7905,55 @@ const ArtifactBody: Component<{
           </div>
         </div>
       </Match>
-      <Match when={isPdfArtifact(props.artifact) && openURL()}>
+      <Match
+        when={
+          displayKind() === "pdf" &&
+          generatedPdfSource() &&
+          props.readLoading &&
+          props.viewMode === "edit"
+        }
+      >
+        <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+          <Loader2 class="h-5 w-5 animate-spin" />
+          Loading PDF source
+        </div>
+      </Match>
+      <Match
+        when={
+          displayKind() === "pdf" &&
+          generatedPdfSource() &&
+          props.viewMode === "edit" &&
+          props.canEdit
+        }
+      >
+        <SourceCodeEditor
+          label="PDF HTML Source"
+          value={props.content}
+          setValue={props.setContent}
+          onSave={props.onSave}
+        />
+      </Match>
+      <Match when={displayKind() === "pdf" && openURL()}>
         <div class="flex h-full min-h-0 flex-col bg-background">
           <div class="min-h-0 flex-1 overflow-hidden bg-background">
             <PdfPreview url={openURL()} filename={filename()} />
           </div>
         </div>
       </Match>
-      <Match when={isAudioArtifact(props.artifact) && audioURL()}>
+      <Match when={displayKind() === "audio" && audioURL()}>
         <ArtifactAudioPreview
           url={audioURL()}
           openURL={audioOpenURL()}
           filename={audioFilename()}
         />
       </Match>
-      <Match when={isAudioArtifact(props.artifact) && props.readLoading}>
+      <Match when={displayKind() === "audio" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
           Loading audio attachment
         </div>
       </Match>
-      <Match when={isAudioArtifact(props.artifact) && props.readError}>
+      <Match when={displayKind() === "audio" && props.readError}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <AlertCircle class="h-8 w-8 text-destructive" />
           <div>
