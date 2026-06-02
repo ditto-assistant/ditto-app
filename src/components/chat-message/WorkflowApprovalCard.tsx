@@ -46,6 +46,15 @@ function formatCost(millicents: number): string {
   return `$${(millicents / 100_000).toFixed(4)}`
 }
 
+// A proposal is "fresh" only when it was just emitted in the live turn. Used to
+// avoid yanking the Agent Tasks panel open every time a historical approval
+// card re-mounts (e.g. scrolling back to an old thread).
+function isFreshProposal(createdAt?: string): boolean {
+  if (!createdAt) return false
+  const t = Date.parse(createdAt)
+  return !Number.isNaN(t) && Date.now() - t < 30_000
+}
+
 /**
  * WorkflowApprovalCard renders a planned multi-agent fan-out with cost
  * estimate and per-subtask breakdown, plus Apply / Cancel controls. Apply
@@ -60,7 +69,13 @@ export const WorkflowApprovalCard: Component<{
 
   // Surface the Agent Tasks panel the moment this approval card is prompted,
   // so the user can watch the workers once they approve. DesktopLayout listens.
-  onMount(() => window.dispatchEvent(new CustomEvent("ditto:open-agent-tasks")))
+  // Only for a freshly-prompted proposal — re-mounting a historical card must
+  // not force the panel open.
+  onMount(() => {
+    if (isFreshProposal(props.proposal.createdAt)) {
+      window.dispatchEvent(new CustomEvent("ditto:open-agent-tasks"))
+    }
+  })
 
   const [local, setLocal] = createSignal<
     "pending" | "applying" | "applied" | "cancelled" | "error"
@@ -69,7 +84,7 @@ export const WorkflowApprovalCard: Component<{
 
   const subtasks = createMemo(() => props.proposal.plan?.subTasks ?? [])
   const highCost = createMemo(
-    () => props.proposal.plan?.estimate?.confidenceHigh ?? 0
+    () => props.proposal.plan?.estimate?.confidenceHighMillicents ?? 0
   )
   const showRange = createMemo(
     () => highCost() > 0 && highCost() > props.proposal.estimatedMillicents

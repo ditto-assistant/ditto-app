@@ -387,7 +387,8 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
 
 function PlannedPreview(props: { workflow: AgentWorkflow }) {
   const subtasks = () => props.workflow.plan?.subTasks ?? []
-  const highCost = () => props.workflow.plan?.estimate?.confidenceHigh ?? 0
+  const highCost = () =>
+    props.workflow.plan?.estimate?.confidenceHighMillicents ?? 0
   const showRange = () =>
     highCost() > 0 && highCost() > props.workflow.estimatedMillicents
 

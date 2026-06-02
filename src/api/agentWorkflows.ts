@@ -12,8 +12,8 @@ export const WorkflowSubTaskSchema = z.object({
       inputTokens: z.number().optional(),
       outputTokens: z.number().optional(),
       costMillicents: z.number().optional(),
-      confidenceLow: z.number().optional(),
-      confidenceHigh: z.number().optional(),
+      confidenceLowMillicents: z.number().optional(),
+      confidenceHighMillicents: z.number().optional(),
     })
     .partial()
     .optional(),
@@ -34,8 +34,8 @@ export const WorkflowPlanSchema = z.object({
       inputTokens: z.number().optional(),
       outputTokens: z.number().optional(),
       costMillicents: z.number().optional(),
-      confidenceLow: z.number().optional(),
-      confidenceHigh: z.number().optional(),
+      confidenceLowMillicents: z.number().optional(),
+      confidenceHighMillicents: z.number().optional(),
     })
     .partial()
     .optional(),
@@ -181,7 +181,9 @@ export function approveAgentWorkflow(
 
 export const CancelAgentWorkflowResponseSchema = z.object({
   workflowId: z.string(),
-  status: AgentWorkflowStatusSchema,
+  // Loose z.string() (parity with the approve response) so an unexpected status
+  // value can't fail the parse and surface a *successful* cancel as an error.
+  status: z.string(),
 })
 export type CancelAgentWorkflowResponse = z.infer<
   typeof CancelAgentWorkflowResponseSchema

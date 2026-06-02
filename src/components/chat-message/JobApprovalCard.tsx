@@ -46,6 +46,15 @@ function formatTimeout(seconds: number | undefined): string {
   return `${m} min`
 }
 
+// A proposal is "fresh" only when it was just emitted in the live turn. Used to
+// avoid yanking the Agent Tasks panel open every time a historical approval
+// card re-mounts (e.g. scrolling back to an old thread).
+function isFreshProposal(createdAt?: string): boolean {
+  if (!createdAt) return false
+  const t = Date.parse(createdAt)
+  return !Number.isNaN(t) && Date.now() - t < 30_000
+}
+
 /**
  * JobApprovalCard renders a planned single-agent job (Ditto Code coding task)
  * with prompt + model + timeout + Apply/Cancel controls. Apply POSTs to
@@ -60,7 +69,13 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
 
   // Surface the Agent Tasks panel the moment this approval card is prompted,
   // so the user can watch the job once they approve. DesktopLayout listens.
-  onMount(() => window.dispatchEvent(new CustomEvent("ditto:open-agent-tasks")))
+  // Only for a freshly-prompted proposal — re-mounting a historical card must
+  // not force the panel open.
+  onMount(() => {
+    if (isFreshProposal(props.proposal.createdAt)) {
+      window.dispatchEvent(new CustomEvent("ditto:open-agent-tasks"))
+    }
+  })
 
   const [local, setLocal] = createSignal<
     "pending" | "applying" | "applied" | "cancelled" | "error"

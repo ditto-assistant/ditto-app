@@ -51,7 +51,12 @@ export function useAgentWorkflowDetail(workflowId: () => string | undefined) {
     url: (userId) => `/api/v2/users/${userId}/agent/workflows/${workflowId()}`,
     schema: AgentWorkflowSchema,
     enabled: () => !!workflowId(),
-    refetchInterval: 3_000,
+    // Poll tightly while in flight, then stop — a completed/failed/cancelled
+    // workflow is immutable, so polling it forever is wasted refetches.
+    refetchInterval: (q) => {
+      const status = q.state.data?.status
+      return status && isWorkflowRunning(status) ? 3_000 : false
+    },
     staleTime: 0,
   })
   return query
