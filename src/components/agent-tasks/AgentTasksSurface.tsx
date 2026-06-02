@@ -17,6 +17,9 @@ export function AgentTasksSurface() {
         </div>
       </div>
       <div class="main-surface-body">
+        {/* AgentJobsList renders its own "+ New Agent Task" CTA so the
+            button appears in both layouts (right-pane tab mounts the list
+            directly; center-pane wraps it with this surface). */}
         <AgentJobsList />
       </div>
     </section>

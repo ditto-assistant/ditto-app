@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
-import { Result } from "@/types/common"
+import type { Result } from "@/types/common"
 
 // --- Workflow plan shape (matches pkg/services/agentjobs/orchestrator/types.go) ---
 
@@ -50,6 +50,105 @@ export const WorkflowPlanSchema = z.object({
 })
 export type WorkflowPlan = z.infer<typeof WorkflowPlanSchema>
 
+// --- Workflow row (matches pkg/services/agentjobs/orchestrator/types.go: Workflow) ---
+
+export const AgentWorkflowStatusSchema = z.enum([
+  "planning",
+  "awaiting_approval",
+  "fanning_out",
+  "running",
+  "synthesizing",
+  "completed",
+  "failed",
+  "cancelled",
+])
+export type AgentWorkflowStatus = z.infer<typeof AgentWorkflowStatusSchema>
+
+export const AgentWorkflowSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  parentChatId: z.string().nullable().optional(),
+  goal: z.string(),
+  status: AgentWorkflowStatusSchema,
+  plan: WorkflowPlanSchema.nullable().optional(),
+  jobIds: z
+    .array(z.string())
+    .nullable()
+    .transform((v) => v ?? []),
+  estimatedMillicents: z.number(),
+  actualMillicents: z.number(),
+  actualInputTokens: z.number(),
+  actualOutputTokens: z.number(),
+  synthesisOutput: z.string().nullable().optional(),
+  errorMessage: z.string().nullable().optional(),
+  billingMode: z.string(),
+  createdAt: z.string(),
+  approvedAt: z.string().nullable().optional(),
+  completedAt: z.string().nullable().optional(),
+  updatedAt: z.string(),
+})
+export type AgentWorkflow = z.infer<typeof AgentWorkflowSchema>
+
+export const AgentWorkflowListResponseSchema = z.object({
+  workflows: z
+    .array(AgentWorkflowSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+  total: z.number(),
+})
+export type AgentWorkflowListResponse = z.infer<
+  typeof AgentWorkflowListResponseSchema
+>
+
+export function listAgentWorkflows(
+  userId: string,
+  options?: { status?: AgentWorkflowStatus; limit?: number; offset?: number }
+): Promise<Result<AgentWorkflowListResponse>> {
+  const params = new URLSearchParams()
+  if (options?.status) params.set("status", options.status)
+  if (options?.limit) params.set("limit", String(options.limit))
+  if (options?.offset) params.set("offset", String(options.offset))
+  const qs = params.toString()
+  return fetchDittoAPI(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/workflows${qs ? `?${qs}` : ""}`,
+    AgentWorkflowListResponseSchema
+  )
+}
+
+export function getAgentWorkflow(
+  userId: string,
+  workflowId: string
+): Promise<Result<AgentWorkflow>> {
+  return fetchDittoAPI(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/workflows/${encodeURIComponent(workflowId)}`,
+    AgentWorkflowSchema
+  )
+}
+
+export interface CreateAgentWorkflowPayload {
+  goal: string
+  billingMode?: "ditto_tokens" | "byok_openrouter"
+  maxParallel?: number
+  synthesizerModel?: string
+}
+
+/**
+ * createAgentWorkflow plans a new workflow directly (without going through
+ * the chatv2 LLM tool). Returns the AgentWorkflow row in `awaiting_approval`
+ * — the caller renders the plan and calls approveAgentWorkflow when the
+ * user clicks Apply.
+ */
+export function createAgentWorkflow(
+  userId: string,
+  payload: CreateAgentWorkflowPayload
+): Promise<Result<AgentWorkflow>> {
+  return fetchDittoAPI(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/workflows`,
+    AgentWorkflowSchema,
+    { method: "POST", body: payload }
+  )
+}
+
 // --- Approve endpoint response (pkg/api/v2/agent_jobs.go: ApproveAgentWorkflow) ---
 
 export const ApproveAgentWorkflowResponseSchema = z.object({
@@ -76,6 +175,30 @@ export function approveAgentWorkflow(
   return fetchDittoAPI(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/workflows/${encodeURIComponent(workflowId)}/approve`,
     ApproveAgentWorkflowResponseSchema,
+    { method: "POST" }
+  )
+}
+
+export const CancelAgentWorkflowResponseSchema = z.object({
+  workflowId: z.string(),
+  status: AgentWorkflowStatusSchema,
+})
+export type CancelAgentWorkflowResponse = z.infer<
+  typeof CancelAgentWorkflowResponseSchema
+>
+
+/**
+ * cancelAgentWorkflow marks a workflow cancelled and best-effort cancels each
+ * child agent job. Like approveAgentWorkflow, this is intentionally NOT an LLM
+ * tool — destroying running work is a user-driven click against this endpoint.
+ */
+export function cancelAgentWorkflow(
+  userId: string,
+  workflowId: string
+): Promise<Result<CancelAgentWorkflowResponse>> {
+  return fetchDittoAPI(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/workflows/${encodeURIComponent(workflowId)}/cancel`,
+    CancelAgentWorkflowResponseSchema,
     { method: "POST" }
   )
 }

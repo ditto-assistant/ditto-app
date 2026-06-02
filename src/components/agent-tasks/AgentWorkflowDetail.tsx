@@ -1,0 +1,216 @@
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Clock,
+  Coins,
+  Cpu,
+  Layers,
+  StopCircle,
+} from "lucide-solid"
+import { createSignal, For, Show } from "solid-js"
+import type { AgentWorkflow } from "@/api/agentWorkflows"
+import { isWorkflowRunning } from "@/hooks/useAgentWorkflows"
+import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
+import { WorkflowStatusBadge } from "./AgentWorkflowCard"
+
+interface AgentWorkflowDetailProps {
+  workflow: AgentWorkflow
+  onBack: () => void
+  onCancel: (workflowId: string) => Promise<void>
+  onSelectJob?: (jobId: string) => void
+}
+
+function formatCost(millicents: number): string {
+  if (!Number.isFinite(millicents) || millicents <= 0) return "$0.00"
+  return `$${(millicents / 100_000).toFixed(4)}`
+}
+
+function StatCard(props: { label: string; value: string; icon?: any }) {
+  return (
+    <div class="rounded-lg border border-border bg-muted/30 px-3 py-2">
+      <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+        <Show when={props.icon}>{props.icon}</Show>
+        {props.label}
+      </div>
+      <div class="mt-0.5 text-[13px] font-medium text-foreground">
+        {props.value}
+      </div>
+    </div>
+  )
+}
+
+export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
+  const [acting, setActing] = createSignal(false)
+  const isRunning = () => isWorkflowRunning(props.workflow.status)
+  const plan = () => props.workflow.plan
+  const subtasks = () => plan()?.subTasks ?? []
+
+  const handleCancel = async () => {
+    if (acting()) return
+    setActing(true)
+    try {
+      await props.onCancel(props.workflow.id)
+    } finally {
+      setActing(false)
+    }
+  }
+
+  return (
+    <div class="flex flex-col gap-4 p-4">
+      {/* Header */}
+      <div class="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={props.onBack}
+          class="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <ArrowLeft class="h-4 w-4" />
+        </button>
+        <div class="flex flex-1 items-center gap-2">
+          <Layers class="h-4 w-4 text-blue-400" />
+          <WorkflowStatusBadge status={props.workflow.status} />
+          <span class="rounded-md bg-blue-400/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400">
+            Workflow
+          </span>
+        </div>
+        <Show when={isRunning()}>
+          <button
+            type="button"
+            onClick={handleCancel}
+            disabled={acting()}
+            class="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 disabled:opacity-50"
+          >
+            <StopCircle class="h-3.5 w-3.5" />
+            Cancel
+          </button>
+        </Show>
+      </div>
+
+      {/* Goal */}
+      <CollapsibleSection title="Goal" defaultExpanded>
+        <CollapsibleText text={props.workflow.goal} />
+      </CollapsibleSection>
+
+      {/* Plan rationale */}
+      <Show when={plan()?.rationale}>
+        <CollapsibleSection title="Plan rationale" defaultExpanded={false}>
+          <CollapsibleText text={plan()?.rationale ?? ""} />
+        </CollapsibleSection>
+      </Show>
+
+      {/* Sub-agents */}
+      <Show when={subtasks().length > 0}>
+        <CollapsibleSection
+          title={`Sub-agents (${subtasks().length})`}
+          defaultExpanded
+        >
+          <div class="flex flex-col gap-2">
+            <For each={subtasks()}>
+              {(st, i) => {
+                const jobId = () => props.workflow.jobIds[i()] ?? undefined
+                return (
+                  <div
+                    class="rounded-lg border border-border/60 bg-muted/20 p-3"
+                    role={jobId() ? "button" : undefined}
+                    tabIndex={jobId() ? 0 : undefined}
+                    onClick={() => {
+                      const id = jobId()
+                      if (id) props.onSelectJob?.(id)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter") return
+                      const id = jobId()
+                      if (id) props.onSelectJob?.(id)
+                    }}
+                    style={{ cursor: jobId() ? "pointer" : "default" }}
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="rounded bg-blue-400/10 px-1.5 py-0.5 font-mono text-[10px] text-blue-400">
+                        {st.label}
+                      </span>
+                      <Show when={st.estimate?.costMillicents}>
+                        <span class="text-[11px] text-muted-foreground">
+                          est. {formatCost(st.estimate?.costMillicents ?? 0)}
+                        </span>
+                      </Show>
+                    </div>
+                    <p class="mt-1.5 text-[12px] leading-snug text-foreground/80">
+                      {st.prompt}
+                    </p>
+                    <Show when={jobId()}>
+                      <p class="mt-1.5 text-[10px] font-mono text-muted-foreground">
+                        job {jobId()?.slice(0, 8)} — click to open
+                      </p>
+                    </Show>
+                  </div>
+                )
+              }}
+            </For>
+          </div>
+        </CollapsibleSection>
+      </Show>
+
+      {/* Synthesis output */}
+      <Show when={props.workflow.synthesisOutput}>
+        <CollapsibleSection title="Synthesis" defaultExpanded>
+          <CollapsibleText text={props.workflow.synthesisOutput ?? ""} />
+        </CollapsibleSection>
+      </Show>
+
+      {/* Error */}
+      <Show when={props.workflow.errorMessage}>
+        <div class="rounded-xl border border-red-400/20 bg-red-400/5 p-4">
+          <div class="flex items-center gap-2 text-[13px] font-medium text-red-400">
+            <AlertTriangle class="h-4 w-4" />
+            Error
+          </div>
+          <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-red-300/85">
+            {props.workflow.errorMessage}
+          </p>
+        </div>
+      </Show>
+
+      {/* Usage */}
+      <CollapsibleSection
+        title="Usage"
+        defaultExpanded={props.workflow.actualMillicents > 0}
+      >
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <StatCard
+            icon={<Coins class="h-3.5 w-3.5" />}
+            label="Est. cost"
+            value={formatCost(props.workflow.estimatedMillicents)}
+          />
+          <StatCard
+            icon={<Coins class="h-3.5 w-3.5" />}
+            label="Spent"
+            value={formatCost(props.workflow.actualMillicents)}
+          />
+          <StatCard
+            icon={<Cpu class="h-3.5 w-3.5" />}
+            label="Input tokens"
+            value={props.workflow.actualInputTokens.toLocaleString()}
+          />
+          <StatCard
+            label="Output tokens"
+            value={props.workflow.actualOutputTokens.toLocaleString()}
+          />
+          <StatCard
+            icon={<Layers class="h-3.5 w-3.5" />}
+            label="Sub-agents"
+            value={String(props.workflow.jobIds.length)}
+          />
+          <Show when={props.workflow.approvedAt}>
+            <StatCard
+              icon={<Clock class="h-3.5 w-3.5" />}
+              label="Approved"
+              value={new Date(
+                props.workflow.approvedAt ?? ""
+              ).toLocaleTimeString()}
+            />
+          </Show>
+        </div>
+      </CollapsibleSection>
+    </div>
+  )
+}
