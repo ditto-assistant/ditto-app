@@ -1497,16 +1497,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     items: ActivityPartItem[]
   }> = (groupProps) => {
     const [hasOpened, setHasOpened] = createSignal(false)
-    // An approval proposal (job or workflow) needs the user's Approve/Deny
-    // click, so default its activity group open — otherwise the card is buried
-    // in a collapsed "Worked" row and approving costs an extra expand click.
+    // A proposal that needs the user's Apply/Approve click (agent job, agent
+    // workflow, or a set_* settings change) defaults its activity group open —
+    // otherwise the card is buried in a collapsed "Worked" row and acting on it
+    // costs an extra expand click.
     const hasApprovalProposal = createMemo(() =>
       groupProps.items.some((item) => {
         if (item.part.type !== "tool_result") return false
         const kind = parseRecord(item.part.toolCallResponse?.output)?.kind
         return (
           kind === "job_approval_proposal" ||
-          kind === "workflow_approval_proposal"
+          kind === "workflow_approval_proposal" ||
+          kind === "settings_proposal"
         )
       })
     )

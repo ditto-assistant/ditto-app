@@ -125,6 +125,30 @@ export function getAgentWorkflow(
   )
 }
 
+export interface CreateAgentWorkflowPayload {
+  goal: string
+  billingMode?: "ditto_tokens" | "byok_openrouter"
+  maxParallel?: number
+  synthesizerModel?: string
+}
+
+/**
+ * createAgentWorkflow plans a new workflow directly (without going through
+ * the chatv2 LLM tool). Returns the AgentWorkflow row in `awaiting_approval`
+ * — the caller renders the plan and calls approveAgentWorkflow when the
+ * user clicks Apply.
+ */
+export function createAgentWorkflow(
+  userId: string,
+  payload: CreateAgentWorkflowPayload
+): Promise<Result<AgentWorkflow>> {
+  return fetchDittoAPI(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/workflows`,
+    AgentWorkflowSchema,
+    { method: "POST", body: payload }
+  )
+}
+
 // --- Approve endpoint response (pkg/api/v2/agent_jobs.go: ApproveAgentWorkflow) ---
 
 export const ApproveAgentWorkflowResponseSchema = z.object({

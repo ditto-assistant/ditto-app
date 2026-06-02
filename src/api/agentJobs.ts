@@ -95,6 +95,32 @@ export async function getAgentJob(
   )
 }
 
+export interface CreateAgentJobPayload {
+  prompt: string
+  billingMode?: "ditto_tokens" | "byok_openrouter"
+  model?: string
+  tools?: string[]
+  timeout?: number
+  repoUrl?: string
+}
+
+/**
+ * createAgentJob fires a job immediately via the direct REST entry point
+ * (POST /api/v2/users/{user_id}/agent/jobs). Unlike the chat path, the
+ * direct path is explicit user intent so it skips the approval gate and
+ * dispatches Ditto Code right away. Used by the New Agent modal.
+ */
+export async function createAgentJob(
+  userId: string,
+  payload: CreateAgentJobPayload
+): Promise<AgentJob> {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${userId}/agent/jobs`,
+    AgentJobSchema,
+    { method: "POST", body: payload }
+  )
+}
+
 export async function deleteAgentJob(
   userId: string,
   jobId: string
