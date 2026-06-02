@@ -28,7 +28,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "general",
     label: "Account",
-    pageTitle: "Account controls",
+    pageTitle: "Account Controls",
     icon: <UserCircle size={16} />,
   },
   {
@@ -101,5 +101,5 @@ export const settingsNavItems = (): SettingsNavItem[] => [
 
 export const settingsNavTitleForTab = (tab: SettingsSurfaceTab): string => {
   const item = settingsNavItems().find((navItem) => navItem.id === tab)
-  return item?.pageTitle ?? item?.label ?? "Account controls"
+  return item?.pageTitle ?? item?.label ?? "Account Controls"
 }
