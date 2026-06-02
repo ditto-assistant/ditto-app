@@ -5,6 +5,7 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 // --- Schemas ---
 
 export const AgentJobStatusSchema = z.enum([
+  "awaiting_approval",
   "pending",
   "running",
   "completed",
@@ -94,6 +95,32 @@ export async function getAgentJob(
   )
 }
 
+export interface CreateAgentJobPayload {
+  prompt: string
+  billingMode?: "ditto_tokens" | "byok_openrouter"
+  model?: string
+  tools?: string[]
+  timeout?: number
+  repoUrl?: string
+}
+
+/**
+ * createAgentJob fires a job immediately via the direct REST entry point
+ * (POST /api/v2/users/{user_id}/agent/jobs). Unlike the chat path, the
+ * direct path is explicit user intent so it skips the approval gate and
+ * dispatches Ditto Code right away. Used by the New Agent modal.
+ */
+export async function createAgentJob(
+  userId: string,
+  payload: CreateAgentJobPayload
+): Promise<AgentJob> {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${userId}/agent/jobs`,
+    AgentJobSchema,
+    { method: "POST", body: payload }
+  )
+}
+
 export async function deleteAgentJob(
   userId: string,
   jobId: string
@@ -112,6 +139,36 @@ export async function cancelAgentJob(
   await fetchDittoAPIOrThrow(
     `/api/v2/users/${userId}/agent/jobs/${jobId}/cancel`,
     z.object({ status: z.string() }),
+    { method: "POST" }
+  )
+}
+
+export const ApproveAgentJobResponseSchema = z.object({
+  jobId: z.string(),
+  status: AgentJobStatusSchema,
+  projectAction: z.string().nullable().optional(),
+  projectType: z.string().nullable().optional(),
+  projectName: z.string().nullable().optional(),
+  projectFolder: z.string().nullable().optional(),
+})
+export type ApproveAgentJobResponse = z.infer<
+  typeof ApproveAgentJobResponseSchema
+>
+
+/**
+ * approveAgentJob transitions a job that the chatv2 execute_agent_job tool
+ * left in `awaiting_approval` to `pending` and dispatches it to Cloud Run.
+ *
+ * The approve endpoint is intentionally NOT an LLM tool on the backend —
+ * committing balance to a real coding-harness run is a user-driven click.
+ */
+export async function approveAgentJob(
+  userId: string,
+  jobId: string
+): Promise<ApproveAgentJobResponse> {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${userId}/agent/jobs/${jobId}/approve`,
+    ApproveAgentJobResponseSchema,
     { method: "POST" }
   )
 }

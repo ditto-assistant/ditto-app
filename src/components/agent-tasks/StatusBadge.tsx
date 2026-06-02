@@ -5,6 +5,12 @@ const STATUS_STYLES: Record<
   AgentJobStatus,
   { dot: string; text: string; bg: string; label: string }
 > = {
+  awaiting_approval: {
+    dot: "bg-blue-400",
+    text: "text-blue-400",
+    bg: "bg-blue-400/10",
+    label: "Awaiting approval",
+  },
   pending: {
     dot: "bg-muted-foreground",
     text: "text-muted-foreground",
