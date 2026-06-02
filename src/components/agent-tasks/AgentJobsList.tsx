@@ -6,6 +6,7 @@ import {
   useAgentJobDetail,
   useAgentJobsList,
 } from "@/hooks/useAgentJobs"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { AgentJobCard } from "./AgentJobCard"
 import { AgentJobDetail } from "./AgentJobDetail"
 
@@ -14,6 +15,24 @@ export function AgentJobsList() {
   const [selectedJobId, setSelectedJobId] = createSignal<string | undefined>()
   const detailQuery = useAgentJobDetail(selectedJobId)
   const { deleteJob, cancelJob } = useAgentJobActions()
+  let containerRef: HTMLDivElement | undefined
+
+  const scrollSidebarToTop = () => {
+    requestAnimationFrame(() => {
+      const scrollParent = containerRef?.closest("[class*='overflow-y-auto']")
+      scrollParent?.scrollTo({ top: 0, behavior: "smooth" })
+    })
+  }
+
+  const selectJob = (id: string) => {
+    withScrollPreservationSync(() => setSelectedJobId(id))
+    scrollSidebarToTop()
+  }
+
+  const deselectJob = () => {
+    withScrollPreservationSync(() => setSelectedJobId(undefined))
+    scrollSidebarToTop()
+  }
 
   // Auto-select a running job only when one first appears (not on every poll)
   let lastAutoSelectedId: string | undefined
@@ -46,25 +65,27 @@ export function AgentJobsList() {
   }
 
   return (
-    <Show
-      when={selectedJobId() && selectedJob()}
-      fallback={
-        <JobListView
-          query={query}
-          onSelect={setSelectedJobId}
+    <div ref={containerRef}>
+      <Show
+        when={selectedJobId() && selectedJob()}
+        fallback={
+          <JobListView
+            query={query}
+            onSelect={selectJob}
+            onDelete={handleDelete}
+            onCancel={cancelJob}
+            selectedId={selectedJobId()}
+          />
+        }
+      >
+        <AgentJobDetail
+          job={selectedJob()!}
+          onBack={deselectJob}
           onDelete={handleDelete}
           onCancel={cancelJob}
-          selectedId={selectedJobId()}
         />
-      }
-    >
-      <AgentJobDetail
-        job={selectedJob()!}
-        onBack={() => setSelectedJobId(undefined)}
-        onDelete={handleDelete}
-        onCancel={cancelJob}
-      />
-    </Show>
+      </Show>
+    </div>
   )
 }
 
