@@ -36,6 +36,7 @@ import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
 import { NewThreadModal } from "@/components/threads/NewThreadModal"
+import { NewAgentModal } from "@/components/agent-tasks/NewAgentModal"
 import { track } from "@/lib/analytics"
 import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
@@ -167,6 +168,9 @@ const modalRegistry: ModalRegistry = {
   },
   [ModalId.keyboardShortcuts]: {
     component: () => <KeyboardShortcutsModal />,
+  },
+  [ModalId.newAgent]: {
+    component: () => <NewAgentModal />,
   },
 }
 

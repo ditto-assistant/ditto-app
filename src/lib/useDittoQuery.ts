@@ -23,7 +23,14 @@ interface QueryOptionsPassthrough<TData> {
   >["placeholderData"]
   refetchOnWindowFocus?: boolean
   refetchOnMount?: boolean | "always"
-  refetchInterval?: number | false
+  // Supports the TanStack function form so a query can gate its own polling on
+  // its latest data (e.g. stop polling once a workflow reaches a terminal state).
+  refetchInterval?: QueryOptions<
+    TData,
+    Error,
+    TData,
+    readonly unknown[]
+  >["refetchInterval"]
   retry?: boolean | number
   retryDelay?: number | ((attemptIndex: number) => number)
 }

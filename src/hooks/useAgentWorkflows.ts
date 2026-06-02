@@ -1,0 +1,103 @@
+import { createMemo } from "solid-js"
+import {
+  type AgentWorkflowListResponse,
+  AgentWorkflowListResponseSchema,
+  AgentWorkflowSchema,
+  type AgentWorkflowStatus,
+  cancelAgentWorkflow,
+} from "@/api/agentWorkflows"
+import { useAuth } from "@/hooks/useAuth"
+import { queryClient } from "@/lib/queryClient"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+const EMPTY_WORKFLOW_LIST: AgentWorkflowListResponse = {
+  workflows: [],
+  total: 0,
+}
+
+const RUNNING_STATUSES: AgentWorkflowStatus[] = [
+  "planning",
+  "awaiting_approval",
+  "fanning_out",
+  "running",
+  "synthesizing",
+]
+
+/** List agent workflows for the authenticated user, with optional status filter. */
+export function useAgentWorkflowsList(
+  status?: () => AgentWorkflowStatus | undefined
+) {
+  return useDittoQuery({
+    queryKey: ["agent-workflows", status?.() ?? "all"],
+    url: (userId) => {
+      const params = new URLSearchParams()
+      const s = status?.()
+      if (s) params.set("status", s)
+      params.set("limit", "50")
+      const qs = params.toString()
+      return `/api/v2/users/${userId}/agent/workflows${qs ? `?${qs}` : ""}`
+    },
+    schema: AgentWorkflowListResponseSchema,
+    refetchInterval: 15_000,
+    staleTime: 0,
+    fallback: EMPTY_WORKFLOW_LIST,
+  })
+}
+
+/** Get a single agent workflow by ID, polling tightly while not terminal. */
+export function useAgentWorkflowDetail(workflowId: () => string | undefined) {
+  const query = useDittoQuery({
+    queryKey: ["agent-workflow", workflowId() ?? ""],
+    url: (userId) => `/api/v2/users/${userId}/agent/workflows/${workflowId()}`,
+    schema: AgentWorkflowSchema,
+    enabled: () => !!workflowId(),
+    // Poll tightly while in flight, then stop — a completed/failed/cancelled
+    // workflow is immutable, so polling it forever is wasted refetches.
+    refetchInterval: (q) => {
+      const status = q.state.data?.status
+      return status && isWorkflowRunning(status) ? 3_000 : false
+    },
+    staleTime: 0,
+  })
+  return query
+}
+
+/** Lightweight count of active workflows for an "any in flight" badge. */
+export function useRunningWorkflowCount() {
+  const query = useAgentWorkflowsList()
+  const count = createMemo(() => {
+    const list = query.data?.workflows ?? []
+    return list.filter((w) =>
+      RUNNING_STATUSES.includes(w.status as AgentWorkflowStatus)
+    ).length
+  })
+  return { count, isLoading: () => query.isPending }
+}
+
+function invalidateAgentWorkflowQueries() {
+  queryClient.invalidateQueries({ queryKey: ["agent-workflows"] })
+  queryClient.invalidateQueries({ queryKey: ["agent-workflow"] })
+  // Cancelling a workflow also cancels child jobs — refresh those too.
+  queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
+  queryClient.invalidateQueries({ queryKey: ["agent-job"] })
+}
+
+/** Cancel a workflow. Backend cascades cancellation to child agent jobs. */
+export function useAgentWorkflowActions() {
+  const { user } = useAuth()
+
+  const doCancel = async (workflowId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    const result = await cancelAgentWorkflow(uid, workflowId)
+    if (result.err) throw result.err
+    invalidateAgentWorkflowQueries()
+  }
+
+  return { cancelWorkflow: doCancel }
+}
+
+/** Set of statuses that mean "the workflow is still in flight". */
+export function isWorkflowRunning(status: AgentWorkflowStatus): boolean {
+  return RUNNING_STATUSES.includes(status)
+}
