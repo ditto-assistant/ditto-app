@@ -57,7 +57,56 @@ const NOISE_PATTERNS = [
   "please finish the interaction",
 ]
 
+// Friendly, human-readable copy for lifecycle/system status changes. The
+// `reason` values come from the backend reconciler (pkg/services/agentjobs/
+// reconcile.go); keep them in sync. Anything unmapped falls back to a plain
+// "from → to" summary so new reasons still render legibly.
+const STATUS_CHANGE_REASONS: Record<string, string> = {
+  relaunch_no_heartbeat:
+    "Runner didn't report progress in time — automatically relaunching the job.",
+  reaped_no_heartbeat: "Runner stopped responding and was marked failed.",
+  reaped_timeout: "Reached its time limit and was stopped.",
+  reaped_pending: "Job was never dispatched to a runner.",
+  cloud_run_completed: "Confirmed completed via Cloud Run.",
+  cloud_run_failed: "Cloud Run reported the run failed.",
+  cloud_run_cancelled: "Cloud Run reported the run was cancelled.",
+}
+
+// statusChangeDisplay turns a status_change payload into a label + message.
+// Handles both reconciler events ({from,to,reason,source}) and runner lifecycle
+// events ({status,message}).
+function statusChangeDisplay(p: Record<string, unknown>): {
+  label: string
+  text: string
+} {
+  const reason = typeof p.reason === "string" ? p.reason : ""
+  const from = typeof p.from === "string" ? p.from : ""
+  const to = typeof p.to === "string" ? p.to : ""
+  const source = typeof p.source === "string" ? p.source : ""
+  const message = typeof p.message === "string" ? p.message : ""
+  const status = typeof p.status === "string" ? p.status : ""
+
+  const isSystem = source === "reconciler"
+  const label = isSystem ? "System" : "Status"
+
+  if (reason && STATUS_CHANGE_REASONS[reason]) {
+    return { label, text: STATUS_CHANGE_REASONS[reason] }
+  }
+  if (from && to) return { label, text: `Status changed: ${from} → ${to}` }
+  if (message) return { label, text: message }
+  if (status) return { label, text: `Status: ${status}` }
+  return { label, text: "Status updated" }
+}
+
+function isStatusChange(event: AgentJobEvent): boolean {
+  return event.eventType === "status_change" || event.eventType === "status"
+}
+
 function isNoiseEvent(event: AgentJobEvent): boolean {
+  // Status/lifecycle changes (job started, relaunched, reaped, completed) are
+  // exactly the signals users need to understand what happened — never noise,
+  // even though their payloads carry no `content` field.
+  if (isStatusChange(event)) return false
   const p = event.payload as Record<string, unknown>
   const content = ((p?.content as string) ?? "").trim()
   const label = ((p?.label as string) ?? "").trim()
@@ -110,6 +159,7 @@ function classifyEvent(event: AgentJobEvent): StepKind {
 
 function getEventContent(event: AgentJobEvent): string {
   const p = event.payload as Record<string, unknown>
+  if (isStatusChange(event)) return statusChangeDisplay(p).text
   if (p.content && typeof p.content === "string") return p.content
   if (p.message && typeof p.message === "string") return p.message
   if (p.action && typeof p.action === "string") return p.action
@@ -123,6 +173,7 @@ function getEventContent(event: AgentJobEvent): string {
 
 function getEventLabel(event: AgentJobEvent): string {
   const p = event.payload as Record<string, unknown>
+  if (isStatusChange(event)) return statusChangeDisplay(p).label
   if (p.label && typeof p.label === "string" && p.label.length > 0)
     return p.label
   const kind = classifyEvent(event)
