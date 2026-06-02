@@ -61,6 +61,13 @@ const simulatorProfileUploadResponse = () => ({
   },
 })
 
+function getSimulatorPlatform() {
+  return typeof window !== "undefined" &&
+    window.dittoDesktop?.platform === "electron"
+    ? "desktop"
+    : "web"
+}
+
 /** No-op — auth is always "ready" in simulator mode */
 export function waitForAuthReady(): Promise<any> {
   return Promise.resolve({
@@ -81,7 +88,7 @@ export async function fetchWithDittoHeaders(
   const headers = new Headers(options.headers)
   headers.set("X-Device-ID", "simulator-device")
   headers.set("X-App-Version", "simulator-0.1.0")
-  headers.set("X-Platform", "web")
+  headers.set("X-Platform", getSimulatorPlatform())
   headers.set("Authorization", `Bearer ${SIMULATOR_TOKEN}`)
   headers.set("X-Email", SIMULATOR_EMAIL)
 
@@ -97,6 +104,22 @@ export async function fetchWithDittoHeaders(
   const parsedURL = new URL(url)
   const path = parsedURL.pathname + parsedURL.search
   const method = options.method ?? "GET"
+
+  if (/^\/api\/v2\/users\/[^/]+\/github\/status/.test(path)) {
+    return simulatorRawResponse({ connected: false })
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/github\/repos/.test(path)) {
+    return simulatorRawResponse({ repos: [] })
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/github\/auth-url/.test(path)) {
+    return simulatorRawResponse({
+      state: "simulator-github-state",
+      url: "https://github.com/login/oauth/authorize",
+    })
+  }
+
   const sessionsMatch = parsedURL.pathname.match(
     /^\/api\/v3\/users\/[^/]+\/sessions(?:\/([^/]+))?$/
   )

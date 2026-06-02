@@ -34,6 +34,7 @@ vi.mock("@/lib/firebase", () => ({ auth }))
 globalThis.fetch = mockFetch as unknown as typeof fetch
 
 import { fetchWithDittoHeaders, waitForAuthReady } from "./fetch"
+import { getPlatformString } from "./platform"
 
 // ============================================================================
 // Helpers
@@ -121,6 +122,7 @@ describe("fetchWithDittoHeaders", () => {
     vi.clearAllMocks()
     auth.currentUser = null
     setupAuthCallback(null)
+    vi.mocked(getPlatformString).mockReturnValue("web")
     mockFetch.mockResolvedValue(
       new Response(JSON.stringify({ ok: true }), { status: 200 })
     )
@@ -154,6 +156,15 @@ describe("fetchWithDittoHeaders", () => {
 
       const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
       expect(callHeaders.get("X-Platform")).toBe("web")
+    })
+
+    it("should include desktop X-Platform header in the desktop shell", async () => {
+      vi.mocked(getPlatformString).mockReturnValue("desktop")
+
+      await fetchWithDittoHeaders("https://api.test.com/endpoint")
+
+      const callHeaders = mockFetch.mock.calls[0][1].headers as Headers
+      expect(callHeaders.get("X-Platform")).toBe("desktop")
     })
 
     it("should include all three standard headers in every request", async () => {

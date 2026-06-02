@@ -5,6 +5,7 @@ import {
   createEffect,
   JSX,
   lazy,
+  onCleanup,
   onMount,
   Show,
   Suspense,
@@ -43,6 +44,7 @@ import Layout from "@/components/ui/Layout"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
+import { installDesktopCommandHandler } from "@/lib/desktopCommands"
 import { queryClient } from "@/lib/queryClient"
 import { installSimulatorControls } from "@/simulator/simulatorControls"
 import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
@@ -218,6 +220,7 @@ const FullApp = () => (
                     <ModalProvider registry={modalRegistry}>
                       <BookmarkProvider>
                         <SimulatorSnapshotController />
+                        <DesktopCommandController />
                         <MemoryLinkHandler />
                         <ComposeModal />
                         <Router>
@@ -361,6 +364,23 @@ function SimulatorSnapshotController() {
     installSimulatorScrollProbe()
     installSimulatorControls(threads, queryClient)
     installSimulatorSnapshotController(threads)
+  })
+
+  return null
+}
+
+function DesktopCommandController() {
+  const { setActiveThreadId } = useThreads()
+  let unsubscribe: (() => void) | undefined
+
+  onMount(() => {
+    unsubscribe = installDesktopCommandHandler({
+      setActiveThreadId,
+    })
+  })
+
+  onCleanup(() => {
+    unsubscribe?.()
   })
 
   return null

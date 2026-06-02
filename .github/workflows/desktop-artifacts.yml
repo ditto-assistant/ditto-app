@@ -1,0 +1,314 @@
+name: Desktop Artifacts
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/desktop-artifacts.yml"
+      - "desktop/**"
+      - "docs/desktop-electron*.md"
+      - "electron-builder.yml"
+      - "electron.vite.config.ts"
+      - "package.json"
+      - "bun.lock"
+      - "knip.json"
+      - "public/icons/**"
+      - "scripts/desktop-dev-config.ts"
+      - "scripts/desktop-dev.ts"
+      - "scripts/desktop-artifact-manifest.mjs"
+      - "scripts/desktop-metrics-summary.mjs"
+      - "scripts/desktop-url-config.mjs"
+      - "scripts/generate-desktop-icons.mjs"
+      - "scripts/tests/desktop-dev-smoke.mjs"
+      - "scripts/tests/desktop-install-smoke.mjs"
+      - "scripts/tests/desktop-metrics.mjs"
+      - "scripts/tests/desktop-release-audit.mjs"
+      - "scripts/tests/desktop-security-audit.mjs"
+      - "scripts/tests/desktop-smoke.mjs"
+      - "src/App.tsx"
+      - "src/FullApp.tsx"
+      - "src/api/LLM.ts"
+      - "src/api/LLM.test.ts"
+      - "src/components/modals/Settings/BillingTabContent.tsx"
+      - "src/components/modals/Settings/BillingTabContent.test.tsx"
+      - "src/components/modals/Settings/NativeBillingLink.tsx"
+      - "src/components/modals/Settings/UsageTabContent.tsx"
+      - "src/components/modals/Settings/UsageTabContent.test.tsx"
+      - "src/lib/desktopCommands.ts"
+      - "src/lib/desktopCommands.test.ts"
+      - "src/lib/desktop.ts"
+      - "src/lib/desktop.test.ts"
+      - "src/lib/fetch.ts"
+      - "src/lib/fetch.test.ts"
+      - "src/lib/platform.ts"
+      - "src/lib/platform.test.ts"
+      - "src/lib/urls.ts"
+      - "src/simulator/**"
+      - "src/simulator/desktopSmokeProbe.ts"
+      - "src/simulator/simulatorControls.ts"
+      - "src/simulator/mockFetch.ts"
+      - "src/simulator/mockFetch.test.ts"
+      - "src/simulator/mockFetchDittoAPI.ts"
+      - "src/simulator/mockFetchDittoAPI.test.ts"
+      - "src/lib/updateBootstrap.ts"
+      - "src/lib/updateBootstrap.test.ts"
+      - "src/types/desktop.d.ts"
+      - "tsconfig.desktop.json"
+      - "vite.config.ts"
+      - "vite.config.simulator.ts"
+  workflow_dispatch:
+    inputs:
+      release_channel:
+        description: "Hosted app release channel to wrap when no URL override is provided"
+        required: false
+        default: "production"
+        type: choice
+        options:
+          - production
+          - staging
+          - dev
+      wrapped_url:
+        description: "Optional hosted app URL override"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-artifacts-${{ github.workflow }}-${{ github.ref }}-${{ github.event.inputs.release_channel || 'production' }}-${{ github.event.inputs.wrapped_url || 'channel' }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS
+            runner: macos-15
+            artifact_name: ditto-desktop-macos
+          - label: Windows
+            runner: windows-latest
+            artifact_name: ditto-desktop-windows
+          - label: Linux
+            runner: ubuntu-latest
+            artifact_name: ditto-desktop-linux
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          clean: true
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Electron binary
+        run: bun run desktop:install-electron
+
+      - name: Resolve desktop wrapped URL
+        id: desktop-url
+        shell: bash
+        run: |
+          node scripts/desktop-url-config.mjs \
+            --release-channel "${{ github.event.inputs.release_channel || 'production' }}" \
+            --wrapped-url "${{ github.event.inputs.wrapped_url || '' }}" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Verify shared web and Capacitor builds
+        if: ${{ matrix.label == 'macOS' }}
+        run: |
+          bun run build
+          bun run cap:build
+
+      - name: Typecheck desktop shell
+        run: bun run desktop:typecheck
+
+      - name: Smoke desktop dev command
+        if: ${{ matrix.label == 'macOS' }}
+        run: bun run test:desktop-dev-smoke
+
+      - name: Audit desktop shell security
+        run: bun run test:desktop-security
+
+      - name: Audit desktop release readiness
+        run: bun run test:desktop-release
+
+      - name: Smoke desktop shell
+        if: ${{ matrix.label == 'macOS' }}
+        run: bun run test:desktop-smoke
+
+      - name: Smoke desktop simulator app
+        if: ${{ matrix.label == 'macOS' }}
+        run: bun run test:desktop-simulator-smoke
+
+      - name: Install Linux smoke dependencies
+        if: ${{ matrix.label == 'Linux' }}
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
+      - name: Build unsigned desktop artifact
+        run: bun run desktop:dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          DITTO_DESKTOP_RELEASE_CHANNEL: ${{ steps.desktop-url.outputs.release_channel }}
+          DITTO_DESKTOP_URL: ${{ steps.desktop-url.outputs.explicit_wrapped_url }}
+
+      - name: Smoke packaged desktop app
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          case "${{ runner.os }}" in
+            macOS)
+              if [[ "$(uname -m)" == "arm64" ]]; then
+                executable="release/desktop/mac-arm64/Ditto.app/Contents/MacOS/Ditto"
+              else
+                executable="release/desktop/mac/Ditto.app/Contents/MacOS/Ditto"
+              fi
+              ;;
+            Windows)
+              executable="release/desktop/win-unpacked/Ditto.exe"
+              ;;
+            Linux)
+              executable="release/desktop/linux-unpacked/Ditto"
+              ;;
+            *)
+              echo "Unsupported desktop smoke platform: ${{ runner.os }}" >&2
+              exit 1
+              ;;
+          esac
+
+          if [[ ! -f "$executable" ]]; then
+            echo "Packaged desktop executable not found: $executable" >&2
+            find release/desktop -maxdepth 3 -type f | sort >&2
+            exit 1
+          fi
+
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            xvfb-run -a env \
+              DITTO_DESKTOP_EXECUTABLE="$executable" \
+              DITTO_DESKTOP_EXTRA_ARGS="--no-sandbox" \
+              node scripts/tests/desktop-smoke.mjs
+          else
+            DITTO_DESKTOP_EXECUTABLE="$executable" node scripts/tests/desktop-smoke.mjs
+          fi
+
+      - name: Smoke desktop install artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            xvfb-run -a env \
+              DITTO_DESKTOP_EXTRA_ARGS="--no-sandbox" \
+              bun run test:desktop-install-smoke
+          else
+            bun run test:desktop-install-smoke
+          fi
+
+      - name: Record desktop metrics
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            xvfb-run -a env \
+              DITTO_DESKTOP_EXTRA_ARGS="--no-sandbox" \
+              bun run desktop:metrics
+          else
+            bun run desktop:metrics
+          fi
+
+          test -f release/desktop/metrics.json
+
+      - name: Append desktop metrics summary
+        shell: bash
+        run: bun run desktop:metrics-summary >> "$GITHUB_STEP_SUMMARY"
+        env:
+          DESKTOP_MATRIX_LABEL: ${{ matrix.label }}
+
+      - name: Record desktop artifact manifest
+        run: bun run desktop:artifact-manifest
+        env:
+          DESKTOP_MATRIX_LABEL: ${{ matrix.label }}
+          DITTO_DESKTOP_RELEASE_CHANNEL: ${{ steps.desktop-url.outputs.release_channel }}
+          DITTO_DESKTOP_WRAPPED_URL: ${{ steps.desktop-url.outputs.wrapped_url }}
+
+      - name: Verify desktop artifact manifest
+        run: |
+          test -s release/desktop/artifact-manifest.txt
+          test -s release/desktop/artifact-manifest.json
+
+      - name: Append desktop artifact summary
+        shell: bash
+        run: |
+          {
+            echo "### Desktop artifact manifest (${{ matrix.label }})"
+            echo ""
+            echo '```text'
+            cat release/desktop/artifact-manifest.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke hosted desktop app
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          case "${{ runner.os }}" in
+            macOS)
+              if [[ "$(uname -m)" == "arm64" ]]; then
+                executable="release/desktop/mac-arm64/Ditto.app/Contents/MacOS/Ditto"
+              else
+                executable="release/desktop/mac/Ditto.app/Contents/MacOS/Ditto"
+              fi
+              ;;
+            Windows)
+              executable="release/desktop/win-unpacked/Ditto.exe"
+              ;;
+            Linux)
+              executable="release/desktop/linux-unpacked/Ditto"
+              ;;
+            *)
+              echo "Unsupported desktop smoke platform: ${{ runner.os }}" >&2
+              exit 1
+              ;;
+          esac
+
+          if [[ ! -f "$executable" ]]; then
+            echo "Packaged desktop executable not found: $executable" >&2
+            find release/desktop -maxdepth 3 -type f | sort >&2
+            exit 1
+          fi
+
+          if [[ "${{ runner.os }}" == "Linux" ]]; then
+            xvfb-run -a env \
+              DITTO_DESKTOP_EXECUTABLE="$executable" \
+              DITTO_DESKTOP_EXTRA_ARGS="--no-sandbox" \
+              DITTO_DESKTOP_SMOKE_MODE="hosted" \
+              DITTO_DESKTOP_SMOKE_URL="${{ steps.desktop-url.outputs.wrapped_url }}" \
+              node scripts/tests/desktop-smoke.mjs
+          else
+            DITTO_DESKTOP_EXECUTABLE="$executable" \
+              DITTO_DESKTOP_SMOKE_MODE="hosted" \
+              DITTO_DESKTOP_SMOKE_URL="${{ steps.desktop-url.outputs.wrapped_url }}" \
+              node scripts/tests/desktop-smoke.mjs
+          fi
+
+      - name: Upload unsigned artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: release/desktop/**
+          if-no-files-found: error
+          retention-days: 14

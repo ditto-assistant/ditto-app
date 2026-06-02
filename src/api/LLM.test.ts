@@ -257,6 +257,7 @@ describe("prompt", () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     mockGetToken.mockResolvedValue(tokenSuccess())
+    mockGetPlatformString.mockReturnValue("web")
     simulateSSE([])
     const mod = await import("./LLM")
     promptFn = mod.prompt
@@ -333,6 +334,15 @@ describe("prompt", () => {
       "X-Platform": "web",
       "X-Email": "test@example.com",
     })
+  })
+
+  it("sends desktop platform header in the desktop shell", async () => {
+    mockGetPlatformString.mockReturnValue("desktop")
+
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.headers["X-Platform"]).toBe("desktop")
   })
 
   it("sets openWhenHidden to true", async () => {

@@ -4,7 +4,14 @@
  * Provides the exact same AuthContextType interface with a fake user.
  */
 
-import { Accessor, createContext, JSX, useContext } from "solid-js"
+import {
+  Accessor,
+  createContext,
+  createSignal,
+  JSX,
+  onCleanup,
+  useContext,
+} from "solid-js"
 import {
   SIMULATOR_DISPLAY_NAME,
   SIMULATOR_EMAIL,
@@ -39,6 +46,10 @@ const fakeUser = {
   toJSON: () => ({ uid: SIMULATOR_USER_ID, email: SIMULATOR_EMAIL }),
 } as any
 
+let simulatorUser: any | null = fakeUser
+let simulatorSignOutCount = 0
+let setActiveSimulatorUser: ((user: any | null) => void) | undefined
+
 type AuthContextType = {
   user: Accessor<any>
   isLoading: Accessor<boolean>
@@ -57,16 +68,38 @@ export const useAuth = () => {
   return context
 }
 
+export function getSimulatorAuthSmokeState() {
+  return {
+    isSignedOut: simulatorUser === null,
+    signOutCount: simulatorSignOutCount,
+  }
+}
+
+export async function signOutSimulatorAuthForSmoke() {
+  simulatorSignOutCount += 1
+  simulatorUser = null
+  setActiveSimulatorUser?.(null)
+}
+
 interface AuthProviderProps {
   children: JSX.Element
 }
 
 export const AuthProvider = (props: AuthProviderProps) => {
+  const [user, setUser] = createSignal<any | null>(simulatorUser)
+  setActiveSimulatorUser = (nextUser) => {
+    simulatorUser = nextUser
+    setUser(nextUser)
+  }
+  onCleanup(() => {
+    setActiveSimulatorUser = undefined
+  })
+
   const value: AuthContextType = {
-    user: () => fakeUser,
+    user,
     isLoading: () => false,
     error: () => null,
-    signOut: async () => {},
+    signOut: signOutSimulatorAuthForSmoke,
     getToken: async () => SIMULATOR_TOKEN,
   }
 

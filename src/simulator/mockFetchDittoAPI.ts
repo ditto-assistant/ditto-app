@@ -236,6 +236,17 @@ let simulatorUserAcknowledgements: Array<{
   },
 ]
 
+function isSimulatorTOSAccepted() {
+  if (simulatorTOSAccepted) return true
+  if (typeof window !== "undefined") {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get("desktopSmoke") === "1") return true
+  }
+  if (typeof localStorage === "undefined") return false
+
+  return localStorage.getItem("ditto:simulator-tos-accepted") === "true"
+}
+
 let simulatorBookmarks = [
   {
     id: "sim-bookmark-1",
@@ -780,6 +791,40 @@ const simulatorTopSubjects = [
     description: "Partner review and next actions.",
   },
 ]
+
+const makeSimulatorAgentJob = (jobId = "sim-agent-job-1") => ({
+  id: jobId,
+  userId: SIMULATOR_USER_ID,
+  workspaceId: "sim-workspace-1",
+  status: "completed",
+  prompt: "Summarize the launch checklist.",
+  model: simulatorUser.preferences.preferredModels.programmerModel,
+  billingMode: "simulator",
+  timeoutSeconds: 900,
+  tools: [],
+  repoUrl: null,
+  output: "Simulator job completed.",
+  errorMessage: null,
+  errorCode: null,
+  modelCalls: 1,
+  inputTokens: 128,
+  outputTokens: 64,
+  totalTokens: 192,
+  estimatedCostMillicents: 0,
+  runtimeSeconds: 2,
+  workspaceArchiveUrl: null,
+  createdAt: simulatorTimestamp,
+  startedAt: simulatorTimestamp,
+  completedAt: simulatorTimestamp,
+  updatedAt: simulatorTimestamp,
+})
+
+const getSimulatorAgentJobIdFromPath = (path: string) => {
+  const match = path.match(
+    /^\/api\/v2\/users\/[^/]+\/agent\/jobs\/([^/?]+)(?:\/|$|\?)/
+  )
+  return match ? decodeURIComponent(match[1]) : ""
+}
 
 const handleSimulatorRequest = (
   path: string,
@@ -1355,13 +1400,62 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v2\/users\/[^/]+\/tos-status/.test(path)) {
+    const hasAccepted = isSimulatorTOSAccepted()
     return {
       handled: true,
       status: 200,
       body: {
-        has_accepted: simulatorTOSAccepted,
-        tos_version: simulatorTOSAccepted ? "2.0-simulator" : undefined,
-        accepted_at: simulatorTOSAccepted ? simulatorTimestamp : undefined,
+        has_accepted: hasAccepted,
+        tos_version: hasAccepted ? "2.0-simulator" : undefined,
+        accepted_at: hasAccepted ? simulatorTimestamp : undefined,
+      },
+    }
+  }
+
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/agent\/jobs\/[^/]+\/events(?:\?.*)?$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { events: [] },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/agent\/jobs\/[^/]+\/cancel(?:\?.*)?$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { status: "cancelled" },
+    }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/agent\/jobs\/[^/?]+(?:\?.*)?$/.test(path)) {
+    if (method === "DELETE") {
+      return { handled: true, status: 204 }
+    }
+
+    return {
+      handled: true,
+      status: 200,
+      body: makeSimulatorAgentJob(getSimulatorAgentJobIdFromPath(path)),
+    }
+  }
+
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/agent\/jobs(?:\?.*)?$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        jobs: [],
+        total: 0,
       },
     }
   }

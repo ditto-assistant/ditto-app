@@ -25,6 +25,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { openURLForCurrentPlatform } from "@/lib/desktop"
 import { isNativePlatform } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import NativeBillingLink from "./NativeBillingLink"
@@ -118,7 +119,8 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
         lookupKey: price.lookupKey,
         planTier: tier.planTier,
       })
-      window.location.assign(session.url)
+      await openURLForCurrentPlatform(session.url)
+      setBillingAction(null)
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -135,7 +137,8 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
       const session = await createBillingPortalSession({
         stripeCustomerID: user()?.stripeCustomerID,
       })
-      window.location.assign(session.url)
+      await openURLForCurrentPlatform(session.url)
+      setBillingAction(null)
     } catch (error) {
       toast.error(
         error instanceof Error

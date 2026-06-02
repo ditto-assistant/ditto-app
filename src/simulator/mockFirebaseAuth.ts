@@ -59,17 +59,35 @@ export const signInWithPopup = async () => ({ user: fakeUser })
 export const signInWithRedirect = async () => {}
 export const getRedirectResult = async () => null
 export const GoogleAuthProvider = class {
+  customParameters = {}
+
   static credentialFromResult() {
     return null
+  }
+  setCustomParameters(customParameters: Record<string, string>) {
+    this.customParameters = customParameters
+    return this
+  }
+  getCustomParameters() {
+    return this.customParameters
   }
   addScope() {
     return this
   }
 }
 export const OAuthProvider = class {
+  customParameters = {}
+
   constructor(_id: string) {}
   static credentialFromResult() {
     return null
+  }
+  setCustomParameters(customParameters: Record<string, string>) {
+    this.customParameters = customParameters
+    return this
+  }
+  getCustomParameters() {
+    return this.customParameters
   }
   addScope() {
     return this
@@ -88,8 +106,17 @@ export const EmailAuthProvider = {
 }
 export const reauthenticateWithCredential = async () => ({ user: fakeUser })
 export const GithubAuthProvider = class {
+  customParameters = {}
+
   static credentialFromResult() {
     return null
+  }
+  setCustomParameters(customParameters: Record<string, string>) {
+    this.customParameters = customParameters
+    return this
+  }
+  getCustomParameters() {
+    return this.customParameters
   }
   addScope() {
     return this
@@ -104,8 +131,17 @@ export const FacebookAuthProvider = class {
   }
 }
 export const TwitterAuthProvider = class {
+  customParameters = {}
+
   static credentialFromResult() {
     return null
+  }
+  setCustomParameters(customParameters: Record<string, string>) {
+    this.customParameters = customParameters
+    return this
+  }
+  getCustomParameters() {
+    return this.customParameters
   }
   addScope() {
     return this

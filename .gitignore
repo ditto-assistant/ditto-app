@@ -10,6 +10,8 @@
 
 # production
 /build
+/dist-electron
+/release/desktop
 
 # misc
 .DS_Store
