@@ -44,7 +44,7 @@ jobs:
 
           changed_files="$(git diff --name-only "$base" "$head")"
 
-          if grep -Eq '^(src/|public/|scripts/|tests?/|__tests__/|index\.html|package\.json|bun\.lock|bun\.lockb|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|vitest\.config\.[cm]?[jt]s|oxlint\.json|\.oxlintrc|\.github/workflows/ci\.yml)' <<< "$changed_files"; then
+          if grep -Eq '^(src/|desktop/|public/|scripts/|tests?/|__tests__/|index\.html|package\.json|bun\.lock|bun\.lockb|knip\.json|tsconfig[^/]*\.json|electron-builder\.yml|electron\.vite\.config\.[cm]?[jt]s|vite\.config\.[cm]?[jt]s|vitest\.config\.[cm]?[jt]s|oxlint\.json|\.oxlintrc|\.github/workflows/(ci|desktop-artifacts)\.yml)' <<< "$changed_files"; then
             echo "js=true" >> "$GITHUB_OUTPUT"
           else
             echo "js=false" >> "$GITHUB_OUTPUT"
@@ -121,6 +121,9 @@ jobs:
 
       - name: Run typecheck (tsgo)
         run: bun typecheck
+
+      - name: Run desktop typecheck (tsgo)
+        run: bun run desktop:typecheck
 
   test:
     needs: changes

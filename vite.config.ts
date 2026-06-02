@@ -7,13 +7,15 @@ import solidPlugin from "vite-plugin-solid"
 import { defineConfig } from "vitest/config"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
+const isDesktop = process.env.VITE_DESKTOP === "true"
+const shouldDisablePWA = isSimulator || isDesktop
 
 export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test-setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}"],
+    include: ["src/**/*.test.{ts,tsx}", "desktop/**/*.test.ts"],
     // Ensure solid-js uses browser build
     deps: {
       optimizer: {
@@ -27,8 +29,8 @@ export default defineConfig({
     tailwindcss(),
     ...(isSimulator ? [] : [solidGrab()]),
     solidPlugin(),
-    // Disable PWA in simulator mode
-    ...(isSimulator
+    // Disable PWA in simulator and explicit desktop renderer builds.
+    ...(shouldDisablePWA
       ? []
       : [
           VitePWA({
@@ -237,6 +239,10 @@ export default defineConfig({
                 "src/simulator/mockFirebaseApp.ts"
               ),
             },
+          ]
+        : []),
+      ...(shouldDisablePWA
+        ? [
             {
               find: "virtual:pwa-register",
               replacement: resolve(

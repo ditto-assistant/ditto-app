@@ -11,37 +11,23 @@ import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
-import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
-import { initUpdateService } from "@/lib/updateService"
+import { bootstrapUpdateService } from "@/lib/updateBootstrap"
+import {
+  applyPlatformClasses,
+  getPlatformInfo,
+  isDesktopApp,
+} from "@/lib/platform"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { persistOptions, queryClient } from "./lib/queryClient"
 
 // Defer service worker registration to avoid blocking Firebase auth
 // Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
 // from service worker registration can delay auth resolution by 20+ seconds
-if (typeof window !== "undefined") {
-  // Clear any existing service workers that might be causing cache loops in dev
-  if ("serviceWorker" in navigator && import.meta.env.DEV) {
-    navigator.serviceWorker.getRegistrations().then((registrations) => {
-      for (const registration of registrations) {
-        registration.unregister()
-        console.log("Unregistered service worker to break cache loop")
-      }
-    })
-  } else {
-    // Use requestIdleCallback to defer until browser is idle.
-    // Falls back to setTimeout for browsers without requestIdleCallback.
-    const deferInit =
-      window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))
-    deferInit(() => {
-      initUpdateService()
-    })
-  }
-}
+bootstrapUpdateService()
 
 const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   const { ErrorBoundaryWrapper, isOutdated } = useLazyLoadErrorHandler()
-  if (isOutdated()) {
+  if (isOutdated() && !isDesktopApp()) {
     return <UpdateNotification />
   }
   return <ErrorBoundaryWrapper>{props.children}</ErrorBoundaryWrapper>
@@ -62,6 +48,8 @@ const ToasterWrapper = () => {
 }
 
 const UpdateNotificationWrapper = () => {
+  if (isDesktopApp()) return null
+
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
       <UpdateNotification />
@@ -98,6 +86,11 @@ function App() {
   onMount(() => {
     const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
+    if (import.meta.env.VITE_SIMULATOR) {
+      void import("./simulator/desktopSmokeProbe").then(
+        ({ installDesktopSmokeProbe }) => installDesktopSmokeProbe()
+      )
+    }
 
     // --- Android PWA viewport height fix ---
     // Only needed on Android where 100dvh is unreliable

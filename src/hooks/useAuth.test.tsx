@@ -24,6 +24,7 @@ function SignOutButton() {
 describe("AuthProvider signOut", () => {
   beforeEach(() => {
     localStorage.clear()
+    delete window.dittoDesktop
     vi.clearAllMocks()
   })
 
@@ -50,5 +51,28 @@ describe("AuthProvider signOut", () => {
     expect(localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)).toBe(
       "https://staging-api-4.heyditto.ai"
     )
+  })
+
+  it("clears the Electron social auth session on sign out", async () => {
+    const clearAuthSession = vi.fn().mockResolvedValue({ ok: true })
+    window.dittoDesktop = {
+      clearAuthSession,
+      onCommand: vi.fn(),
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      platform: "electron",
+    }
+
+    render(() => (
+      <AuthProvider>
+        <SignOutButton />
+      </AuthProvider>
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }))
+
+    await waitFor(() => {
+      expect(clearAuthSession).toHaveBeenCalledTimes(1)
+    })
   })
 })
