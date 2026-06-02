@@ -3,7 +3,7 @@ import { settingsNavTitleForTab } from "./settingsNav"
 
 describe("settingsNavTitleForTab", () => {
   it("keeps the account page title explicit", () => {
-    expect(settingsNavTitleForTab("general")).toBe("Account controls")
+    expect(settingsNavTitleForTab("general")).toBe("Account Controls")
   })
 
   it("uses the settings item label for section page titles", () => {
