@@ -19,6 +19,13 @@ export interface VendorDetail {
    * gated behind "coming soon" until QA passes.
    */
   enabled: boolean
+  /**
+   * Whether the source is a *folder* of notes (Obsidian vault, Joplin export,
+   * generic notes folder). When true the dropzone offers a folder picker and
+   * zips the selection client-side before upload, in addition to accepting a
+   * pre-made .zip. The single-file vendors (ChatGPT, etc.) leave this false.
+   */
+  supportsFolder?: boolean
 }
 
 export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
@@ -59,12 +66,31 @@ export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
     enabled: true,
   },
   markdown: {
-    hint: "Drop a .zip of your Markdown / text notes.",
+    hint: "Drop a folder or .zip of your Markdown / text notes.",
     accept:
       ".zip,application/zip,application/x-zip-compressed,.md,text/markdown",
     instructions:
-      "Zip up any folder of .md/.txt notes — an Obsidian vault, a Logseq graph, a Notion Markdown export, or plain notes — and drop it here. Each note becomes a memory.",
+      "Pick a folder of .md/.txt notes — a Logseq graph, a Notion Markdown export, or plain notes — or drop a .zip of one. Each note becomes a memory.",
     enabled: true,
+    supportsFolder: true,
+  },
+  obsidian: {
+    hint: "Pick your Obsidian vault folder (or a .zip of it).",
+    accept:
+      ".zip,application/zip,application/x-zip-compressed,.md,text/markdown",
+    instructions:
+      "Choose your vault folder and Ditto zips it in your browser before upload. Frontmatter titles, #tags, and [[wikilinks]] are preserved; the .obsidian config folder is skipped.",
+    enabled: true,
+    supportsFolder: true,
+  },
+  joplin: {
+    hint: "Drop a Joplin .jex export, or pick a Markdown export folder.",
+    accept:
+      ".jex,.zip,application/zip,application/x-zip-compressed,.md,text/markdown",
+    instructions:
+      "In Joplin: File → Export all → JEX (or 'Markdown + Front Matter'). Drop the .jex here, or pick the exported folder. Notebooks become sessions.",
+    enabled: true,
+    supportsFolder: true,
   },
 }
 

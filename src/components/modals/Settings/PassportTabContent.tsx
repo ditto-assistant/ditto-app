@@ -45,6 +45,12 @@ import { requestInsights, requestSubjectView } from "@/hooks/useHomeScreen"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
+import {
+  filesFromDataTransfer,
+  filterNoteFiles,
+  zipFilesToFile,
+  type ZipProgress,
+} from "@/lib/zipFolder"
 import { isVendorEnabled, VENDOR_DETAILS } from "./passport/vendorDetails"
 import { formatBytes, formatRelative } from "./passport/formatters"
 
@@ -235,9 +241,10 @@ export default function PassportTabContent() {
         <div class="space-y-1">
           <h2 class="text-lg font-semibold tracking-tight">Memory Passport</h2>
           <p class="text-sm text-muted-foreground">
-            Bring your AI memory into Ditto. Drop a ChatGPT export and Ditto
-            will index everything it remembers about you — searchable, in your
-            graph, available to every agent over MCP.
+            Bring your AI memory into Ditto. Drop a ChatGPT export, an Obsidian
+            vault folder, a Joplin export, or any folder of notes, and Ditto
+            will index everything — searchable, in your graph, available to
+            every agent over MCP.
           </p>
         </div>
       </header>
@@ -310,6 +317,8 @@ export default function PassportTabContent() {
                 file={selectedFile()}
                 accept={currentVendorDetails().accept}
                 disabled={uploading() || !isVendorEnabled(selectedVendor())}
+                allowFolder={currentVendorDetails().supportsFolder}
+                zipName={`${selectedVendor()}-folder.zip`}
                 onSelect={handleFileSelect}
               />
             </Show>
@@ -567,14 +576,81 @@ function FileDropzone(props: {
   file: File | null
   accept: string
   disabled: boolean
+  /** When true, a folder (e.g. an Obsidian vault) can be picked or dropped; it
+   * is zipped client-side before upload. */
+  allowFolder?: boolean
+  /** Name for the client-side zip produced from a picked folder. */
+  zipName?: string
   onSelect: (file: File | null) => void
 }) {
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | undefined>()
+  const [folderRef, setFolderRef] = createSignal<HTMLInputElement | undefined>()
   const [dragOver, setDragOver] = createSignal(false)
+  const [zipping, setZipping] = createSignal(false)
+  const [zipProgress, setZipProgress] = createSignal<ZipProgress | null>(null)
+
+  const busy = () => props.disabled || zipping()
 
   const openPicker = () => {
-    if (props.disabled) return
+    if (busy()) return
     inputRef()?.click()
+  }
+  const openFolderPicker = () => {
+    if (busy()) return
+    folderRef()?.click()
+  }
+
+  const relPath = (f: File) =>
+    (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
+
+  const zipFolder = async (files: File[]) => {
+    const notes = filterNoteFiles(files)
+    if (notes.length === 0) {
+      toast.error("No .md or .txt notes found in that folder.")
+      return
+    }
+    setZipping(true)
+    setZipProgress({ filesRead: 0, totalFiles: notes.length })
+    try {
+      const zipped = await zipFilesToFile(
+        notes,
+        props.zipName ?? "notes.zip",
+        (p) => setZipProgress(p)
+      )
+      props.onSelect(zipped)
+    } catch (err) {
+      toast.error(
+        "Could not zip that folder: " +
+          (err instanceof Error ? err.message : "unknown error")
+      )
+    } finally {
+      setZipping(false)
+      setZipProgress(null)
+    }
+  }
+
+  const handleDrop = (e: DragEvent) => {
+    e.preventDefault()
+    setDragOver(false)
+    if (busy()) return
+    const dt = e.dataTransfer
+    if (!dt) return
+    if (props.allowFolder) {
+      // filesFromDataTransfer reads the directory entries synchronously before
+      // the event's DataTransfer is invalidated.
+      void filesFromDataTransfer(dt).then((files) => {
+        if (files.length === 0) return
+        const isFolder = files.some((f) => relPath(f).includes("/"))
+        if (files.length === 1 && !isFolder) {
+          props.onSelect(files[0]) // a single .zip/.jex — upload as-is
+        } else {
+          void zipFolder(files)
+        }
+      })
+      return
+    }
+    const file = dt.files?.[0]
+    if (file) props.onSelect(file)
   }
 
   return (
@@ -586,58 +662,93 @@ function FileDropzone(props: {
         dragOver()
           ? "border-primary bg-primary/5"
           : "border-border bg-muted/20",
-        props.disabled && "opacity-50"
+        busy() && "opacity-50"
       )}
       onDragOver={(e) => {
         e.preventDefault()
-        if (!props.disabled) setDragOver(true)
+        if (!busy()) setDragOver(true)
       }}
       onDragLeave={() => setDragOver(false)}
-      onDrop={(e) => {
-        e.preventDefault()
-        setDragOver(false)
-        if (props.disabled) return
-        const file = e.dataTransfer?.files?.[0]
-        if (file) props.onSelect(file)
-      }}
+      onDrop={handleDrop}
     >
-      <UploadCloud class="h-8 w-8 text-muted-foreground" aria-hidden="true" />
-      <Show
-        when={props.file}
-        fallback={
-          <>
-            <p class="text-sm font-medium">
-              Drop your export file here, or{" "}
+      <Switch>
+        <Match when={zipping()}>
+          <Loader2
+            class="h-8 w-8 animate-spin text-primary"
+            aria-hidden="true"
+          />
+          <p class="text-sm font-medium" role="status">
+            Zipping {zipProgress()?.filesRead ?? 0} of{" "}
+            {zipProgress()?.totalFiles ?? 0} notes…
+          </p>
+        </Match>
+        <Match when={props.file}>
+          {(file) => (
+            <>
+              <UploadCloud
+                class="h-8 w-8 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <p class="text-sm font-medium">{file().name}</p>
+              <p class="text-xs text-muted-foreground">
+                {formatBytes(file().size)}
+              </p>
+            </>
+          )}
+        </Match>
+        <Match when={!props.file}>
+          <UploadCloud
+            class="h-8 w-8 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <p class="text-sm font-medium">
+            <Show
+              when={props.allowFolder}
+              fallback={
+                <>
+                  Drop your export file here, or{" "}
+                  <button
+                    type="button"
+                    class="text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
+                    disabled={busy()}
+                    onClick={openPicker}
+                  >
+                    choose a file
+                  </button>
+                </>
+              }
+            >
+              Drop your folder or export here, or{" "}
               <button
                 type="button"
                 class="text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
-                disabled={props.disabled}
+                disabled={busy()}
+                onClick={openFolderPicker}
+              >
+                choose a folder
+              </button>{" "}
+              or{" "}
+              <button
+                type="button"
+                class="text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-sm"
+                disabled={busy()}
                 onClick={openPicker}
               >
-                choose a file
+                a .zip
               </button>
-            </p>
-            <p class="text-xs text-muted-foreground">
-              Files stay on Ditto's servers only during the import.
-            </p>
-          </>
-        }
-      >
-        {(file) => (
-          <>
-            <p class="text-sm font-medium">{file().name}</p>
-            <p class="text-xs text-muted-foreground">
-              {formatBytes(file().size)}
-            </p>
-          </>
-        )}
-      </Show>
+            </Show>
+          </p>
+          <p class="text-xs text-muted-foreground">
+            Files stay on Ditto's servers only during the import.
+          </p>
+        </Match>
+      </Switch>
       <input
         ref={setInputRef}
         type="file"
         accept={props.accept}
         class="hidden"
-        disabled={props.disabled}
+        disabled={busy()}
         aria-hidden="true"
         tabindex="-1"
         onChange={(e) => {
@@ -645,6 +756,29 @@ function FileDropzone(props: {
           props.onSelect(file)
         }}
       />
+      <Show when={props.allowFolder}>
+        <input
+          ref={(el) => {
+            setFolderRef(el)
+            // webkitdirectory isn't a typed prop; set it on the element so the
+            // picker selects a whole folder.
+            ;(
+              el as HTMLInputElement & { webkitdirectory: boolean }
+            ).webkitdirectory = true
+          }}
+          type="file"
+          multiple
+          class="hidden"
+          disabled={busy()}
+          aria-hidden="true"
+          tabindex="-1"
+          onChange={(e) => {
+            const files = Array.from(e.currentTarget.files ?? [])
+            e.currentTarget.value = "" // allow re-picking the same folder
+            if (files.length > 0) void zipFolder(files)
+          }}
+        />
+      </Show>
     </div>
   )
 }

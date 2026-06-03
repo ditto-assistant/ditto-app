@@ -68,6 +68,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "codemirror": "^6.0.2",
+    "fflate": "^0.8.3",
     "firebase": "12.13.0",
     "lucide-solid": "^0.564.0",
     "marked": "^18.0.0",
