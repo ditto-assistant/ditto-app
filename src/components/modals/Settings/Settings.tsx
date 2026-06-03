@@ -21,7 +21,6 @@ import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabCont
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
-import SubscriptionTabContent from "@/components/modals/Settings/SubscriptionTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
