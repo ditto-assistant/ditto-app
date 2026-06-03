@@ -5,6 +5,7 @@ import {
   Clock,
   Coins,
   Cpu,
+  RefreshCw,
   StopCircle,
   Trash2,
 } from "lucide-solid"
@@ -34,6 +35,20 @@ function formatRuntime(seconds: number): string {
 function formatCost(millicents: number): string {
   if (millicents === 0) return "$0.00"
   return `$${(millicents / 100_000).toFixed(4)}`
+}
+
+// Friendly badge text for backend error codes. Unknown codes fall through to
+// the raw value so new server-side codes still render something sensible.
+const ERROR_CODE_LABELS: Record<string, string> = {
+  EXECUTION_START_FAILED: "Couldn't start",
+  EXECUTION_FAILED: "Execution failed",
+  RUNNER_DIED: "Runner stopped",
+  TIMEOUT: "Timed out",
+  DISPATCH_FAILED: "Never started",
+}
+
+function errorCodeLabel(code: string): string {
+  return ERROR_CODE_LABELS[code] ?? code
 }
 
 export function AgentJobDetail(props: AgentJobDetailProps) {
@@ -80,6 +95,17 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
             Ditto Code
           </span>
+          {/* Shown only when the reconciler has auto-relaunched a startup
+              failure, so a retry is never silent. */}
+          <Show when={(props.job.attempt ?? 1) > 1}>
+            <span
+              class="flex items-center gap-1 rounded-md bg-blue-400/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400"
+              title="This job was automatically retried after its runner failed to start."
+            >
+              <RefreshCw class="h-3 w-3" />
+              Attempt {props.job.attempt} of {props.job.maxAttempts}
+            </span>
+          </Show>
         </div>
         <div class="flex items-center gap-1.5">
           <Show when={isRunning()}>
@@ -161,7 +187,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             Error
             <Show when={props.job.errorCode}>
               <span class="rounded bg-red-400/10 px-1.5 py-0.5 text-[10px]">
-                {props.job.errorCode}
+                {errorCodeLabel(props.job.errorCode!)}
               </span>
             </Show>
           </div>

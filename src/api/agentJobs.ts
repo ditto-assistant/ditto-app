@@ -37,6 +37,19 @@ export const AgentJobSchema = z.object({
   totalTokens: z.number(),
   estimatedCostMillicents: z.number(),
   runtimeSeconds: z.number(),
+  // Bounded auto-relaunch budget. attempt starts at 1; attempt > 1 means the
+  // reconciler retried a startup failure. Optional/defaulted so older API
+  // responses (pre-durability) still parse.
+  attempt: z
+    .number()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? 1),
+  maxAttempts: z
+    .number()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? 1),
   workspaceArchiveUrl: z.string().nullable().optional(),
   createdAt: z.string(),
   startedAt: z.string().nullable().optional(),
