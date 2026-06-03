@@ -6,6 +6,7 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
+  Sparkles,
   SquarePen,
   X,
 } from "lucide-solid"
@@ -27,6 +28,7 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
   requestFiles,
+  requestInsights,
   requestNewChat,
   requestSettings,
   returnFromSettings,
@@ -121,6 +123,13 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
+  const openInsights = () => {
+    if (isSurfaceSwitchDisabled("insights")) return
+    track("insights", { action: "view", entry: "sidebar_nav" })
+    requestInsights()
+    if (!props.persistent) props.onClose()
+  }
+
   const primaryActions = (): SidebarAction[] => [
     {
       label: "New chat",
@@ -138,6 +147,14 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       disabled: isSurfaceSwitchDisabled("files"),
       disabledReason: streamLockReason,
       badge: runningJobCount(),
+    },
+    {
+      label: "Insights",
+      icon: Sparkles,
+      onClick: openInsights,
+      selected: mainSurface() === "insights",
+      disabled: isSurfaceSwitchDisabled("insights"),
+      disabledReason: streamLockReason,
     },
   ]
 
