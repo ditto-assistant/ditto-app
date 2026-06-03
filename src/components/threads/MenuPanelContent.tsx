@@ -7,6 +7,7 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
+  Sparkles,
   SquarePen,
   X,
 } from "lucide-solid"
