@@ -1007,7 +1007,13 @@ export default function SendMessage(props: SendMessageProps) {
         // Immediately reset waiting state when prompt completes
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
-        scheduleTextareaFocus()
+        // Refocus the textarea on desktop so the user can type their next
+        // message without re-clicking. On mobile, refocusing pops the soft
+        // keyboard back up over the freshly streamed response, which is
+        // jarring while the user is still reading it — so skip it there.
+        if (!isMobile) {
+          scheduleTextareaFocus()
+        }
         setRollbackData(null)
 
         // Refetch user to update balance display after token spend

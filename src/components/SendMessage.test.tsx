@@ -1236,6 +1236,42 @@ describe("SendMessage", () => {
       focusSpy.mockRestore()
     })
 
+    it("does not refocus the composer after streaming finishes on mobile", async () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+        isPWA: true,
+      })
+      mockMessage[1]("Read this response")
+      renderSendMessage()
+
+      // Let mount-time autofocus scheduling (delays up to 1000ms) settle
+      // before isolating the post-stream behavior we actually care about.
+      await new Promise((resolve) => setTimeout(resolve, 1100))
+
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+      focusSpy.mockClear()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      // Give any (incorrect) post-stream focus scheduling a chance to run.
+      await new Promise((resolve) => setTimeout(resolve, 400))
+
+      // On mobile the soft keyboard must stay dismissed so the user can read
+      // the streamed response without it popping back up.
+      expect(focusSpy).not.toHaveBeenCalled()
+
+      focusSpy.mockRestore()
+    })
+
     it("keeps pointer send from stealing composer focus", () => {
       mockMessage[1]("Keep focus")
       renderSendMessage()
