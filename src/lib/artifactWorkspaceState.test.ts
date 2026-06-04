@@ -63,7 +63,7 @@ describe("artifactWorkspaceState", () => {
           "user-1::agent-1": {
             selectedArtifactId: "artifact-1",
             workspaceScreen: "viewer",
-            filter: "all",
+            filter: "markdown",
             viewMode: "preview",
           },
         },

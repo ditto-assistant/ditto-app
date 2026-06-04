@@ -132,10 +132,10 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
         }
       }}
       class={cn(
-        "group w-full cursor-pointer rounded-xl border border-white/[0.08] p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+        "group w-full cursor-pointer rounded-xl p-4 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
         props.selected
-          ? "bg-white/[0.04] ring-1 ring-primary/50"
-          : "hover:bg-white/[0.03]"
+          ? "bg-primary/5 border border-primary/20 ring-2 ring-primary/30 paper-3"
+          : "bg-card border border-border hover:bg-muted paper-2"
       )}
     >
       <div class="flex items-center justify-between gap-2">

@@ -43,6 +43,7 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import SubjectSurface from "@/components/SubjectSurface"
+import MemoriesSurface from "@/components/MemoriesSurface"
 import { LazyShow } from "@/lib/LazyShow"
 import {
   generateStarterPrompts,
@@ -275,6 +276,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showSubject = createMemo(() => mainSurface() === "subject")
+  const showMemories = createMemo(() => mainSurface() === "memories")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
 
   // Scroll to bottom when dismissing the New Chat surface.
@@ -354,6 +356,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
         <Match when={showSubject()}>
           <SubjectSurface />
+        </Match>
+
+        <Match when={showMemories()}>
+          <MemoriesSurface />
         </Match>
 
         <Match when={showAgentTasks()}>
@@ -1098,15 +1104,21 @@ const SummarizingIndicator: Component = () => {
       </div>
       <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
         <div class="shrink-0" role="img" aria-label="Ditto assistant message">
-          <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
-            <AvatarImage
-              src={DITTO_AVATAR}
-              alt="Ditto Avatar"
-              class="object-cover"
-              draggable={false}
+          <div class="flex items-center justify-center h-7 w-7 rounded-full bg-card shadow-paper ring-1 ring-border/70">
+            <div
+              class="h-[12px] w-[14px] bg-foreground transition-colors"
+              style={{
+                "mask-image": "url(/assets/ditto-smile.png)",
+                "-webkit-mask-image": "url(/assets/ditto-smile.png)",
+                "mask-size": "contain",
+                "-webkit-mask-size": "contain",
+                "mask-repeat": "no-repeat",
+                "-webkit-mask-repeat": "no-repeat",
+                "mask-position": "center",
+                "-webkit-mask-position": "center"
+              }}
             />
-            <AvatarFallback aria-hidden="true">AI</AvatarFallback>
-          </Avatar>
+          </div>
         </div>
       </div>
     </div>

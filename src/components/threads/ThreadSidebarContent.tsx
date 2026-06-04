@@ -417,7 +417,9 @@ function MainAgentItem(props: {
         props.compact
           ? "mx-auto h-10 w-10 justify-center px-0 py-0"
           : "mx-1 gap-2 px-3 py-2.5",
-        props.selected && "bg-muted ring-1 ring-border",
+        props.selected
+          ? "bg-primary/10 text-primary paper-1"
+          : "hover:bg-sidebar-accent text-muted-foreground",
         props.disabled &&
           "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
       )}

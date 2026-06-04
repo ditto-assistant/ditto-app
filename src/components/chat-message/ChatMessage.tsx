@@ -111,8 +111,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     class={cn(
                       "py-0",
                       props.isUser
-                        ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
-                        : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
+                        ? "bg-primary text-primary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm paper-2"
+                        : "bg-card text-card-foreground border border-border rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm paper-2",
                       props.isOptimistic &&
                         "border border-dashed border-opacity-20"
                     )}
@@ -310,17 +310,36 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           role="img"
           aria-label={props.isUser ? "User message" : "Ditto assistant message"}
         >
-          <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
-            <AvatarImage
-              src={props.isUser ? avatar() : DITTO_AVATAR}
-              alt={props.isUser ? "User Avatar" : "Ditto Avatar"}
-              class="object-cover"
-              draggable={false}
-            />
-            <AvatarFallback aria-hidden="true">
-              {props.isUser ? "U" : "AI"}
-            </AvatarFallback>
-          </Avatar>
+          <Show
+            when={props.isUser}
+            fallback={
+              <div class="flex items-center justify-center h-7 w-7 rounded-full bg-card shadow-paper ring-1 ring-border/70">
+                <div
+                  class="h-[12px] w-[14px] bg-foreground transition-colors"
+                  style={{
+                    "mask-image": "url(/assets/ditto-smile.png)",
+                    "-webkit-mask-image": "url(/assets/ditto-smile.png)",
+                    "mask-size": "contain",
+                    "-webkit-mask-size": "contain",
+                    "mask-repeat": "no-repeat",
+                    "-webkit-mask-repeat": "no-repeat",
+                    "mask-position": "center",
+                    "-webkit-mask-position": "center"
+                  }}
+                />
+              </div>
+            }
+          >
+            <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
+              <AvatarImage
+                src={avatar()}
+                alt="User Avatar"
+                class="object-cover"
+                draggable={false}
+              />
+              <AvatarFallback aria-hidden="true">U</AvatarFallback>
+            </Avatar>
+          </Show>
         </div>
 
         {/* Unified flex container for both optimistic and non-optimistic states */}

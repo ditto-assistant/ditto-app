@@ -7,6 +7,7 @@ export type MainSurface =
   | "settings"
   | "subject"
   | "agent-tasks"
+  | "memories"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
@@ -26,6 +27,7 @@ const requestSettings = () => {
 }
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const requestAgentTasks = () => setMainSurface("agent-tasks")
+const requestMemories = () => setMainSurface("memories")
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
@@ -43,6 +45,11 @@ const requestSubjectView = (subject: ActiveSubjectData) => {
   setActiveSubjectData(subject)
   setMainSurface("subject")
 }
+
+// Select a subject without leaving the current surface (used by the Memories
+// "Subjects" subtab, where the browser is embedded rather than full-screen).
+const setActiveSubject = (subject: ActiveSubjectData | null) =>
+  setActiveSubjectData(subject)
 
 export { activeSubjectData }
 
@@ -115,18 +122,56 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
   }
 }
 
+// --- Memories surface subtabs ("Map" graph + "Subjects" browser + "Insights") ---
+export type MemoriesTab = "map" | "subjects" | "insights"
+
+const normalizeMemoriesTab = (
+  value: string | null | undefined
+): MemoriesTab | null =>
+  value === "map" || value === "subjects" || value === "insights" ? value : null
+
+const readMemoriesTab = (): MemoriesTab => {
+  if (typeof window === "undefined") return "map"
+  try {
+    const stored = normalizeMemoriesTab(
+      localStorage.getItem("memories:lastTab")
+    )
+    if (stored) return stored
+  } catch {
+    // localStorage not available
+  }
+  return "map"
+}
+
+const [memoriesTab, setMemoriesTabSignal] =
+  createSignal<MemoriesTab>(readMemoriesTab())
+
+const setMemoriesTab = (tab: MemoriesTab) => {
+  setMemoriesTabSignal(tab)
+  if (typeof window === "undefined") return
+  try {
+    localStorage.setItem("memories:lastTab", tab)
+  } catch {
+    // localStorage not available
+  }
+}
+
 export {
   isHomeVisible,
   mainSurface,
+  memoriesTab,
   requestAgentTasks,
   requestFiles,
   requestHome,
   requestMainAgent,
+  requestMemories,
   requestNewChat,
   requestSettings,
   requestSubjectView,
   requestThreadView,
   returnFromSettings,
+  setActiveSubject,
+  setMemoriesTab,
   settingsSurfaceTab,
   setSettingsSurfaceTab,
   setMainSurface,

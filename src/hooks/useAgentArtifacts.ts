@@ -54,7 +54,6 @@ export const agentArtifactKeys = {
       filters.fileType ?? "",
       filters.contentType ?? "",
       filters.path ?? "",
-      filters.surface ?? "",
       pageSize,
       scopeKey,
     ] as const,
@@ -240,7 +239,7 @@ const removeArtifactFromListCaches = (
 
 export type AgentArtifactListFilters = Pick<
   ListAgentArtifactsOptions,
-  "artifactType" | "fileType" | "contentType" | "path" | "surface"
+  "artifactType" | "fileType" | "contentType" | "path"
 >
 
 export function useAgentArtifacts(
@@ -264,7 +263,6 @@ export function useAgentArtifacts(
         currentFilters.fileType ?? "",
         currentFilters.contentType ?? "",
         currentFilters.path ?? "",
-        currentFilters.surface ?? "",
         currentPageSize,
       ],
       queryFn: () =>
@@ -311,7 +309,7 @@ export function useAgentArtifactsInfinite(
       queryFn: async ({ pageParam = 1 }) => {
         const page = Number(pageParam) || 1
         if (isAllAgents) {
-          const results = await Promise.allSettled(
+          const pages = await Promise.all(
             currentAllAgentIds.map((currentAgentId) =>
               listAgentArtifactsPage(currentAgentId, {
                 ...currentFilters,
@@ -320,29 +318,6 @@ export function useAgentArtifactsInfinite(
               })
             )
           )
-          const pages = results
-            .filter(
-              (
-                result
-              ): result is PromiseFulfilledResult<AgentArtifactListResult> =>
-                result.status === "fulfilled"
-            )
-            .map((result) => result.value)
-          const failedCount = results.length - pages.length
-          if (failedCount > 0) {
-            console.warn(
-              `Failed to load artifact pages for ${failedCount} agent(s)`
-            )
-          }
-          if (pages.length === 0) {
-            const firstFailure = results.find(
-              (result): result is PromiseRejectedResult =>
-                result.status === "rejected"
-            )
-            throw firstFailure?.reason instanceof Error
-              ? firstFailure.reason
-              : new Error("Failed to load artifacts")
-          }
           return mergeAgentArtifactListPages(pages, page, currentPageSize)
         }
 

@@ -125,9 +125,7 @@ export const isAudioArtifact = (artifact: AgentArtifact) => {
 }
 
 export const isMarkdownArtifact = (artifact: AgentArtifact) =>
-  artifact.artifactType === "markdown" ||
-  artifact.fileType === "markdown" ||
-  artifact.fileType === "md"
+  artifact.artifactType === "markdown" || artifact.fileType === "markdown"
 
 export const isHtmlWrappedArtifact = (
   artifact: AgentArtifact,

@@ -45,7 +45,9 @@ export function ThreadItem(props: ThreadItemProps) {
         props.compact
           ? "m-auto h-10 w-10 justify-center px-0 py-0"
           : "gap-2 px-3 py-2.5",
-        props.isActive && "bg-muted ring-1 ring-border",
+        props.isActive
+          ? "bg-primary/10 text-primary paper-1"
+          : "hover:bg-sidebar-accent text-muted-foreground",
         props.disabled &&
           "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
       )}

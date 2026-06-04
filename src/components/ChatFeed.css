@@ -279,48 +279,6 @@ body.platform-android
   }
 }
 
-@media (max-width: 479px) {
-  .home-compose-floating {
-    width: min(calc(100% - 32px), 46rem);
-  }
-
-  .home-compose-shell [data-testid="composer-action-row"],
-  .home-compose-shell [data-testid="composer-leading-actions"],
-  .home-compose-shell [data-testid="composer-trailing-actions"] {
-    gap: 0.375rem;
-  }
-
-  .home-compose-shell [data-testid="composer-action-row"] button {
-    height: 2.375rem;
-  }
-
-  .home-compose-shell
-    [data-testid="composer-action-row"]
-    button[aria-label="Add media"],
-  .home-compose-shell
-    [data-testid="composer-action-row"]
-    button[aria-label="Open camera"],
-  .home-compose-shell
-    [data-testid="composer-action-row"]
-    button[aria-label="Live mode"],
-  .home-compose-shell
-    [data-testid="composer-action-row"]
-    button[aria-label="Voice input"],
-  .home-compose-shell
-    [data-testid="composer-action-row"]
-    button[aria-label="Send message"] {
-    width: 2.375rem;
-  }
-
-  .home-compose-shell [data-testid="model-button-slot"] {
-    margin-inline: 0;
-  }
-
-  .home-compose-shell [data-testid="model-button-slot"] button {
-    padding-inline: 0.625rem;
-  }
-}
-
 .main-surface-shell {
   display: flex;
   min-height: 0;
@@ -340,10 +298,13 @@ body.platform-android
   padding: 10px 20px;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--background) 96%, var(--card));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.05);
+  position: relative;
+  z-index: 10;
 }
 
 .main-surface-shell[data-main-surface="files"] {
-  --files-browser-pane-width: clamp(400px, 30vw, 500px);
+  --files-browser-pane-width: clamp(360px, 26vw, 440px);
   position: relative;
 }
 
@@ -364,26 +325,25 @@ body.platform-android
 .main-surface-header-files {
   box-sizing: border-box;
   width: var(--files-browser-pane-width);
-  height: 48px;
-  min-height: 48px;
-  max-height: 48px;
+  height: 52px;
+  min-height: 52px;
+  max-height: 52px;
   position: relative;
   z-index: 2;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
-  padding: 0 10px;
+  padding: 0 16px;
   border-bottom: 0;
   border-right: 0;
   background: var(--background);
-  gap: 10px;
+  gap: 16px;
 }
 
 .main-surface-header-files .main-surface-title {
   align-self: auto;
-  flex: 0 0 100%;
-  width: 100%;
-  max-width: 100%;
+  flex: 0 1 auto;
+  max-width: min(34rem, 45vw);
   align-items: center;
   border-right: 0;
   background: transparent;
@@ -510,8 +470,8 @@ body.platform-native .settings-apps-content {
 
 .main-surface-shell[data-main-surface="files"] .files-surface-viewer-pane {
   position: relative;
-  margin-top: -48px;
-  height: calc(100% + 48px);
+  margin-top: -52px;
+  height: calc(100% + 52px);
   z-index: 3;
 }
 
@@ -533,7 +493,7 @@ body.platform-native .settings-apps-content {
     height: 48px;
     min-height: 48px;
     max-height: 48px;
-    padding: 8px 12px;
+    padding: 8px 14px;
     border: 0;
     border-right: 0;
     position: relative;
@@ -547,7 +507,7 @@ body.platform-native .settings-apps-content {
   }
 
   .main-surface-header-files .main-surface-title {
-    flex: 0 0 100%;
+    flex: 1;
   }
 
   .main-surface-files-search {

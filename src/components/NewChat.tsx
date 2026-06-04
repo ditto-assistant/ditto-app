@@ -117,11 +117,21 @@ const NewChat: Component = () => {
       <div class="w-full max-w-4xl space-y-7">
         {/* Greeting */}
         <div class="flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
-          <img
-            src="/assets/originals/paperditto.svg"
-            alt="Ditto face"
-            class="h-16 w-16 shrink-0 rounded-full bg-card shadow-paper ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]"
-          />
+          <div class="flex items-center justify-center h-16 w-16 shrink-0 rounded-full bg-card shadow-paper ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]">
+            <div
+              class="h-7 w-[34px] bg-foreground transition-colors sm:h-8 sm:w-[39px]"
+              style={{
+                "mask-image": "url(/assets/ditto-smile.png)",
+                "-webkit-mask-image": "url(/assets/ditto-smile.png)",
+                "mask-size": "contain",
+                "-webkit-mask-size": "contain",
+                "mask-repeat": "no-repeat",
+                "-webkit-mask-repeat": "no-repeat",
+                "mask-position": "center",
+                "-webkit-mask-position": "center"
+              }}
+            />
+          </div>
           <h1 class="text-2xl font-semibold leading-tight text-foreground sm:text-3xl md:text-[2rem]">
             {greeting()}
           </h1>

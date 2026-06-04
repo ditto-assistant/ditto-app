@@ -115,7 +115,6 @@ export interface ListAgentArtifactsOptions {
   fileType?: string
   contentType?: string
   path?: string
-  surface?: "documents" | "images" | "audio" | "bookmarks"
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
@@ -140,7 +139,6 @@ export function listAgentArtifactsPage(
   if (options.fileType) params.set("fileType", options.fileType)
   if (options.contentType) params.set("contentType", options.contentType)
   if (options.path) params.set("path", options.path)
-  if (options.surface) params.set("surface", options.surface)
 
   return fetchDittoAPIOrThrow(
     () => `${artifactsPath(agentId)}?${params.toString()}`,
