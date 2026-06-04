@@ -122,6 +122,114 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     }
   })
 
+  const toggleExpanded = () => {
+    const el = contentRef
+    if (!el) {
+      setIsExpanded(!isExpanded())
+      return
+    }
+
+    const scrollContainer = el.closest(".messages-scroll-view") as HTMLElement | null
+    if (!scrollContainer) {
+      setIsExpanded(!isExpanded())
+      return
+    }
+
+    const wasExpanded = isExpanded()
+    const containerRect = scrollContainer.getBoundingClientRect()
+    const rectBefore = el.getBoundingClientRect()
+    const relativeTopBefore = rectBefore.top - containerRect.top
+    const relativeBottomBefore = rectBefore.bottom - containerRect.top
+
+    setIsExpanded(!wasExpanded)
+
+    // Wait for the DOM update and layout to recalculate
+    requestAnimationFrame(() => {
+      const rectAfter = el.getBoundingClientRect()
+      const relativeTopAfter = rectAfter.top - containerRect.top
+      const relativeBottomAfter = rectAfter.bottom - containerRect.top
+
+      const originalScrollBehavior = scrollContainer.style.scrollBehavior
+      scrollContainer.style.scrollBehavior = "auto"
+
+      if (wasExpanded) {
+        // Collapsing (Show Less)
+        if (relativeTopBefore < 0) {
+          // If the top was scrolled off the top of the viewport, keep the bottom/button at the same viewport position
+          const deltaBottom = relativeBottomAfter - relativeBottomBefore
+          scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaBottom)
+        } else {
+          // Keep the top of the bubble at the same viewport position
+          const deltaTop = relativeTopAfter - relativeTopBefore
+          if (Math.abs(deltaTop) > 0.5) {
+            scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaTop)
+          }
+        }
+      } else {
+        // Expanding (Show More)
+        // Keep the top of the bubble at the same viewport position
+        const deltaTop = relativeTopAfter - relativeTopBefore
+        if (Math.abs(deltaTop) > 0.5) {
+          scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaTop)
+        }
+      }
+
+      scrollContainer.style.scrollBehavior = originalScrollBehavior
+    })
+  }
+
+  const toggleFileEditExpanded = () => {
+    const el = fileEditRef
+    if (!el) {
+      setIsFileEditExpanded(!isFileEditExpanded())
+      return
+    }
+
+    const scrollContainer = el.closest(".messages-scroll-view") as HTMLElement | null
+    if (!scrollContainer) {
+      setIsFileEditExpanded(!isFileEditExpanded())
+      return
+    }
+
+    const wasExpanded = isFileEditExpanded()
+    const containerRect = scrollContainer.getBoundingClientRect()
+    const rectBefore = el.getBoundingClientRect()
+    const relativeTopBefore = rectBefore.top - containerRect.top
+    const relativeBottomBefore = rectBefore.bottom - containerRect.top
+
+    setIsFileEditExpanded(!wasExpanded)
+
+    requestAnimationFrame(() => {
+      const rectAfter = el.getBoundingClientRect()
+      const relativeTopAfter = rectAfter.top - containerRect.top
+      const relativeBottomAfter = rectAfter.bottom - containerRect.top
+
+      const originalScrollBehavior = scrollContainer.style.scrollBehavior
+      scrollContainer.style.scrollBehavior = "auto"
+
+      if (wasExpanded) {
+        // Collapsing (Show Less)
+        if (relativeTopBefore < 0) {
+          const deltaBottom = relativeBottomAfter - relativeBottomBefore
+          scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaBottom)
+        } else {
+          const deltaTop = relativeTopAfter - relativeTopBefore
+          if (Math.abs(deltaTop) > 0.5) {
+            scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaTop)
+          }
+        }
+      } else {
+        // Expanding (Show More)
+        const deltaTop = relativeTopAfter - relativeTopBefore
+        if (Math.abs(deltaTop) > 0.5) {
+          scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaTop)
+        }
+      }
+
+      scrollContainer.style.scrollBehavior = originalScrollBehavior
+    })
+  }
+
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
@@ -228,7 +336,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         <div class="mt-2 flex justify-center border-t border-border/40 pt-2 shrink-0">
                           <button
                             type="button"
-                            onClick={() => setIsExpanded(!isExpanded())}
+                            onClick={toggleExpanded}
                             class={cn(
                               "inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded hover:bg-muted/50 transition-colors",
                               props.isUser
@@ -337,7 +445,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     <div class="flex justify-center border-t border-violet-200 dark:border-violet-800/40 py-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => setIsFileEditExpanded(!isFileEditExpanded())}
+                        onClick={toggleFileEditExpanded}
                         class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/35 transition-colors"
                       >
                         <Show
