@@ -2032,6 +2032,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 entry: "inline",
                               })
                               setModelSwitchReturnFocusTo(event.currentTarget)
+                              event.currentTarget.blur()
                               setIsModelSwitchOpen(true)
                             }}
                             disabled={isUploading()}

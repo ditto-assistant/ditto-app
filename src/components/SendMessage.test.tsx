@@ -1041,6 +1041,7 @@ describe("SendMessage", () => {
     it("opens model switch modal and tracks event on click", () => {
       renderSendMessage()
       const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
+      modelBtn.focus()
       fireEvent.click(modelBtn)
 
       expect(mockTrack).toHaveBeenCalledWith("settings", {
@@ -1048,6 +1049,11 @@ describe("SendMessage", () => {
         context: "model",
         entry: "inline",
       })
+      expect(screen.getByTestId("model-switch-modal")).toHaveAttribute(
+        "data-open",
+        "true"
+      )
+      expect(document.activeElement).not.toBe(modelBtn)
     })
   })
 
