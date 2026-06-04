@@ -39,15 +39,48 @@ const MIN_REGION_MEMBERS = 4
 // Push the hull outward from the centroid so the blob comfortably wraps nodes.
 const HULL_EXPANSION = 0.18
 
-// Assign a `community` index to every node using edge weights, so strongly
-// linked subjects group. Position-independent — safe before layout.
+// Confidence gate: a subject only keeps its community if at least this share of
+// its total link strength stays *inside* that community. Bridge/peripheral nodes
+// (which connect across several topics) fall below this and are demoted to
+// "unclustered" so regions contain only subjects we're confident belong — the
+// fix for clusters that swept in loosely-related items.
+const MEMBERSHIP_CONFIDENCE = 0.6
+// Sentinel community for demoted / unclustered subjects (rendered neutral).
+const UNCLUSTERED = -1
+
+// Assign a `community` index to every node, then keep only confident members.
+// Communities form from `clusterWeight` (raw link strength), so strong semantic
+// links drive grouping and weak co-occurrence noise barely counts — position-
+// independent, safe before layout.
 export function assignCommunities(graph: Graph): void {
   if (graph.order === 0) return
   louvain.assign(graph, {
     nodeCommunityAttribute: "community",
-    getEdgeWeight: "weight",
-    resolution: 1,
+    getEdgeWeight: "clusterWeight",
+    resolution: 1.1,
   })
+  pruneToConfidentMembers(graph)
+}
+
+// Demote any node whose links don't predominantly stay within its community.
+// Computed against the original assignment in one pass (no iteration), then
+// applied — so demotions don't cascade.
+function pruneToConfidentMembers(graph: Graph): void {
+  const demote: string[] = []
+  graph.forEachNode((node, attrs) => {
+    const community = (attrs.community as number | undefined) ?? UNCLUSTERED
+    let total = 0
+    let intra = 0
+    graph.forEachEdge(node, (_e, eAttrs, s, t) => {
+      const other = s === node ? t : s
+      const w = (eAttrs.clusterWeight as number) ?? 0
+      total += w
+      if (graph.getNodeAttribute(other, "community") === community) intra += w
+    })
+    if (total === 0 || intra / total < MEMBERSHIP_CONFIDENCE) demote.push(node)
+  })
+  for (const node of demote)
+    graph.setNodeAttribute(node, "community", UNCLUSTERED)
 }
 
 // Group node ids by their assigned community.
@@ -72,7 +105,10 @@ export function rankRegions(
   titleOf: (id: string) => string
 ): RegionSummary[] {
   const ranked = [...groups.entries()]
-    .filter(([, ids]) => ids.length >= MIN_REGION_MEMBERS)
+    .filter(
+      ([community, ids]) =>
+        community !== UNCLUSTERED && ids.length >= MIN_REGION_MEMBERS
+    )
     .sort((a, b) => b[1].length - a[1].length)
     .slice(0, maxRegions)
 

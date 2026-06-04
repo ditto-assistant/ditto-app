@@ -224,6 +224,11 @@ const MemoryMapView: Component = () => {
         color: e.type === "semantic" ? EDGE_SEMANTIC : EDGE_COOCCUR,
         edgeType: e.type,
         weight: 1 + e.weight,
+        // Raw link strength used by clustering only — semantic similarity is the
+        // cleaner topical signal, so co-occurrence is down-weighted. Strong links
+        // drive communities; weak ones barely count (vs. the layout `weight`,
+        // which keeps a +1 floor so every edge still pulls in the layout).
+        clusterWeight: e.type === "semantic" ? e.weight : e.weight * 0.5,
       })
     }
 
@@ -296,16 +301,19 @@ const MemoryMapView: Component = () => {
             outboundAttractionDistribution: true,
             adjustSizes: true,
             edgeWeightInfluence: 1,
-            gravity: 0.8,
-            scalingRatio: 5,
+            // Lower gravity + higher repulsion spreads the topic regions apart
+            // so they read as separate islands instead of one packed blob.
+            gravity: 0.35,
+            scalingRatio: 12,
             slowDown: 2,
             barnesHutOptimize: graph.order > 200,
           },
         })
-        if (!dense) {
+        if (!huge) {
+          // Push overlapping nodes apart so labels have room to breathe.
           noverlap.assign(graph, {
-            maxIterations: 80,
-            settings: { margin: 3, ratio: 1, expansion: 1.05, gridSize: 20 },
+            maxIterations: 120,
+            settings: { margin: 7, ratio: 1, expansion: 1.1, gridSize: 20 },
           })
         }
       }
@@ -357,9 +365,12 @@ const MemoryMapView: Component = () => {
     sigma = new Sigma(graph, el, {
       renderLabels: true,
       nodeProgramClasses: { border: NodeBorderProgram },
-      labelDensity: huge ? 0.2 : dense ? 0.35 : 0.5,
-      labelGridCellSize: 120,
-      labelRenderedSizeThreshold: huge ? 14 : dense ? 11 : 8,
+      // Sparse, well-spaced labels: a larger grid cell + lower density mean
+      // Sigma draws fewer, non-overlapping labels (biggest/most-connected win),
+      // revealing the rest on hover or zoom rather than stacking them.
+      labelDensity: huge ? 0.12 : dense ? 0.2 : 0.35,
+      labelGridCellSize: 200,
+      labelRenderedSizeThreshold: huge ? 16 : dense ? 13 : 10,
       labelColor: { color: labelColor },
       labelWeight: "600",
       defaultNodeColor: DEFAULT_NODE_COLOR,
@@ -447,9 +458,10 @@ const MemoryMapView: Component = () => {
         text.setAttribute("fill", labelColorFor(region.color))
         text.setAttribute("font-weight", "700")
         text.style.letterSpacing = "0.04em"
-        // Show the two most-central subjects so the name reflects the contents
-        // (e.g. "japan · travel"), not a single possibly-ambiguous hub.
-        text.textContent = region.terms.slice(0, 2).join("  ·  ")
+        // One concise core label per region. Two-term names ran long and stacked
+        // on top of each other; the single most-central subject keeps regions
+        // legible (full term list still lives in the Regions view).
+        text.textContent = region.label
         // Click a region name to focus it on the map.
         const rank = shape.rank
         text.style.pointerEvents = "auto"
@@ -470,9 +482,9 @@ const MemoryMapView: Component = () => {
       const ratio = sigma.getCamera().ratio
       const zf = Math.max(1, baseRatio / Math.max(ratio, 1e-4))
       const out = Math.min(1, Math.max(0, (zf - 1) / 1.5)) // 0 = fit, 1 = zoomed in
-      const fillOpacity = (0.2 - 0.15 * out).toFixed(3)
+      const fillOpacity = (0.16 - 0.11 * out).toFixed(3)
       const labelOpacity = (1 - 0.7 * out).toFixed(3)
-      const fontPx = (20 - 8 * out).toFixed(1)
+      const fontPx = (16 - 6 * out).toFixed(1)
       for (const it of overlayItems) {
         const vpts = it.shape.hull.map((p) => sigma!.graphToViewport(p))
         it.path.setAttribute("d", smoothClosedPath(vpts))
@@ -667,18 +679,43 @@ const MemoryMapView: Component = () => {
     if (clusterFocusValue !== null) focusRegion(clusterFocusValue)
   }
 
-  // Animate the camera onto a region's representative subject.
+  // Fit the camera to a region's full extent. Deferred one frame so Sigma has
+  // normalized node coordinates (they're not ready synchronously right after the
+  // graph mounts — focusing then sent the camera into empty space). Fitting the
+  // members' bounding box (not a single rep node at a fixed zoom) keeps the whole
+  // region in view even when it's spatially spread.
   const focusRegion = (rank: number) => {
     const region = regions()[rank]
     if (!sigma || !region) return
-    const pos = sigma.getNodeDisplayData(region.repId)
-    if (!pos) return
-    sigma
-      .getCamera()
-      .animate(
-        { x: pos.x, y: pos.y, ratio: 0.5 },
+    requestAnimationFrame(() => {
+      if (!sigma) return
+      const g = sigma.getGraph()
+      let minX = Infinity
+      let minY = Infinity
+      let maxX = -Infinity
+      let maxY = -Infinity
+      let n = 0
+      for (const id of region.memberIds) {
+        if (!g.hasNode(id)) continue
+        const p = sigma.getNodeDisplayData(id)
+        if (!p) continue
+        minX = Math.min(minX, p.x)
+        maxX = Math.max(maxX, p.x)
+        minY = Math.min(minY, p.y)
+        maxY = Math.max(maxY, p.y)
+        n++
+      }
+      if (n === 0) return
+      const span = Math.max(maxX - minX, maxY - minY, 0.08)
+      sigma.getCamera().animate(
+        {
+          x: (minX + maxX) / 2,
+          y: (minY + maxY) / 2,
+          ratio: Math.min(2, Math.max(0.12, span * 1.5)),
+        },
         { duration: prefersReducedMotion() ? 0 : 500 }
       )
+    })
   }
 
   // (Re)mount the Sigma graph whenever data, container, or layout changes.
