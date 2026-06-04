@@ -29,6 +29,13 @@ import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 
 type ViewMode = "graph" | "list"
+type EdgeFilter = "all" | "semantic" | "cooccur"
+
+const EDGE_FILTERS: { id: EdgeFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "semantic", label: "Similar" },
+  { id: "cooccur", label: "Shared" },
+]
 
 const DEFAULT_NODE_COLOR = "#6366f1"
 const EDGE_SEMANTIC = "rgba(129,140,248,0.14)"
@@ -50,14 +57,26 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${channel(0)}${channel(8)}${channel(4)}`
 }
 
-// Read a shadcn CSS variable (an HSL triplet like "240 5% 96%") as a usable
-// color string, so the canvas matches the active light/dark theme.
-function readThemeColor(varName: string, fallback: string): string {
+// Resolve a Tailwind theme color to a canvas-safe `rgb(...)` string by probing
+// a throwaway element inside the live (themed) DOM. This is robust to where the
+// dark-mode class lives and avoids canvas's spotty support for the raw
+// space-separated `hsl(...)` form that CSS variables hold.
+function readCssColor(
+  host: HTMLElement,
+  className: string,
+  prop: "color" | "backgroundColor",
+  fallback: string
+): string {
   if (typeof document === "undefined") return fallback
-  const value = getComputedStyle(document.documentElement)
-    .getPropertyValue(varName)
-    .trim()
-  return value ? `hsl(${value})` : fallback
+  const probe = document.createElement("span")
+  probe.className = className
+  probe.style.position = "absolute"
+  probe.style.opacity = "0"
+  probe.style.pointerEvents = "none"
+  host.appendChild(probe)
+  const value = getComputedStyle(probe)[prop]
+  host.removeChild(probe)
+  return value || fallback
 }
 
 // Deterministic, unique-ish color per subject name (stable hue from a hash).
@@ -84,14 +103,16 @@ const MemoryMapView: Component = () => {
   )
   const [viewMode, setViewMode] = createSignal<ViewMode>("graph")
   const [query, setQuery] = createSignal("")
+  const [edgeFilter, setEdgeFilter] = createSignal<EdgeFilter>("all")
   const [containerEl, setContainerEl] = createSignal<HTMLDivElement>()
   const prefersReducedMotion = useReducedMotion()
 
   let sigma: Sigma | undefined
   let hoveredNode: string | undefined
-  // Lowercased active search term, read by the Sigma reducers (which run
-  // outside Solid's reactive scope, so we refresh manually on change).
+  // Mutable mirrors read by the Sigma reducers (which run outside Solid's
+  // reactive scope, so we refresh manually on change).
   let searchTerm = ""
+  let edgeFilterValue: EdgeFilter = "all"
 
   const destroySigma = () => {
     sigma?.kill()
@@ -122,6 +143,7 @@ const MemoryMapView: Component = () => {
       graph.addUndirectedEdge(e.src, e.dst, {
         size: 0.3 + e.weight * 0.9,
         color: e.type === "semantic" ? EDGE_SEMANTIC : EDGE_COOCCUR,
+        edgeType: e.type,
         // Weight drives layout attraction: stronger co-occurrence / semantic
         // similarity pulls subjects together harder. Floored at 1 so no edge
         // pulls weaker than an unweighted one.
@@ -162,11 +184,11 @@ const MemoryMapView: Component = () => {
       })
     }
 
-    // Theme-aware colors (read from the app's CSS variables) so labels and the
-    // hover tooltip are legible in both light and dark mode.
-    const labelColor = readThemeColor("--muted-foreground", "#94a3b8")
-    const hoverBg = readThemeColor("--popover", "#0b1220")
-    const hoverFg = readThemeColor("--popover-foreground", "#e2e8f0")
+    // Theme-aware colors (resolved from the live DOM) so labels and the hover
+    // tooltip are legible in both light and dark mode.
+    const labelColor = readCssColor(el, "text-foreground", "color", "#e2e8f0")
+    const hoverBg = readCssColor(el, "bg-popover", "backgroundColor", "#0b1220")
+    const hoverFg = readCssColor(el, "text-foreground", "color", "#e2e8f0")
 
     sigma = new Sigma(graph, el, {
       renderLabels: true,
@@ -273,6 +295,14 @@ const MemoryMapView: Component = () => {
     })
     sigma.setSetting("edgeReducer", (edge, attrs) => {
       const res = { ...attrs }
+      // Edge-type filter (semantic vs co-occurrence).
+      if (
+        edgeFilterValue !== "all" &&
+        graph.getEdgeAttribute(edge, "edgeType") !== edgeFilterValue
+      ) {
+        res.hidden = true
+        return res
+      }
       if (hoveredNode) {
         if (!graph.hasExtremity(edge, hoveredNode)) res.hidden = true
         return res
@@ -304,6 +334,10 @@ const MemoryMapView: Component = () => {
       hoveredNode = undefined
       el.style.cursor = "default"
       sigma?.refresh()
+    })
+    // Clicking empty canvas clears an active search.
+    sigma.on("clickStage", () => {
+      if (query()) setQuery("")
     })
   }
 
@@ -346,6 +380,12 @@ const MemoryMapView: Component = () => {
     sigma?.refresh()
   })
 
+  // Apply the edge-type filter live.
+  createEffect(() => {
+    edgeFilterValue = edgeFilter()
+    sigma?.refresh()
+  })
+
   // Center the camera on the strongest matching subject (Enter, or the search
   // button) so the user is taken straight to it.
   const focusTopMatch = () => {
@@ -385,6 +425,11 @@ const MemoryMapView: Component = () => {
             </span>
           </Show>
         </div>
+        <Show when={(data()?.nodes.length ?? 0) > 0}>
+          <span class="hidden whitespace-nowrap text-xs text-muted-foreground md:block">
+            {data()!.nodes.length} subjects · {data()!.edges.length} links
+          </span>
+        </Show>
         <div
           role="tablist"
           aria-label="Map display mode"
@@ -461,6 +506,60 @@ const MemoryMapView: Component = () => {
               aria-label="Interactive memory graph. Switch to list view for an accessible, keyboard-navigable version."
               class="h-full w-full"
             />
+
+            {/* Edge-type filter */}
+            <div
+              role="group"
+              aria-label="Filter connections"
+              class="absolute left-3 top-3 flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
+            >
+              <For each={EDGE_FILTERS}>
+                {(f) => (
+                  <button
+                    type="button"
+                    onClick={() => setEdgeFilter(f.id)}
+                    aria-pressed={edgeFilter() === f.id}
+                    title={
+                      f.id === "semantic"
+                        ? "Links between subjects with similar meaning"
+                        : f.id === "cooccur"
+                          ? "Links between subjects that share memories"
+                          : "Show all connections"
+                    }
+                    class={cn(
+                      "rounded px-2 py-1 transition-colors",
+                      edgeFilter() === f.id
+                        ? "bg-muted text-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                )}
+              </For>
+            </div>
+
+            {/* Legend */}
+            <div class="pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 rounded-md border border-border bg-background/80 px-2.5 py-1.5 text-[10px] text-muted-foreground shadow-sm backdrop-blur">
+              <div class="flex items-center gap-1.5">
+                <span
+                  class="inline-block h-[2px] w-4 rounded"
+                  style={{ "background-color": "rgb(129,140,248)" }}
+                />
+                Similar meaning
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span
+                  class="inline-block h-[2px] w-4 rounded"
+                  style={{ "background-color": "rgb(148,163,184)" }}
+                />
+                Shared memories
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="inline-block h-2 w-2 rounded-full bg-muted-foreground/70" />
+                Size = connections
+              </div>
+            </div>
             <div class="absolute bottom-3 right-3 flex flex-col gap-1">
               <button
                 type="button"
