@@ -128,7 +128,7 @@ const NewChat: Component = () => {
                 "mask-repeat": "no-repeat",
                 "-webkit-mask-repeat": "no-repeat",
                 "mask-position": "center",
-                "-webkit-mask-position": "center"
+                "-webkit-mask-position": "center",
               }}
             />
           </div>

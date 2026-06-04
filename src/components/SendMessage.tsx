@@ -383,7 +383,8 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
-  const { isMobile, isTablet, isIOS, isAndroid, isPWA, safeAreaBottom } = getPlatformInfo()
+  const { isMobile, isTablet, isIOS, isAndroid, isPWA, safeAreaBottom } =
+    getPlatformInfo()
   const {
     setRollbackData,
     addOptimisticMessage,

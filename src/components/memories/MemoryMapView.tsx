@@ -163,9 +163,10 @@ const MemoryMapView: Component = () => {
   const initialLayoutMode = (): LayoutMode => {
     if (typeof localStorage === "undefined") return "radial"
     const saved = localStorage.getItem("ditto-memories-layout-mode")
-    return (saved === "force" || saved === "radial") ? saved : "radial"
+    return saved === "force" || saved === "radial" ? saved : "radial"
   }
-  const [layoutMode, setLayoutMode] = createSignal<LayoutMode>(initialLayoutMode())
+  const [layoutMode, setLayoutMode] =
+    createSignal<LayoutMode>(initialLayoutMode())
 
   createEffect(() => {
     if (typeof localStorage !== "undefined") {
