@@ -277,7 +277,6 @@ type ArtifactTreeNode =
   | { type: "file"; id: string; item: SavedItem }
 
 const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
-  { id: "all", label: "All" },
   { id: "projects", label: "Projects" },
   { id: "markdown", label: "Docs" },
   { id: "image_generation", label: "Images" },
@@ -286,7 +285,6 @@ const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
 ]
 
 const flatArtifactFilters = new Set<ArtifactFilter>([
-  "all",
   "image_generation",
   "audio",
   "projects",
@@ -2895,7 +2893,6 @@ export const ArtifactsWorkspace: Component<{
         return { surface: "audio" }
       case "bookmark":
         return { surface: "bookmarks" }
-      case "all":
       case "projects":
         return {}
     }
@@ -3549,7 +3546,6 @@ export const ArtifactsWorkspace: Component<{
 
   const artifactMatchesFilter = (artifact: AgentArtifact) => {
     switch (filter()) {
-      case "all":
       case "projects":
         return true
       case "markdown":
@@ -3687,14 +3683,14 @@ export const ArtifactsWorkspace: Component<{
     }
 
     if (initialTarget === "artifacts") {
-      setFilter("all")
+      setFilter("markdown")
       setWorkspaceScreen("browser")
       return
     }
 
     if (initialTarget.startsWith("artifact:")) {
       const artifactId = initialTarget.slice("artifact:".length)
-      setFilter("all")
+      setFilter("markdown")
       if (artifactId) {
         setSelectedArtifactId(artifactId)
         setViewMode("preview")
@@ -3703,7 +3699,7 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
-    setFilter("all")
+    setFilter("markdown")
   })
 
   createEffect(
@@ -3740,7 +3736,7 @@ export const ArtifactsWorkspace: Component<{
   createEffect(() => {
     const requestedMode = selectedArtifactWorkspaceMode()
     if (requestedMode) {
-      setFilter(requestedMode === "bookmarks" ? "bookmark" : "all")
+      setFilter(requestedMode === "bookmarks" ? "bookmark" : "markdown")
       setWorkspaceScreen("browser")
       requestArtifactWorkspaceMode(null)
     }
@@ -3749,7 +3745,7 @@ export const ArtifactsWorkspace: Component<{
   createEffect(() => {
     const requestedId = selectedArtifactViewerId()
     if (!requestedId) return
-    setFilter("all")
+    setFilter("markdown")
     setSelectedArtifactId(requestedId, selectedArtifactViewerAgentId())
     setViewMode("preview")
     setWorkspaceScreen("viewer")
