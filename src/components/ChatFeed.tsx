@@ -472,8 +472,8 @@ const FilesSurface: Component<{
       data-main-surface="files"
     >
       <div class="main-surface-header main-surface-header-files">
-        <div class="main-surface-title grid w-full min-w-0 grid-cols-[1fr_auto_1fr] items-center gap-2">
-          <div class="flex min-w-0 items-center justify-start gap-1">
+        <div class="main-surface-title flex w-full min-w-0 items-center gap-2">
+          <div class="flex min-w-0 shrink-0 items-center gap-1">
             <button
               type="button"
               class={cn(
@@ -507,7 +507,7 @@ const FilesSurface: Component<{
             </button>
           </div>
           <Show when={mobileFilesTab() === "files"}>
-            <div class="flex min-w-0 items-center justify-center">
+            <div class="flex min-w-0 flex-1 items-center justify-center">
               <DropdownMenu>
                 <DropdownMenuTrigger
                   class={cn(
@@ -563,7 +563,7 @@ const FilesSurface: Component<{
             </div>
           </Show>
           <Show when={mobileFilesTab() === "files"}>
-            <div class="flex min-w-0 items-center justify-end">
+            <div class="flex min-w-0 shrink-0 items-center justify-end">
               <button
                 type="button"
                 class="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border border-border bg-muted/10 px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
