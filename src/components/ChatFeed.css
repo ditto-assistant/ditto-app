@@ -279,6 +279,48 @@ body.platform-android
   }
 }
 
+@media (max-width: 479px) {
+  .home-compose-floating {
+    width: min(calc(100% - 32px), 46rem);
+  }
+
+  .home-compose-shell [data-testid="composer-action-row"],
+  .home-compose-shell [data-testid="composer-leading-actions"],
+  .home-compose-shell [data-testid="composer-trailing-actions"] {
+    gap: 0.375rem;
+  }
+
+  .home-compose-shell [data-testid="composer-action-row"] button {
+    height: 2.375rem;
+  }
+
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Add media"],
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Open camera"],
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Live mode"],
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Voice input"],
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Send message"] {
+    width: 2.375rem;
+  }
+
+  .home-compose-shell [data-testid="model-button-slot"] {
+    margin-inline: 0;
+  }
+
+  .home-compose-shell [data-testid="model-button-slot"] button {
+    padding-inline: 0.625rem;
+  }
+}
+
 .main-surface-shell {
   display: flex;
   min-height: 0;

@@ -897,7 +897,7 @@ describe("SendMessage", () => {
       ["iOS", { isIOS: true }],
       ["Android", { isAndroid: true }],
     ])(
-      "sizes the %s phone model button from its text within the leading action group",
+      "lets the %s phone model button fill and truncate within the leading action group",
       (_, platform) => {
         Object.assign(mockPlatformInfo, {
           isMobile: true,
@@ -911,10 +911,9 @@ describe("SendMessage", () => {
         const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
         const modelSlot = screen.getByTestId("model-button-slot")
         expect(modelBtn).toHaveClass("justify-start")
-        expect(modelBtn).toHaveClass("w-auto")
-        expect(modelBtn).toHaveClass("max-w-full")
+        expect(modelBtn).toHaveClass("w-full")
         expect(modelBtn).toHaveClass("px-2.5")
-        expect(modelSlot).toHaveClass("flex-[0_1_auto]")
+        expect(modelSlot).toHaveClass("flex-1")
         expect(modelSlot.querySelectorAll("button")).toHaveLength(1)
         expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
       }
