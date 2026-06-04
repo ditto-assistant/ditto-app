@@ -43,6 +43,7 @@ describe("MarkdownRenderer link text formatting", () => {
     expect(document.querySelector("code.language-tsx")?.textContent).toBe(
       "const value = 1"
     )
+    expect(document.querySelector(".token.keyword")?.textContent).toBe("const")
   })
 
   it("renders escaped safe styled HTML in markdown artifacts", () => {

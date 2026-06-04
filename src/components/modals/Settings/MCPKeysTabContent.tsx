@@ -39,6 +39,7 @@ import {
   SiOpencode,
 } from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
+import { highlightCodeToHtml } from "@/lib/syntaxHighlight"
 import { cn } from "@/lib/utils"
 
 function formatDate(date: Date): string {
@@ -113,53 +114,6 @@ const KeyRow: Component<{
   )
 }
 
-// Simple syntax highlighter for JSON and bash
-function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
-  if (lang === "json") {
-    return code
-      .replace(/"([^"]+)":/g, '<span class="text-blue-400">"$1"</span>:') // Keys
-      .replace(/:\s*"([^"]*)"/g, ': <span class="text-green-400">"$1"</span>') // String values
-      .replace(
-        /:\s*(true|false|null)/g,
-        ': <span class="text-purple-400">$1</span>'
-      ) // Booleans/null
-      .replace(/([{}[\],])/g, '<span class="text-gray-500">$1</span>') // Punctuation
-  } else if (lang === "toml") {
-    return code
-      .replace(/(\[[^\]]+\])/g, '<span class="text-purple-400">$1</span>') // Section headers
-      .replace(/^(\w+)\s*=/gm, '<span class="text-blue-400">$1</span> =') // Keys
-      .replace(/"([^"]*)"/g, '<span class="text-green-400">"$1"</span>') // String values
-  } else if (lang === "bash") {
-    // For bash, highlight URLs first to prevent fragmenting them
-    // Use placeholder to protect URLs from subsequent replacements
-    const urlPlaceholders: string[] = []
-    let processed = code.replace(/(https?:\/\/[^\s\\]+)/g, (match) => {
-      const placeholder = `__URL_${urlPlaceholders.length}__`
-      urlPlaceholders.push(`<span class="text-green-400">${match}</span>`)
-      return placeholder
-    })
-
-    // Apply other syntax highlighting
-    processed = processed
-      .replace(
-        /(claude|codex|opencode|export|mcp|add|list|login|auth|remove|--transport|--url|http|--header|--bearer-token-env-var)/g,
-        '<span class="text-blue-400">$1</span>'
-      ) // Commands and flags
-      .replace(
-        /(Bearer|Authorization|DITTO_MCP_API_KEY)/g,
-        '<span class="text-yellow-400">$1</span>'
-      ) // Auth keywords
-
-    // Restore URL placeholders with their highlighted versions
-    urlPlaceholders.forEach((highlighted, index) => {
-      processed = processed.replace(`__URL_${index}__`, highlighted)
-    })
-
-    return processed
-  }
-  return code
-}
-
 const CodeBlock: Component<{
   code: string
   label?: string
@@ -179,7 +133,7 @@ const CodeBlock: Component<{
 
   const highlightedCode = () => {
     if (props.lang) {
-      return highlightCode(props.code, props.lang)
+      return highlightCodeToHtml(props.code, props.lang)
     }
     return props.code
   }
