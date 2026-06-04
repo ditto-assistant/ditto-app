@@ -16,6 +16,7 @@ import forceAtlas2 from "graphology-layout-forceatlas2"
 import noverlap from "graphology-layout-noverlap"
 import { NodeBorderProgram } from "@sigma/node-border"
 import {
+  ArrowRight,
   Grid3x3,
   Layers,
   List as ListIcon,
@@ -167,10 +168,16 @@ const MemoryMapView: Component = () => {
   const [overlayEl, setOverlayEl] = createSignal<SVGSVGElement>()
   const [progressiveOn, setProgressiveOn] = createSignal(false)
   const [visibleNodes, setVisibleNodes] = createSignal(0)
+  // The subject shown in the reading panel (right rail). Clicking a node opens
+  // it in place rather than navigating away from the map.
+  const [selected, setSelected] = createSignal<GraphNode | null>(null)
   const prefersReducedMotion = useReducedMotion()
 
   let sigma: Sigma | undefined
   let hoveredNode: string | undefined
+  // Mirror of selected()?.id read by the reducers for a persistent focus+context
+  // spotlight on the open subject (and its neighbors).
+  let selectedNodeId: string | undefined
   // Mutable mirrors read by the Sigma reducers (which run outside Solid's
   // reactive scope, so we refresh manually on change).
   let searchTerm = ""
@@ -554,6 +561,29 @@ const MemoryMapView: Component = () => {
         res.label = ""
         return res
       }
+      // Open subject: persistent spotlight on it + its neighbors (focus + context).
+      if (selectedNodeId && graph.hasNode(selectedNodeId)) {
+        if (
+          node === selectedNodeId ||
+          graph.areNeighbors(node, selectedNodeId)
+        ) {
+          res.zIndex = 1
+          res.hidden = false
+          res.color = regionColorOf(node)
+          if (node === selectedNodeId) {
+            res.highlighted = true
+            res.forceLabel = true
+          }
+          return res
+        }
+        if (hiddenByZoom) {
+          res.hidden = true
+          return res
+        }
+        res.color = DIM_COLOR
+        res.label = ""
+        return res
+      }
       // Region focus: spotlight one region (full color), dim the rest.
       if (clusterFocusValue !== null) {
         if (regionOf(node) === clusterFocusValue) {
@@ -585,6 +615,11 @@ const MemoryMapView: Component = () => {
         res.hidden = true
         return res
       }
+      // Open subject: only its own connections stay drawn.
+      if (selectedNodeId && graph.hasNode(selectedNodeId)) {
+        if (!graph.hasExtremity(edge, selectedNodeId)) res.hidden = true
+        return res
+      }
       if (clusterFocusValue !== null) {
         const src = graph.source(edge)
         const dst = graph.target(edge)
@@ -609,15 +644,8 @@ const MemoryMapView: Component = () => {
     })
 
     sigma.on("clickNode", ({ node }) => {
-      const attrs = graph.getNodeAttributes(node)
       const subject = data()?.nodes.find((n) => n.id === node)
-      setActiveSubject({
-        id: node,
-        name: (attrs.label as string) ?? subject?.title ?? "",
-        description: subject?.description,
-        pairCount: subject?.pairCount,
-      })
-      setMemoriesTab("subjects")
+      if (subject) setSelected(subject)
     })
     sigma.on("enterNode", ({ node }) => {
       hoveredNode = node
@@ -632,6 +660,7 @@ const MemoryMapView: Component = () => {
     sigma.on("clickStage", () => {
       if (query()) setQuery("")
       if (clusterFocus() !== null) setClusterFocus(null)
+      if (selected()) setSelected(null)
     })
 
     // Apply an already-selected region focus (e.g. arriving from the bubble view).
@@ -706,6 +735,50 @@ const MemoryMapView: Component = () => {
       if (focus !== null) focusRegion(focus)
     }
   })
+  // Open subject → refresh the spotlight and bring the node into view (matters
+  // when hopping to a neighbor that's off-screen or dimmed).
+  createEffect(() => {
+    const sel = selected()
+    selectedNodeId = sel?.id
+    if (!sigma) return
+    sigma.refresh()
+    if (!sel) return
+    const pos = sigma.getNodeDisplayData(sel.id)
+    if (pos)
+      sigma
+        .getCamera()
+        .animate(
+          { x: pos.x, y: pos.y },
+          { duration: prefersReducedMotion() ? 0 : 350 }
+        )
+  })
+
+  // Neighbors of the open subject, richest-connected first — the discoverability
+  // hop list in the reading panel.
+  const selectedNeighbors = createMemo<GraphNode[]>(() => {
+    const model = graphModel()
+    const sel = selected()
+    const payload = data()
+    if (!model || !sel || !payload || !model.graph.hasNode(sel.id)) return []
+    const byId = new Map(payload.nodes.map((n) => [n.id, n]))
+    return model.graph
+      .neighbors(sel.id)
+      .map((id) => byId.get(id))
+      .filter((n): n is GraphNode => !!n)
+      .sort((a, b) => model.graph.degree(b.id) - model.graph.degree(a.id))
+      .slice(0, 10)
+  })
+
+  // Hand off to the full Subjects tab (deep detail, edit, linked memories).
+  const openFullSubject = (s: GraphNode) => {
+    setActiveSubject({
+      id: s.id,
+      name: s.title,
+      description: s.description,
+      pairCount: s.pairCount,
+    })
+    setMemoriesTab("subjects")
+  }
 
   const focusTopMatch = () => {
     const top = filteredNodes()[0]
@@ -727,7 +800,10 @@ const MemoryMapView: Component = () => {
 
   // Switch view, tearing down the WebGL graph when leaving it.
   const selectView = (mode: ViewMode) => {
-    if (mode !== "graph") destroySigma()
+    if (mode !== "graph") {
+      destroySigma()
+      setSelected(null)
+    }
     setViewMode(mode)
   }
 
@@ -829,172 +905,282 @@ const MemoryMapView: Component = () => {
 
           {/* Graph view */}
           <Match when={viewMode() === "graph"}>
-            <div
-              ref={setContainerEl}
-              role="application"
-              aria-label="Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Switch to list view for an accessible, keyboard-navigable version."
-              class="h-full w-full"
-            />
-            <svg
-              ref={setOverlayEl}
-              class="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-              aria-hidden="true"
-            />
+            <div class="flex h-full">
+              <div class="relative h-full min-w-0 flex-1">
+                <div
+                  ref={setContainerEl}
+                  role="application"
+                  aria-label="Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Switch to list view for an accessible, keyboard-navigable version."
+                  class="h-full w-full"
+                />
+                <svg
+                  ref={setOverlayEl}
+                  class="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+                  aria-hidden="true"
+                />
 
-            {/* Top-left controls: edge filter + layout toggle */}
-            <div class="absolute left-3 top-3 flex flex-col gap-1.5">
-              <div
-                role="group"
-                aria-label="Filter connections"
-                class="flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
-              >
-                <For each={EDGE_FILTERS}>
-                  {(f) => (
+                {/* Top-left controls: edge filter + layout toggle */}
+                <div class="absolute left-3 top-3 flex flex-col gap-1.5">
+                  <div
+                    role="group"
+                    aria-label="Filter connections"
+                    class="flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
+                  >
+                    <For each={EDGE_FILTERS}>
+                      {(f) => (
+                        <button
+                          type="button"
+                          onClick={() => setEdgeFilter(f.id)}
+                          aria-pressed={edgeFilter() === f.id}
+                          title={
+                            f.id === "semantic"
+                              ? "Links between subjects with similar meaning"
+                              : f.id === "cooccur"
+                                ? "Links between subjects that share memories"
+                                : "Show all connections"
+                          }
+                          class={cn(
+                            "rounded px-2 py-1 transition-colors",
+                            edgeFilter() === f.id
+                              ? "bg-muted text-foreground"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          {f.label}
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Layout"
+                    class="flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
+                  >
                     <button
                       type="button"
-                      onClick={() => setEdgeFilter(f.id)}
-                      aria-pressed={edgeFilter() === f.id}
-                      title={
-                        f.id === "semantic"
-                          ? "Links between subjects with similar meaning"
-                          : f.id === "cooccur"
-                            ? "Links between subjects that share memories"
-                            : "Show all connections"
-                      }
+                      onClick={() => setLayoutMode("force")}
+                      aria-pressed={layoutMode() === "force"}
+                      title="Organic (force-directed) layout"
                       class={cn(
-                        "rounded px-2 py-1 transition-colors",
-                        edgeFilter() === f.id
+                        "flex items-center gap-1 rounded px-2 py-1 transition-colors",
+                        layoutMode() === "force"
                           ? "bg-muted text-foreground"
                           : "text-muted-foreground hover:text-foreground"
                       )}
                     >
-                      {f.label}
+                      <Workflow class="h-3 w-3" />
+                      Organic
                     </button>
-                  )}
-                </For>
-              </div>
-              <div
-                role="group"
-                aria-label="Layout"
-                class="flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
-              >
-                <button
-                  type="button"
-                  onClick={() => setLayoutMode("force")}
-                  aria-pressed={layoutMode() === "force"}
-                  title="Organic (force-directed) layout"
-                  class={cn(
-                    "flex items-center gap-1 rounded px-2 py-1 transition-colors",
-                    layoutMode() === "force"
-                      ? "bg-muted text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <Workflow class="h-3 w-3" />
-                  Organic
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLayoutMode("radial")}
-                  aria-pressed={layoutMode() === "radial"}
-                  title="Radial layout, grouped by topic region"
-                  class={cn(
-                    "flex items-center gap-1 rounded px-2 py-1 transition-colors",
-                    layoutMode() === "radial"
-                      ? "bg-muted text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <Orbit class="h-3 w-3" />
-                  Radial
-                </button>
-              </div>
-            </div>
-
-            {/* Top-right: focus chip or progressive hint */}
-            <Show
-              when={clusterFocus() !== null}
-              fallback={
-                <Show when={progressiveOn() && !query().trim()}>
-                  <div
-                    aria-live="polite"
-                    class="pointer-events-none absolute right-3 top-3 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur"
-                  >
-                    Showing top {visibleNodes().toLocaleString()} of{" "}
-                    {data()!.nodes.length.toLocaleString()} · zoom in for more
+                    <button
+                      type="button"
+                      onClick={() => setLayoutMode("radial")}
+                      aria-pressed={layoutMode() === "radial"}
+                      title="Radial layout, grouped by topic region"
+                      class={cn(
+                        "flex items-center gap-1 rounded px-2 py-1 transition-colors",
+                        layoutMode() === "radial"
+                          ? "bg-muted text-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Orbit class="h-3 w-3" />
+                      Radial
+                    </button>
                   </div>
+                </div>
+
+                {/* Top-right: focus chip or progressive hint */}
+                <Show
+                  when={clusterFocus() !== null}
+                  fallback={
+                    <Show when={progressiveOn() && !query().trim()}>
+                      <div
+                        aria-live="polite"
+                        class="pointer-events-none absolute right-3 top-3 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur"
+                      >
+                        Showing top {visibleNodes().toLocaleString()} of{" "}
+                        {data()!.nodes.length.toLocaleString()} · zoom in for
+                        more
+                      </div>
+                    </Show>
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => setClusterFocus(null)}
+                    class="absolute right-3 top-3 flex items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] text-foreground shadow-sm backdrop-blur hover:bg-muted"
+                  >
+                    <span
+                      class="inline-block h-2.5 w-2.5 rounded-full"
+                      style={{
+                        "background-color":
+                          regions()[clusterFocus()!]?.color ??
+                          DEFAULT_NODE_COLOR,
+                      }}
+                    />
+                    Region: {focusedRegionLabel()}
+                    <X class="h-3 w-3" />
+                  </button>
                 </Show>
-              }
-            >
-              <button
-                type="button"
-                onClick={() => setClusterFocus(null)}
-                class="absolute right-3 top-3 flex items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] text-foreground shadow-sm backdrop-blur hover:bg-muted"
-              >
-                <span
-                  class="inline-block h-2.5 w-2.5 rounded-full"
-                  style={{
-                    "background-color":
-                      regions()[clusterFocus()!]?.color ?? DEFAULT_NODE_COLOR,
-                  }}
-                />
-                Region: {focusedRegionLabel()}
-                <X class="h-3 w-3" />
-              </button>
-            </Show>
 
-            {/* Legend */}
-            <div class="pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 rounded-md border border-border bg-background/80 px-2.5 py-1.5 text-[10px] text-muted-foreground shadow-sm backdrop-blur">
-              <div class="flex items-center gap-1.5">
-                <span class="inline-block h-2.5 w-2.5 rounded-full bg-primary/70 ring-2 ring-amber-400" />
-                Key subject
-              </div>
-              <div class="flex items-center gap-1.5">
-                <span
-                  class="inline-block h-[2px] w-4 rounded"
-                  style={{ "background-color": "rgb(129,140,248)" }}
-                />
-                Similar meaning
-              </div>
-              <div class="flex items-center gap-1.5">
-                <span
-                  class="inline-block h-[2px] w-4 rounded"
-                  style={{ "background-color": "rgb(148,163,184)" }}
-                />
-                Shared memories
-              </div>
-              <div class="flex items-center gap-1.5">
-                <span class="inline-block h-2 w-2 rounded-full bg-muted-foreground/70" />
-                Color = topic region · size = connections
-              </div>
-            </div>
+                {/* Legend */}
+                <div class="pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 rounded-md border border-border bg-background/80 px-2.5 py-1.5 text-[10px] text-muted-foreground shadow-sm backdrop-blur">
+                  <div class="flex items-center gap-1.5">
+                    <span class="inline-block h-2.5 w-2.5 rounded-full bg-primary/70 ring-2 ring-amber-400" />
+                    Key subject
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span
+                      class="inline-block h-[2px] w-4 rounded"
+                      style={{ "background-color": "rgb(129,140,248)" }}
+                    />
+                    Similar meaning
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span
+                      class="inline-block h-[2px] w-4 rounded"
+                      style={{ "background-color": "rgb(148,163,184)" }}
+                    />
+                    Shared memories
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="inline-block h-2 w-2 rounded-full bg-muted-foreground/70" />
+                    Color = topic region · size = connections
+                  </div>
+                </div>
 
-            {/* Bottom-right: zoom controls */}
-            <div class="absolute bottom-3 right-3 flex flex-col gap-1">
-              <button
-                type="button"
-                onClick={() => zoom("in")}
-                aria-label="Zoom in"
-                class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
-              >
-                <Plus class="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => zoom("out")}
-                aria-label="Zoom out"
-                class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
-              >
-                <Minus class="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => zoom("reset")}
-                aria-label="Reset view"
-                class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
-              >
-                <Maximize2 class="h-4 w-4" />
-              </button>
+                {/* Bottom-right: zoom controls */}
+                <div class="absolute bottom-3 right-3 flex flex-col gap-1">
+                  <button
+                    type="button"
+                    onClick={() => zoom("in")}
+                    aria-label="Zoom in"
+                    class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
+                  >
+                    <Plus class="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => zoom("out")}
+                    aria-label="Zoom out"
+                    class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
+                  >
+                    <Minus class="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => zoom("reset")}
+                    aria-label="Reset view"
+                    class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
+                  >
+                    <Maximize2 class="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Reading panel: subject name + description in place, with a
+                  hop list and a link to the full Subjects tab. */}
+              <Show when={selected()}>
+                {(s) => (
+                  <aside
+                    aria-label="Subject details"
+                    tabindex="-1"
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setSelected(null)
+                    }}
+                    class="flex w-[260px] shrink-0 flex-col border-l border-border bg-background sm:w-[300px]"
+                  >
+                    <div class="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
+                      <div class="flex min-w-0 items-start gap-2">
+                        <span
+                          class="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{
+                            "background-color": nodeColorOf(s().id, s().title),
+                          }}
+                        />
+                        <div class="min-w-0">
+                          <h3 class="break-words text-sm font-semibold leading-snug text-foreground">
+                            {s().title}
+                          </h3>
+                          <p class="mt-0.5 text-xs text-muted-foreground">
+                            {s().pairCount.toLocaleString()}{" "}
+                            {s().pairCount === 1 ? "memory" : "memories"}
+                            <Show when={s().isKey}> · key subject</Show>
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelected(null)}
+                        aria-label="Close details"
+                        class="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+                      >
+                        <X class="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+                      <Show
+                        when={s().description}
+                        fallback={
+                          <p class="text-sm italic text-muted-foreground">
+                            No description yet.
+                          </p>
+                        }
+                      >
+                        <p class="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90">
+                          {s().description}
+                        </p>
+                      </Show>
+
+                      <Show when={selectedNeighbors().length > 0}>
+                        <div class="mt-4">
+                          <h4 class="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                            Connected
+                          </h4>
+                          <ul class="flex flex-col gap-0.5">
+                            <For each={selectedNeighbors()}>
+                              {(n) => (
+                                <li>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelected(n)}
+                                    class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+                                  >
+                                    <span
+                                      class="h-2 w-2 shrink-0 rounded-full"
+                                      style={{
+                                        "background-color": nodeColorOf(
+                                          n.id,
+                                          n.title
+                                        ),
+                                      }}
+                                    />
+                                    <span class="truncate text-foreground">
+                                      {n.title}
+                                    </span>
+                                  </button>
+                                </li>
+                              )}
+                            </For>
+                          </ul>
+                        </div>
+                      </Show>
+                    </div>
+
+                    <div class="border-t border-border p-3">
+                      <button
+                        type="button"
+                        onClick={() => openFullSubject(s())}
+                        class="flex w-full items-center justify-center gap-1.5 rounded-md bg-muted px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted/80 focus:outline-none focus:ring-2 focus:ring-primary/35"
+                      >
+                        View full subject
+                        <ArrowRight class="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </aside>
+                )}
+              </Show>
             </div>
           </Match>
 
