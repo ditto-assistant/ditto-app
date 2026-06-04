@@ -202,6 +202,40 @@ describe("all-conversations artifact grouping", () => {
     )
   })
 
+  it("sorts project cards by the newest artifact in each project", () => {
+    const projects = groupArtifactsByProject([
+      artifact("older-alpha-index", {
+        path: "alpha/index.html.md",
+        createdAt: "2026-06-01T10:00:00.000Z",
+        updatedAt: "2026-06-01T10:00:00.000Z",
+        metadata: { projectDir: "alpha", entrypoint: "index.html" },
+      }),
+      artifact("newer-beta-index", {
+        path: "beta/index.html.md",
+        createdAt: "2026-06-02T10:00:00.000Z",
+        updatedAt: "2026-06-02T10:00:00.000Z",
+        metadata: { projectDir: "beta", entrypoint: "index.html" },
+      }),
+      artifact("newest-alpha-readme", {
+        path: "alpha/README.md",
+        createdAt: "2026-06-03T10:00:00.000Z",
+        updatedAt: "2026-06-03T10:00:00.000Z",
+        metadata: { projectDir: "alpha" },
+      }),
+      artifact("older-beta-readme", {
+        path: "beta/README.md",
+        createdAt: "2026-06-01T09:00:00.000Z",
+        updatedAt: "2026-06-01T09:00:00.000Z",
+        metadata: { projectDir: "beta" },
+      }),
+    ])
+
+    expect(projects.map((project) => project.projectDir)).toEqual([
+      "alpha",
+      "beta",
+    ])
+  })
+
   it("scopes duplicate path checks to the target agent", () => {
     const artifacts = [
       artifact("agent-2-doc", {

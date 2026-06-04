@@ -377,6 +377,7 @@ interface ProjectGroup {
   folderKey: string
   fileCount: number
   created: string
+  updated: number
   serviceUrl: string
   entrypointArtifact: AgentArtifact | undefined
 }
@@ -495,12 +496,17 @@ export function groupArtifactsByProject(
         folderKey: artifactFolderId(dir, groupAgentId),
         fileCount: 0,
         created: projectCreated || artifact.createdAt || "",
+        updated: 0,
         serviceUrl: "",
         entrypointArtifact: undefined,
       }
       groups.set(groupKey, group)
     }
     group.fileCount++
+    group.updated = Math.max(
+      group.updated,
+      timestampValue(artifact.updatedAt || artifact.createdAt)
+    )
     if (!group.serviceUrl && meta?.serviceUrl) {
       group.serviceUrl = meta.serviceUrl as string
     }
@@ -527,7 +533,13 @@ export function groupArtifactsByProject(
 
   // Filter out single-file "folders" like "notes/" — only show 2+ file projects
   const result = Array.from(groups.values()).filter((g) => g.fileCount >= 2)
-  return result.sort((a, b) => b.created.localeCompare(a.created))
+  return result.sort((a, b) => {
+    const updatedDiff = b.updated - a.updated
+    if (updatedDiff !== 0) return updatedDiff
+    const nameDiff = a.name.localeCompare(b.name)
+    if (nameDiff !== 0) return nameDiff
+    return a.key.localeCompare(b.key)
+  })
 }
 
 const getArtifactPreviewURL = (
