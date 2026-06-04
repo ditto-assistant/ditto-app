@@ -50,6 +50,16 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${channel(0)}${channel(8)}${channel(4)}`
 }
 
+// Read a shadcn CSS variable (an HSL triplet like "240 5% 96%") as a usable
+// color string, so the canvas matches the active light/dark theme.
+function readThemeColor(varName: string, fallback: string): string {
+  if (typeof document === "undefined") return fallback
+  const value = getComputedStyle(document.documentElement)
+    .getPropertyValue(varName)
+    .trim()
+  return value ? `hsl(${value})` : fallback
+}
+
 // Deterministic, unique-ish color per subject name (stable hue from a hash).
 function colorForName(name: string): string {
   let hash = 0
@@ -112,6 +122,10 @@ const MemoryMapView: Component = () => {
       graph.addUndirectedEdge(e.src, e.dst, {
         size: 0.3 + e.weight * 0.9,
         color: e.type === "semantic" ? EDGE_SEMANTIC : EDGE_COOCCUR,
+        // Weight drives layout attraction: stronger co-occurrence / semantic
+        // similarity pulls subjects together harder. Floored at 1 so no edge
+        // pulls weaker than an unweighted one.
+        weight: 1 + e.weight,
       })
     }
 
@@ -123,6 +137,9 @@ const MemoryMapView: Component = () => {
     if (graph.order > 0) {
       forceAtlas2.assign(graph, {
         iterations: prefersReducedMotion() ? 120 : 320,
+        // Respect edge weights so semantically-similar / co-occurring subjects
+        // cluster proportionally to their connection strength.
+        getEdgeWeight: "weight",
         settings: {
           ...forceAtlas2.inferSettings(graph),
           // linLog + outbound-attraction pull related subjects into tight,
@@ -131,6 +148,7 @@ const MemoryMapView: Component = () => {
           linLogMode: true,
           outboundAttractionDistribution: true,
           adjustSizes: true,
+          edgeWeightInfluence: 1,
           gravity: 0.8,
           scalingRatio: 5,
           slowDown: 2,
@@ -144,6 +162,12 @@ const MemoryMapView: Component = () => {
       })
     }
 
+    // Theme-aware colors (read from the app's CSS variables) so labels and the
+    // hover tooltip are legible in both light and dark mode.
+    const labelColor = readThemeColor("--muted-foreground", "#94a3b8")
+    const hoverBg = readThemeColor("--popover", "#0b1220")
+    const hoverFg = readThemeColor("--popover-foreground", "#e2e8f0")
+
     sigma = new Sigma(graph, el, {
       renderLabels: true,
       // Lower label density + larger grid cells let Sigma drop colliding
@@ -151,7 +175,7 @@ const MemoryMapView: Component = () => {
       labelDensity: 0.5,
       labelGridCellSize: 120,
       labelRenderedSizeThreshold: 8,
-      labelColor: { color: "#cbd5e1" },
+      labelColor: { color: labelColor },
       labelWeight: "600",
       defaultNodeColor: DEFAULT_NODE_COLOR,
       // Thinner edges than Sigma's default minimum.
@@ -163,13 +187,57 @@ const MemoryMapView: Component = () => {
       defaultDrawNodeLabel: (context, data, settings) => {
         if (!data.label) return
         const fontSize = Math.max(9, Math.min(22, data.size * 0.62))
-        context.fillStyle = settings.labelColor.color ?? "#cbd5e1"
+        context.fillStyle = settings.labelColor.color ?? labelColor
         context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`
         context.fillText(
           data.label,
           data.x + data.size + 4,
           data.y + fontSize / 3
         )
+      },
+      // Theme-aware hover tooltip — Sigma's default draws a hard-coded white
+      // box, which makes our light label text unreadable in dark mode.
+      defaultDrawNodeHover: (context, data, settings) => {
+        const fontSize = Math.max(11, Math.min(22, data.size * 0.62))
+        context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`
+        const PADDING = 4
+        if (typeof data.label === "string" && data.label) {
+          const textWidth = context.measureText(data.label).width
+          const boxWidth = Math.round(textWidth + 8)
+          const boxHeight = Math.round(fontSize + 2 * PADDING)
+          const radius = Math.max(data.size, fontSize / 2) + PADDING
+          const angleRadian = Math.asin(boxHeight / 2 / radius)
+          const xDelta = Math.sqrt(
+            Math.abs(radius * radius - (boxHeight / 2) * (boxHeight / 2))
+          )
+          context.fillStyle = hoverBg
+          context.shadowOffsetX = 0
+          context.shadowOffsetY = 1
+          context.shadowBlur = 8
+          context.shadowColor = "rgba(0,0,0,0.5)"
+          context.beginPath()
+          context.moveTo(data.x + xDelta, data.y + boxHeight / 2)
+          context.lineTo(data.x + radius + boxWidth, data.y + boxHeight / 2)
+          context.lineTo(data.x + radius + boxWidth, data.y - boxHeight / 2)
+          context.lineTo(data.x + xDelta, data.y - boxHeight / 2)
+          context.arc(data.x, data.y, radius, angleRadian, -angleRadian)
+          context.closePath()
+          context.fill()
+          context.shadowOffsetY = 0
+          context.shadowBlur = 0
+          context.fillStyle = hoverFg
+          context.fillText(
+            data.label,
+            data.x + radius + 3,
+            data.y + fontSize / 3
+          )
+        } else {
+          context.fillStyle = hoverBg
+          context.beginPath()
+          context.arc(data.x, data.y, data.size + PADDING, 0, Math.PI * 2)
+          context.closePath()
+          context.fill()
+        }
       },
     })
 
