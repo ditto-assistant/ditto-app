@@ -8579,13 +8579,13 @@ function ProjectCardList(props: {
       <Show
         when={selectedProject()}
         fallback={
-          <div class="grid gap-3 sm:grid-cols-2">
+          <div class="grid gap-3">
             <For each={projects()}>
               {(project) => (
                 <div
                   role="button"
                   tabIndex={0}
-                  class="group relative flex min-h-32 cursor-pointer flex-col gap-3 rounded-md border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  class="group relative flex min-h-36 w-full cursor-pointer flex-col gap-3 rounded-md border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => openProject(project, "preview")}
                   onKeyDown={(event) => {
                     if (event.key !== "Enter" && event.key !== " ") return
