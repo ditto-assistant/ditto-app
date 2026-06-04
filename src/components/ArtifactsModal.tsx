@@ -406,6 +406,26 @@ const scopedArtifactGroupKey = (agentId: string | undefined, value: string) =>
 const artifactFolderId = (path: string, agentId?: string) =>
   `folder:${agentId ? scopedArtifactGroupKey(agentId, path) : path}`
 
+export const belongsToProject = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  if (meta?.projectDir) return true
+
+  const systemFolders = new Set([
+    "messages",
+    "bookmarks",
+    "notes",
+    "memories",
+    "docs",
+    "workspace",
+    "generated-images",
+  ])
+  const parts = artifact.path.split("/")
+  if (parts.length >= 2 && !systemFolders.has(parts[0].toLowerCase())) {
+    return true
+  }
+  return false
+}
+
 export function groupArtifactsByProject(
   artifacts: AgentArtifact[],
   options: { namespaceByAgent?: boolean } = {}
@@ -2765,7 +2785,13 @@ export const ArtifactsWorkspace: Component<{
   if (typeof window !== "undefined") {
     const handleFilterEvent = (e: Event) => {
       const detail = (e as CustomEvent).detail
-      if (detail?.filter) setFilter(detail.filter as ArtifactFilter)
+      if (detail?.filter) {
+        const targetFilter =
+          detail.filter === "docs"
+            ? "markdown"
+            : (detail.filter as ArtifactFilter)
+        setFilter(targetFilter)
+      }
       if (detail?.expandFolder) {
         setExpandedFolders((current) => ({
           ...current,
@@ -3550,7 +3576,7 @@ export const ArtifactsWorkspace: Component<{
       case "projects":
         return true
       case "markdown":
-        return isMarkdownArtifact(artifact)
+        return isMarkdownArtifact(artifact) || belongsToProject(artifact)
       case "image_generation":
         return isImageArtifact(artifact)
       case "audio":
@@ -8105,7 +8131,7 @@ function ProjectCardList(props: {
                   window.dispatchEvent(
                     new CustomEvent("ditto:set-artifact-filter", {
                       detail: {
-                        filter: "docs",
+                        filter: "markdown",
                         expandFolder: project.folderKey,
                       },
                     })
@@ -8193,7 +8219,7 @@ function ProjectCardList(props: {
                             window.dispatchEvent(
                               new CustomEvent("ditto:set-artifact-filter", {
                                 detail: {
-                                  filter: "docs",
+                                  filter: "markdown",
                                   expandFolder: project.folderKey,
                                 },
                               })
