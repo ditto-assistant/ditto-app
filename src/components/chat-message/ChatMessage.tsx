@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, Mic, Pencil } from "lucide-solid"
 import {
   type Accessor,
+  createEffect,
   createMemo,
   createSignal,
   mergeProps,
@@ -90,6 +91,37 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const isArtifactEdit = () => props.source === "artifact_edit"
   const [summaryOpen, setSummaryOpen] = createSignal(false)
 
+  let contentRef: HTMLDivElement | undefined
+  let fileEditRef: HTMLDivElement | undefined
+
+  const [isTooTall, setIsTooTall] = createSignal(false)
+  const [isExpanded, setIsExpanded] = createSignal(false)
+
+  const [isFileEditTooTall, setIsFileEditTooTall] = createSignal(false)
+  const [isFileEditExpanded, setIsFileEditExpanded] = createSignal(false)
+
+  createEffect(() => {
+    const el = contentRef
+    if (el) {
+      requestAnimationFrame(() => {
+        if (el.scrollHeight > 360) {
+          setIsTooTall(true)
+        }
+      })
+    }
+  })
+
+  createEffect(() => {
+    const el = fileEditRef
+    if (el) {
+      requestAnimationFrame(() => {
+        if (el.scrollHeight > 360) {
+          setIsFileEditTooTall(true)
+        }
+      })
+    }
+  })
+
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
@@ -111,70 +143,122 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     class={cn(
                       "py-0",
                       props.isUser
-                        ? "bg-primary text-primary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm paper-2"
+                        ? "bg-zinc-900 text-zinc-50 dark:bg-zinc-800 dark:text-zinc-50 border border-zinc-800 dark:border-zinc-700 rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm paper-2"
                         : "bg-card text-card-foreground border border-border rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm paper-2",
                       props.isOptimistic &&
                         "border border-dashed border-opacity-20"
                     )}
                   >
-                    <CardContent class="p-3 sm:p-4 relative">
+                    <CardContent class="p-3 sm:p-4 relative flex flex-col min-w-0">
                       {/* Message content with markdown rendering */}
                       <div
+                        ref={contentRef}
                         class={cn(
-                          "prose dark:prose-invert max-w-none",
-                          fontSize() === "small" && "text-sm",
-                          fontSize() === "medium" && "text-base",
-                          fontSize() === "large" && "text-lg"
+                          "transition-all duration-300 ease-in-out relative overflow-hidden w-full",
+                          isTooTall() && !isExpanded() ? "max-h-[320px]" : "max-h-none"
                         )}
                       >
-                        {/* Show skeleton placeholder for optimistic messages without content */}
-                        <Show when={props.isOptimistic && !hasContent()}>
-                          <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
-                            <div class="h-3 bg-muted-foreground/20 rounded w-3/4"></div>
-                            <div class="h-3 bg-muted-foreground/20 rounded w-1/2"></div>
-                          </div>
-                        </Show>
-
-                        {/* Render v2 parts if provided (images/files already presigned) */}
-                        <Show when={props.inputParts && props.isUser}>
-                          <MessagePartsRenderer
-                            parts={props.inputParts!}
-                            keyPrefix="in"
-                          />
-                        </Show>
-                        <Show when={props.outputParts && !props.isUser}>
-                          <MessagePartsRenderer
-                            parts={props.outputParts!}
-                            keyPrefix="out"
-                            streamingArgs={props.streamingArgs}
-                          />
-                        </Show>
-
-                        {/* Only render plain text content as fallback when no v2 parts exist.
-                            This prevents double rendering: input/output parts already contain
-                            the text content, so rendering content (derived from the same data
-                            via getMemoryText) would duplicate it. */}
-                        <Show
-                          when={
-                            !(
-                              (props.inputParts &&
-                                props.inputParts.length > 0 &&
-                                props.isUser) ||
-                              (props.outputParts &&
-                                props.outputParts.length > 0 &&
-                                !props.isUser)
-                            )
-                          }
+                        <div
+                          class={cn(
+                            "prose dark:prose-invert max-w-none w-full break-words",
+                            props.isUser && "user-chat-bubble-content",
+                            fontSize() === "small" && "text-sm",
+                            fontSize() === "medium" && "text-base",
+                            fontSize() === "large" && "text-lg"
+                          )}
                         >
-                          <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                          {/* Show skeleton placeholder for optimistic messages without content */}
+                          <Show when={props.isOptimistic && !hasContent()}>
+                            <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
+                              <div class="h-3 bg-muted-foreground/20 rounded w-3/4"></div>
+                              <div class="h-3 bg-muted-foreground/20 rounded w-1/2"></div>
+                            </div>
+                          </Show>
+
+                          {/* Render v2 parts if provided (images/files already presigned) */}
+                          <Show when={props.inputParts && props.isUser}>
+                            <MessagePartsRenderer
+                              parts={props.inputParts!}
+                              keyPrefix="in"
+                            />
+                          </Show>
+                          <Show when={props.outputParts && !props.isUser}>
+                            <MessagePartsRenderer
+                              parts={props.outputParts!}
+                              keyPrefix="out"
+                              streamingArgs={props.streamingArgs}
+                            />
+                          </Show>
+
+                          {/* Only render plain text content as fallback when no v2 parts exist.
+                              This prevents double rendering: input/output parts already contain
+                              the text content, so rendering content (derived from the same data
+                              via getMemoryText) would duplicate it. */}
+                          <Show
+                            when={
+                              !(
+                                (props.inputParts &&
+                                  props.inputParts.length > 0 &&
+                                  props.isUser) ||
+                                (props.outputParts &&
+                                  props.outputParts.length > 0 &&
+                                  !props.isUser)
+                              )
+                            }
+                          >
+                            <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                          </Show>
+                        </div>
+
+                        {/* Fade overlay */}
+                        <Show when={isTooTall() && !isExpanded()}>
+                          <div
+                            class={cn(
+                              "absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t pointer-events-none",
+                              props.isUser
+                                ? "from-zinc-900 dark:from-zinc-800 to-transparent"
+                                : "from-card to-transparent"
+                            )}
+                          />
                         </Show>
                       </div>
+
+                      {/* Expand / Collapse Button */}
+                      <Show when={isTooTall()}>
+                        <div class="mt-2 flex justify-center border-t border-border/40 pt-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setIsExpanded(!isExpanded())}
+                            class={cn(
+                              "inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded hover:bg-muted/50 transition-colors",
+                              props.isUser
+                                ? "text-zinc-300 hover:text-zinc-50 hover:bg-white/10"
+                                : "text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            <Show
+                              when={isExpanded()}
+                              fallback={
+                                <>
+                                  <span>Show more</span>
+                                  <ChevronDown class="h-3.5 w-3.5" />
+                                </>
+                              }
+                            >
+                              <>
+                                <span>Show less</span>
+                                <ChevronDown class="h-3.5 w-3.5 rotate-180" />
+                              </>
+                            </Show>
+                          </button>
+                        </div>
+                      </Show>
                     </CardContent>
                   </Card>
                 }
               >
                 {/* File edit bubble — violet card for both user and assistant */}
-                <div class="bg-violet-50 dark:bg-violet-950/30 rounded-md border border-violet-200 dark:border-violet-800">
+                <div class="bg-violet-50 dark:bg-violet-950/30 rounded-md border border-violet-200 dark:border-violet-800 flex flex-col">
                   <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
                     <Pencil
                       size={14}
@@ -187,52 +271,92 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     </span>
                   </div>
                   <div
+                    ref={fileEditRef}
                     class={cn(
-                      "prose dark:prose-invert max-w-none px-3 pb-3 text-violet-900 dark:text-violet-100",
-                      fontSize() === "small" && "text-sm",
-                      fontSize() === "medium" && "text-base",
-                      fontSize() === "large" && "text-lg"
+                      "transition-all duration-300 ease-in-out relative overflow-hidden w-full px-3",
+                      isFileEditTooTall() && !isFileEditExpanded() ? "max-h-[320px]" : "max-h-none"
                     )}
                   >
-                    <Show
-                      when={
-                        props.inputParts &&
-                        props.inputParts.length > 0 &&
-                        props.isUser
-                      }
+                    <div
+                      class={cn(
+                        "prose dark:prose-invert max-w-none pb-3 text-violet-900 dark:text-violet-100 w-full break-words",
+                        props.isUser && "user-chat-bubble-content",
+                        fontSize() === "small" && "text-sm",
+                        fontSize() === "medium" && "text-base",
+                        fontSize() === "large" && "text-lg"
+                      )}
                     >
-                      <MessagePartsRenderer
-                        parts={props.inputParts!}
-                        keyPrefix="in"
-                      />
-                    </Show>
-                    <Show
-                      when={
-                        props.outputParts &&
-                        props.outputParts.length > 0 &&
-                        !props.isUser
-                      }
-                    >
-                      <MessagePartsRenderer
-                        parts={props.outputParts!}
-                        keyPrefix="out"
-                      />
-                    </Show>
-                    <Show
-                      when={
-                        !(
-                          (props.inputParts &&
-                            props.inputParts.length > 0 &&
-                            props.isUser) ||
-                          (props.outputParts &&
-                            props.outputParts.length > 0 &&
-                            !props.isUser)
-                        )
-                      }
-                    >
-                      <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                      <Show
+                        when={
+                          props.inputParts &&
+                          props.inputParts.length > 0 &&
+                          props.isUser
+                        }
+                      >
+                        <MessagePartsRenderer
+                          parts={props.inputParts!}
+                          keyPrefix="in"
+                        />
+                      </Show>
+                      <Show
+                        when={
+                          props.outputParts &&
+                          props.outputParts.length > 0 &&
+                          !props.isUser
+                        }
+                      >
+                        <MessagePartsRenderer
+                          parts={props.outputParts!}
+                          keyPrefix="out"
+                        />
+                      </Show>
+                      <Show
+                        when={
+                          !(
+                            (props.inputParts &&
+                              props.inputParts.length > 0 &&
+                              props.isUser) ||
+                            (props.outputParts &&
+                              props.outputParts.length > 0 &&
+                              !props.isUser)
+                          )
+                        }
+                      >
+                        <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                      </Show>
+                    </div>
+
+                    {/* Fade overlay */}
+                    <Show when={isFileEditTooTall() && !isFileEditExpanded()}>
+                      <div class="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-violet-50 dark:from-violet-950/30 to-transparent pointer-events-none" />
                     </Show>
                   </div>
+
+                  {/* Expand / Collapse Button */}
+                  <Show when={isFileEditTooTall()}>
+                    <div class="flex justify-center border-t border-violet-200 dark:border-violet-800/40 py-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setIsFileEditExpanded(!isFileEditExpanded())}
+                        class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/35 transition-colors"
+                      >
+                        <Show
+                          when={isFileEditExpanded()}
+                          fallback={
+                            <>
+                              <span>Show more</span>
+                              <ChevronDown class="h-3.5 w-3.5" />
+                            </>
+                          }
+                        >
+                          <>
+                            <span>Show less</span>
+                            <ChevronDown class="h-3.5 w-3.5 rotate-180" />
+                          </>
+                        </Show>
+                      </button>
+                    </div>
+                  </Show>
                 </div>
               </Show>
             }

@@ -329,3 +329,35 @@ code {
     box-shadow: var(--slider-thumb-active-shadow);
   }
 }
+
+/* User chat bubble typography overrides to ensure readability on dark background */
+.user-chat-bubble-content {
+  color: #fafafa !important;
+}
+.user-chat-bubble-content h1,
+.user-chat-bubble-content h2,
+.user-chat-bubble-content h3,
+.user-chat-bubble-content h4,
+.user-chat-bubble-content h5,
+.user-chat-bubble-content h6,
+.user-chat-bubble-content strong,
+.user-chat-bubble-content th,
+.user-chat-bubble-content td {
+  color: #fafafa !important;
+}
+.user-chat-bubble-content a {
+  color: #60a5fa !important;
+  text-decoration: underline;
+}
+.user-chat-bubble-content a:hover {
+  color: #93c5fd !important;
+}
+.user-chat-bubble-content code {
+  color: #f4f4f5 !important;
+  background-color: #09090b !important;
+  border: 1px solid #27272a !important;
+}
+.user-chat-bubble-content pre {
+  background-color: #09090b !important;
+  border: 1px solid #27272a !important;
+}
