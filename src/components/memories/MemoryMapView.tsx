@@ -97,8 +97,11 @@ function nodeSize(connections: number): number {
 const MemoryMapView: Component = () => {
   const [data] = createResource<KGGraph>(() =>
     // Request the full graph (up to the API cap); the renderer scales detail to
-    // the node count, so large maps stay smooth and legible.
-    getKGGraph({ limit: 2000, maxEdges: 8000 }).then((res) => {
+    // the node count, so large maps stay smooth and legible. minWeight is low
+    // because cooccurrence weights (pair_count / sqrt(deg·deg)) are much smaller
+    // than semantic-similarity weights for memory-heavy users — the default
+    // 0.15 floor was pruning the "Shared" edges entirely.
+    getKGGraph({ limit: 2000, maxEdges: 8000, minWeight: 0.02 }).then((res) => {
       if (res.err) throw res.err
       return res.ok ?? { nodes: [], edges: [] }
     })
