@@ -279,6 +279,48 @@ body.platform-android
   }
 }
 
+@media (max-width: 479px) {
+  .home-compose-floating {
+    width: min(calc(100% - 32px), 46rem);
+  }
+
+  .home-compose-shell [data-testid="composer-action-row"],
+  .home-compose-shell [data-testid="composer-leading-actions"],
+  .home-compose-shell [data-testid="composer-trailing-actions"] {
+    gap: 0.375rem;
+  }
+
+  .home-compose-shell [data-testid="composer-action-row"] button {
+    height: 2.375rem;
+  }
+
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Add media"],
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Open camera"],
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Live mode"],
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Voice input"],
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Send message"] {
+    width: 2.375rem;
+  }
+
+  .home-compose-shell [data-testid="model-button-slot"] {
+    margin-inline: 0;
+  }
+
+  .home-compose-shell [data-testid="model-button-slot"] button {
+    padding-inline: 0.625rem;
+  }
+}
+
 .main-surface-shell {
   display: flex;
   min-height: 0;
@@ -304,7 +346,7 @@ body.platform-android
 }
 
 .main-surface-shell[data-main-surface="files"] {
-  --files-browser-pane-width: clamp(360px, 26vw, 440px);
+  --files-browser-pane-width: clamp(400px, 30vw, 500px);
   position: relative;
 }
 
@@ -325,25 +367,25 @@ body.platform-android
 .main-surface-header-files {
   box-sizing: border-box;
   width: var(--files-browser-pane-width);
-  height: 52px;
-  min-height: 52px;
-  max-height: 52px;
+  height: 48px;
+  min-height: 48px;
+  max-height: 48px;
   position: relative;
   z-index: 2;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
-  padding: 0 16px;
+  padding: 0 10px;
   border-bottom: 0;
   border-right: 0;
   background: var(--background);
-  gap: 16px;
+  gap: 10px;
 }
 
 .main-surface-header-files .main-surface-title {
-  align-self: auto;
-  flex: 0 1 auto;
-  max-width: min(34rem, 45vw);
+  flex: 0 0 100%;
+  width: 100%;
+  max-width: 100%;
   align-items: center;
   border-right: 0;
   background: transparent;
@@ -470,8 +512,8 @@ body.platform-native .settings-apps-content {
 
 .main-surface-shell[data-main-surface="files"] .files-surface-viewer-pane {
   position: relative;
-  margin-top: -52px;
-  height: calc(100% + 52px);
+  margin-top: -48px;
+  height: calc(100% + 48px);
   z-index: 3;
 }
 
@@ -493,7 +535,7 @@ body.platform-native .settings-apps-content {
     height: 48px;
     min-height: 48px;
     max-height: 48px;
-    padding: 8px 14px;
+    padding: 8px 12px;
     border: 0;
     border-right: 0;
     position: relative;
@@ -507,7 +549,7 @@ body.platform-native .settings-apps-content {
   }
 
   .main-surface-header-files .main-surface-title {
-    flex: 1;
+    flex: 0 0 100%;
   }
 
   .main-surface-files-search {
