@@ -5228,12 +5228,12 @@ ${instruction}`
         <div class="artifact-file-column flex min-w-0 flex-1 flex-col overflow-hidden">
           <div
             class={cn(
-              "shrink-0 border-b border-border px-3",
-              props.hideSearchInput ? "flex h-[52px] items-center" : "py-2.5"
+              "shrink-0 border-b border-border px-2.5",
+              props.hideSearchInput ? "flex h-[48px] items-center" : "py-2"
             )}
           >
             <Show when={!props.hideSearchInput}>
-              <div class="mb-2 flex w-full min-w-0 items-center gap-2 md:block md:max-w-[30rem]">
+              <div class="mb-1.5 flex w-full min-w-0 items-center gap-2">
                 <div class="relative min-w-0 flex-1">
                   <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary z-10" />
                   <Input
@@ -5243,7 +5243,7 @@ ${instruction}`
                     }
                     placeholder="Search files..."
                     class={cn(
-                      "h-9 w-full pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
+                      "h-8 w-full pl-9 pr-3 rounded-md text-sm text-foreground font-medium",
                       "bg-muted border border-border shadow-inner",
                       "placeholder:text-muted-foreground/70",
                       "focus:outline-none focus:border-construction-gold focus:ring-0",
@@ -5254,7 +5254,7 @@ ${instruction}`
               </div>
             </Show>
 
-            <div class="flex min-w-0 items-start justify-center gap-2">
+            <div class="flex min-w-0 items-start gap-2">
               <Show
                 when={
                   !props.hideSearchInput &&
@@ -5266,14 +5266,14 @@ ${instruction}`
                   {threadTitle()}
                 </p>
               </Show>
-              <div class="artifact-filter-controls flex max-w-full min-w-0 flex-none justify-center gap-1.5 overflow-x-auto">
+              <div class="artifact-filter-controls flex max-w-full min-w-0 flex-1 justify-center gap-1 overflow-x-auto">
                 <For each={filterOptions}>
                   {(option) => (
                     <button
                       type="button"
                       onClick={() => setFilter(option.id)}
                       class={cn(
-                        "h-8 shrink-0 rounded-md border px-2.5 text-xs font-medium transition-colors",
+                        "h-7 shrink-0 rounded-md border px-2 text-xs font-medium transition-colors",
                         filter() === option.id
                           ? "border-construction-gold/50 bg-accent text-foreground shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
