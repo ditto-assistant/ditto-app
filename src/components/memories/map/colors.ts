@@ -100,6 +100,50 @@ export function mutedRegionColor(hex: string, darkBg: boolean): string {
   return hslToHex(h, s * 0.42, darkBg ? 58 : 62)
 }
 
+const clamp = (v: number, lo: number, hi: number) =>
+  Math.max(lo, Math.min(hi, v))
+
+// Deterministic 0..1 hash of a string (FNV-1a), salted so independent draws
+// (hue vs. saturation vs. lightness) don't correlate.
+function unitHash(name: string, salt: string): number {
+  let h = 2166136261
+  const s = name + salt
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return ((h >>> 0) % 100000) / 100000
+}
+
+// A per-node variant of a region color: same hue family, but each subject's hue,
+// saturation and lightness are nudged deterministically so nodes within one
+// region read as distinct dots instead of a flat wash of a single color.
+// `muted` = the calm resting fill; otherwise the brighter focus/hover color.
+export function variedRegionColor(
+  hex: string,
+  seed: string,
+  darkBg: boolean,
+  muted: boolean
+): string {
+  const { h, s } = hexToHsl(hex)
+  const dh = (unitHash(seed, "h") - 0.5) * 42 // ±21° around the region hue
+  const ds = (unitHash(seed, "s") - 0.5) * 28
+  const dl = (unitHash(seed, "l") - 0.5) * 24
+  const hue = (h + dh + 360) % 360
+  if (muted) {
+    return hslToHex(
+      hue,
+      clamp(s * 0.5 + ds, 12, 72),
+      clamp((darkBg ? 52 : 60) + dl, 30, 82)
+    )
+  }
+  return hslToHex(
+    hue,
+    clamp(s + ds, 38, 96),
+    clamp((darkBg ? 60 : 50) + dl, 32, 80)
+  )
+}
+
 // Muted neutral for subjects that fall outside the top displayed regions, so
 // the named regions read as foreground against a quiet background.
 export const NEUTRAL_NODE_COLOR = "#94a3b8"
