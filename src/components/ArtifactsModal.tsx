@@ -296,7 +296,7 @@ const artifactAutosaveIdleTimeoutMs = 500
 const shortcutLabels = () => {
   const { isMac } = getPlatformInfo()
   return {
-    newDoc: isMac ? "New doc ⌘N" : "New doc Ctrl+N",
+    newDoc: isMac ? "New Doc ⌘N" : "New Doc Ctrl+N",
     undo: isMac ? "Undo ⌘Z" : "Undo Ctrl+Z",
     redo: isMac ? "Redo ⇧⌘Z" : "Redo Ctrl+Y",
   }
@@ -5207,16 +5207,16 @@ ${instruction}`
               props.hideSearchInput ? "flex h-[52px] items-center" : "py-2.5"
             )}
           >
-            <div class="mb-2 flex justify-end">
+            <div class="mb-2 flex justify-end sm:hidden">
               <button
                 type="button"
                 onClick={() => openNewDocumentPrompt()}
-                class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-muted/10 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label="New doc"
+                class="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border border-border bg-muted/10 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="New Doc"
                 title={shortcuts.newDoc}
               >
-                <FilePlus2 class="h-4 w-4" />
-                <span>New doc</span>
+                <FilePlus2 class="h-3.5 w-3.5" />
+                <span>New Doc</span>
               </button>
             </div>
             <Show when={!props.hideSearchInput}>
@@ -6872,56 +6872,72 @@ const ArtifactsModal: Component = () => {
   }
 
   const headerRight = (
-    <div class="relative hidden sm:block">
+    <div class="hidden items-center gap-1.5 sm:flex">
       <button
         type="button"
-        class="flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label="Switch artifact workspace"
-        aria-expanded={workspaceMenuOpen()}
-        onClick={() => setWorkspaceMenuOpen((open) => !open)}
+        class="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border border-border bg-muted/10 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label="New Doc"
+        title={shortcutLabels().newDoc}
+        onClick={() =>
+          window.dispatchEvent(
+            new CustomEvent("ditto:open-new-artifact-document")
+          )
+        }
       >
-        <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
-        <span class="min-w-0 truncate">{threadTitle()}</span>
-        <ChevronDown class="h-3.5 w-3.5 shrink-0" />
+        <FilePlus2 class="h-3.5 w-3.5" />
+        <span>New Doc</span>
       </button>
-      <Show when={workspaceMenuOpen()}>
-        <div class="absolute right-0 top-full z-[80] mt-2 max-h-[min(70vh,34rem)] w-72 overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-          <button
-            type="button"
-            onClick={() => switchWorkspace(null)}
-            class="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-          >
-            <Check
-              class={cn(
-                "h-4 w-4",
-                activeThreadId() === null ? "opacity-100" : "opacity-0"
+      <div class="relative">
+        <button
+          type="button"
+          class="flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Switch artifact workspace"
+          aria-expanded={workspaceMenuOpen()}
+          onClick={() => setWorkspaceMenuOpen((open) => !open)}
+        >
+          <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
+          <span class="min-w-0 truncate">{threadTitle()}</span>
+          <ChevronDown class="h-3.5 w-3.5 shrink-0" />
+        </button>
+        <Show when={workspaceMenuOpen()}>
+          <div class="absolute right-0 top-full z-[80] mt-2 max-h-[min(70vh,34rem)] w-72 overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+            <button
+              type="button"
+              onClick={() => switchWorkspace(null)}
+              class="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+            >
+              <Check
+                class={cn(
+                  "h-4 w-4",
+                  activeThreadId() === null ? "opacity-100" : "opacity-0"
+                )}
+              />
+              <span class="min-w-0 truncate text-sm">All conversations</span>
+            </button>
+            <For each={sessions()}>
+              {(session) => (
+                <button
+                  type="button"
+                  onClick={() => switchWorkspace(session.id)}
+                  class="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                >
+                  <Check
+                    class={cn(
+                      "h-4 w-4",
+                      activeThreadId() === session.id
+                        ? "opacity-100"
+                        : "opacity-0"
+                    )}
+                  />
+                  <span class="min-w-0 truncate text-sm">
+                    {session.title || "Agent"}
+                  </span>
+                </button>
               )}
-            />
-            <span class="min-w-0 truncate text-sm">All conversations</span>
-          </button>
-          <For each={sessions()}>
-            {(session) => (
-              <button
-                type="button"
-                onClick={() => switchWorkspace(session.id)}
-                class="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-              >
-                <Check
-                  class={cn(
-                    "h-4 w-4",
-                    activeThreadId() === session.id
-                      ? "opacity-100"
-                      : "opacity-0"
-                  )}
-                />
-                <span class="min-w-0 truncate text-sm">
-                  {session.title || "Agent"}
-                </span>
-              </button>
-            )}
-          </For>
-        </div>
-      </Show>
+            </For>
+          </div>
+        </Show>
+      </div>
     </div>
   )
 
