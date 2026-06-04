@@ -96,7 +96,9 @@ function nodeSize(connections: number): number {
 
 const MemoryMapView: Component = () => {
   const [data] = createResource<KGGraph>(() =>
-    getKGGraph().then((res) => {
+    // Request the full graph (up to the API cap); the renderer scales detail to
+    // the node count, so large maps stay smooth and legible.
+    getKGGraph({ limit: 2000, maxEdges: 8000 }).then((res) => {
       if (res.err) throw res.err
       return res.ok ?? { nodes: [], edges: [] }
     })
@@ -151,14 +153,32 @@ const MemoryMapView: Component = () => {
       })
     }
 
+    // Level-of-detail: scale layout cost, node size, and label density to the
+    // graph size so 1000+ subjects still render smoothly and legibly.
+    const dense = count > 400
+    const huge = count > 900
+    const sizeScale = huge ? 0.5 : dense ? 0.7 : 1
+
     // Size each node by its connection count now that edges exist.
     graph.forEachNode((node) => {
-      graph.setNodeAttribute(node, "size", nodeSize(graph.degree(node)))
+      graph.setNodeAttribute(
+        node,
+        "size",
+        nodeSize(graph.degree(node)) * sizeScale
+      )
     })
 
     if (graph.order > 0) {
       forceAtlas2.assign(graph, {
-        iterations: prefersReducedMotion() ? 120 : 320,
+        // Fewer iterations on big graphs keeps the (main-thread) layout snappy;
+        // Barnes-Hut keeps each iteration ~O(n log n).
+        iterations: huge
+          ? 80
+          : dense
+            ? 150
+            : prefersReducedMotion()
+              ? 120
+              : 320,
         // Respect edge weights so semantically-similar / co-occurring subjects
         // cluster proportionally to their connection strength.
         getEdgeWeight: "weight",
@@ -177,11 +197,14 @@ const MemoryMapView: Component = () => {
           barnesHutOptimize: graph.order > 200,
         },
       })
-      // Resolve only true overlaps; a small margin keeps clusters tight.
-      noverlap.assign(graph, {
-        maxIterations: 80,
-        settings: { margin: 3, ratio: 1, expansion: 1.05, gridSize: 20 },
-      })
+      // The anti-overlap pass is ~O(n²); only run it on smaller graphs. Big
+      // graphs rely on forceAtlas2's adjustSizes for spacing instead.
+      if (!dense) {
+        noverlap.assign(graph, {
+          maxIterations: 80,
+          settings: { margin: 3, ratio: 1, expansion: 1.05, gridSize: 20 },
+        })
+      }
     }
 
     // Theme-aware colors (resolved from the live DOM) so labels and the hover
@@ -194,9 +217,9 @@ const MemoryMapView: Component = () => {
       renderLabels: true,
       // Lower label density + larger grid cells let Sigma drop colliding
       // labels, so only non-overlapping labels are drawn at a given zoom.
-      labelDensity: 0.5,
+      labelDensity: huge ? 0.2 : dense ? 0.35 : 0.5,
       labelGridCellSize: 120,
-      labelRenderedSizeThreshold: 8,
+      labelRenderedSizeThreshold: huge ? 14 : dense ? 11 : 8,
       labelColor: { color: labelColor },
       labelWeight: "600",
       defaultNodeColor: DEFAULT_NODE_COLOR,
