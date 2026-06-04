@@ -590,7 +590,7 @@ const getArtifactIcon = (artifact: AgentArtifact) => {
     return BookmarkCheck
   if (isAudioArtifact(artifact)) return Volume2
   if (isImageArtifact(artifact)) return FileImage
-  if (artifact.fileType === "markdown") return FileText
+  if (isMarkdownArtifact(artifact)) return FileText
   return File
 }
 
@@ -602,11 +602,9 @@ const getArtifactKindLabel = (artifact: AgentArtifact) => {
   if (isPdfArtifact(artifact)) return "PDF"
   if (isAudioArtifact(artifact)) return "Audio"
   if (artifact.artifactType === "attachment") {
-    return artifact.fileType === "markdown"
-      ? "Markdown attachment"
-      : "Attachment"
+    return isMarkdownArtifact(artifact) ? "Markdown attachment" : "Attachment"
   }
-  return artifact.fileType === "markdown" ? "Markdown" : artifact.fileType
+  return isMarkdownArtifact(artifact) ? "Markdown" : artifact.fileType
 }
 
 const truncateText = (value: string | undefined, maxLength = 180) => {
@@ -3305,7 +3303,7 @@ export const ArtifactsWorkspace: Component<{
     const folders = new Set<string>()
     const targetAgentId = newDocumentWriteAgentId()
     for (const artifact of loadedArtifacts()) {
-      if (artifact.fileType !== "markdown") continue
+      if (!isMarkdownArtifact(artifact)) continue
       if (!artifactBelongsToAgent(artifact, targetAgentId)) continue
       const promptPath = promptPathFromArtifactPath(artifact.path)
       const parts = promptPath.split("/").filter(Boolean)
