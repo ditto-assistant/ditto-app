@@ -8,12 +8,14 @@ import {
   cancelAgentWorkflow,
   createAgentWorkflow,
 } from "@/api/agentWorkflows"
+import { RepoPicker } from "@/components/agent-tasks/RepoPicker"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { queryClient } from "@/lib/queryClient"
+import { addRecentRepo, deriveRepoFullName } from "@/lib/recentRepos"
 
 // Three starter templates per mode. Small set: enough to teach the
 // distinction (write code vs orchestrate parallel work) without burying
@@ -103,12 +105,16 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
     if (!canSubmit() || submitting()) return
     setSubmitting(true)
     setErrorMsg("")
+    const repo = repoUrl().trim()
     try {
       const job = await createAgentJob(props.userId!, {
         prompt: prompt().trim(),
         billingMode: billingMode(),
-        repoUrl: repoUrl().trim() || undefined,
+        repoUrl: repo || undefined,
       })
+      if (repo) {
+        addRecentRepo({ fullName: deriveRepoFullName(repo), url: repo })
+      }
       toast.success("Agent task dispatched")
       queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
       props.close()
@@ -152,16 +158,7 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
         onPick={setPrompt}
       />
 
-      <div class="space-y-1.5">
-        <label class="text-sm font-medium">Repo URL (optional)</label>
-        <input
-          type="url"
-          value={repoUrl()}
-          onInput={(e) => setRepoUrl(e.currentTarget.value)}
-          placeholder="https://github.com/owner/repo"
-          class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-        />
-      </div>
+      <RepoPicker value={repoUrl()} onChange={setRepoUrl} />
 
       <div class="space-y-1.5">
         <label class="text-sm font-medium">Billing</label>
