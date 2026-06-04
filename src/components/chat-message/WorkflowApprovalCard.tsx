@@ -1,16 +1,13 @@
 import { Check, Layers, Loader2, X } from "lucide-solid"
-import {
-  Component,
-  createMemo,
-  createSignal,
-  For,
-  onMount,
-  Show,
-} from "solid-js"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { approveAgentWorkflow, WorkflowPlanSchema } from "@/api/agentWorkflows"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
+import {
+  getApprovalDecision,
+  setApprovalDecision,
+} from "@/lib/agentApprovalState"
 
 /**
  * WorkflowApprovalProposalSchema mirrors the JSON envelope the backend's
@@ -46,15 +43,6 @@ function formatCost(millicents: number): string {
   return `$${(millicents / 100_000).toFixed(4)}`
 }
 
-// A proposal is "fresh" only when it was just emitted in the live turn. Used to
-// avoid yanking the Agent Tasks panel open every time a historical approval
-// card re-mounts (e.g. scrolling back to an old thread).
-function isFreshProposal(createdAt?: string): boolean {
-  if (!createdAt) return false
-  const t = Date.parse(createdAt)
-  return !Number.isNaN(t) && Date.now() - t < 30_000
-}
-
 /**
  * WorkflowApprovalCard renders a planned multi-agent fan-out with cost
  * estimate and per-subtask breakdown, plus Apply / Cancel controls. Apply
@@ -67,19 +55,12 @@ export const WorkflowApprovalCard: Component<{
 }> = (props) => {
   const { user } = useAuth()
 
-  // Surface the Agent Tasks panel the moment this approval card is prompted,
-  // so the user can watch the workers once they approve. DesktopLayout listens.
-  // Only for a freshly-prompted proposal — re-mounting a historical card must
-  // not force the panel open.
-  onMount(() => {
-    if (isFreshProposal(props.proposal.createdAt)) {
-      window.dispatchEvent(new CustomEvent("ditto:open-agent-tasks"))
-    }
-  })
-
+  // Restore a previously-made decision so an already approved/dismissed card
+  // doesn't revert to its actionable "pending" state on chat refresh or when a
+  // historical thread scrolls back into view.
   const [local, setLocal] = createSignal<
     "pending" | "applying" | "applied" | "cancelled" | "error"
-  >("pending")
+  >(getApprovalDecision(props.proposal.workflowId) ?? "pending")
   const [errorMsg, setErrorMsg] = createSignal("")
 
   const subtasks = createMemo(() => props.proposal.plan?.subTasks ?? [])
@@ -105,10 +86,14 @@ export const WorkflowApprovalCard: Component<{
       setLocal("error")
       return
     }
+    setApprovalDecision(props.proposal.workflowId, "applied")
     setLocal("applied")
   }
 
-  const onCancel = () => setLocal("cancelled")
+  const onCancel = () => {
+    setApprovalDecision(props.proposal.workflowId, "cancelled")
+    setLocal("cancelled")
+  }
 
   return (
     <div class="rounded-md border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20">
