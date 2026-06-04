@@ -43,6 +43,8 @@ const SOURCE_PALETTE = [
 const KEY_NODE_COLOR = "#f5b301"
 const EDGE_SEMANTIC = "rgba(99,102,241,0.35)"
 const EDGE_COOCCUR = "rgba(148,163,184,0.35)"
+const DIM_COLOR = "rgba(148,163,184,0.18)"
+const EDGE_FADED = "rgba(148,163,184,0.1)"
 
 function dominantSource(node: GraphNode): string {
   const mix = node.sourceMix
@@ -68,7 +70,9 @@ function colorForSource(source: string): string {
 }
 
 function nodeSize(pairCount: number): number {
-  return Math.min(22, 4 + Math.sqrt(Math.max(0, pairCount)) * 2.2)
+  // Larger, more tappable nodes: a generous floor so even single-memory
+  // subjects are easy to see/click, scaling up with linked-memory count.
+  return Math.min(40, 9 + Math.sqrt(Math.max(0, pairCount)) * 4)
 }
 
 const MemoryMapView: Component = () => {
@@ -85,6 +89,9 @@ const MemoryMapView: Component = () => {
 
   let sigma: Sigma | undefined
   let hoveredNode: string | undefined
+  // Lowercased active search term, read by the Sigma reducers (which run
+  // outside Solid's reactive scope, so we refresh manually on change).
+  let searchTerm = ""
 
   const destroySigma = () => {
     sigma?.kill()
@@ -120,32 +127,70 @@ const MemoryMapView: Component = () => {
 
     if (graph.order > 0) {
       forceAtlas2.assign(graph, {
-        iterations: prefersReducedMotion() ? 50 : 120,
-        settings: forceAtlas2.inferSettings(graph),
+        iterations: prefersReducedMotion() ? 80 : 200,
+        settings: {
+          ...forceAtlas2.inferSettings(graph),
+          // Keep the now-larger nodes from overlapping, and give the layout
+          // more room to breathe so clusters are legible.
+          adjustSizes: true,
+          scalingRatio: 12,
+          barnesHutOptimize: graph.order > 200,
+        },
       })
     }
 
     sigma = new Sigma(graph, el, {
       renderLabels: true,
-      labelDensity: 0.6,
-      labelColor: { color: "#94a3b8" },
+      labelDensity: 1,
+      labelGridCellSize: 70,
+      labelRenderedSizeThreshold: 4,
+      labelColor: { color: "#cbd5e1" },
+      labelSize: 13,
+      labelWeight: "600",
       defaultNodeColor: SOURCE_PALETTE[0],
-      minCameraRatio: 0.1,
+      minCameraRatio: 0.08,
       maxCameraRatio: 4,
     })
 
-    // Dim everything except the hovered node and its neighbors.
+    const matchesSearch = (node: string) =>
+      !searchTerm ||
+      String(graph.getNodeAttribute(node, "label") ?? "")
+        .toLowerCase()
+        .includes(searchTerm)
+
+    // Focus logic: hover highlights a node + its neighbors; an active search
+    // highlights matching nodes and dims the rest.
     sigma.setSetting("nodeReducer", (node, attrs) => {
-      if (!hoveredNode) return attrs
-      if (node === hoveredNode || graph.areNeighbors(node, hoveredNode)) {
-        return { ...attrs, zIndex: 1 }
+      const res = { ...attrs }
+      if (searchTerm) {
+        if (matchesSearch(node)) {
+          res.highlighted = true
+          res.zIndex = 1
+        } else {
+          res.color = DIM_COLOR
+          res.label = ""
+        }
       }
-      return { ...attrs, color: "rgba(148,163,184,0.25)", label: "" }
+      if (hoveredNode) {
+        if (node === hoveredNode || graph.areNeighbors(node, hoveredNode)) {
+          res.zIndex = 1
+          if (node === hoveredNode) res.highlighted = true
+        } else {
+          res.color = DIM_COLOR
+          res.label = ""
+        }
+      }
+      return res
     })
     sigma.setSetting("edgeReducer", (edge, attrs) => {
-      if (!hoveredNode) return attrs
-      if (graph.hasExtremity(edge, hoveredNode)) return attrs
-      return { ...attrs, hidden: true }
+      const res = { ...attrs }
+      if (hoveredNode) {
+        if (!graph.hasExtremity(edge, hoveredNode)) res.hidden = true
+        return res
+      }
+      // Fade edges while searching so highlighted nodes stand out.
+      if (searchTerm) res.color = EDGE_FADED
+      return res
     })
 
     sigma.on("clickNode", ({ node }) => {
@@ -160,10 +205,12 @@ const MemoryMapView: Component = () => {
     })
     sigma.on("enterNode", ({ node }) => {
       hoveredNode = node
+      el.style.cursor = "pointer"
       sigma?.refresh()
     })
     sigma.on("leaveNode", () => {
       hoveredNode = undefined
+      el.style.cursor = "default"
       sigma?.refresh()
     })
   }
@@ -200,6 +247,28 @@ const MemoryMapView: Component = () => {
       .sort((a, b) => b.pairCount - a.pairCount)
   })
 
+  // Drive the graph from the search box: highlight/dim matches live (the Sigma
+  // reducers read `searchTerm`, which isn't reactive, so refresh on change).
+  createEffect(() => {
+    searchTerm = query().trim().toLowerCase()
+    sigma?.refresh()
+  })
+
+  // Center the camera on the strongest matching subject (Enter, or the search
+  // button) so the user is taken straight to it.
+  const focusTopMatch = () => {
+    const top = filteredNodes()[0]
+    if (!sigma || !top) return
+    const pos = sigma.getNodeDisplayData(top.id)
+    if (!pos) return
+    sigma
+      .getCamera()
+      .animate(
+        { x: pos.x, y: pos.y, ratio: 0.45 },
+        { duration: prefersReducedMotion() ? 0 : 400 }
+      )
+  }
+
   return (
     <div class="flex h-full min-h-0 flex-col">
       {/* Toolbar */}
@@ -210,10 +279,19 @@ const MemoryMapView: Component = () => {
             type="search"
             value={query()}
             onInput={(e) => setQuery(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") focusTopMatch()
+            }}
             placeholder="Search subjects…"
             aria-label="Search subjects"
-            class="h-8 w-full rounded-md border border-border bg-background pl-7 pr-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/35"
+            class="h-8 w-full rounded-md border border-border bg-background pl-7 pr-16 text-sm focus:outline-none focus:ring-2 focus:ring-primary/35"
           />
+          <Show when={query().trim()}>
+            <span class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+              {filteredNodes().length}{" "}
+              {filteredNodes().length === 1 ? "match" : "matches"}
+            </span>
+          </Show>
         </div>
         <div
           role="tablist"
