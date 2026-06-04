@@ -1486,6 +1486,82 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Memories "Map" — subject knowledge graph (nodes + edges).
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/graph(?:\?|$)/.test(path)) {
+    const nodes = simulatorTopSubjects.map((s, i) => ({
+      id: s.id,
+      title: s.title,
+      description: s.description,
+      pairCount: s.pairCount,
+      isKey: i === 0,
+      sourceMix: {
+        Ditto: Math.ceil(s.pairCount / 2),
+        ChatGPT: s.pairCount >> 1,
+      },
+    }))
+    const root = simulatorTopSubjects[0]?.id
+    const edges = simulatorTopSubjects.slice(1).map((s, i) => ({
+      src: root,
+      dst: s.id,
+      type: i % 2 === 0 ? "cooccur" : "semantic",
+      weight: 0.4 + i * 0.1,
+      pairCount: s.pairCount,
+    }))
+    return { handled: true, status: 200, body: { nodes, edges } }
+  }
+
+  // Memories "Insights" — latest insight report.
+  if (/^\/api\/v4\/users\/[^/]+\/insights\/latest(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        id: "sim-insight-1",
+        kind: "periodic",
+        title: "Your memory map is taking shape",
+        summary:
+          "Most of your memories cluster around Drive access rollout and operations, with launch planning bridging the two.",
+        highlights: {
+          stats: {
+            memories: 33,
+            subjects: simulatorTopSubjects.length,
+            sources: 2,
+            mergedSubjects: 2,
+            mergedConcepts: 4,
+          },
+          themes: [
+            {
+              label: "Drive access rollout",
+              blurb: "Scope planning and staged import work.",
+              subjectIds: ["sim-subject-artifacts", "sim-subject-ops"],
+              subjectTexts: ["Drive Access", "Operations"],
+              pairCount: 11,
+            },
+          ],
+          bridges: [
+            {
+              subjectId: "sim-subject-launch",
+              subject: "Launch",
+              sources: ["Ditto", "ChatGPT"],
+              pairCount: 4,
+              blurb: "Launch planning shows up across both your tools.",
+            },
+          ],
+          sourceMix: [
+            { source: "Ditto", pairs: 20 },
+            { source: "ChatGPT", pairs: 13 },
+          ],
+          timeline: [
+            { month: "2026-04", pairs: 12 },
+            { month: "2026-05", pairs: 21 },
+          ],
+        },
+        citations: [],
+        createdAt: simulatorTimestamp,
+      },
+    }
+  }
+
   if (path === "/api/v4/region/status") {
     return {
       handled: true,

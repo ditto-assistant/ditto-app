@@ -7,7 +7,7 @@ export type MainSurface =
   | "settings"
   | "subject"
   | "agent-tasks"
-  | "insights"
+  | "memories"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
@@ -18,7 +18,6 @@ const isHomeVisible = () => mainSurface() === "new-chat"
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFiles = () => setMainSurface("files")
-const requestInsights = () => setMainSurface("insights")
 const requestSettings = () => {
   const currentSurface = mainSurface()
   if (currentSurface !== "settings") {
@@ -28,6 +27,7 @@ const requestSettings = () => {
 }
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const requestAgentTasks = () => setMainSurface("agent-tasks")
+const requestMemories = () => setMainSurface("memories")
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
@@ -117,19 +117,55 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
   }
 }
 
+// --- Memories surface subtabs ("Map" graph + "Insights" report) ---
+export type MemoriesTab = "map" | "insights"
+
+const normalizeMemoriesTab = (
+  value: string | null | undefined
+): MemoriesTab | null =>
+  value === "map" || value === "insights" ? value : null
+
+const readMemoriesTab = (): MemoriesTab => {
+  if (typeof window === "undefined") return "map"
+  try {
+    const stored = normalizeMemoriesTab(
+      localStorage.getItem("memories:lastTab")
+    )
+    if (stored) return stored
+  } catch {
+    // localStorage not available
+  }
+  return "map"
+}
+
+const [memoriesTab, setMemoriesTabSignal] =
+  createSignal<MemoriesTab>(readMemoriesTab())
+
+const setMemoriesTab = (tab: MemoriesTab) => {
+  setMemoriesTabSignal(tab)
+  if (typeof window === "undefined") return
+  try {
+    localStorage.setItem("memories:lastTab", tab)
+  } catch {
+    // localStorage not available
+  }
+}
+
 export {
   isHomeVisible,
   mainSurface,
+  memoriesTab,
   requestAgentTasks,
   requestFiles,
   requestHome,
-  requestInsights,
   requestMainAgent,
+  requestMemories,
   requestNewChat,
   requestSettings,
   requestSubjectView,
   requestThreadView,
   returnFromSettings,
+  setMemoriesTab,
   settingsSurfaceTab,
   setSettingsSurfaceTab,
   setMainSurface,

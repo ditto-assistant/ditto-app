@@ -42,7 +42,7 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import SubjectSurface from "@/components/SubjectSurface"
-import InsightsSurface from "@/components/InsightsSurface"
+import MemoriesSurface from "@/components/MemoriesSurface"
 import { LazyShow } from "@/lib/LazyShow"
 import {
   generateStarterPrompts,
@@ -276,7 +276,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showSubject = createMemo(() => mainSurface() === "subject")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
-  const showInsights = createMemo(() => mainSurface() === "insights")
+  const showMemories = createMemo(() => mainSurface() === "memories")
 
   // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
@@ -361,8 +361,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <AgentTasksSurface />
         </Match>
 
-        <Match when={showInsights()}>
-          <InsightsSurface />
+        <Match when={showMemories()}>
+          <MemoriesSurface />
         </Match>
 
         <Match when={true}>
