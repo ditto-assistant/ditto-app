@@ -247,6 +247,11 @@ Once connected, you'll have access to:
 - **Memory Creation** - Add new memories directly from your MCP client
 - **Knowledge Graph Navigation** - Explore connections between concepts
 
+Shared Folder support is tracked in
+[`docs/artifacts/shared-folders.md`](docs/artifacts/shared-folders.md). Once
+the backend MCP tools land, MCP clients should use Shared Folders for multi-file
+publishing instead of bundling files into a memory.
+
 For more details on MCP integration, visit our [documentation](https://heyditto.ai/docs/mcp).
 
 ## 📜 Licensing
