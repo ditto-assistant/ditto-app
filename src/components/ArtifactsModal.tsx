@@ -5207,20 +5207,6 @@ ${instruction}`
               props.hideSearchInput ? "flex h-[52px] items-center" : "py-2.5"
             )}
           >
-            <Show when={!props.hideBrowserTitle}>
-              <div class="mb-2 flex justify-end sm:hidden">
-                <button
-                  type="button"
-                  onClick={() => openNewDocumentPrompt()}
-                  class="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border border-border bg-muted/10 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label="New Doc"
-                  title={shortcuts.newDoc}
-                >
-                  <FilePlus2 class="h-3.5 w-3.5" />
-                  <span>New Doc</span>
-                </button>
-              </div>
-            </Show>
             <Show when={!props.hideSearchInput}>
               <div class="mb-2 flex w-full min-w-0 items-center gap-2 md:block md:max-w-[30rem]">
                 <div class="relative min-w-0 flex-1">
