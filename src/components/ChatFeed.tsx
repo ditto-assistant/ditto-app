@@ -476,7 +476,7 @@ const FilesSurface: Component<{
           <button
             type="button"
             class={cn(
-              "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition-colors",
+              "flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-semibold transition-colors",
               mobileFilesTab() === "files"
                 ? "bg-muted text-foreground"
                 : "text-muted-foreground hover:text-foreground"
@@ -489,7 +489,7 @@ const FilesSurface: Component<{
           <button
             type="button"
             class={cn(
-              "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition-colors",
+              "flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-semibold transition-colors",
               mobileFilesTab() === "agent-tasks"
                 ? "bg-muted text-foreground"
                 : "text-muted-foreground hover:text-foreground"
@@ -508,8 +508,8 @@ const FilesSurface: Component<{
             <DropdownMenu>
               <DropdownMenuTrigger
                 class={cn(
-                  "ml-1 flex h-8 shrink items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2.5",
-                  "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
+                  "ml-0.5 flex h-7 max-w-[170px] shrink items-center gap-1 rounded-md border border-border bg-muted/20 px-2",
+                  "text-xs font-semibold text-foreground transition-colors hover:bg-muted/45",
                   "focus:outline-none focus:ring-2 focus:ring-primary/35"
                 )}
                 aria-label="Select file workspace"
@@ -559,7 +559,7 @@ const FilesSurface: Component<{
             </DropdownMenu>
             <button
               type="button"
-              class="ml-1 inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border border-border bg-muted/10 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              class="ml-0.5 inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border border-border bg-muted/10 px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label="New Doc"
               title="New Doc"
               onClick={() =>
