@@ -20,6 +20,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  FilePlus2,
   FolderOpen,
   Loader2,
   Terminal,
@@ -556,6 +557,20 @@ const FilesSurface: Component<{
                 </For>
               </DropdownMenuContent>
             </DropdownMenu>
+            <button
+              type="button"
+              class="ml-1 inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border border-border bg-muted/10 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="New Doc"
+              title="New Doc"
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent("ditto:open-new-artifact-document")
+                )
+              }
+            >
+              <FilePlus2 class="h-3.5 w-3.5" />
+              <span>New Doc</span>
+            </button>
           </Show>
         </div>
       </div>
