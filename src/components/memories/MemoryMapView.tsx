@@ -31,10 +31,10 @@ import { cn } from "@/lib/utils"
 type ViewMode = "graph" | "list"
 
 const DEFAULT_NODE_COLOR = "#6366f1"
-const EDGE_SEMANTIC = "rgba(99,102,241,0.3)"
-const EDGE_COOCCUR = "rgba(148,163,184,0.3)"
+const EDGE_SEMANTIC = "rgba(129,140,248,0.14)"
+const EDGE_COOCCUR = "rgba(148,163,184,0.12)"
 const DIM_COLOR = "rgba(148,163,184,0.18)"
-const EDGE_FADED = "rgba(148,163,184,0.1)"
+const EDGE_FADED = "rgba(148,163,184,0.07)"
 
 // Convert HSL (h 0-360, s/l 0-100) to a hex string Sigma's renderer accepts.
 function hslToHex(h: number, s: number, l: number): string {
@@ -59,11 +59,10 @@ function colorForName(name: string): string {
   return hslToHex(hash % 360, 62, 60)
 }
 
-// Node size scales with the number of connections (graph degree): more
-// connected subjects render larger. Generous floor so even isolated subjects
-// stay easy to see and tap.
+// Node size scales (near-linearly) with the number of connections (graph
+// degree), so highly-connected hub subjects stand out strongly from leaves.
 function nodeSize(connections: number): number {
-  return Math.min(42, 8 + Math.sqrt(Math.max(0, connections)) * 6)
+  return Math.min(60, 5 + connections * 2.6)
 }
 
 const MemoryMapView: Component = () => {
@@ -111,7 +110,7 @@ const MemoryMapView: Component = () => {
     for (const e of payload.edges) {
       if (!graph.hasNode(e.src) || !graph.hasNode(e.dst)) continue
       graph.addUndirectedEdge(e.src, e.dst, {
-        size: 0.5 + e.weight * 2,
+        size: 0.3 + e.weight * 0.9,
         color: e.type === "semantic" ? EDGE_SEMANTIC : EDGE_COOCCUR,
       })
     }
@@ -123,19 +122,25 @@ const MemoryMapView: Component = () => {
 
     if (graph.order > 0) {
       forceAtlas2.assign(graph, {
-        iterations: prefersReducedMotion() ? 80 : 200,
+        iterations: prefersReducedMotion() ? 120 : 320,
         settings: {
           ...forceAtlas2.inferSettings(graph),
-          // Account for node sizes during layout and give clusters room.
+          // linLog + outbound-attraction pull related subjects into tight,
+          // visually-separated clusters; stronger gravity keeps the whole
+          // graph grouped rather than drifting apart.
+          linLogMode: true,
+          outboundAttractionDistribution: true,
           adjustSizes: true,
-          scalingRatio: 14,
+          gravity: 0.8,
+          scalingRatio: 5,
+          slowDown: 2,
           barnesHutOptimize: graph.order > 200,
         },
       })
-      // Hard anti-overlap pass so nodes (and their labels) don't collide.
+      // Resolve only true overlaps; a small margin keeps clusters tight.
       noverlap.assign(graph, {
-        maxIterations: 120,
-        settings: { margin: 6, ratio: 1.3, expansion: 1.1, gridSize: 20 },
+        maxIterations: 80,
+        settings: { margin: 3, ratio: 1, expansion: 1.05, gridSize: 20 },
       })
     }
 
@@ -147,11 +152,25 @@ const MemoryMapView: Component = () => {
       labelGridCellSize: 120,
       labelRenderedSizeThreshold: 8,
       labelColor: { color: "#cbd5e1" },
-      labelSize: 13,
       labelWeight: "600",
       defaultNodeColor: DEFAULT_NODE_COLOR,
+      // Thinner edges than Sigma's default minimum.
+      minEdgeThickness: 0.5,
       minCameraRatio: 0.08,
       maxCameraRatio: 4,
+      // Scale each label's font with the node's (degree-based) size, so more
+      // connected subjects get larger text.
+      defaultDrawNodeLabel: (context, data, settings) => {
+        if (!data.label) return
+        const fontSize = Math.max(9, Math.min(22, data.size * 0.62))
+        context.fillStyle = settings.labelColor.color ?? "#cbd5e1"
+        context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`
+        context.fillText(
+          data.label,
+          data.x + data.size + 4,
+          data.y + fontSize / 3
+        )
+      },
     })
 
     const matchesSearch = (node: string) =>
