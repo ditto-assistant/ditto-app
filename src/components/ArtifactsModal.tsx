@@ -416,6 +416,7 @@ export const belongsToProject = (artifact: AgentArtifact) => {
     "bookmarks",
     "notes",
     "memories",
+    "reports",
     "docs",
     "workspace",
     "generated-images",
@@ -425,6 +426,25 @@ export const belongsToProject = (artifact: AgentArtifact) => {
     return true
   }
   return false
+}
+
+export const isStandaloneDocumentArtifact = (artifact: AgentArtifact) => {
+  if (
+    !isMarkdownArtifact(artifact) &&
+    !isHtmlArtifact(artifact) &&
+    !isPdfArtifact(artifact)
+  ) {
+    return false
+  }
+  if (belongsToProject(artifact)) return false
+
+  const rootSegment = artifactDisplayPath(artifact)
+    .split("/")
+    .map((part) => part.trim())
+    .filter(Boolean)[0]
+    ?.toLowerCase()
+
+  return !rootSegment || rootSegment === "docs"
 }
 
 export function groupArtifactsByProject(
@@ -3588,7 +3608,7 @@ export const ArtifactsWorkspace: Component<{
       case "projects":
         return true
       case "markdown":
-        return isMarkdownArtifact(artifact) || belongsToProject(artifact)
+        return isStandaloneDocumentArtifact(artifact)
       case "image_generation":
         return isImageArtifact(artifact)
       case "audio":
