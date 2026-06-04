@@ -94,4 +94,43 @@ describe("InsightReportSchema", () => {
       false
     )
   })
+
+  it("relabels raw 'unknown'/'' provenance to 'Ditto' and merges sourceMix", () => {
+    const result = InsightReportSchema.safeParse({
+      id: "r1",
+      kind: "periodic",
+      highlights: {
+        stats: { memories: 0, subjects: 0, sources: 0 },
+        themes: [],
+        bridges: [
+          {
+            subjectId: "s1",
+            subject: "Bridge",
+            sources: ["unknown", "ChatGPT"],
+          },
+        ],
+        sourceMix: [
+          { source: "unknown", pairs: 20 },
+          { source: "", pairs: 10 },
+          { source: "ChatGPT", pairs: 5 },
+        ],
+        timeline: [],
+      },
+      citations: [],
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      const mix = result.data.highlights.sourceMix
+      // "unknown" + "" collapse into a single "Ditto" row summing their pairs.
+      expect(mix).toContainEqual({ source: "Ditto", pairs: 30 })
+      expect(mix).toContainEqual({ source: "ChatGPT", pairs: 5 })
+      expect(mix.some((m) => m.source === "unknown" || m.source === "")).toBe(
+        false
+      )
+      expect(result.data.highlights.bridges[0].sources).toEqual([
+        "Ditto",
+        "ChatGPT",
+      ])
+    }
+  })
 })

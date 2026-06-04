@@ -9,6 +9,27 @@ const arr = <T extends z.ZodTypeAny>(schema: T) =>
     .nullish()
     .transform((v) => v ?? [])
 
+// Mirror the backend's friendly provenance label: native memories carry the
+// raw code "unknown" (or "") which we surface as "Ditto". Applied defensively
+// here so reports stored before the backend mapping still render cleanly.
+export function friendlySource(source: string): string {
+  return source === "" || source === "unknown" ? "Ditto" : source
+}
+
+// Relabel sources to their friendly names and dedupe (preserving order).
+function friendlySources(sources: string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const s of sources) {
+    const f = friendlySource(s)
+    if (!seen.has(f)) {
+      seen.add(f)
+      out.push(f)
+    }
+  }
+  return out
+}
+
 const StatsSchema = z.object({
   memories: z.number().default(0),
   subjects: z.number().default(0),
@@ -32,7 +53,7 @@ export type InsightTheme = z.infer<typeof ThemeSchema>
 const BridgeSchema = z.object({
   subjectId: z.string().default(""),
   subject: z.string().default(""),
-  sources: arr(z.string()),
+  sources: arr(z.string()).transform(friendlySources),
   pairCount: z.number().default(0),
   blurb: z.string().optional(),
 })
@@ -54,7 +75,16 @@ const HighlightsSchema = z.object({
   stats: StatsSchema,
   themes: arr(ThemeSchema),
   bridges: arr(BridgeSchema),
-  sourceMix: arr(SourceCountSchema),
+  // Relabel raw provenance ("unknown"/"") to "Ditto" and merge rows that
+  // collapse to the same friendly name, summing their pair counts.
+  sourceMix: arr(SourceCountSchema).transform((rows) => {
+    const merged = new Map<string, number>()
+    for (const r of rows) {
+      const f = friendlySource(r.source)
+      merged.set(f, (merged.get(f) ?? 0) + r.pairs)
+    }
+    return Array.from(merged, ([source, pairs]) => ({ source, pairs }))
+  }),
   timeline: arr(MonthCountSchema),
 })
 export type InsightHighlights = z.infer<typeof HighlightsSchema>
