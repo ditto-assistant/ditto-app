@@ -5207,6 +5207,18 @@ ${instruction}`
               props.hideSearchInput ? "flex h-[52px] items-center" : "py-2.5"
             )}
           >
+            <div class="mb-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => openNewDocumentPrompt()}
+                class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-muted/10 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="New doc"
+                title={shortcuts.newDoc}
+              >
+                <FilePlus2 class="h-4 w-4" />
+                <span>New doc</span>
+              </button>
+            </div>
             <Show when={!props.hideSearchInput}>
               <div class="mb-2 flex w-full min-w-0 items-center gap-2 md:block md:max-w-[30rem]">
                 <div class="relative min-w-0 flex-1">
@@ -5258,18 +5270,6 @@ ${instruction}`
                     </button>
                   )}
                 </For>
-              </div>
-              <div class="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => openNewDocumentPrompt()}
-                  class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-muted/10 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label="New doc"
-                  title={shortcuts.newDoc}
-                >
-                  <FilePlus2 class="h-4 w-4" />
-                  <span>New doc</span>
-                </button>
               </div>
             </div>
           </div>
