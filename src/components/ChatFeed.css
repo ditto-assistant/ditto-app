@@ -330,7 +330,7 @@ body.platform-android
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
-  padding: 0 16px;
+  padding: 0 12px;
   border-bottom: 0;
   border-right: 0;
   background: var(--background);
@@ -339,7 +339,7 @@ body.platform-android
 
 .main-surface-header-files .main-surface-title {
   align-self: auto;
-  flex: 1 1 auto;
+  flex: 0 0 100%;
   width: 100%;
   max-width: 100%;
   align-items: center;
@@ -491,7 +491,7 @@ body.platform-native .settings-apps-content {
     height: 48px;
     min-height: 48px;
     max-height: 48px;
-    padding: 8px 14px;
+    padding: 8px 12px;
     border: 0;
     border-right: 0;
     position: relative;
@@ -505,7 +505,7 @@ body.platform-native .settings-apps-content {
   }
 
   .main-surface-header-files .main-surface-title {
-    flex: 1;
+    flex: 0 0 100%;
   }
 
   .main-surface-files-search {
