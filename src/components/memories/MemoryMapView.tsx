@@ -160,7 +160,18 @@ const MemoryMapView: Component = () => {
     })
   )
   const [viewMode, setViewMode] = createSignal<ViewMode>("graph")
-  const [layoutMode, setLayoutMode] = createSignal<LayoutMode>("force")
+  const initialLayoutMode = (): LayoutMode => {
+    if (typeof localStorage === "undefined") return "radial"
+    const saved = localStorage.getItem("ditto-memories-layout-mode")
+    return (saved === "force" || saved === "radial") ? saved : "radial"
+  }
+  const [layoutMode, setLayoutMode] = createSignal<LayoutMode>(initialLayoutMode())
+
+  createEffect(() => {
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("ditto-memories-layout-mode", layoutMode())
+    }
+  })
   const [query, setQuery] = createSignal("")
   const [edgeFilter, setEdgeFilter] = createSignal<EdgeFilter>("all")
   const [clusterFocus, setClusterFocus] = createSignal<number | null>(null)
