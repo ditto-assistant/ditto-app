@@ -407,26 +407,37 @@ const scopedArtifactGroupKey = (agentId: string | undefined, value: string) =>
 const artifactFolderId = (path: string, agentId?: string) =>
   `folder:${agentId ? scopedArtifactGroupKey(agentId, path) : path}`
 
-export const belongsToProject = (artifact: AgentArtifact) => {
-  const meta = artifact.metadata as Record<string, unknown> | undefined
-  if (meta?.projectDir) return true
+const nonProjectRootSegments = new Set([
+  "messages",
+  "bookmarks",
+  "notes",
+  "memories",
+  "reports",
+  "docs",
+  "workspace",
+  "generated-images",
+])
 
-  const systemFolders = new Set([
-    "messages",
-    "bookmarks",
-    "notes",
-    "memories",
-    "reports",
-    "docs",
-    "workspace",
-    "generated-images",
-  ])
+const projectDirForArtifact = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  const metadataProjectDir =
+    typeof meta?.projectDir === "string" ? meta.projectDir.trim() : ""
+  if (metadataProjectDir) return metadataProjectDir
+
   const parts = artifact.path.split("/")
-  if (parts.length >= 2 && !systemFolders.has(parts[0].toLowerCase())) {
-    return true
+  const rootSegment = parts[0]?.trim()
+  if (
+    parts.length >= 2 &&
+    rootSegment &&
+    !nonProjectRootSegments.has(rootSegment.toLowerCase())
+  ) {
+    return rootSegment
   }
-  return false
+  return undefined
 }
+
+export const belongsToProject = (artifact: AgentArtifact) =>
+  !!projectDirForArtifact(artifact)
 
 export const isStandaloneDocumentArtifact = (artifact: AgentArtifact) => {
   if (
@@ -456,7 +467,7 @@ export function groupArtifactsByProject(
     const meta = artifact.metadata as Record<string, unknown> | undefined
 
     // Detect project dir from metadata OR from path hierarchy
-    let dir: string | undefined
+    const dir = projectDirForArtifact(artifact)
     let projectName: string | undefined
     let projectDesc = ""
     let entrypointFile = "index.html"
@@ -466,8 +477,7 @@ export function groupArtifactsByProject(
     let projectRepos: string[] = []
 
     if (meta?.projectDir) {
-      dir = meta.projectDir as string
-      projectName = (meta.project as string) || dir
+      projectName = (meta.project as string) || dir || ""
       projectDesc = (meta.projectDescription as string) || ""
       entrypointFile = (meta.entrypoint as string) || "index.html"
       projectCreated = (meta.projectCreated as string) || ""
@@ -475,23 +485,8 @@ export function groupArtifactsByProject(
       if (Array.isArray(meta.repos)) {
         projectRepos = meta.repos as string[]
       }
-    } else {
-      // Fallback: detect from path — if path has a folder (e.g. "my-project/file.md")
-      // Exclude system folders that aren't real projects
-      const systemFolders = new Set([
-        "messages",
-        "bookmarks",
-        "notes",
-        "memories",
-        "docs",
-        "workspace",
-        "generated-images",
-      ])
-      const parts = artifact.path.split("/")
-      if (parts.length >= 2 && !systemFolders.has(parts[0].toLowerCase())) {
-        dir = parts[0]
-        projectName = dir
-      }
+    } else if (dir) {
+      projectName = dir
     }
 
     if (!dir) continue
@@ -560,6 +555,17 @@ export function groupArtifactsByProject(
     if (nameDiff !== 0) return nameDiff
     return a.key.localeCompare(b.key)
   })
+}
+
+const artifactBelongsToProjectGroup = (
+  artifact: AgentArtifact,
+  project: ProjectGroup,
+  options: { namespaceByAgent?: boolean } = {}
+) => {
+  const dir = projectDirForArtifact(artifact)
+  if (!dir || dir !== project.projectDir) return false
+  if (!options.namespaceByAgent) return true
+  return normalizeArtifactAgentId(artifact.agentId) === project.agentId
 }
 
 const getArtifactPreviewURL = (
@@ -2873,6 +2879,9 @@ export const ArtifactsWorkspace: Component<{
   const [confirmDeleteFolder, setConfirmDeleteFolder] = createSignal<
     string | null
   >(null)
+  const [selectedProjectKey, setSelectedProjectKey] = createSignal<
+    string | null
+  >(null)
   const [handledInitialTarget, setHandledInitialTarget] = createSignal("")
   const [browserPaneCollapsed, setBrowserPaneCollapsed] = createSignal(false)
   const [draftSourceArtifactId, setDraftSourceArtifactId] = createSignal<
@@ -3663,6 +3672,42 @@ export const ArtifactsWorkspace: Component<{
       namespaceByAgent: isAllConversationsList(),
     })
   )
+  const projectGroups = createMemo(() =>
+    groupArtifactsByProject(loadedArtifacts(), {
+      namespaceByAgent: isAllConversationsList(),
+    })
+  )
+  const selectedProject = createMemo(
+    () =>
+      projectGroups().find((project) => project.key === selectedProjectKey()) ??
+      null
+  )
+  const selectedProjectItems = createMemo<SavedItem[]>(() => {
+    const project = selectedProject()
+    if (!project) return []
+
+    return loadedArtifacts()
+      .filter((artifact) =>
+        artifactBelongsToProjectGroup(artifact, project, {
+          namespaceByAgent: isAllConversationsList(),
+        })
+      )
+      .map((artifact) => ({
+        id: artifact.id,
+        artifact,
+        timestamp: timestampValue(artifact.updatedAt || artifact.createdAt),
+      }))
+      .sort((a, b) => b.timestamp - a.timestamp)
+  })
+  const selectedProjectTree = createMemo(() =>
+    buildArtifactTree(
+      selectedProjectItems(),
+      selectedProject()?.projectDir ?? "",
+      {
+        namespaceByAgent: isAllConversationsList(),
+      }
+    )
+  )
 
   const listIsLoading = () =>
     filteredItems().length === 0 && artifactsQuery.isLoading
@@ -3679,6 +3724,21 @@ export const ArtifactsWorkspace: Component<{
       [folderKey]: !current[folderKey],
     }))
   }
+  const openProjectFiles = (project: ProjectGroup) => {
+    setFilter("projects")
+    setSelectedProjectKey(project.key)
+    setWorkspaceScreen("browser")
+  }
+
+  createEffect(() => {
+    if (filter() !== "projects") {
+      setSelectedProjectKey(null)
+      return
+    }
+    if (selectedProjectKey() && !selectedProject()) {
+      setSelectedProjectKey(null)
+    }
+  })
   const fetchNextArtifactsPage = () => {
     if (!listHasNextPage() || artifactsQuery.isFetchingNextPage) return
     void artifactsQuery.fetchNextPage()
@@ -5397,22 +5457,43 @@ ${instruction}`
                 <Show
                   when={filter() !== "projects"}
                   fallback={
-                    <ProjectCardList
-                      artifacts={loadedArtifacts()}
-                      namespaceByAgent={isAllConversationsList()}
-                      onSelectArtifact={(artifact) => {
-                        selectSavedItem({
-                          id: artifact.id,
-                          artifact,
-                          timestamp: timestampValue(
-                            artifact.updatedAt || artifact.createdAt
-                          ),
-                        })
-                      }}
-                      onDeleteProject={handleDeleteFolder}
-                      onRedeployProject={handleRedeployProject}
-                      onUnpublishProject={handleUnpublishProject}
-                    />
+                    <Show
+                      when={selectedProject()}
+                      fallback={
+                        <ProjectCardList
+                          artifacts={loadedArtifacts()}
+                          namespaceByAgent={isAllConversationsList()}
+                          onOpenProjectFiles={openProjectFiles}
+                          onSelectArtifact={(artifact) => {
+                            selectSavedItem({
+                              id: artifact.id,
+                              artifact,
+                              timestamp: timestampValue(
+                                artifact.updatedAt || artifact.createdAt
+                              ),
+                            })
+                          }}
+                          onDeleteProject={handleDeleteFolder}
+                          onRedeployProject={handleRedeployProject}
+                          onUnpublishProject={handleUnpublishProject}
+                        />
+                      }
+                    >
+                      {(project) => (
+                        <ProjectFilesPanel
+                          project={project()}
+                          nodes={selectedProjectTree()}
+                          selectedId={selectedArtifactId()}
+                          onBack={() => setSelectedProjectKey(null)}
+                          isExpanded={folderIsExpanded}
+                          onToggle={toggleFolder}
+                          onSelect={selectSavedItem}
+                          onDeleteFolder={handleDeleteFolder}
+                          confirmDeleteFolder={confirmDeleteFolder()}
+                          onConfirmDeleteFolder={setConfirmDeleteFolder}
+                        />
+                      )}
+                    </Show>
                   }
                 >
                   <Show
@@ -8118,9 +8199,83 @@ const ArtifactBody: Component<{
 
 // --- Project Cards ---
 
+const ProjectFilesPanel: Component<{
+  project: ProjectGroup
+  nodes: ArtifactTreeNode[]
+  selectedId: string | null
+  onBack: () => void
+  isExpanded: (path: string, fallbackPath?: string) => boolean
+  onToggle: (path: string) => void
+  onSelect: (item: SavedItem) => void
+  onDeleteFolder?: (target: ArtifactFolderTarget) => void
+  confirmDeleteFolder?: string | null
+  onConfirmDeleteFolder?: (folderPath: string | null) => void
+}> = (props) => (
+  <div class="space-y-3">
+    <div class="rounded-lg border border-border bg-muted/10 p-3">
+      <div class="flex min-w-0 items-start gap-3">
+        <button
+          type="button"
+          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={props.onBack}
+          aria-label="Back to projects"
+        >
+          <ArrowLeft class="h-4 w-4" />
+        </button>
+        <div class="min-w-0 flex-1">
+          <div class="flex min-w-0 items-center gap-2">
+            <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
+            <h3 class="min-w-0 truncate text-sm font-semibold text-foreground">
+              {props.project.name}
+            </h3>
+          </div>
+          <p class="mt-0.5 truncate text-[11px] text-muted-foreground">
+            {props.project.projectDir}
+          </p>
+          <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <span class="rounded bg-muted px-1.5 py-0.5">
+              {props.project.projectType === "code" ? "Code" : "App"}
+            </span>
+            <span>{props.project.fileCount} files</span>
+            <Show when={props.project.serviceUrl}>
+              <span class="flex items-center gap-1 rounded bg-green-500/10 px-1.5 py-0.5 text-green-400">
+                <Globe class="h-3 w-3" />
+                Live
+              </span>
+            </Show>
+          </div>
+        </div>
+      </div>
+    </div>
+    <Show
+      when={props.nodes.length > 0}
+      fallback={
+        <div class="flex flex-col items-center justify-center gap-2 py-12 text-center">
+          <FolderOpen class="h-8 w-8 text-muted-foreground/50" />
+          <p class="text-sm text-muted-foreground">
+            No files found in this project.
+          </p>
+        </div>
+      }
+    >
+      <ArtifactTreeList
+        nodes={props.nodes}
+        selectedId={props.selectedId}
+        isExpanded={props.isExpanded}
+        onToggle={props.onToggle}
+        onSelect={props.onSelect}
+        onDeleteFolder={props.onDeleteFolder}
+        confirmDeleteFolder={props.confirmDeleteFolder}
+        onConfirmDeleteFolder={props.onConfirmDeleteFolder}
+      />
+    </Show>
+  </div>
+)
+
 function ProjectCardList(props: {
   artifacts: AgentArtifact[]
   namespaceByAgent?: boolean
+  onOpenProjectFiles: (project: ProjectGroup) => void
   onSelectArtifact: (artifact: AgentArtifact) => void
   onDeleteProject?: (target: ArtifactFolderTarget) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
@@ -8159,15 +8314,7 @@ function ProjectCardList(props: {
               tabIndex={0}
               onClick={() => {
                 if (project.projectType === "code") {
-                  // Code projects: switch to Docs tab and expand the project folder
-                  window.dispatchEvent(
-                    new CustomEvent("ditto:set-artifact-filter", {
-                      detail: {
-                        filter: "markdown",
-                        expandFolder: project.folderKey,
-                      },
-                    })
-                  )
+                  props.onOpenProjectFiles(project)
                 } else if (project.entrypointArtifact) {
                   props.onSelectArtifact(project.entrypointArtifact)
                 }
@@ -8211,26 +8358,11 @@ function ProjectCardList(props: {
                     class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                     onClick={(event) => {
                       event.stopPropagation()
-                      if (project.projectType === "code") {
-                        window.dispatchEvent(
-                          new CustomEvent("ditto:set-artifact-filter", {
-                            detail: {
-                              filter: "markdown",
-                              expandFolder: project.folderKey,
-                            },
-                          })
-                        )
-                        return
-                      }
-                      if (project.entrypointArtifact) {
-                        props.onSelectArtifact(project.entrypointArtifact)
-                      }
+                      props.onOpenProjectFiles(project)
                     }}
                   >
                     <FolderOpen class="h-4 w-4" />
-                    {project.projectType === "code"
-                      ? "View files"
-                      : "Open project"}
+                    View files
                   </button>
                   <Show
                     when={
@@ -8283,16 +8415,7 @@ function ProjectCardList(props: {
                     fallback={
                       <>
                         <DropdownMenuItem
-                          onSelect={() => {
-                            window.dispatchEvent(
-                              new CustomEvent("ditto:set-artifact-filter", {
-                                detail: {
-                                  filter: "markdown",
-                                  expandFolder: project.folderKey,
-                                },
-                              })
-                            )
-                          }}
+                          onSelect={() => props.onOpenProjectFiles(project)}
                         >
                           <FolderOpen class="h-4 w-4" />
                           View files
