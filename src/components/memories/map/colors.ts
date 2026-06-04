@@ -1,0 +1,79 @@
+// Color utilities shared across the Memories map views (graph, region hulls,
+// cluster bubbles, adjacency matrix). Kept framework-free so they can be used
+// from Sigma reducers / canvas draws as well as Solid components.
+
+// Convert HSL (h 0-360, s/l 0-100) to a hex string canvas/WebGL accept.
+export function hslToHex(h: number, s: number, l: number): string {
+  const ll = l / 100
+  const a = (s * Math.min(ll, 1 - ll)) / 100
+  const channel = (n: number) => {
+    const k = (n + h / 30) % 12
+    const c = ll - a * Math.max(Math.min(k - 3, 9 - k, 1), -1)
+    return Math.round(255 * c)
+      .toString(16)
+      .padStart(2, "0")
+  }
+  return `#${channel(0)}${channel(8)}${channel(4)}`
+}
+
+// Parse a hex color back into HSL so we can re-tone it for the active theme.
+export function hexToHsl(hex: string): { h: number; s: number; l: number } {
+  const r = parseInt(hex.slice(1, 3), 16) / 255
+  const g = parseInt(hex.slice(3, 5), 16) / 255
+  const b = parseInt(hex.slice(5, 7), 16) / 255
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  const d = max - min
+  let h = 0
+  let s = 0
+  if (d !== 0) {
+    s = d / (1 - Math.abs(2 * l - 1))
+    if (max === r) h = ((g - b) / d) % 6
+    else if (max === g) h = (b - r) / d + 2
+    else h = (r - g) / d + 4
+    h *= 60
+    if (h < 0) h += 360
+  }
+  return { h, s: s * 100, l: l * 100 }
+}
+
+// Is a probed `rgb(...)`/`rgba(...)` color dark? Drives label/contrast choices.
+export function isDarkColor(rgb: string): boolean {
+  const parts = rgb.match(/\d+(\.\d+)?/g)
+  if (!parts || parts.length < 3) return true
+  const [r, g, b] = parts.map(Number)
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.5
+}
+
+// Re-tone a color into a label color with enough contrast against the canvas
+// background, while keeping its hue so adjacent labels remain distinguishable.
+export function legibleLabelColor(dotHex: string, darkBg: boolean): string {
+  const { h, s } = hexToHsl(dotHex)
+  return hslToHex(h, Math.min(s + 6, 92), darkBg ? 74 : 34)
+}
+
+// Deterministic, stable hue (0-360) per subject name.
+export function hueForName(name: string): number {
+  let hash = 0
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0
+  }
+  return hash % 360
+}
+
+// Per-subject color (used as a fallback when a subject has no topic region).
+export function colorForName(name: string): string {
+  return hslToHex(hueForName(name), 62, 60)
+}
+
+// Distinct, stable color per topic region. Golden-angle hue stepping keeps
+// adjacent ranks far apart on the color wheel so neighboring regions contrast.
+export function clusterColor(rank: number): string {
+  const hue = (rank * 137.508) % 360
+  return hslToHex(hue, 60, 58)
+}
+
+// Muted neutral for subjects that fall outside the top displayed regions, so
+// the named regions read as foreground against a quiet background.
+export const NEUTRAL_NODE_COLOR = "#94a3b8"
