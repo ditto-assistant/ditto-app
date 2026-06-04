@@ -262,7 +262,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       <div
                         ref={contentRef}
                         class={cn(
-                          "transition-all duration-300 ease-in-out relative overflow-hidden w-full",
+                          "relative overflow-hidden w-full",
                           isTooTall() && !isExpanded() ? "max-h-[320px]" : "max-h-none"
                         )}
                       >
@@ -381,7 +381,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   <div
                     ref={fileEditRef}
                     class={cn(
-                      "transition-all duration-300 ease-in-out relative overflow-hidden w-full px-3",
+                      "relative overflow-hidden w-full px-3",
                       isFileEditTooTall() && !isFileEditExpanded() ? "max-h-[320px]" : "max-h-none"
                     )}
                   >
