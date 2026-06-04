@@ -277,6 +277,37 @@ export function useAgentArtifacts(
   })
 }
 
+export function useAgentArtifactCount(
+  allAgentIds: Accessor<readonly string[]>
+) {
+  const { user: authUser } = useAuth()
+
+  return useQuery<number, Error>(() => {
+    const userId = authUser()?.uid
+    const currentAllAgentIds = normalizeAllAgentIds(allAgentIds())
+
+    return {
+      queryKey: [
+        "agent-artifacts",
+        "count",
+        userId ?? "",
+        currentAllAgentIds.join("|"),
+      ],
+      queryFn: async () => {
+        const pages = await Promise.all(
+          currentAllAgentIds.map((currentAgentId) =>
+            listAgentArtifactsPage(currentAgentId, { page: 1, pageSize: 1 })
+          )
+        )
+        return pages.reduce((total, page) => total + page.total, 0)
+      },
+      enabled: !!userId && currentAllAgentIds.length > 0,
+      staleTime: 30 * 1000,
+      refetchOnWindowFocus: false,
+    }
+  })
+}
+
 export function useAgentArtifactsInfinite(
   agentId: Accessor<string>,
   filters: Accessor<AgentArtifactListFilters> = () => ({}),

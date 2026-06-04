@@ -44,6 +44,8 @@ import {
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import { useAgentArtifactCount } from "@/hooks/useAgentArtifacts"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { getPlatformInfo } from "@/lib/platform"
@@ -79,8 +81,12 @@ const { modKey } = getPlatformInfo()
  */
 export function MenuPanelContent(props: MenuPanelContentProps) {
   const { streamingAssistant } = useConversationHistory()
-  const { setActiveThreadId } = useThreads()
+  const { sessions, setActiveThreadId } = useThreads()
   const { count: runningJobCount } = useRunningJobCount()
+  const artifactCount = useAgentArtifactCount(() =>
+    sessions().map((session) => session.id)
+  )
+  const memoryCount = useMemoryCount()
   const { user } = useAuth()
   const userQuery = useUser()
 
@@ -174,6 +180,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       selected: mainSurface() === "new-chat" || mainSurface() === "chat",
       disabled: isSurfaceSwitchDisabled("new-chat"),
       disabledReason: streamLockReason,
+      badge: sessions().length,
     },
     {
       label: "Files",
@@ -182,6 +189,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       selected: mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
       disabledReason: streamLockReason,
+      badge: artifactCount.data,
     },
     {
       label: "Agents",
@@ -199,6 +207,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       selected: mainSurface() === "memories",
       disabled: isSurfaceSwitchDisabled("memories"),
       disabledReason: streamLockReason,
+      badge: memoryCount.count,
     },
   ]
 
@@ -305,10 +314,16 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                   </div>
                 }
               >
-                <img src={photoURL()!} alt={displayName()} class="w-9 h-9 rounded-full object-cover paper-1" />
+                <img
+                  src={photoURL()!}
+                  alt={displayName()}
+                  class="w-9 h-9 rounded-full object-cover paper-1"
+                />
               </Show>
               <div class="flex-1 text-left min-w-0">
-                <div class="text-sm font-semibold truncate text-foreground">{displayName()}</div>
+                <div class="text-sm font-semibold truncate text-foreground">
+                  {displayName()}
+                </div>
                 <div class="text-xs text-muted-foreground">Settings</div>
               </div>
             </button>
@@ -329,7 +344,11 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                     </div>
                   }
                 >
-                  <img src={photoURL()!} alt={displayName()} class="w-9 h-9 rounded-full object-cover paper-1" />
+                  <img
+                    src={photoURL()!}
+                    alt={displayName()}
+                    class="w-9 h-9 rounded-full object-cover paper-1"
+                  />
                 </Show>
               </button>
             </TooltipTrigger>
@@ -454,17 +473,20 @@ function DefaultSidebarNav(props: {
   const theme = useTheme()
   const isDark = () => theme.effectiveTheme() === "dark"
   const toggleTheme = () => theme.setTheme(isDark() ? "light" : "dark")
-  const { sessions } = useThreads()
-  const { count: runningJobCount } = useRunningJobCount()
 
   const colonLogo = (
-    <svg class="w-8 h-8 text-foreground fill-current transition-colors" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+    <svg
+      class="w-8 h-8 text-foreground fill-current transition-colors"
+      viewBox="0 0 24 24"
+      xmlns="http://www.w3.org/2000/svg"
+    >
       <rect x="4" y="5" width="16" height="5" rx="1.5" />
       <rect x="4" y="14" width="16" height="5" rx="1.5" />
     </svg>
   )
 
-  const newChatAction = props.actions.find(a => a.label === "Chats")?.onClick ?? (() => undefined)
+  const newChatAction =
+    props.actions.find((a) => a.label === "Chats")?.onClick ?? (() => undefined)
 
   return (
     <>
@@ -486,7 +508,7 @@ function DefaultSidebarNav(props: {
                       "mask-repeat": "no-repeat",
                       "-webkit-mask-repeat": "no-repeat",
                       "mask-position": "center",
-                      "-webkit-mask-position": "center"
+                      "-webkit-mask-position": "center",
                     }}
                   />
                   <div
@@ -499,7 +521,7 @@ function DefaultSidebarNav(props: {
                       "mask-repeat": "no-repeat",
                       "-webkit-mask-repeat": "no-repeat",
                       "mask-position": "center",
-                      "-webkit-mask-position": "center"
+                      "-webkit-mask-position": "center",
                     }}
                   />
                 </div>
@@ -599,13 +621,7 @@ function DefaultSidebarNav(props: {
         <div class={cn(props.compact ? "flex flex-col gap-2" : "space-y-1")}>
           <For each={props.actions}>
             {(action) => {
-              const displayCount = createMemo(() => {
-                if (action.label === "Chats") return sessions().length
-                if (action.label === "Files") return 24
-                if (action.label === "Agents") return runningJobCount()
-                if (action.label === "Memories") return 156
-                return action.badge
-              })
+              const displayCount = createMemo(() => action.badge)
 
               return (
                 <Show
@@ -626,11 +642,17 @@ function DefaultSidebarNav(props: {
                       <action.icon
                         class={cn(
                           "w-5 h-5",
-                          action.selected ? "text-primary" : "text-muted-foreground"
+                          action.selected
+                            ? "text-primary"
+                            : "text-muted-foreground"
                         )}
                       />
                       <span class="flex-1 truncate">{action.label}</span>
-                      <Show when={displayCount() !== undefined && displayCount()! > 0}>
+                      <Show
+                        when={
+                          displayCount() !== undefined && displayCount()! > 0
+                        }
+                      >
                         <span
                           class={cn(
                             "text-xs px-2 py-0.5 rounded-full font-semibold",
@@ -662,10 +684,16 @@ function DefaultSidebarNav(props: {
                         <action.icon
                           class={cn(
                             "w-5 h-5",
-                            action.selected ? "text-primary" : "text-muted-foreground"
+                            action.selected
+                              ? "text-primary"
+                              : "text-muted-foreground"
                           )}
                         />
-                        <Show when={displayCount() !== undefined && displayCount()! > 0}>
+                        <Show
+                          when={
+                            displayCount() !== undefined && displayCount()! > 0
+                          }
+                        >
                           <span class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 text-[9px] font-bold text-white px-0.5">
                             {displayCount()}
                           </span>
@@ -684,7 +712,12 @@ function DefaultSidebarNav(props: {
       </div>
 
       {/* 5. Active Thread Sidebar List */}
-      <div class={cn("flex-1 min-h-0 overflow-y-auto mt-2", props.compact && "w-full")}>
+      <div
+        class={cn(
+          "flex-1 min-h-0 overflow-y-auto mt-2",
+          props.compact && "w-full"
+        )}
+      >
         <ThreadSidebarContent
           onClose={props.onClose}
           compact={props.compact}
