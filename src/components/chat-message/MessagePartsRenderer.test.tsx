@@ -1,9 +1,25 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
-import MessagePartsRenderer from "./MessagePartsRenderer"
+import {
+  ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
+  ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
+} from "@/lib/androidModeration"
 
 const mockViewArtifact = vi.fn()
+const platformMock = vi.hoisted(() => ({
+  info: {
+    isMobile: false,
+    isTablet: false,
+    isIOS: false,
+    isAndroid: false,
+    isMac: false,
+    isPWA: false,
+    safeAreaBottom: 0,
+    modKey: "Ctrl+",
+  },
+  isNativePlatform: false,
+}))
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({
@@ -29,6 +45,27 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
     viewSubjectById: vi.fn(),
   }),
 }))
+
+vi.mock("@/lib/platform", () => ({
+  getPlatformInfo: () => platformMock.info,
+  isNativePlatform: () => platformMock.isNativePlatform,
+}))
+
+import MessagePartsRenderer from "./MessagePartsRenderer"
+
+beforeEach(() => {
+  Object.assign(platformMock.info, {
+    isMobile: false,
+    isTablet: false,
+    isIOS: false,
+    isAndroid: false,
+    isMac: false,
+    isPWA: false,
+    safeAreaBottom: 0,
+    modKey: "Ctrl+",
+  })
+  platformMock.isNativePlatform = false
+})
 
 afterEach(() => {
   cleanup()
@@ -144,6 +181,91 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(activityToggle).toHaveAttribute("aria-expanded", "false")
     expect(screen.getByText("Searching the web...")).toBeInTheDocument()
     expect(screen.getByText("1 action")).toBeInTheDocument()
+  })
+})
+
+describe("MessagePartsRenderer Android explicit content placeholder", () => {
+  it("hides flagged stored content on native Android", () => {
+    platformMock.info.isAndroid = true
+    platformMock.isNativePlatform = true
+    const parts: ContentV2[] = [
+      {
+        type: "text",
+        content: "Unsafe stored response",
+        safety: {
+          flagged: true,
+          explicit: true,
+          androidDisplayBlocked: true,
+          code: "moderation_blocked",
+        },
+      },
+      {
+        type: "image",
+        content: "https://example.com/unsafe-image.png",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="android-explicit" />
+    ))
+
+    expect(
+      screen.getByTestId("android-explicit-message-placeholder")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY)
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Unsafe stored response")).not.toBeInTheDocument()
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
+  })
+
+  it("hides explicit stored text on native Android even without safety metadata", () => {
+    platformMock.info.isAndroid = true
+    platformMock.isNativePlatform = true
+    const parts: ContentV2[] = [
+      {
+        type: "text",
+        content: "He made her come twice before he fucked her.",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="android-untagged" />
+    ))
+
+    expect(
+      screen.getByTestId("android-explicit-message-placeholder")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("He made her come twice before he fucked her.")
+    ).not.toBeInTheDocument()
+  })
+
+  it("renders flagged stored content outside native Android", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "text",
+        content: "Stored response",
+        safety: {
+          flagged: true,
+          explicit: true,
+          androidDisplayBlocked: true,
+          code: "moderation_blocked",
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="non-android-explicit" />
+    ))
+
+    expect(screen.getByText("Stored response")).toBeInTheDocument()
+    expect(
+      screen.queryByTestId("android-explicit-message-placeholder")
+    ).not.toBeInTheDocument()
   })
 })
 

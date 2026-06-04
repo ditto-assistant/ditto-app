@@ -28,6 +28,17 @@ const ToolCallResponseSchema = z
   })
   .passthrough()
 
+const ContentSafetySchema = z
+  .object({
+    flagged: z.boolean().optional(),
+    explicit: z.boolean().optional(),
+    code: z.string().optional(),
+    blockedCategories: z.array(z.string()).optional(),
+    source: z.string().optional(),
+    androidDisplayBlocked: z.boolean().optional(),
+  })
+  .passthrough()
+
 const OptionalContentStringSchema = z.string().optional().default("")
 
 /** Validates ContentV2 objects from the backend. Uses z.string() for `type`
@@ -44,6 +55,7 @@ export const ContentV2Schema: z.ZodType<ContentV2> = z
     originalFilename: z.string().optional(),
     alt: z.string().optional(),
     isStreaming: z.boolean().optional(),
+    safety: ContentSafetySchema.optional(),
   })
   .passthrough()
 
