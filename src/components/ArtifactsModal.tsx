@@ -5268,7 +5268,7 @@ ${instruction}`
               </div>
             </Show>
 
-            <div class="flex min-w-0 items-start gap-2">
+            <div class="flex min-w-0 items-start justify-center gap-2">
               <Show
                 when={
                   !props.hideSearchInput &&
@@ -5280,7 +5280,7 @@ ${instruction}`
                   {threadTitle()}
                 </p>
               </Show>
-              <div class="artifact-filter-controls flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+              <div class="artifact-filter-controls flex max-w-full min-w-0 flex-none justify-center gap-1.5 overflow-x-auto">
                 <For each={filterOptions}>
                   {(option) => (
                     <button
