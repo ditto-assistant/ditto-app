@@ -67,11 +67,37 @@ export function colorForName(name: string): string {
   return hslToHex(hueForName(name), 62, 60)
 }
 
-// Distinct, stable color per topic region. Golden-angle hue stepping keeps
-// adjacent ranks far apart on the color wheel so neighboring regions contrast.
+// Hand-picked, perceptually-distinct region palette (Tailwind-500 family).
+// A curated set reads far cleaner than 18 golden-angle hues, which drift into
+// muddy near-duplicates. Ordered so the first ~8 (the largest regions) are
+// maximally distinct; later ranks cycle.
+const REGION_PALETTE = [
+  "#6366f1", // indigo
+  "#10b981", // emerald
+  "#f59e0b", // amber
+  "#f43f5e", // rose
+  "#0ea5e9", // sky
+  "#a855f7", // purple
+  "#14b8a6", // teal
+  "#f97316", // orange
+  "#ec4899", // pink
+  "#84cc16", // lime
+  "#06b6d4", // cyan
+  "#eab308", // yellow
+]
+
+// Distinct, stable full-strength color per topic region (region label + hull,
+// and the highlight color when a region/node is focused).
 export function clusterColor(rank: number): string {
-  const hue = (rank * 137.508) % 360
-  return hslToHex(hue, 60, 58)
+  return REGION_PALETTE[rank % REGION_PALETTE.length]
+}
+
+// A calmer tone of a region color for the resting node fill, so the organic
+// layout reads as a quiet landscape rather than a saturated rainbow — the full
+// color is reserved for focus/hover (focus+context).
+export function mutedRegionColor(hex: string, darkBg: boolean): string {
+  const { h, s } = hexToHsl(hex)
+  return hslToHex(h, s * 0.42, darkBg ? 58 : 62)
 }
 
 // Muted neutral for subjects that fall outside the top displayed regions, so

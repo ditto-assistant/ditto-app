@@ -19,8 +19,9 @@ export interface RegionSummary {
   id: number // community index from Louvain
   rank: number // 0-based size rank among displayed regions
   color: string
-  label: string // representative subject (highest-degree member)
-  repId: string // id of that representative subject (for camera focus)
+  label: string // primary representative subject (intra-cluster core)
+  terms: string[] // top representative subjects, most-central first
+  repId: string // id of the primary representative (for camera focus)
   size: number
   memberIds: string[]
 }
@@ -80,32 +81,42 @@ export function rankRegions(
 
   graph.forEachNode((node, attrs) => {
     const rank = rankByCommunity.get((attrs.community as number) ?? -1)
+    // Stash the full region color for focus/hover highlighting; the resting
+    // (muted) fill is applied per-theme by the renderer.
     graph.setNodeAttribute(
       node,
-      "color",
+      "regionColor",
       rank === undefined ? NEUTRAL_NODE_COLOR : clusterColor(rank)
     )
     graph.setNodeAttribute(node, "region", rank ?? -1)
   })
 
   return ranked.map(([community, ids], rank) => {
-    let label = ""
-    let repId = ids[0]
-    let bestDeg = -1
+    // Rank members by INTRA-cluster connection strength (weight of edges that
+    // stay inside the region), not global degree. Global hubs are often bridge
+    // nodes shared across regions; the intra-cluster core actually names the
+    // theme — fixing labels that didn't match their contents.
+    const intra = new Map<string, number>()
     for (const id of ids) {
-      const d = graph.degree(id)
-      if (d > bestDeg) {
-        bestDeg = d
-        label = titleOf(id)
-        repId = id
-      }
+      let w = 0
+      graph.forEachEdge(id, (_e, eAttrs, s, t) => {
+        const other = s === id ? t : s
+        if (graph.getNodeAttribute(other, "community") === community)
+          w += (eAttrs.weight as number) ?? 1
+      })
+      intra.set(id, w)
     }
+    const sorted = [...ids].sort(
+      (a, b) => (intra.get(b) ?? 0) - (intra.get(a) ?? 0)
+    )
+    const terms = sorted.slice(0, 4).map(titleOf)
     return {
       id: community,
       rank,
       color: clusterColor(rank),
-      label,
-      repId,
+      label: terms[0] ?? "",
+      terms,
+      repId: sorted[0] ?? ids[0],
       size: ids.length,
       memberIds: ids,
     }

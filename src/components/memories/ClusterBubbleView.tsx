@@ -61,15 +61,20 @@ const ClusterBubbleView: Component<ClusterBubbleViewProps> = (props) => {
                   }}
                 >
                   <span
-                    class="line-clamp-3 font-semibold leading-tight text-white drop-shadow"
+                    class="line-clamp-2 font-semibold leading-tight text-white drop-shadow"
                     style={{
                       "font-size": `${Math.max(12, Math.min(18, d / 9))}px`,
                     }}
                   >
                     {region.label}
                   </span>
+                  <Show when={region.terms.length > 1}>
+                    <span class="mt-0.5 line-clamp-2 px-1 text-[10px] leading-tight text-white/80">
+                      {region.terms.slice(1, 4).join(" · ")}
+                    </span>
+                  </Show>
                   <span class="mt-1 text-xs font-medium text-white/85">
-                    {region.size.toLocaleString()}
+                    {region.size.toLocaleString()} subjects
                   </span>
                 </button>
               )

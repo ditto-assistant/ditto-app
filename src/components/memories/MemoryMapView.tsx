@@ -37,7 +37,12 @@ import {
 } from "@/hooks/useHomeScreen"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
-import { colorForName, isDarkColor, legibleLabelColor } from "./map/colors"
+import {
+  colorForName,
+  isDarkColor,
+  legibleLabelColor,
+  mutedRegionColor,
+} from "./map/colors"
 import {
   assignCommunities,
   computeRegionShapes,
@@ -68,9 +73,10 @@ const DIM_COLOR = "rgba(148,163,184,0.18)"
 const EDGE_FADED = "rgba(148,163,184,0.07)"
 // Key subjects get a bright amber ring so they stand out against region colors.
 const KEY_BORDER_COLOR = "#f59e0b"
-// Cap on how many topic regions we color + draw hulls for; the long tail renders
-// neutral so the named regions read as foreground.
-const MAX_REGIONS = 18
+// Cap on how many topic regions we color + draw hulls for; matches the curated
+// palette size. The long tail renders neutral so named regions read as
+// foreground and the canvas stays calm.
+const MAX_REGIONS = 12
 
 // Semantic-similarity edge weights run ~0.45–0.75; below this floor the link is
 // too weak to be meaningful, so we drop it to keep the map free of noisy
@@ -243,11 +249,11 @@ const MemoryMapView: Component = () => {
 
   const regions = createMemo(() => graphModel()?.regions ?? [])
 
-  // Resolve a subject's (region) color for the accessible list/dots.
+  // Resolve a subject's full region color for the accessible list/dots.
   const nodeColorOf = (id: string, title: string): string => {
     const m = graphModel()
     if (m && m.graph.hasNode(id))
-      return m.graph.getNodeAttribute(id, "color") as string
+      return m.graph.getNodeAttribute(id, "regionColor") as string
     return colorForName(title)
   }
 
@@ -321,10 +327,21 @@ const MemoryMapView: Component = () => {
       return c
     }
 
+    // Resting node fill: a calm, muted tone of the region color so the layout
+    // reads as a quiet landscape rather than a saturated rainbow. The full
+    // region color is reserved for focus/hover/search (focus + context).
+    graph.forEachNode((node) => {
+      const rc = graph.getNodeAttribute(node, "regionColor") as string
+      graph.setNodeAttribute(node, "color", mutedRegionColor(rc, darkBg))
+    })
+
     const rankOf = (node: string) =>
       (graph.getNodeAttribute(node, "rank") as number | undefined) ?? 0
     const regionOf = (node: string) =>
       (graph.getNodeAttribute(node, "region") as number | undefined) ?? -1
+    const regionColorOf = (node: string) =>
+      (graph.getNodeAttribute(node, "regionColor") as string | undefined) ??
+      DEFAULT_NODE_COLOR
 
     let baseRatio = 1
     let visibleCount = Infinity
@@ -348,15 +365,14 @@ const MemoryMapView: Component = () => {
         context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`
         const x = d.x + d.size + 4
         const y = d.y + fontSize / 3
-        const fill =
-          typeof d.color === "string"
-            ? labelColorFor(d.color)
-            : (settings.labelColor.color ?? labelColor)
+        // Neutral label text over a background halo. Region identity is carried
+        // by the soft blobs + colored region names, so node text stays calm and
+        // readable instead of adding 1000+ tinted strings to the canvas.
         context.lineJoin = "round"
         context.lineWidth = 3
         context.strokeStyle = haloColor
         context.strokeText(d.label, x, y)
-        context.fillStyle = fill
+        context.fillStyle = labelColor
         context.fillText(d.label, x, y)
       },
       defaultDrawNodeHover: (context, d, settings) => {
@@ -424,7 +440,16 @@ const MemoryMapView: Component = () => {
         text.setAttribute("fill", labelColorFor(region.color))
         text.setAttribute("font-weight", "700")
         text.style.letterSpacing = "0.04em"
-        text.textContent = region.label
+        // Show the two most-central subjects so the name reflects the contents
+        // (e.g. "japan · travel"), not a single possibly-ambiguous hub.
+        text.textContent = region.terms.slice(0, 2).join("  ·  ")
+        // Click a region name to focus it on the map.
+        const rank = shape.rank
+        text.style.pointerEvents = "auto"
+        text.style.cursor = "pointer"
+        text.addEventListener("click", () =>
+          setClusterFocus(clusterFocus() === rank ? null : rank)
+        )
         overlay.append(path)
         overlay.append(text)
         overlayItems.push({ path, text, shape })
@@ -497,6 +522,7 @@ const MemoryMapView: Component = () => {
           res.highlighted = true
           res.forceLabel = true
           res.hidden = false
+          res.color = regionColorOf(node)
           res.zIndex = 1
           return res
         }
@@ -512,6 +538,8 @@ const MemoryMapView: Component = () => {
         if (node === hoveredNode || graph.areNeighbors(node, hoveredNode)) {
           res.zIndex = 1
           res.hidden = false
+          // Bring the hovered node + its neighbors up to full region color.
+          res.color = regionColorOf(node)
           if (node === hoveredNode) {
             res.highlighted = true
             res.forceLabel = true
@@ -526,10 +554,11 @@ const MemoryMapView: Component = () => {
         res.label = ""
         return res
       }
-      // Region focus: spotlight one region, dim the rest (keeping context).
+      // Region focus: spotlight one region (full color), dim the rest.
       if (clusterFocusValue !== null) {
         if (regionOf(node) === clusterFocusValue) {
           res.hidden = false
+          res.color = regionColorOf(node)
           return res
         }
         res.color = DIM_COLOR
