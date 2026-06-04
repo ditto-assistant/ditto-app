@@ -8026,6 +8026,9 @@ function ProjectCardList(props: {
   >(null)
   const [projectDetailTab, setProjectDetailTab] =
     createSignal<ProjectDetailTab>("preview")
+  const [projectExpandedFolders, setProjectExpandedFolders] = createSignal<
+    Record<string, boolean>
+  >({})
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
   const confirmDeleteProject = () =>
     projects().find((project) => project.key === confirmDelete()) ?? null
@@ -8081,6 +8084,19 @@ function ProjectCardList(props: {
   const openProject = (project: ProjectGroup, tab: ProjectDetailTab) => {
     setSelectedProjectKey(project.key)
     setProjectDetailTab(tab)
+  }
+
+  const projectFolderIsExpanded = (project: ProjectGroup, folderId: string) => {
+    const key = `${project.key}::${folderId}`
+    return projectExpandedFolders()[key] ?? true
+  }
+
+  const toggleProjectFolder = (project: ProjectGroup, folderId: string) => {
+    const key = `${project.key}::${folderId}`
+    setProjectExpandedFolders((current) => ({
+      ...current,
+      [key]: !(current[key] ?? true),
+    }))
   }
 
   const selectProjectEntrypoint = (project: ProjectGroup) => {
@@ -8354,8 +8370,10 @@ function ProjectCardList(props: {
               <ArtifactTreeList
                 nodes={fileTree()}
                 selectedId={props.selectedArtifactId ?? null}
-                isExpanded={() => true}
-                onToggle={() => {}}
+                isExpanded={(folderId) =>
+                  projectFolderIsExpanded(project, folderId)
+                }
+                onToggle={(folderId) => toggleProjectFolder(project, folderId)}
                 onSelect={(item) => props.onSelectArtifact(item.artifact)}
               />
             </Show>
