@@ -129,7 +129,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       return
     }
 
-    const scrollContainer = el.closest(".messages-scroll-view") as HTMLElement | null
+    const scrollContainer = el.closest(
+      ".messages-scroll-view"
+    ) as HTMLElement | null
     if (!scrollContainer) {
       setIsExpanded(!isExpanded())
       return
@@ -157,12 +159,18 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         if (relativeTopBefore < 0) {
           // If the top was scrolled off the top of the viewport, keep the bottom/button at the same viewport position
           const deltaBottom = relativeBottomAfter - relativeBottomBefore
-          scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaBottom)
+          scrollContainer.scrollTop = Math.max(
+            0,
+            scrollContainer.scrollTop + deltaBottom
+          )
         } else {
           // Keep the top of the bubble at the same viewport position
           const deltaTop = relativeTopAfter - relativeTopBefore
           if (Math.abs(deltaTop) > 0.5) {
-            scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaTop)
+            scrollContainer.scrollTop = Math.max(
+              0,
+              scrollContainer.scrollTop + deltaTop
+            )
           }
         }
       } else {
@@ -170,7 +178,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         // Keep the top of the bubble at the same viewport position
         const deltaTop = relativeTopAfter - relativeTopBefore
         if (Math.abs(deltaTop) > 0.5) {
-          scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaTop)
+          scrollContainer.scrollTop = Math.max(
+            0,
+            scrollContainer.scrollTop + deltaTop
+          )
         }
       }
 
@@ -185,7 +196,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       return
     }
 
-    const scrollContainer = el.closest(".messages-scroll-view") as HTMLElement | null
+    const scrollContainer = el.closest(
+      ".messages-scroll-view"
+    ) as HTMLElement | null
     if (!scrollContainer) {
       setIsFileEditExpanded(!isFileEditExpanded())
       return
@@ -211,18 +224,27 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         // Collapsing (Show Less)
         if (relativeTopBefore < 0) {
           const deltaBottom = relativeBottomAfter - relativeBottomBefore
-          scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaBottom)
+          scrollContainer.scrollTop = Math.max(
+            0,
+            scrollContainer.scrollTop + deltaBottom
+          )
         } else {
           const deltaTop = relativeTopAfter - relativeTopBefore
           if (Math.abs(deltaTop) > 0.5) {
-            scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaTop)
+            scrollContainer.scrollTop = Math.max(
+              0,
+              scrollContainer.scrollTop + deltaTop
+            )
           }
         }
       } else {
         // Expanding (Show More)
         const deltaTop = relativeTopAfter - relativeTopBefore
         if (Math.abs(deltaTop) > 0.5) {
-          scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaTop)
+          scrollContainer.scrollTop = Math.max(
+            0,
+            scrollContainer.scrollTop + deltaTop
+          )
         }
       }
 
@@ -251,7 +273,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     class={cn(
                       "py-0",
                       props.isUser
-                        ? "bg-zinc-900 text-zinc-50 dark:bg-zinc-800 dark:text-zinc-50 border border-zinc-800 dark:border-zinc-700 rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm paper-2"
+                        ? "bg-card text-card-foreground dark:bg-zinc-800 dark:text-zinc-50 border border-border dark:border-zinc-700 rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm paper-2"
                         : "bg-card text-card-foreground border border-border rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm paper-2",
                       props.isOptimistic &&
                         "border border-dashed border-opacity-20"
@@ -263,7 +285,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         ref={contentRef}
                         class={cn(
                           "relative overflow-hidden w-full",
-                          isTooTall() && !isExpanded() ? "max-h-[320px]" : "max-h-none"
+                          isTooTall() && !isExpanded()
+                            ? "max-h-[320px]"
+                            : "max-h-none"
                         )}
                       >
                         <div
@@ -324,7 +348,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             class={cn(
                               "absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t pointer-events-none",
                               props.isUser
-                                ? "from-zinc-900 dark:from-zinc-800 to-transparent"
+                                ? "from-card dark:from-zinc-800 to-transparent"
                                 : "from-card to-transparent"
                             )}
                           />
@@ -340,7 +364,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             class={cn(
                               "inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded hover:bg-muted/50 transition-colors",
                               props.isUser
-                                ? "text-zinc-300 hover:text-zinc-50 hover:bg-white/10"
+                                ? "text-muted-foreground hover:text-foreground dark:text-zinc-300 dark:hover:text-zinc-50 dark:hover:bg-white/10"
                                 : "text-muted-foreground hover:text-foreground"
                             )}
                           >
@@ -382,7 +406,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     ref={fileEditRef}
                     class={cn(
                       "relative overflow-hidden w-full px-3",
-                      isFileEditTooTall() && !isFileEditExpanded() ? "max-h-[320px]" : "max-h-none"
+                      isFileEditTooTall() && !isFileEditExpanded()
+                        ? "max-h-[320px]"
+                        : "max-h-none"
                     )}
                   >
                     <div
@@ -556,7 +582,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     "mask-repeat": "no-repeat",
                     "-webkit-mask-repeat": "no-repeat",
                     "mask-position": "center",
-                    "-webkit-mask-position": "center"
+                    "-webkit-mask-position": "center",
                   }}
                 />
               </div>

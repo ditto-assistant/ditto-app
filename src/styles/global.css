@@ -433,9 +433,9 @@ code {
   }
 }
 
-/* User chat bubble typography overrides to ensure readability on dark background */
+/* User chat bubble typography overrides */
 .user-chat-bubble-content {
-  color: #fafafa !important;
+  color: var(--foreground) !important;
 }
 .user-chat-bubble-content h1,
 .user-chat-bubble-content h2,
@@ -446,21 +446,51 @@ code {
 .user-chat-bubble-content strong,
 .user-chat-bubble-content th,
 .user-chat-bubble-content td {
-  color: #fafafa !important;
+  color: var(--foreground) !important;
 }
 .user-chat-bubble-content a {
-  color: #60a5fa !important;
+  color: var(--primary) !important;
   text-decoration: underline;
 }
 .user-chat-bubble-content a:hover {
-  color: #93c5fd !important;
+  color: color-mix(in srgb, var(--primary) 84%, var(--foreground)) !important;
 }
 .user-chat-bubble-content code {
+  color: var(--foreground) !important;
+  background-color: var(--muted) !important;
+  border: 1px solid var(--border) !important;
+}
+.user-chat-bubble-content pre {
+  background-color: var(--muted) !important;
+  border: 1px solid var(--border) !important;
+}
+
+.dark .user-chat-bubble-content {
+  color: #fafafa !important;
+}
+.dark .user-chat-bubble-content h1,
+.dark .user-chat-bubble-content h2,
+.dark .user-chat-bubble-content h3,
+.dark .user-chat-bubble-content h4,
+.dark .user-chat-bubble-content h5,
+.dark .user-chat-bubble-content h6,
+.dark .user-chat-bubble-content strong,
+.dark .user-chat-bubble-content th,
+.dark .user-chat-bubble-content td {
+  color: #fafafa !important;
+}
+.dark .user-chat-bubble-content a {
+  color: #93c5fd !important;
+}
+.dark .user-chat-bubble-content a:hover {
+  color: #bfdbfe !important;
+}
+.dark .user-chat-bubble-content code {
   color: #f4f4f5 !important;
   background-color: #09090b !important;
   border: 1px solid #27272a !important;
 }
-.user-chat-bubble-content pre {
+.dark .user-chat-bubble-content pre {
   background-color: #09090b !important;
   border: 1px solid #27272a !important;
 }
