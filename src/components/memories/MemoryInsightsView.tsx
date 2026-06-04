@@ -3,7 +3,7 @@ import { Loader2, RefreshCw, Sparkles } from "lucide-solid"
 import { Button } from "@/components/ui/button"
 import InsightReport from "@/components/InsightReport"
 import { useInsightReport } from "@/hooks/useInsightReport"
-import { requestSubjectView } from "@/hooks/useHomeScreen"
+import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 
 /**
  * Insights subtab of the Memories surface. Reuses the shared insight-report
@@ -91,7 +91,10 @@ const MemoryInsightsView: Component = () => {
                 </div>
                 <InsightReport
                   report={report()}
-                  onOpenSubject={(id, name) => requestSubjectView({ id, name })}
+                  onOpenSubject={(id, name) => {
+                    setActiveSubject({ id, name })
+                    setMemoriesTab("subjects")
+                  }}
                 />
               </div>
             )}

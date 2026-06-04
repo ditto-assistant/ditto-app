@@ -1,11 +1,13 @@
 import { type Component, For, lazy, Match, Switch } from "solid-js"
-import { ArrowLeft, Lightbulb, Network } from "lucide-solid"
+import { ArrowLeft, Hash, Lightbulb, Network } from "lucide-solid"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import MemoryInsightsView from "@/components/memories/MemoryInsightsView"
+import { SubjectBrowser } from "@/components/SubjectSurface"
 import {
   type MemoriesTab,
   memoriesTab,
   requestMainAgent,
+  setActiveSubject,
   setMemoriesTab,
 } from "@/hooks/useHomeScreen"
 import { track } from "@/lib/analytics"
@@ -21,6 +23,7 @@ const TABS: ReadonlyArray<{
   icon: typeof Network
 }> = [
   { id: "map", label: "Map", icon: Network },
+  { id: "subjects", label: "Subjects", icon: Hash },
   { id: "insights", label: "Insights", icon: Lightbulb },
 ]
 
@@ -76,6 +79,11 @@ const MemoriesSurface: Component = () => {
           <Match when={memoriesTab() === "map"}>
             <SidebarErrorBoundary context="memories_map">
               <MemoryMapView />
+            </SidebarErrorBoundary>
+          </Match>
+          <Match when={memoriesTab() === "subjects"}>
+            <SidebarErrorBoundary context="memories_subjects">
+              <SubjectBrowser onBack={() => setActiveSubject(null)} />
             </SidebarErrorBoundary>
           </Match>
           <Match when={memoriesTab() === "insights"}>

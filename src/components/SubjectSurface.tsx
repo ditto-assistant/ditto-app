@@ -74,16 +74,64 @@ function getMemoryHeadline(detail: {
 }
 
 /**
- * Full-page subject browser surface with sidebar + viewer layout on desktop.
- * On narrow viewports, shows either the subject list or the detail view.
+ * Subject browser body: sidebar list + detail viewer on desktop, single panel
+ * on mobile. Shared between the full-page `SubjectSurface` and the Memories
+ * "Subjects" subtab. Pass `onBack` to show a back-to-list control on mobile
+ * when a subject is selected (the embedded subtab has no full-page header).
  */
-const SubjectSurface: Component = () => {
+export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
   const subject = activeSubjectData
   const hasSelectedSubject = createMemo(() => {
     const s = subject()
     return s != null && s.id !== ""
   })
 
+  return (
+    <div class="h-full min-h-0">
+      {/* Desktop: sidebar + viewer */}
+      <div class="hidden h-full md:flex">
+        <div class="w-72 shrink-0 border-r border-border overflow-y-auto">
+          <SubjectList />
+        </div>
+        <div class="flex-1 min-w-0 overflow-y-auto">
+          <Show
+            when={hasSelectedSubject()}
+            fallback={
+              <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
+                Select a subject to view its memories
+              </div>
+            }
+          >
+            <SubjectDetail subject={subject()!} />
+          </Show>
+        </div>
+      </div>
+
+      {/* Mobile: single panel */}
+      <div class="h-full overflow-y-auto md:hidden">
+        <Show when={hasSelectedSubject()} fallback={<SubjectList />}>
+          <Show when={props.onBack}>
+            <button
+              type="button"
+              onClick={props.onBack}
+              class="flex items-center gap-1 px-4 pt-3 text-sm text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft class="h-4 w-4" />
+              All subjects
+            </button>
+          </Show>
+          <SubjectDetail subject={subject()!} />
+        </Show>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Full-page subject browser surface (the standalone `subject` main surface,
+ * reached from chat via subject links / search).
+ */
+const SubjectSurface: Component = () => {
   return (
     <section
       class="main-surface-shell"
@@ -115,31 +163,7 @@ const SubjectSurface: Component = () => {
       </div>
 
       <div class="main-surface-body">
-        {/* Desktop: sidebar + viewer */}
-        <div class="hidden h-full md:flex">
-          <div class="w-72 shrink-0 border-r border-border overflow-y-auto">
-            <SubjectList />
-          </div>
-          <div class="flex-1 min-w-0 overflow-y-auto">
-            <Show
-              when={hasSelectedSubject()}
-              fallback={
-                <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
-                  Select a subject to view its memories
-                </div>
-              }
-            >
-              <SubjectDetail subject={subject()!} />
-            </Show>
-          </div>
-        </div>
-
-        {/* Mobile: single panel */}
-        <div class="h-full overflow-y-auto md:hidden">
-          <Show when={hasSelectedSubject()} fallback={<SubjectList />}>
-            <SubjectDetail subject={subject()!} />
-          </Show>
-        </div>
+        <SubjectBrowser />
       </div>
     </section>
   )

@@ -46,6 +46,11 @@ const requestSubjectView = (subject: ActiveSubjectData) => {
   setMainSurface("subject")
 }
 
+// Select a subject without leaving the current surface (used by the Memories
+// "Subjects" subtab, where the browser is embedded rather than full-screen).
+const setActiveSubject = (subject: ActiveSubjectData | null) =>
+  setActiveSubjectData(subject)
+
 export { activeSubjectData }
 
 export type SettingsSurfaceTab =
@@ -117,13 +122,13 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
   }
 }
 
-// --- Memories surface subtabs ("Map" graph + "Insights" report) ---
-export type MemoriesTab = "map" | "insights"
+// --- Memories surface subtabs ("Map" graph + "Subjects" browser + "Insights") ---
+export type MemoriesTab = "map" | "subjects" | "insights"
 
 const normalizeMemoriesTab = (
   value: string | null | undefined
 ): MemoriesTab | null =>
-  value === "map" || value === "insights" ? value : null
+  value === "map" || value === "subjects" || value === "insights" ? value : null
 
 const readMemoriesTab = (): MemoriesTab => {
   if (typeof window === "undefined") return "map"
@@ -165,6 +170,7 @@ export {
   requestSubjectView,
   requestThreadView,
   returnFromSettings,
+  setActiveSubject,
   setMemoriesTab,
   settingsSurfaceTab,
   setSettingsSurfaceTab,

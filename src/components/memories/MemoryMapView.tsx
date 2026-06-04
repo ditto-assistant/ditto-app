@@ -13,6 +13,7 @@ import {
 import Graph from "graphology"
 import Sigma from "sigma"
 import forceAtlas2 from "graphology-layout-forceatlas2"
+import noverlap from "graphology-layout-noverlap"
 import {
   List as ListIcon,
   Loader2,
@@ -23,56 +24,46 @@ import {
   Search,
 } from "lucide-solid"
 import { getKGGraph, type GraphNode, type KGGraph } from "@/api/kg"
-import { requestSubjectView } from "@/hooks/useHomeScreen"
+import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 
 type ViewMode = "graph" | "list"
 
-// Stable, theme-agnostic palette for coloring nodes by their dominant source.
-const SOURCE_PALETTE = [
-  "#6366f1", // indigo
-  "#10b981", // emerald
-  "#f59e0b", // amber
-  "#ec4899", // pink
-  "#06b6d4", // cyan
-  "#a855f7", // purple
-  "#ef4444", // red
-  "#84cc16", // lime
-]
-const KEY_NODE_COLOR = "#f5b301"
-const EDGE_SEMANTIC = "rgba(99,102,241,0.35)"
-const EDGE_COOCCUR = "rgba(148,163,184,0.35)"
+const DEFAULT_NODE_COLOR = "#6366f1"
+const EDGE_SEMANTIC = "rgba(99,102,241,0.3)"
+const EDGE_COOCCUR = "rgba(148,163,184,0.3)"
 const DIM_COLOR = "rgba(148,163,184,0.18)"
 const EDGE_FADED = "rgba(148,163,184,0.1)"
 
-function dominantSource(node: GraphNode): string {
-  const mix = node.sourceMix
-  if (!mix) return ""
-  let best = ""
-  let bestCount = -1
-  for (const [src, count] of Object.entries(mix)) {
-    if (count > bestCount) {
-      bestCount = count
-      best = src
-    }
+// Convert HSL (h 0-360, s/l 0-100) to a hex string Sigma's renderer accepts.
+function hslToHex(h: number, s: number, l: number): string {
+  const ll = l / 100
+  const a = (s * Math.min(ll, 1 - ll)) / 100
+  const channel = (n: number) => {
+    const k = (n + h / 30) % 12
+    const c = ll - a * Math.max(Math.min(k - 3, 9 - k, 1), -1)
+    return Math.round(255 * c)
+      .toString(16)
+      .padStart(2, "0")
   }
-  return best
+  return `#${channel(0)}${channel(8)}${channel(4)}`
 }
 
-function colorForSource(source: string): string {
-  if (!source) return SOURCE_PALETTE[0]
+// Deterministic, unique-ish color per subject name (stable hue from a hash).
+function colorForName(name: string): string {
   let hash = 0
-  for (let i = 0; i < source.length; i++) {
-    hash = (hash * 31 + source.charCodeAt(i)) >>> 0
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0
   }
-  return SOURCE_PALETTE[hash % SOURCE_PALETTE.length]
+  return hslToHex(hash % 360, 62, 60)
 }
 
-function nodeSize(pairCount: number): number {
-  // Larger, more tappable nodes: a generous floor so even single-memory
-  // subjects are easy to see/click, scaling up with linked-memory count.
-  return Math.min(40, 9 + Math.sqrt(Math.max(0, pairCount)) * 4)
+// Node size scales with the number of connections (graph degree): more
+// connected subjects render larger. Generous floor so even isolated subjects
+// stay easy to see and tap.
+function nodeSize(connections: number): number {
+  return Math.min(42, 8 + Math.sqrt(Math.max(0, connections)) * 6)
 }
 
 const MemoryMapView: Component = () => {
@@ -110,10 +101,10 @@ const MemoryMapView: Component = () => {
       const angle = (2 * Math.PI * i) / Math.max(1, count)
       graph.addNode(n.id, {
         label: n.title,
-        size: nodeSize(n.pairCount),
+        size: 10, // provisional — set from degree once edges exist
         x: Math.cos(angle),
         y: Math.sin(angle),
-        color: n.isKey ? KEY_NODE_COLOR : colorForSource(dominantSource(n)),
+        color: colorForName(n.title),
       })
     })
 
@@ -125,29 +116,40 @@ const MemoryMapView: Component = () => {
       })
     }
 
+    // Size each node by its connection count now that edges exist.
+    graph.forEachNode((node) => {
+      graph.setNodeAttribute(node, "size", nodeSize(graph.degree(node)))
+    })
+
     if (graph.order > 0) {
       forceAtlas2.assign(graph, {
         iterations: prefersReducedMotion() ? 80 : 200,
         settings: {
           ...forceAtlas2.inferSettings(graph),
-          // Keep the now-larger nodes from overlapping, and give the layout
-          // more room to breathe so clusters are legible.
+          // Account for node sizes during layout and give clusters room.
           adjustSizes: true,
-          scalingRatio: 12,
+          scalingRatio: 14,
           barnesHutOptimize: graph.order > 200,
         },
+      })
+      // Hard anti-overlap pass so nodes (and their labels) don't collide.
+      noverlap.assign(graph, {
+        maxIterations: 120,
+        settings: { margin: 6, ratio: 1.3, expansion: 1.1, gridSize: 20 },
       })
     }
 
     sigma = new Sigma(graph, el, {
       renderLabels: true,
-      labelDensity: 1,
-      labelGridCellSize: 70,
-      labelRenderedSizeThreshold: 4,
+      // Lower label density + larger grid cells let Sigma drop colliding
+      // labels, so only non-overlapping labels are drawn at a given zoom.
+      labelDensity: 0.5,
+      labelGridCellSize: 120,
+      labelRenderedSizeThreshold: 8,
       labelColor: { color: "#cbd5e1" },
       labelSize: 13,
       labelWeight: "600",
-      defaultNodeColor: SOURCE_PALETTE[0],
+      defaultNodeColor: DEFAULT_NODE_COLOR,
       minCameraRatio: 0.08,
       maxCameraRatio: 4,
     })
@@ -196,12 +198,15 @@ const MemoryMapView: Component = () => {
     sigma.on("clickNode", ({ node }) => {
       const attrs = graph.getNodeAttributes(node)
       const orig = payload.nodes.find((n) => n.id === node)
-      requestSubjectView({
+      // Open the subject inside the Memories "Subjects" subtab rather than
+      // jumping to the standalone subject surface.
+      setActiveSubject({
         id: node,
         name: (attrs.label as string) ?? orig?.title ?? "",
         description: orig?.description,
         pairCount: orig?.pairCount,
       })
+      setMemoriesTab("subjects")
     })
     sigma.on("enterNode", ({ node }) => {
       hoveredNode = node
@@ -405,23 +410,22 @@ const MemoryMapView: Component = () => {
                   <li>
                     <button
                       type="button"
-                      onClick={() =>
-                        requestSubjectView({
+                      onClick={() => {
+                        setActiveSubject({
                           id: node.id,
                           name: node.title,
                           description: node.description,
                           pairCount: node.pairCount,
                         })
-                      }
+                        setMemoriesTab("subjects")
+                      }}
                       class="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
                     >
                       <span class="flex items-center gap-2 truncate">
                         <span
                           class="h-2.5 w-2.5 shrink-0 rounded-full"
                           style={{
-                            "background-color": node.isKey
-                              ? KEY_NODE_COLOR
-                              : colorForSource(dominantSource(node)),
+                            "background-color": colorForName(node.title),
                           }}
                         />
                         <span class="truncate text-foreground">

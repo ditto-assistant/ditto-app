@@ -71,6 +71,7 @@
     "firebase": "12.13.0",
     "graphology": "^0.26.0",
     "graphology-layout-forceatlas2": "^0.10.1",
+    "graphology-layout-noverlap": "^0.4.2",
     "lucide-solid": "^0.564.0",
     "marked": "^18.0.0",
     "pdfjs-dist": "^5.7.284",
