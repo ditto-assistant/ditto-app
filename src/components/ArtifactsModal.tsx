@@ -8150,11 +8150,11 @@ function ProjectCardList(props: {
         </div>
       }
     >
-      <div class="grid gap-3 sm:grid-cols-2">
+      <div class="grid gap-3">
         <For each={projects()}>
           {(project) => (
             <div
-              class="group relative flex cursor-pointer flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
+              class="group relative flex min-h-28 cursor-pointer flex-col gap-3 rounded-lg border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30 md:min-h-32"
               role="button"
               tabIndex={0}
               onClick={() => {
@@ -8173,35 +8173,71 @@ function ProjectCardList(props: {
                 }
               }}
             >
-              <div class="flex flex-1 flex-col gap-2 text-left">
-                <div class="flex items-center gap-2">
-                  <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
-                  <span class="truncate text-sm font-semibold text-foreground">
-                    {project.name}
-                  </span>
+              <div class="flex min-w-0 flex-1 flex-col gap-3 pr-7 text-left">
+                <div class="min-w-0">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
+                    <span class="min-w-0 truncate text-sm font-semibold text-foreground md:text-base">
+                      {project.name}
+                    </span>
+                  </div>
+                  <p class="mt-0.5 truncate text-[11px] text-muted-foreground">
+                    {project.projectDir}
+                  </p>
                 </div>
                 <Show when={project.description}>
-                  <p class="line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
+                  <p class="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                     {project.description}
                   </p>
                 </Show>
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground/70">
+                <div class="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  <span class="rounded bg-muted px-1.5 py-0.5">
+                    {project.projectType === "code" ? "Code" : "App"}
+                  </span>
                   <span>{project.fileCount} files</span>
                   <Show when={project.created}>
                     <span>{project.created}</span>
                   </Show>
                   <Show when={project.serviceUrl}>
                     <span class="flex items-center gap-1 rounded bg-green-500/10 px-1.5 py-0.5 text-green-400">
-                      <Globe class="h-2.5 w-2.5" />
+                      <Globe class="h-3 w-3" />
                       Live
                     </span>
                   </Show>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      if (project.projectType === "code") {
+                        window.dispatchEvent(
+                          new CustomEvent("ditto:set-artifact-filter", {
+                            detail: {
+                              filter: "markdown",
+                              expandFolder: project.folderKey,
+                            },
+                          })
+                        )
+                        return
+                      }
+                      if (project.entrypointArtifact) {
+                        props.onSelectArtifact(project.entrypointArtifact)
+                      }
+                    }}
+                  >
+                    <FolderOpen class="h-4 w-4" />
+                    {project.projectType === "code"
+                      ? "View files"
+                      : "Open project"}
+                  </button>
                   <Show
                     when={
                       project.projectType === "code" && project.repos.length > 0
                     }
                     fallback={
-                      <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                      <span class="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary">
                         {project.entrypoint}
                       </span>
                     }
@@ -8212,10 +8248,10 @@ function ProjectCardList(props: {
                           href={`https://github.com/${repo}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          class="flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-muted-foreground hover:text-foreground transition-colors"
+                          class="flex h-7 items-center gap-1 rounded bg-muted px-2 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
                           onClick={(e: MouseEvent) => e.stopPropagation()}
                         >
-                          <Github class="h-2.5 w-2.5" />
+                          <Github class="h-3 w-3" />
                           {repo.split("/").pop()}
                         </a>
                       )}
