@@ -339,8 +339,9 @@ body.platform-android
 
 .main-surface-header-files .main-surface-title {
   align-self: auto;
-  flex: 0 1 auto;
-  max-width: min(34rem, 45vw);
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
   align-items: center;
   border-right: 0;
   background: transparent;
