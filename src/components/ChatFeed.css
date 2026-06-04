@@ -343,7 +343,7 @@ body.platform-android
 }
 
 .main-surface-shell[data-main-surface="files"] {
-  --files-browser-pane-width: clamp(360px, 26vw, 440px);
+  --files-browser-pane-width: clamp(400px, 30vw, 500px);
   position: relative;
 }
 
@@ -364,19 +364,19 @@ body.platform-android
 .main-surface-header-files {
   box-sizing: border-box;
   width: var(--files-browser-pane-width);
-  height: 52px;
-  min-height: 52px;
-  max-height: 52px;
+  height: 48px;
+  min-height: 48px;
+  max-height: 48px;
   position: relative;
   z-index: 2;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
-  padding: 0 12px;
+  padding: 0 10px;
   border-bottom: 0;
   border-right: 0;
   background: var(--background);
-  gap: 16px;
+  gap: 10px;
 }
 
 .main-surface-header-files .main-surface-title {
@@ -510,8 +510,8 @@ body.platform-native .settings-apps-content {
 
 .main-surface-shell[data-main-surface="files"] .files-surface-viewer-pane {
   position: relative;
-  margin-top: -52px;
-  height: calc(100% + 52px);
+  margin-top: -48px;
+  height: calc(100% + 48px);
   z-index: 3;
 }
 

@@ -599,7 +599,7 @@ const FilesSurface: Component<{
             searchQuery={searchQuery()}
             onSearchQueryChange={setSearchQuery}
             hideBrowserTitle
-            browserPaneWidth="w-[420px]"
+            browserPaneWidth="w-[460px]"
           />
         </Show>
       </div>
