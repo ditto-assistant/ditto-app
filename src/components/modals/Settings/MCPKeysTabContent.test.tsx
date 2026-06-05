@@ -23,6 +23,7 @@ vi.mock("lucide-solid", () => {
     Key: Icon,
     Plus: Icon,
     Trash2: Icon,
+    X: Icon,
   }
 })
 
@@ -207,6 +208,29 @@ describe("MCPKeysTabContent", () => {
     fireEvent.click(createBtns[0])
 
     expect(mocks.createKey).toHaveBeenCalledWith("codex-app")
+  })
+
+  it("shows the new key confirmation inside the Manage API Keys card on manual create (#1509)", async () => {
+    renderTab({ autoOpenCreate: true })
+
+    // Submit the manual create form (input is auto-focused/open).
+    const input = screen.getByLabelText("API key name")
+    fireEvent.input(input, { target: { value: "my-key" } })
+    fireEvent.click(screen.getByRole("button", { name: /^Create$/ }))
+
+    // Confirmation banner renders with the freshly created key.
+    const banner = await screen.findByText("New API Key Created")
+    expect(banner).toBeInTheDocument()
+    expect(screen.getByText("ditto_mcp_test_key")).toBeInTheDocument()
+
+    // It lives in the Manage API Keys card — the container the user acted in —
+    // not the Setup Instructions card at the top of the page.
+    let node: HTMLElement | null = banner.parentElement
+    while (node && !node.textContent?.includes("Manage API Keys")) {
+      node = node.parentElement
+    }
+    expect(node).not.toBeNull()
+    expect(node?.textContent).not.toContain("Setup Instructions")
   })
 
   it("places provider tabs in OAuth-first order", () => {
