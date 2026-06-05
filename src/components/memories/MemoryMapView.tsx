@@ -958,7 +958,7 @@ const MemoryMapView: Component = () => {
                       type="button"
                       onClick={() => setLayoutMode("radial")}
                       aria-pressed={layoutMode() === "radial"}
-                      title="Radial layout, grouped by topic region"
+                      title="Clustered layout, grouped by topic region"
                       class={cn(
                         "flex items-center gap-1 rounded px-2 py-1 transition-colors",
                         layoutMode() === "radial"
@@ -967,7 +967,7 @@ const MemoryMapView: Component = () => {
                       )}
                     >
                       <Orbit class="h-3 w-3" />
-                      Radial
+                      Clustered
                     </button>
                     <button
                       type="button"
