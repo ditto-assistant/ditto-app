@@ -4907,6 +4907,20 @@ ${instruction}`
     })
   })
 
+  const canDeleteArtifactFile = (artifact: AgentArtifact) => {
+    if (isReaderMode()) return false
+    const path = (selectedArtifact() ?? artifact).path
+    if (!path.includes("/")) return true
+    return [
+      "messages",
+      "bookmarks",
+      "notes",
+      "memories",
+      "docs",
+      "workspace",
+    ].includes(path.split("/")[0].toLowerCase())
+  }
+
   const handleDelete = async (artifact: AgentArtifact) => {
     if (confirmDeleteId() !== artifact.id) {
       setConfirmDeleteId(artifact.id)
@@ -6055,7 +6069,7 @@ ${instruction}`
                                 Unpublish
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={!isReaderMode()}>
+                            <Show when={canDeleteArtifactFile(artifact)}>
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
@@ -6544,7 +6558,7 @@ ${instruction}`
                                 Unpublish
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={!isReaderMode()}>
+                            <Show when={canDeleteArtifactFile(artifact)}>
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
