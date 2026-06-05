@@ -75,7 +75,6 @@ const EDGE_SEMANTIC_HI = "rgba(129,140,248,0.7)"
 const EDGE_COOCCUR_HI = "rgba(45,212,191,0.7)"
 const EDGE_SEMANTIC_STRONG = "rgba(129,140,248,0.95)"
 const EDGE_COOCCUR_STRONG = "rgba(45,212,191,0.95)"
-const DIM_COLOR = "rgba(148,163,184,0.18)"
 const EDGE_FADED = "rgba(148,163,184,0.06)"
 // Key subjects get a bright amber ring so they stand out against region colors.
 const KEY_BORDER_COLOR = "#f59e0b"
@@ -430,6 +429,25 @@ const MemoryMapView: Component = () => {
     const hiColorOf = (node: string) =>
       (graph.getNodeAttribute(node, "hiColor") as string | undefined) ??
       regionColorOf(node)
+    // Flat, muted fill for dimmed (unconnected) nodes. A low-opacity slate only
+    // nudged the dot a little fainter — not enough to read as "off". A quiet,
+    // low-contrast tone (paired with the size shrink below) makes the whole
+    // unconnected field recede while still staying visible, so the lit
+    // neighborhood is what stands out.
+    const dimNodeColor = darkBg ? "#394354" : "#c2cad6"
+    // Push a node into the dimmed state: near-bg recede color (fill + ring), a
+    // markedly smaller dot, no label, behind the lit neighborhood.
+    const dimNode = (
+      res: Record<string, unknown>,
+      baseSize: number | undefined
+    ) => {
+      res.color = dimNodeColor
+      res.borderColor = dimNodeColor
+      res.size = Math.max((baseSize ?? 6) * 0.45, 1.5)
+      res.label = ""
+      res.zIndex = 0
+      return res
+    }
     // Typed (semantic vs shared) edge color, revealed only for the active node's
     // own connections on hover/focus — neutral everywhere else. `strong` is the
     // bolder tone used for the clicked-open subject's connections.
@@ -571,9 +589,7 @@ const MemoryMapView: Component = () => {
           res.hidden = true
           return res
         }
-        res.color = DIM_COLOR
-        res.label = ""
-        return res
+        return dimNode(res, attrs.size as number | undefined)
       }
       if (hoveredNode) {
         if (node === hoveredNode || graph.areNeighbors(node, hoveredNode)) {
@@ -590,9 +606,7 @@ const MemoryMapView: Component = () => {
           res.hidden = true
           return res
         }
-        res.color = DIM_COLOR
-        res.label = ""
-        return res
+        return dimNode(res, attrs.size as number | undefined)
       }
       // Open subject: persistent spotlight on it + its neighbors (focus + context).
       if (selectedNodeId && graph.hasNode(selectedNodeId)) {
@@ -612,9 +626,7 @@ const MemoryMapView: Component = () => {
           res.hidden = true
           return res
         }
-        res.color = DIM_COLOR
-        res.label = ""
-        return res
+        return dimNode(res, attrs.size as number | undefined)
       }
       if (hiddenByZoom) res.hidden = true
       return res
