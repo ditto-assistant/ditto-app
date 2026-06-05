@@ -40,6 +40,15 @@ const MemoryControlsModal: Component = () => {
             onInfoClick={() => setShowShortTermInfo(true)}
             disabled={modelPrefs.isPending}
           />
+          {/* Always-visible scale explainer so users understand the 0–15 range
+              without having to open the info popover (see #1508). */}
+          <p class="-mt-2 px-1 text-xs leading-5 text-muted-foreground">
+            Each step keeps one more recent turn — your message plus Ditto's
+            reply — in active context. <span class="text-foreground">0</span>{" "}
+            turns off short-term recall; <span class="text-foreground">15</span>{" "}
+            is the maximum. Higher values give Ditto more context but can make
+            responses slightly slower.
+          </p>
           <Show when={showShortTermInfo()}>
             <div class="absolute top-0 left-0 right-0 bg-background border rounded-lg p-4 shadow-lg z-10">
               <div class="flex justify-between items-start mb-2">

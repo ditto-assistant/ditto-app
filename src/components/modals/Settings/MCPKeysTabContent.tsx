@@ -997,7 +997,18 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
   )
+  // Where the key was created from, so the confirmation banner renders in the
+  // same container the user acted in: "manual" -> Manage API Keys card,
+  // "inline" -> Setup Instructions card. See #1509.
+  const [keyCreationSource, setKeyCreationSource] = createSignal<
+    "manual" | "inline" | null
+  >(null)
   const [keysExpanded, setKeysExpanded] = createSignal(!!props.autoOpenCreate)
+
+  const dismissNewKey = () => {
+    setNewlyCreatedKey(null)
+    setKeyCreationSource(null)
+  }
 
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let newKeyNameInputRef: HTMLInputElement | undefined
@@ -1028,6 +1039,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
       track("mcp_keys", { action: "create" })
       const result = await createKeyMutation.mutateAsync(name)
       if (result.key) {
+        setKeyCreationSource("manual")
         setNewlyCreatedKey(result.key)
       }
       setNewKeyName("")
@@ -1057,6 +1069,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
       track("mcp_keys", { action: "create", context: `inline_${name}` })
       const result = await createKeyMutation.mutateAsync(name)
       if (result.key) {
+        setKeyCreationSource("inline")
         setNewlyCreatedKey(result.key)
       }
     } catch {
@@ -1087,8 +1100,10 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
           {/* Setup Instructions — expanded by default, primary view */}
           <SetupInstructions
             apiKey={newlyCreatedKey() || undefined}
-            newlyCreatedKey={newlyCreatedKey()}
-            onDismissNewKey={() => setNewlyCreatedKey(null)}
+            newlyCreatedKey={
+              keyCreationSource() === "inline" ? newlyCreatedKey() : null
+            }
+            onDismissNewKey={dismissNewKey}
             onCreateKeyInline={handleCreateKeyInline}
             isCreatingKey={createKeyMutation.isPending}
           />
@@ -1176,6 +1191,16 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                       </Show>
                     </Button>
                   </form>
+                </Show>
+
+                {/* Newly created key confirmation — shown here, in the same
+                    container the user created it from (see #1509). */}
+                <Show
+                  when={keyCreationSource() === "manual" && newlyCreatedKey()}
+                >
+                  {(key) => (
+                    <NewKeyDisplay apiKey={key()} onDismiss={dismissNewKey} />
+                  )}
                 </Show>
 
                 {/* Keys List */}
