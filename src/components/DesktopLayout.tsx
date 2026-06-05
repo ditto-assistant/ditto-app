@@ -32,7 +32,7 @@ import {
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
-import { mainSurface } from "@/hooks/useHomeScreen"
+import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 
@@ -77,18 +77,13 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   const showRightSidebarFullscreen = () =>
     showRightSidebar() && rightSidebarFullscreen()
 
-  // Reveal the Agent Tasks surface: switch the files center-pane tab if it's
-  // open there, otherwise point the right pane at agent-tasks and open it
-  // (preserving the chat scroll position). Used by the running-jobs auto-open
-  // when a job transitions 0 → running.
+  // Reveal the Agent Tasks surface. If Files owns the center pane, switch to
+  // the standalone tasks surface; otherwise point the right pane at tasks while
+  // preserving the chat scroll position.
   const openAgentTasksPanel = () => {
     const filesInCenter = document.querySelector('[data-main-surface="files"]')
     if (filesInCenter) {
-      window.dispatchEvent(
-        new CustomEvent("ditto:set-files-tab", {
-          detail: { tab: "agent-tasks" },
-        })
-      )
+      setMainSurface("agent-tasks")
       return
     }
     setRightPaneTab("agent-tasks")
