@@ -3681,6 +3681,21 @@ export const ArtifactsWorkspace: Component<{
       namespaceByAgent: isAllConversationsList(),
     })
   )
+  const filterCounts = createMemo<Record<ArtifactFilter, number>>(() => {
+    const artifacts = loadedArtifacts()
+    return {
+      projects: projectGroups().length,
+      markdown: artifacts.filter((artifact) =>
+        isStandaloneDocumentArtifact(artifact)
+      ).length,
+      image_generation: artifacts.filter((artifact) =>
+        isImageArtifact(artifact)
+      ).length,
+      audio: artifacts.filter((artifact) => isAudioArtifact(artifact)).length,
+      bookmark: artifacts.filter((artifact) => isBookmarkArtifact(artifact))
+        .length,
+    }
+  })
   const selectedProject = createMemo(
     () =>
       projectGroups().find((project) => project.key === selectedProjectKey()) ??
@@ -5390,13 +5405,23 @@ ${instruction}`
                       type="button"
                       onClick={() => setFilter(option.id)}
                       class={cn(
-                        "h-7 shrink-0 rounded-md border px-2 text-xs font-medium transition-colors",
+                        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors",
                         filter() === option.id
-                          ? "border-construction-gold/50 bg-accent text-foreground shadow-sm"
+                          ? "border-[var(--construction-gold)]/45 bg-[var(--construction-gold-light)] text-[var(--construction-gold-text)] shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                       )}
                     >
-                      {option.label}
+                      <span>{option.label}</span>
+                      <span
+                        class={cn(
+                          "rounded px-1 text-[10px] font-semibold tabular-nums leading-4",
+                          filter() === option.id
+                            ? "bg-background/70 text-[var(--construction-gold-text)]"
+                            : "bg-muted text-muted-foreground"
+                        )}
+                      >
+                        {filterCounts()[option.id]}
+                      </span>
                     </button>
                   )}
                 </For>
