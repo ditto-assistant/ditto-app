@@ -440,16 +440,20 @@ export const belongsToProject = (artifact: AgentArtifact) =>
   !!projectDirForArtifact(artifact)
 
 export const isStandaloneDocumentArtifact = (artifact: AgentArtifact) => {
+  const displayPath = artifactDisplayPath(artifact)
+  const displayExtension =
+    displayPath.toLowerCase().match(/\.([a-z0-9]+)(?:[?#].*)?$/)?.[1] ?? ""
   if (
     !isMarkdownArtifact(artifact) &&
     !isHtmlArtifact(artifact) &&
-    !isPdfArtifact(artifact)
+    !isPdfArtifact(artifact) &&
+    !["md", "markdown", "html", "htm", "pdf"].includes(displayExtension)
   ) {
     return false
   }
   if (belongsToProject(artifact)) return false
 
-  const rootSegment = artifactDisplayPath(artifact)
+  const rootSegment = displayPath
     .split("/")
     .map((part) => part.trim())
     .filter(Boolean)[0]

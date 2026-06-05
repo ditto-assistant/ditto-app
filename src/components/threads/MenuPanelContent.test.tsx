@@ -87,6 +87,13 @@ vi.mock("@/hooks/useAgentJobs", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useAgentArtifactCount: () => ({
+    data: 0,
+    isLoading: false,
+  }),
+}))
+
 vi.mock("@/hooks/useArtifactViewer", () => ({
   setRightSidebarOpen: mocks.setRightSidebarOpen,
 }))
