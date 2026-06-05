@@ -1,4 +1,4 @@
-import { createMemo, For, Index, type JSX } from "solid-js"
+import { createMemo, For, Index, type JSX, Show } from "solid-js"
 import { cn } from "@/lib/utils"
 
 interface LiveThinkingTimelineProps {
