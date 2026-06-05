@@ -2812,6 +2812,10 @@ export const ArtifactsWorkspace: Component<{
   const [confirmDeleteId, setConfirmDeleteId] = createSignal<string | null>(
     null
   )
+  // Mobile uses a confirmation dialog instead of the desktop inline two-step
+  // confirm (which lives in an open dropdown and caused menu reflow/flicker).
+  const [deleteDialogArtifact, setDeleteDialogArtifact] =
+    createSignal<AgentArtifact | null>(null)
   const [confirmDeleteFolder, setConfirmDeleteFolder] = createSignal<
     string | null
   >(null)
@@ -4907,11 +4911,24 @@ ${instruction}`
     })
   })
 
-  const handleDelete = async (artifact: AgentArtifact) => {
-    if (confirmDeleteId() !== artifact.id) {
-      setConfirmDeleteId(artifact.id)
-      return
-    }
+  // Files inside a project folder are managed at the project level; only loose
+  // files and those in known virtual folders may be deleted individually. Keep
+  // this in sync with the desktop inline delete guard below.
+  const canDeleteArtifactFile = (artifact: AgentArtifact) => {
+    if (isReaderMode()) return false
+    const path = (selectedArtifact() ?? artifact).path
+    if (!path.includes("/")) return true
+    return [
+      "messages",
+      "bookmarks",
+      "notes",
+      "memories",
+      "docs",
+      "workspace",
+    ].includes(path.split("/")[0].toLowerCase())
+  }
+
+  const performDelete = async (artifact: AgentArtifact) => {
     const scrollTop = currentListScrollTop()
     await deleteArtifact.mutateAsync({
       agentId: artifact.agentId || agentId(),
@@ -4922,6 +4939,16 @@ ${instruction}`
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
     scheduleListScrollRestore(scrollTop)
+  }
+
+  // Desktop inline two-step confirm. Mobile routes through a dialog instead
+  // (see deleteDialogArtifact), so this is only reached on md+ breakpoints.
+  const handleDelete = async (artifact: AgentArtifact) => {
+    if (confirmDeleteId() !== artifact.id) {
+      setConfirmDeleteId(artifact.id)
+      return
+    }
+    await performDelete(artifact)
   }
 
   const handleDeleteFolder = async (target: ArtifactFolderTarget) => {
@@ -6037,7 +6064,7 @@ ${instruction}`
                             <Button
                               size="icon"
                               variant="ghost"
-                              class="h-8 w-8"
+                              class="hidden h-8 w-8 md:inline-flex"
                               onClick={() => setConfirmDeleteId(null)}
                               aria-label="Cancel delete"
                             >
@@ -6066,24 +6093,16 @@ ${instruction}`
                                 Unpublish
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={!isReaderMode()}>
+                            <Show when={canDeleteArtifactFile(artifact)}>
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
-                                onSelect={() => handleDelete(artifact)}
+                                onSelect={() =>
+                                  setDeleteDialogArtifact(artifact)
+                                }
                               >
                                 <Trash2 class="h-4 w-4" />
-                                {confirmDeleteId() === artifact.id
-                                  ? "Confirm delete"
-                                  : "Delete"}
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={confirmDeleteId() === artifact.id}>
-                              <DropdownMenuItem
-                                onSelect={() => setConfirmDeleteId(null)}
-                              >
-                                <X class="h-4 w-4" />
-                                Cancel delete
+                                Delete
                               </DropdownMenuItem>
                             </Show>
                           </DropdownMenuContent>
@@ -6512,6 +6531,7 @@ ${instruction}`
                           <ArtifactHeaderAction
                             label="Cancel delete"
                             onClick={() => setConfirmDeleteId(null)}
+                            class="hidden md:inline-flex"
                           >
                             <X class="h-4 w-4" />
                           </ArtifactHeaderAction>
@@ -6555,24 +6575,16 @@ ${instruction}`
                                 Unpublish
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={!isReaderMode()}>
+                            <Show when={canDeleteArtifactFile(artifact)}>
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
-                                onSelect={() => handleDelete(artifact)}
+                                onSelect={() =>
+                                  setDeleteDialogArtifact(artifact)
+                                }
                               >
                                 <Trash2 class="h-4 w-4" />
-                                {confirmDeleteId() === artifact.id
-                                  ? "Confirm delete"
-                                  : "Delete"}
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={confirmDeleteId() === artifact.id}>
-                              <DropdownMenuItem
-                                onSelect={() => setConfirmDeleteId(null)}
-                              >
-                                <X class="h-4 w-4" />
-                                Cancel delete
+                                Delete
                               </DropdownMenuItem>
                             </Show>
                           </DropdownMenuContent>
@@ -6849,6 +6861,54 @@ ${instruction}`
           </Show>
         </div>
       </Show>
+      <Dialog
+        open={deleteDialogArtifact() !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteDialogArtifact(null)
+        }}
+      >
+        <DialogContent class="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete file</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete{" "}
+              <strong>
+                {deleteDialogArtifact()?.title ||
+                  titleFromPath(
+                    deleteDialogArtifact()?.path ?? "",
+                    "this file"
+                  )}
+              </strong>
+              ? This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter class="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setDeleteDialogArtifact(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleteArtifact.isPending}
+              onClick={async () => {
+                const target = deleteDialogArtifact()
+                if (!target) return
+                try {
+                  await performDelete(target)
+                  setDeleteDialogArtifact(null)
+                } catch {
+                  // performDelete surfaces its own error toast; keep the dialog
+                  // open so the user can retry.
+                }
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
