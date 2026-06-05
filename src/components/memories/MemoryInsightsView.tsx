@@ -16,6 +16,9 @@ function formatCreatedAt(iso?: string): string {
   if (!iso) return ""
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ""
+  // Guard against a zero/unset timestamp (e.g. Go's 0001-01-01 zero time), which
+  // is a valid date but would render nonsensically as "Generated Dec 31, 1".
+  if (d.getFullYear() < 2000) return ""
   return d.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
