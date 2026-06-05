@@ -5,9 +5,8 @@ export type MainSurface =
   | "chat"
   | "files"
   | "settings"
-  | "subject"
   | "agent-tasks"
-  | "insights"
+  | "memories"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
@@ -18,7 +17,6 @@ const isHomeVisible = () => mainSurface() === "new-chat"
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFiles = () => setMainSurface("files")
-const requestInsights = () => setMainSurface("insights")
 const requestSettings = () => {
   const currentSurface = mainSurface()
   if (currentSurface !== "settings") {
@@ -28,6 +26,7 @@ const requestSettings = () => {
 }
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const requestAgentTasks = () => setMainSurface("agent-tasks")
+const requestMemories = () => setMainSurface("memories")
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
@@ -41,10 +40,19 @@ export interface ActiveSubjectData {
 const [activeSubjectData, setActiveSubjectData] =
   createSignal<ActiveSubjectData | null>(null)
 
+// Open a subject in the Memories surface's "Subjects" tab. Subjects always
+// live inside the Memories surface now; there is no separate full-page subject
+// view. Used by external entry points (quick search, chat subject links).
 const requestSubjectView = (subject: ActiveSubjectData) => {
   setActiveSubjectData(subject)
-  setMainSurface("subject")
+  setMemoriesTab("subjects")
+  setMainSurface("memories")
 }
+
+// Select a subject without leaving the current surface (used by the Memories
+// "Subjects" subtab, where the browser is embedded rather than full-screen).
+const setActiveSubject = (subject: ActiveSubjectData | null) =>
+  setActiveSubjectData(subject)
 
 export { activeSubjectData }
 
@@ -57,7 +65,6 @@ export type SettingsSurfaceTab =
   | "models"
   | "memory"
   | "voice"
-  | "personality"
   | "mcp"
   | "dev"
   | "about"
@@ -75,7 +82,6 @@ export const normalizeSettingsSurfaceTab = (
     case "models":
     case "memory":
     case "voice":
-    case "personality":
     case "mcp":
     case "dev":
     case "about":
@@ -83,6 +89,10 @@ export const normalizeSettingsSurfaceTab = (
       return value
     case "account":
       return "general"
+    // Personality moved out of Settings into the Memories → Insights tab; send
+    // any lingering deep-link to the closest surviving Settings tab.
+    case "personality":
+      return "memory"
     case "api-keys":
     case "billing":
       return "usage"
@@ -117,19 +127,56 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
   }
 }
 
+// --- Memories surface subtabs ("Map" graph + "Subjects" browser + "Insights") ---
+export type MemoriesTab = "map" | "subjects" | "insights"
+
+const normalizeMemoriesTab = (
+  value: string | null | undefined
+): MemoriesTab | null =>
+  value === "map" || value === "subjects" || value === "insights" ? value : null
+
+const readMemoriesTab = (): MemoriesTab => {
+  if (typeof window === "undefined") return "map"
+  try {
+    const stored = normalizeMemoriesTab(
+      localStorage.getItem("memories:lastTab")
+    )
+    if (stored) return stored
+  } catch {
+    // localStorage not available
+  }
+  return "map"
+}
+
+const [memoriesTab, setMemoriesTabSignal] =
+  createSignal<MemoriesTab>(readMemoriesTab())
+
+const setMemoriesTab = (tab: MemoriesTab) => {
+  setMemoriesTabSignal(tab)
+  if (typeof window === "undefined") return
+  try {
+    localStorage.setItem("memories:lastTab", tab)
+  } catch {
+    // localStorage not available
+  }
+}
+
 export {
   isHomeVisible,
   mainSurface,
+  memoriesTab,
   requestAgentTasks,
   requestFiles,
   requestHome,
-  requestInsights,
   requestMainAgent,
+  requestMemories,
   requestNewChat,
   requestSettings,
   requestSubjectView,
   requestThreadView,
   returnFromSettings,
+  setActiveSubject,
+  setMemoriesTab,
   settingsSurfaceTab,
   setSettingsSurfaceTab,
   setMainSurface,

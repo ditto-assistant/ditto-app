@@ -42,7 +42,7 @@ describe("useHomeScreen settings navigation", () => {
     requestSubjectView({ id: "subject-1", name: "Subject" })
     requestSettings()
     returnFromSettings()
-    expect(mainSurface()).toBe("subject")
+    expect(mainSurface()).toBe("memories")
   })
 
   it("keeps the original return target when settings is requested twice", () => {

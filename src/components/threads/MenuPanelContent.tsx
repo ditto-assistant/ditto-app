@@ -1,12 +1,12 @@
 import {
   ArrowLeft,
+  Brain,
   Briefcase,
   LucideIcon,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
   Settings,
-  Sparkles,
   SquarePen,
   X,
 } from "lucide-solid"
@@ -28,7 +28,7 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
   requestFiles,
-  requestInsights,
+  requestMemories,
   requestNewChat,
   requestSettings,
   returnFromSettings,
@@ -123,10 +123,12 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
-  const openInsights = () => {
-    if (isSurfaceSwitchDisabled("insights")) return
-    track("insights", { action: "view", entry: "sidebar_nav" })
-    requestInsights()
+  const openMemories = () => {
+    if (isSurfaceSwitchDisabled("memories")) return
+    track("memories", { action: "view", entry: "sidebar_nav" })
+    setActiveThreadId(null, { invalidateConversations: false })
+    setRightSidebarOpen(false)
+    requestMemories()
     if (!props.persistent) props.onClose()
   }
 
@@ -149,11 +151,11 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       badge: runningJobCount(),
     },
     {
-      label: "Insights",
-      icon: Sparkles,
-      onClick: openInsights,
-      selected: mainSurface() === "insights",
-      disabled: isSurfaceSwitchDisabled("insights"),
+      label: "Memories",
+      icon: Brain,
+      onClick: openMemories,
+      selected: mainSurface() === "memories",
+      disabled: isSurfaceSwitchDisabled("memories"),
       disabledReason: streamLockReason,
     },
   ]
