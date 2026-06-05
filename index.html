@@ -48,8 +48,132 @@
       sizes="16x16"
     />
     <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!-- Non-blocking serif font preload (replaces render-blocking @import in global.css) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!--
+      Lora only — Playfair Display had no references in src/ so it was
+      removed from the preload to roughly halve the font payload on cold
+      load. If a serif display face is reintroduced, add it back here.
+    -->
+    <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&display=swap"
+      onload="
+        this.onload = null
+        this.rel = 'stylesheet'
+      "
+    />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&display=swap"
+      />
+    </noscript>
+
     <title>Ditto</title>
     <script>
+      // ---------------------------------------------------------------
+      // Pre-paint theme + font-size restore.
+      //
+      // Linear-style "inlined app shell": resolve the user's last-known
+      // theme and font size from localStorage BEFORE any bundle parses,
+      // so the first paint is already correctly themed. Without this,
+      // dark-mode users see a flash of light paper background and the
+      // PWA status bar momentarily renders the wrong color.
+      //
+      // Mirrors the logic in src/components/theme-provider.tsx and
+      // src/hooks/useFontSize.tsx — keep in sync if those storage keys
+      // or color tokens change.
+      // ---------------------------------------------------------------
+      ;(function () {
+        try {
+          var THEME_KEY = "ditto-ui-theme"
+          var FONT_SIZE_KEY = "fontSizePreference"
+          var DEFAULT_THEME = "dark"
+          var THEME_COLOR_DARK = "#1d2233"
+          var THEME_COLOR_LIGHT = "#f7f2e6"
+
+          var stored = localStorage.getItem(THEME_KEY)
+          var theme =
+            stored === "light" || stored === "dark" || stored === "system"
+              ? stored
+              : DEFAULT_THEME
+
+          var resolved = theme
+          if (theme === "system") {
+            resolved =
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light"
+          }
+
+          var root = document.documentElement
+          root.classList.remove("light", "dark")
+          root.classList.add(resolved)
+
+          var meta = document.querySelector('meta[name="theme-color"]')
+          if (meta) {
+            meta.setAttribute(
+              "content",
+              resolved === "dark" ? THEME_COLOR_DARK : THEME_COLOR_LIGHT
+            )
+          }
+
+          var savedFontSize = localStorage.getItem(FONT_SIZE_KEY)
+          if (
+            savedFontSize === "small" ||
+            savedFontSize === "medium" ||
+            savedFontSize === "large"
+          ) {
+            var fontSizeVar =
+              savedFontSize === "small"
+                ? "var(--font-size-small)"
+                : savedFontSize === "large"
+                  ? "var(--font-size-large)"
+                  : "var(--font-size-medium)"
+            // variables.css declares `--font-size-default: ... !important`
+            // at `:root`, so an inline style without "important" loses the
+            // cascade. Pass "important" as the 3rd arg — putting it inside
+            // the value string is silently a no-op in Chromium's CSSOM.
+            root.style.setProperty(
+              "--font-size-default",
+              fontSizeVar,
+              "important"
+            )
+            // body may not exist yet (script in head); apply on DOMContentLoaded as well.
+            var apply = function () {
+              if (document.body) {
+                document.body.setAttribute("data-font-size", savedFontSize)
+              }
+            }
+            apply()
+            if (!document.body) {
+              document.addEventListener("DOMContentLoaded", apply, {
+                once: true,
+              })
+            }
+          }
+        } catch (e) {
+          // localStorage may be unavailable (privacy mode, sandboxed iframes).
+          // Fall back to the default dark class so the first paint is still
+          // consistent, and update the theme-color meta so the iOS PWA
+          // status bar doesn't briefly flash the light value.
+          try {
+            document.documentElement.classList.add("dark")
+            var fallbackMeta = document.querySelector(
+              'meta[name="theme-color"]'
+            )
+            if (fallbackMeta) {
+              fallbackMeta.setAttribute("content", "#1d2233")
+            }
+          } catch (_) {}
+        }
+      })()
+
       // Detect if the app is running as a standalone PWA on iOS
       if (
         ("standalone" in window.navigator && window.navigator.standalone) ||

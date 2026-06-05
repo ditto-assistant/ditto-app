@@ -1,4 +1,6 @@
-@import url("https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap");
+/* Google Fonts (Lora, Playfair Display) are loaded non-blocking via
+ * <link rel="preload" as="style"> in index.html so the entry bundle is
+ * not delayed waiting on a render-blocking CSS @import. */
 @import "tailwindcss";
 @import "./variables.css";
 @import "./buttons.css";

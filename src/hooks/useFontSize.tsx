@@ -34,9 +34,14 @@ export const FontSizeProvider = (props: { children: JSX.Element }) => {
           ? "var(--font-size-large)"
           : "var(--font-size-medium)"
 
+    // variables.css declares `--font-size-default: ... !important` at
+    // `:root`, so an inline style without "important" loses the cascade.
+    // Pass "important" as the 3rd arg (mirror of the pre-paint script
+    // in index.html).
     document.documentElement.style.setProperty(
       "--font-size-default",
-      fontSizeVar
+      fontSizeVar,
+      "important"
     )
 
     // Force update across all elements
