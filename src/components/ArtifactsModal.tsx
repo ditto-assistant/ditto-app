@@ -6037,7 +6037,7 @@ ${instruction}`
                             <Button
                               size="icon"
                               variant="ghost"
-                              class="h-8 w-8"
+                              class="hidden h-8 w-8 md:inline-flex"
                               onClick={() => setConfirmDeleteId(null)}
                               aria-label="Cancel delete"
                             >
@@ -6056,7 +6056,12 @@ ${instruction}`
                             <MoreHorizontal class="h-4 w-4 text-primary" />
                           </DropdownMenuTrigger>
                           <DropdownMenuContent class="w-44" align="end">
-                            <Show when={selectedShare()?.published}>
+                            <Show
+                              when={
+                                confirmDeleteId() !== artifact.id &&
+                                selectedShare()?.published
+                              }
+                            >
                               <DropdownMenuItem
                                 onSelect={() =>
                                   void unpublishArtifact(artifact)
@@ -6513,6 +6518,7 @@ ${instruction}`
                           <ArtifactHeaderAction
                             label="Cancel delete"
                             onClick={() => setConfirmDeleteId(null)}
+                            class="hidden md:inline-flex"
                           >
                             <X class="h-4 w-4" />
                           </ArtifactHeaderAction>
@@ -6529,10 +6535,10 @@ ${instruction}`
                           </DropdownMenuTrigger>
                           <DropdownMenuContent class="w-44" align="end">
                             <Show
-                              when={canCopyArtifactValue(
-                                artifact,
-                                draftContent()
-                              )}
+                              when={
+                                confirmDeleteId() !== artifact.id &&
+                                canCopyArtifactValue(artifact, draftContent())
+                              }
                             >
                               <DropdownMenuItem
                                 disabled={
@@ -6546,7 +6552,12 @@ ${instruction}`
                                 Copy markdown
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={selectedShare()?.published}>
+                            <Show
+                              when={
+                                confirmDeleteId() !== artifact.id &&
+                                selectedShare()?.published
+                              }
+                            >
                               <DropdownMenuItem
                                 onSelect={() =>
                                   void unpublishArtifact(artifact)
