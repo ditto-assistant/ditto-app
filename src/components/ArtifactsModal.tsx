@@ -2812,6 +2812,10 @@ export const ArtifactsWorkspace: Component<{
   const [confirmDeleteId, setConfirmDeleteId] = createSignal<string | null>(
     null
   )
+  // Mobile uses a confirmation dialog instead of the desktop inline two-step
+  // confirm (which lives in an open dropdown and caused menu reflow/flicker).
+  const [deleteDialogArtifact, setDeleteDialogArtifact] =
+    createSignal<AgentArtifact | null>(null)
   const [confirmDeleteFolder, setConfirmDeleteFolder] = createSignal<
     string | null
   >(null)
@@ -4907,11 +4911,7 @@ ${instruction}`
     })
   })
 
-  const handleDelete = async (artifact: AgentArtifact) => {
-    if (confirmDeleteId() !== artifact.id) {
-      setConfirmDeleteId(artifact.id)
-      return
-    }
+  const performDelete = async (artifact: AgentArtifact) => {
     const scrollTop = currentListScrollTop()
     await deleteArtifact.mutateAsync({
       agentId: artifact.agentId || agentId(),
@@ -4922,6 +4922,16 @@ ${instruction}`
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
     scheduleListScrollRestore(scrollTop)
+  }
+
+  // Desktop inline two-step confirm. Mobile routes through a dialog instead
+  // (see deleteDialogArtifact), so this is only reached on md+ breakpoints.
+  const handleDelete = async (artifact: AgentArtifact) => {
+    if (confirmDeleteId() !== artifact.id) {
+      setConfirmDeleteId(artifact.id)
+      return
+    }
+    await performDelete(artifact)
   }
 
   const handleDeleteFolder = async (target: ArtifactFolderTarget) => {
@@ -6056,12 +6066,7 @@ ${instruction}`
                             <MoreHorizontal class="h-4 w-4 text-primary" />
                           </DropdownMenuTrigger>
                           <DropdownMenuContent class="w-44" align="end">
-                            <Show
-                              when={
-                                confirmDeleteId() !== artifact.id &&
-                                selectedShare()?.published
-                              }
-                            >
+                            <Show when={selectedShare()?.published}>
                               <DropdownMenuItem
                                 onSelect={() =>
                                   void unpublishArtifact(artifact)
@@ -6075,21 +6080,12 @@ ${instruction}`
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
-                                closeOnSelect={false}
-                                onSelect={() => handleDelete(artifact)}
+                                onSelect={() =>
+                                  setDeleteDialogArtifact(artifact)
+                                }
                               >
                                 <Trash2 class="h-4 w-4" />
-                                {confirmDeleteId() === artifact.id
-                                  ? "Confirm delete"
-                                  : "Delete"}
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={confirmDeleteId() === artifact.id}>
-                              <DropdownMenuItem
-                                onSelect={() => setConfirmDeleteId(null)}
-                              >
-                                <X class="h-4 w-4" />
-                                Cancel delete
+                                Delete
                               </DropdownMenuItem>
                             </Show>
                           </DropdownMenuContent>
@@ -6535,10 +6531,10 @@ ${instruction}`
                           </DropdownMenuTrigger>
                           <DropdownMenuContent class="w-44" align="end">
                             <Show
-                              when={
-                                confirmDeleteId() !== artifact.id &&
-                                canCopyArtifactValue(artifact, draftContent())
-                              }
+                              when={canCopyArtifactValue(
+                                artifact,
+                                draftContent()
+                              )}
                             >
                               <DropdownMenuItem
                                 disabled={
@@ -6552,12 +6548,7 @@ ${instruction}`
                                 Copy markdown
                               </DropdownMenuItem>
                             </Show>
-                            <Show
-                              when={
-                                confirmDeleteId() !== artifact.id &&
-                                selectedShare()?.published
-                              }
-                            >
+                            <Show when={selectedShare()?.published}>
                               <DropdownMenuItem
                                 onSelect={() =>
                                   void unpublishArtifact(artifact)
@@ -6571,21 +6562,12 @@ ${instruction}`
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
-                                closeOnSelect={false}
-                                onSelect={() => handleDelete(artifact)}
+                                onSelect={() =>
+                                  setDeleteDialogArtifact(artifact)
+                                }
                               >
                                 <Trash2 class="h-4 w-4" />
-                                {confirmDeleteId() === artifact.id
-                                  ? "Confirm delete"
-                                  : "Delete"}
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={confirmDeleteId() === artifact.id}>
-                              <DropdownMenuItem
-                                onSelect={() => setConfirmDeleteId(null)}
-                              >
-                                <X class="h-4 w-4" />
-                                Cancel delete
+                                Delete
                               </DropdownMenuItem>
                             </Show>
                           </DropdownMenuContent>
@@ -6862,6 +6844,48 @@ ${instruction}`
           </Show>
         </div>
       </Show>
+      <Dialog
+        open={deleteDialogArtifact() !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteDialogArtifact(null)
+        }}
+      >
+        <DialogContent class="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete file</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete{" "}
+              <strong>
+                {deleteDialogArtifact()?.title ||
+                  titleFromPath(
+                    deleteDialogArtifact()?.path ?? "",
+                    "this file"
+                  )}
+              </strong>
+              ? This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter class="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setDeleteDialogArtifact(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleteArtifact.isPending}
+              onClick={async () => {
+                const target = deleteDialogArtifact()
+                setDeleteDialogArtifact(null)
+                if (target) await performDelete(target)
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
