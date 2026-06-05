@@ -156,22 +156,27 @@ export function validateFileType(
   categoryName: string,
   showToast: boolean = true
 ): boolean {
+  // Use the effective type so files with generic/empty MIME
+  // (application/octet-stream, "") but a known extension aren't falsely
+  // rejected — matches the inference already used by the predicate helpers.
+  const effectiveType = getEffectiveFileType(file)
+
   // Check exact match first
-  if (allowedTypes.includes(file.type)) return true
+  if (allowedTypes.includes(effectiveType)) return true
 
   // Fallback: broad category match for safe prefixes only (image/*, audio/*)
   const broadCategory = allowedTypes[0]?.split("/")[0]
   if (
     broadCategory &&
     BROAD_MATCH_PREFIXES.has(broadCategory) &&
-    file.type.startsWith(`${broadCategory}/`)
+    effectiveType.startsWith(`${broadCategory}/`)
   ) {
     return true
   }
 
   if (showToast) {
     toast.error(
-      `File "${file.name}" has unsupported type "${file.type || "unknown"}". Expected: ${categoryName}.`
+      `File "${file.name}" has unsupported type "${effectiveType || "unknown"}". Expected: ${categoryName}.`
     )
   }
   return false

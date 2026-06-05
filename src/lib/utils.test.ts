@@ -211,6 +211,22 @@ describe("validateFileType", () => {
     )
   })
 
+  it("accepts empty-MIME files via extension inference (drag/drop, clipboard)", () => {
+    const file = new File(["content"], "photo.png", { type: "" })
+    expect(validateFileType(file, ALLOWED_IMAGE_TYPES, "image", false)).toBe(
+      true
+    )
+  })
+
+  it("accepts application/octet-stream files with a known extension", () => {
+    const file = new File(["content"], "song.mp3", {
+      type: "application/octet-stream",
+    })
+    expect(validateFileType(file, ALLOWED_AUDIO_TYPES, "audio", false)).toBe(
+      true
+    )
+  })
+
   it("accepts valid PDF documents", () => {
     const file = new File(["content"], "doc.pdf", {
       type: "application/pdf",
