@@ -148,6 +148,7 @@ import {
   filenameWithExtension,
   markdownToPdfBlob,
 } from "@/lib/artifactDownloads"
+import { downloadProjectAsZip } from "@/lib/projectZip"
 import {
   artifactActionCapabilities,
   artifactDisplayKind,
@@ -8211,6 +8212,45 @@ function ProjectCardList(props: {
     projects().find((project) => project.key === confirmDelete()) ?? null
   const [redeploying, setRedeploying] = createSignal<string | null>(null)
   const [unpublishing, setUnpublishing] = createSignal<string | null>(null)
+  const [downloading, setDownloading] = createSignal<string | null>(null)
+
+  const handleDownloadZip = async (project: ProjectGroup) => {
+    const targetAgentId = project.agentId
+      ? normalizeArtifactAgentId(project.agentId)
+      : ""
+    const files = props.artifacts.filter((artifact) => {
+      if (!artifact.path.startsWith(project.projectDir + "/")) return false
+      return (
+        !targetAgentId ||
+        normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+      )
+    })
+    if (files.length === 0) {
+      toast.error("No files found for this project")
+      return
+    }
+    setDownloading(project.key)
+    try {
+      const result = await downloadProjectAsZip({
+        projectName: project.name,
+        projectDir: project.projectDir,
+        artifacts: files,
+      })
+      if (result.skipped > 0) {
+        toast.warning(
+          `Downloaded ${result.fileCount} files (${result.skipped} could not be read)`
+        )
+      } else {
+        toast.success(`Downloaded ${result.fileCount} files as ZIP`)
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to download project"
+      )
+    } finally {
+      setDownloading(null)
+    }
+  }
 
   return (
     <Show
@@ -8307,7 +8347,8 @@ function ProjectCardList(props: {
                   <Show
                     when={
                       redeploying() === project.projectDir ||
-                      unpublishing() === project.projectDir
+                      unpublishing() === project.projectDir ||
+                      downloading() === project.key
                     }
                     fallback={<MoreHorizontal class="h-3.5 w-3.5" />}
                   >
@@ -8336,6 +8377,15 @@ function ProjectCardList(props: {
                           <FolderOpen class="h-4 w-4" />
                           View files
                         </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={downloading() !== null}
+                          onSelect={() => {
+                            void handleDownloadZip(project)
+                          }}
+                        >
+                          <Download class="h-4 w-4" />
+                          Download ZIP
+                        </DropdownMenuItem>
                         <Show when={props.onDeleteProject}>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
@@ -8351,6 +8401,15 @@ function ProjectCardList(props: {
                       </>
                     }
                   >
+                    <DropdownMenuItem
+                      disabled={downloading() !== null}
+                      onSelect={() => {
+                        void handleDownloadZip(project)
+                      }}
+                    >
+                      <Download class="h-4 w-4" />
+                      Download ZIP
+                    </DropdownMenuItem>
                     <Show when={project.serviceUrl}>
                       <DropdownMenuItem
                         onSelect={() => {
