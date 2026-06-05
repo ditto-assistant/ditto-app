@@ -219,6 +219,27 @@
   background: transparent !important;
 }
 
+/*
+ * Home hero (Ditto logo + greeting) vertical offset.
+ *
+ * Uses the JS-tracked --vh custom property so the hero compresses together
+ * with the floating compose box when the mobile keyboard shrinks the visual
+ * viewport. The floating compose is anchored to container height via
+ * `calc(100% - 248px)` and rises with the keyboard; without --vh the hero
+ * stayed pinned to the static `vh` height and the layout squished together
+ * (see #1503 on Android). Falls back to static vh where --vh is not set
+ * (desktop / iOS, which handle the keyboard via dvh).
+ */
+.home-hero {
+  padding-top: calc(var(--vh, 1vh) * 22 + 10px);
+}
+
+@media (min-width: 640px) {
+  .home-hero {
+    padding-top: calc(var(--vh, 1vh) * 24);
+  }
+}
+
 .home-compose-floating {
   position: absolute;
   left: 50%;
