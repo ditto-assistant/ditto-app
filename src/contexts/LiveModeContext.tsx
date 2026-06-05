@@ -14,6 +14,7 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
+import { useLiveModeCamera } from "@/hooks/useLiveModeCamera"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 
@@ -32,6 +33,7 @@ interface Transcript {
 
 export type LiveClientMessage =
   | { type: "audio"; data: string }
+  | { type: "image"; data: string; mimeType: string }
   | { type: "activity_start" }
   | { type: "activity_end" }
 
@@ -100,6 +102,9 @@ interface LiveModeContextValue {
   sendText: (text: string) => void
   isMuted: Accessor<boolean>
   toggleMute: () => void
+  cameraOn: Accessor<boolean>
+  toggleCamera: () => void
+  getVideoElement: () => HTMLVideoElement | null
 }
 
 const LiveModeContext = createContext<LiveModeContextValue | undefined>(
@@ -122,6 +127,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const auth = useAuth()
   const aiDataConsent = useAIDataConsent()
   const audio = useLiveModeAudio()
+  const camera = useLiveModeCamera()
   const userQuery = useUser()
   const queryClient = useQueryClient()
   const { activeThreadId } = useThreads()
@@ -550,6 +556,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     resetToolResultGraceTimer()
     if (speakingEndTimer) clearTimeout(speakingEndTimer)
     speakingEndTimer = null
+    camera.stopCamera()
     audio.stopCapture()
     audio.flushPlayback()
     document.removeEventListener("visibilitychange", handleVisibilityChange)
@@ -587,6 +594,26 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
+  function sendImage(base64: string, mimeType: string) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: "image", data: base64, mimeType }))
+    }
+  }
+
+  async function toggleCamera() {
+    if (camera.cameraOn()) {
+      camera.stopCamera()
+    } else {
+      try {
+        await camera.startCamera({
+          onFrame: (base64, mimeType) => sendImage(base64, mimeType),
+        })
+      } catch {
+        toast.error("Camera access denied or unavailable")
+      }
+    }
+  }
+
   onCleanup(() => {
     cleanupSession()
     clearSummarizing()
@@ -608,6 +635,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     toggleMute: () => {
       audio.toggleMute()
     },
+    cameraOn: camera.cameraOn,
+    toggleCamera,
+    getVideoElement: camera.getVideoElement,
   }
 
   return (
