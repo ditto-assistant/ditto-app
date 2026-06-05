@@ -26,11 +26,15 @@ vi.mock("lucide-solid", () => {
   return {
     ArrowLeft: Icon,
     Briefcase: Icon,
+    Brain: Icon,
     PanelLeftClose: Icon,
     PanelLeftOpen: Icon,
+    Moon: Icon,
+    Plus: Icon,
     Search: Icon,
     Settings: Icon,
     SquarePen: Icon,
+    Sun: Icon,
     Terminal: Icon,
     X: Icon,
   }
@@ -94,6 +98,15 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({
+      displayName: "Test User",
+      photoURL: "",
+    }),
+  }),
+}))
+
 vi.mock("@/hooks/useArtifactViewer", () => ({
   setRightSidebarOpen: mocks.setRightSidebarOpen,
 }))
@@ -124,7 +137,18 @@ vi.mock("@/hooks/useMemoryCount", () => ({
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
+    sessions: () => [],
     setActiveThreadId: mocks.setActiveThreadId,
+  }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    data: {
+      firstName: "Test",
+      lastName: "User",
+      avatarURL: "",
+    },
   }),
 }))
 
