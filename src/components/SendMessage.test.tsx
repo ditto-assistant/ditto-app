@@ -2691,6 +2691,36 @@ describe("SendMessage", () => {
       )
     })
 
+    it("onToolCallProgress ignores image_preview while native Android fallback is active", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("hello")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const promptArgs = mockPrompt.mock.calls[0]![0] as unknown as Record<
+        string,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- vi.fn mock calls need any for dynamic callback invocation
+        any
+      >
+      promptArgs.onToolCallProgress({
+        type: "image_preview",
+        id: "tc-img-1",
+        index: 0,
+        b64: "base64data",
+      })
+
+      expect(mockSetImagePartial).not.toHaveBeenCalled()
+    })
+
     it("onToolCallProgress routes non-image data to addToolCallProgress", async () => {
       mockMessage[1]("hello")
       renderSendMessage()

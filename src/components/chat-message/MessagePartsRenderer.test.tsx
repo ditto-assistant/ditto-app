@@ -185,6 +185,35 @@ describe("MessagePartsRenderer activity grouping", () => {
 })
 
 describe("MessagePartsRenderer Android explicit content placeholder", () => {
+  it("does not hide content on native Android when safety metadata is present and safe", () => {
+    platformMock.info.isAndroid = true
+    platformMock.isNativePlatform = true
+    const parts: ContentV2[] = [
+      {
+        type: "text",
+        content: "Medical guidance discussing suicide prevention resources.",
+        safety: {
+          flagged: false,
+          explicit: false,
+          androidDisplayBlocked: false,
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="android-tagged-safe" />
+    ))
+
+    expect(
+      screen.queryByTestId("android-explicit-message-placeholder")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Medical guidance discussing suicide prevention resources."
+      )
+    ).toBeInTheDocument()
+  })
+
   it("hides flagged stored content on native Android", () => {
     platformMock.info.isAndroid = true
     platformMock.isNativePlatform = true

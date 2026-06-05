@@ -1,9 +1,13 @@
 import { Check, Loader2, Terminal, X } from "lucide-solid"
-import { Component, createMemo, createSignal, onMount, Show } from "solid-js"
+import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import { approveAgentJob } from "@/api/agentJobs"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
+import {
+  getApprovalDecision,
+  setApprovalDecision,
+} from "@/lib/agentApprovalState"
 
 /**
  * JobApprovalProposalSchema mirrors the JSON envelope the backend's
@@ -46,15 +50,6 @@ function formatTimeout(seconds: number | undefined): string {
   return `${m} min`
 }
 
-// A proposal is "fresh" only when it was just emitted in the live turn. Used to
-// avoid yanking the Agent Tasks panel open every time a historical approval
-// card re-mounts (e.g. scrolling back to an old thread).
-function isFreshProposal(createdAt?: string): boolean {
-  if (!createdAt) return false
-  const t = Date.parse(createdAt)
-  return !Number.isNaN(t) && Date.now() - t < 30_000
-}
-
 /**
  * JobApprovalCard renders a planned single-agent job (Ditto Code coding task)
  * with prompt + model + timeout + Apply/Cancel controls. Apply POSTs to
@@ -67,19 +62,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
 ) => {
   const { user } = useAuth()
 
-  // Surface the Agent Tasks panel the moment this approval card is prompted,
-  // so the user can watch the job once they approve. DesktopLayout listens.
-  // Only for a freshly-prompted proposal — re-mounting a historical card must
-  // not force the panel open.
-  onMount(() => {
-    if (isFreshProposal(props.proposal.createdAt)) {
-      window.dispatchEvent(new CustomEvent("ditto:open-agent-tasks"))
-    }
-  })
-
+  // Restore a previously-made decision so an already approved/dismissed card
+  // doesn't revert to its actionable "pending" state on chat refresh or when a
+  // historical thread scrolls back into view.
   const [local, setLocal] = createSignal<
     "pending" | "applying" | "applied" | "cancelled" | "error"
-  >("pending")
+  >(getApprovalDecision(props.proposal.jobId) ?? "pending")
   const [errorMsg, setErrorMsg] = createSignal("")
 
   const promptPreview = createMemo(() => {
@@ -99,6 +87,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     setErrorMsg("")
     try {
       await approveAgentJob(uid, props.proposal.jobId)
+      setApprovalDecision(props.proposal.jobId, "applied")
       setLocal("applied")
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to approve job")
@@ -106,7 +95,10 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     }
   }
 
-  const onCancel = () => setLocal("cancelled")
+  const onCancel = () => {
+    setApprovalDecision(props.proposal.jobId, "cancelled")
+    setLocal("cancelled")
+  }
 
   return (
     <div class="rounded-md border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20">

@@ -79,9 +79,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
   // Reveal the Agent Tasks surface: switch the files center-pane tab if it's
   // open there, otherwise point the right pane at agent-tasks and open it
-  // (preserving the chat scroll position). Shared by the running-jobs
-  // auto-open and the approval-card "ditto:open-agent-tasks" event so a
-  // pending approval brings the panel into view the moment it's prompted.
+  // (preserving the chat scroll position). Used by the running-jobs auto-open
+  // when a job transitions 0 → running.
   const openAgentTasksPanel = () => {
     const filesInCenter = document.querySelector('[data-main-surface="files"]')
     if (filesInCenter) {
@@ -121,14 +120,6 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
     }
     prevRunningCount = count
   })
-
-  // Approval cards (job + workflow) dispatch this when they mount so the panel
-  // opens as soon as the user is prompted to approve, before any job runs.
-  const handleOpenAgentTasks = () => openAgentTasksPanel()
-  window.addEventListener("ditto:open-agent-tasks", handleOpenAgentTasks)
-  onCleanup(() =>
-    window.removeEventListener("ditto:open-agent-tasks", handleOpenAgentTasks)
-  )
 
   // Widescreen keeps artifact inspection attached to the chat instead of
   // opening a fullscreen modal.

@@ -57,9 +57,13 @@ export function hasAndroidExplicitContentSafety(
   }
 
   const displayText = parts
-    .filter((part) => part.type === "text" || part.type === "text/markdown")
+    .filter(
+      (part) =>
+        (part.type === "text" || part.type === "text/markdown") && !part.safety
+    )
     .map((part) => part.content)
     .join("\n\n")
 
+  if (!displayText.trim()) return false
   return evaluateAndroidSafetyFallback(displayText).blocked
 }

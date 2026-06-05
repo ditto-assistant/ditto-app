@@ -213,9 +213,7 @@ export function isPaymentRequiredError(
   )
 }
 
-export function isModerationBlockedError(
-  error: unknown
-): error is DittoHTTPError {
+export function isModerationBlockedError(error: unknown): boolean {
   if (error instanceof ModerationBlockedError) return true
 
   if (error instanceof DittoHTTPError) {

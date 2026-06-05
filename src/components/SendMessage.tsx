@@ -1028,6 +1028,7 @@ export default function SendMessage(props: SendMessageProps) {
           onToolCallProgress: (toolCallData) => {
             // Handle image previews from tool call progress
             if (toolCallData.type === "image_preview") {
+              if (useAndroidSafetyFallback) return
               const tcId = String(toolCallData.id || "")
               const index = Number(toolCallData.index ?? 0)
               const b64 = String(toolCallData.b64 || "")
