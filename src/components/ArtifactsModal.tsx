@@ -4911,6 +4911,23 @@ ${instruction}`
     })
   })
 
+  // Files inside a project folder are managed at the project level; only loose
+  // files and those in known virtual folders may be deleted individually. Keep
+  // this in sync with the desktop inline delete guard below.
+  const canDeleteArtifactFile = (artifact: AgentArtifact) => {
+    if (isReaderMode()) return false
+    const path = (selectedArtifact() ?? artifact).path
+    if (!path.includes("/")) return true
+    return [
+      "messages",
+      "bookmarks",
+      "notes",
+      "memories",
+      "docs",
+      "workspace",
+    ].includes(path.split("/")[0].toLowerCase())
+  }
+
   const performDelete = async (artifact: AgentArtifact) => {
     const scrollTop = currentListScrollTop()
     await deleteArtifact.mutateAsync({
@@ -6076,7 +6093,7 @@ ${instruction}`
                                 Unpublish
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={!isReaderMode()}>
+                            <Show when={canDeleteArtifactFile(artifact)}>
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
@@ -6558,7 +6575,7 @@ ${instruction}`
                                 Unpublish
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={!isReaderMode()}>
+                            <Show when={canDeleteArtifactFile(artifact)}>
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
@@ -6877,8 +6894,14 @@ ${instruction}`
               disabled={deleteArtifact.isPending}
               onClick={async () => {
                 const target = deleteDialogArtifact()
-                setDeleteDialogArtifact(null)
-                if (target) await performDelete(target)
+                if (!target) return
+                try {
+                  await performDelete(target)
+                  setDeleteDialogArtifact(null)
+                } catch {
+                  // performDelete surfaces its own error toast; keep the dialog
+                  // open so the user can retry.
+                }
               }}
             >
               Delete
