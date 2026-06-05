@@ -1,4 +1,7 @@
-@import url("https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap");
+/* Lora is loaded non-blocking via <link rel="preload" as="style"> in
+ * index.html so the entry bundle is not delayed by a render-blocking CSS
+ * @import. Playfair Display had no references in src/ and was removed
+ * from the boot path entirely. */
 @import "tailwindcss";
 @import "./variables.css";
 @import "./buttons.css";
