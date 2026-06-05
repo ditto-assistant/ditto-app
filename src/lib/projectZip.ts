@@ -153,8 +153,10 @@ export function createZip(entries: ZipEntry[]): Uint8Array {
 export const stripProjectFileWrapper = (name: string): string =>
   /\.\w+\.md$/i.test(name) ? name.replace(/\.md$/i, "") : name
 
-/** True when a path is a `.md`-wrapped code file (double extension). */
-const isWrappedCodeFile = (path: string): boolean => /\.\w+\.md$/i.test(path)
+/** True when an artifact is a `.md`-wrapped code file (double extension + non-markdown content type). */
+const isWrappedCodeFile = (artifact: AgentArtifact): boolean =>
+  artifact.contentType.toLowerCase() !== "text/markdown" &&
+  /\.\w+\.md$/i.test(artifact.path)
 
 /**
  * Wrapped code files store their contents inside a single fenced code block.
@@ -162,7 +164,7 @@ const isWrappedCodeFile = (path: string): boolean => /\.\w+\.md$/i.test(path)
  * return the original text unchanged.
  */
 export const unwrapFencedContent = (content: string): string => {
-  const match = content.match(/^```[\w-]*\s*\n([\s\S]*?)\n```\s*$/)
+  const match = content.match(/^```[\w-]*\s*\r?\n([\s\S]*?)\r?\n?```\s*$/)
   return match ? match[1] : content
 }
 
@@ -194,10 +196,26 @@ const resolveArtifactBytes = async (
   }
   // Text / code: read authoritative full content, then unwrap the fence wrapper.
   const result = await readAgentArtifact(agentId, artifact.id)
-  const content = isWrappedCodeFile(artifact.path)
+  const content = isWrappedCodeFile(artifact)
     ? unwrapFencedContent(result.content)
     : result.content
   return textEncoder.encode(content)
+}
+
+const sanitizeZipEntryPath = (name: string): string => {
+  const normalized = stripProjectFileWrapper(name)
+    .replace(/\\/g, "/")
+    .replace(/^\/+/, "")
+
+  if (
+    !normalized ||
+    /^[A-Za-z]:\//.test(normalized) ||
+    normalized.split("/").some((segment) => segment === "..")
+  ) {
+    throw new Error(`Unsafe project file path: ${name}`)
+  }
+
+  return normalized
 }
 
 const sanitizeZipFilename = (name: string): string =>
@@ -242,7 +260,7 @@ export const downloadProjectAsZip = async (
           artifact,
           normalizeAgentId(artifact.agentId)
         )
-        return { name: stripProjectFileWrapper(artifact.path), data }
+        return { name: sanitizeZipEntryPath(artifact.path), data }
       } catch (error) {
         console.error(`Failed to read project file ${artifact.path}:`, error)
         skipped += 1

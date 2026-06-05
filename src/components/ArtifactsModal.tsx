@@ -8100,7 +8100,7 @@ function ProjectCardList(props: {
       toast.error("No files found for this project")
       return
     }
-    setDownloading(project.projectDir)
+    setDownloading(project.key)
     try {
       const result = await downloadProjectAsZip({
         projectName: project.name,
@@ -8219,7 +8219,7 @@ function ProjectCardList(props: {
                     when={
                       redeploying() === project.projectDir ||
                       unpublishing() === project.projectDir ||
-                      downloading() === project.projectDir
+                      downloading() === project.key
                     }
                     fallback={<MoreHorizontal class="h-3.5 w-3.5" />}
                   >
