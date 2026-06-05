@@ -52,6 +52,15 @@ vi.mock("@/hooks/useLiveModeAudio", () => ({
   useLiveModeAudio: () => mocks.audio,
 }))
 
+vi.mock("@/hooks/useLiveModeCamera", () => ({
+  useLiveModeCamera: () => ({
+    cameraOn: vi.fn(() => false),
+    startCamera: vi.fn(async () => {}),
+    stopCamera: vi.fn(),
+    getVideoElement: vi.fn(() => null),
+  }),
+}))
+
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: mocks.activeThreadId,
