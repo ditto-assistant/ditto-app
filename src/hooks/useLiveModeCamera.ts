@@ -33,32 +33,39 @@ export function useLiveModeCamera() {
 
   async function startCamera(opts: LiveModeCameraOptions): Promise<void> {
     if (cameraOn()) return
+    setCameraOn(true)
     currentOnFrame = opts.onFrame
 
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        width: CAPTURE_WIDTH,
-        height: CAPTURE_HEIGHT,
-        facingMode: "user",
-      },
-    })
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          width: CAPTURE_WIDTH,
+          height: CAPTURE_HEIGHT,
+          facingMode: "user",
+        },
+      })
 
-    videoEl = document.createElement("video")
-    videoEl.srcObject = stream
-    videoEl.playsInline = true
-    videoEl.muted = true
-    await videoEl.play()
+      videoEl = document.createElement("video")
+      videoEl.srcObject = stream
+      videoEl.playsInline = true
+      videoEl.muted = true
+      await videoEl.play()
+      await new Promise((resolve) => {
+        videoEl!.addEventListener("loadeddata", resolve, { once: true })
+      })
 
-    setCameraOn(true)
-
-    const { ctx } = getCanvas()
-    captureInterval = setInterval(() => {
-      if (!videoEl || !currentOnFrame) return
-      ctx.drawImage(videoEl, 0, 0, CAPTURE_WIDTH, CAPTURE_HEIGHT)
-      const dataUrl = canvas!.toDataURL("image/jpeg", JPEG_QUALITY)
-      const base64 = dataUrl.split(",")[1]
-      currentOnFrame(base64, "image/jpeg")
-    }, CAPTURE_INTERVAL_MS)
+      const { ctx } = getCanvas()
+      captureInterval = setInterval(() => {
+        if (!videoEl || !currentOnFrame) return
+        ctx.drawImage(videoEl, 0, 0, CAPTURE_WIDTH, CAPTURE_HEIGHT)
+        const dataUrl = canvas!.toDataURL("image/jpeg", JPEG_QUALITY)
+        const base64 = dataUrl.split(",")[1]
+        currentOnFrame(base64, "image/jpeg")
+      }, CAPTURE_INTERVAL_MS)
+    } catch (err) {
+      setCameraOn(false)
+      throw err
+    }
   }
 
   function stopCamera(): void {

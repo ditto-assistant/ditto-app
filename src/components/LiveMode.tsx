@@ -152,9 +152,9 @@ export default function LiveMode() {
           >
             <Show
               when={liveMode.cameraOn()}
-              fallback={<Camera class="h-5 w-5" />}
+              fallback={<CameraOff class="h-5 w-5" />}
             >
-              <CameraOff class="h-5 w-5 text-green-400" />
+              <Camera class="h-5 w-5 text-green-400" />
             </Show>
           </Button>
         </div>
