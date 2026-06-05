@@ -184,7 +184,7 @@ const fetchBinaryArtifact = async (
 }
 
 /** Resolve the raw bytes for a single project artifact. */
-export const resolveArtifactBytes = async (
+const resolveArtifactBytes = async (
   artifact: AgentArtifact,
   agentId: string
 ): Promise<Uint8Array> => {
