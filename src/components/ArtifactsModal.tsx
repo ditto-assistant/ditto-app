@@ -5994,7 +5994,7 @@ ${instruction}`
                                           </DropdownMenuTrigger>
                                           <DropdownMenuContent>
                                             <DropdownMenuItem
-                                              onClick={async () => {
+                                              onSelect={async () => {
                                                 const uid = authUser()?.uid
                                                 if (!uid) return
                                                 try {
@@ -6020,13 +6020,18 @@ ${instruction}`
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem
                                               variant="destructive"
-                                              onClick={async () => {
+                                              onSelect={async () => {
                                                 const uid = authUser()?.uid
                                                 if (!uid) return
                                                 const match = url().match(
                                                   /(ditto-app-[a-f0-9]+)/
                                                 )
-                                                if (!match) return
+                                                if (!match) {
+                                                  toast.error(
+                                                    "Could not extract service name from URL"
+                                                  )
+                                                  return
+                                                }
                                                 try {
                                                   await deleteAgentApp(
                                                     uid,
@@ -6484,7 +6489,7 @@ ${instruction}`
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent>
                                           <DropdownMenuItem
-                                            onClick={async () => {
+                                            onSelect={async () => {
                                               const uid = authUser()?.uid
                                               if (!uid) return
                                               try {
@@ -6510,13 +6515,18 @@ ${instruction}`
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem
                                             variant="destructive"
-                                            onClick={async () => {
+                                            onSelect={async () => {
                                               const uid = authUser()?.uid
                                               if (!uid) return
                                               const match = url().match(
                                                 /(ditto-app-[a-f0-9]+)/
                                               )
-                                              if (!match) return
+                                              if (!match) {
+                                                toast.error(
+                                                  "Could not extract service name from URL"
+                                                )
+                                                return
+                                              }
                                               try {
                                                 await deleteAgentApp(
                                                   uid,
