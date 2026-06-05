@@ -1,7 +1,7 @@
 import { Mic, MicOff, Phone } from "lucide-solid"
 import { createEffect, createMemo, For, Show } from "solid-js"
 import AudioWaveVisualizer from "@/components/AudioWaveVisualizer"
-import { Badge } from "@/components/ui/badge"
+import LiveThinkingTimeline from "@/components/LiveThinkingTimeline"
 import { Button } from "@/components/ui/button"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { cn } from "@/lib/utils"
@@ -62,12 +62,22 @@ export default function LiveMode() {
           </div>
         </div>
 
-        {/* Audio wave visualizer - center of screen */}
-        <div class="flex-1 flex items-center justify-center">
-          <AudioWaveVisualizer
-            amplitude={liveMode.amplitude()}
-            state={liveMode.state()}
-          />
+        {/* Center stage: thinking timeline while tool-calling, else wave visualizer */}
+        <div class="flex-1 flex items-center justify-center px-4">
+          <Show
+            when={liveMode.state() === "tool_calling"}
+            fallback={
+              <AudioWaveVisualizer
+                amplitude={liveMode.amplitude()}
+                state={liveMode.state()}
+              />
+            }
+          >
+            <LiveThinkingTimeline
+              depth={liveMode.toolCallDepth()}
+              toolName={liveMode.activeToolCall()?.name}
+            />
+          </Show>
         </div>
 
         {/* Transcripts - scrolling at bottom */}
@@ -93,15 +103,6 @@ export default function LiveMode() {
             )}
           </For>
         </div>
-
-        {/* Tool call badge */}
-        <Show when={liveMode.activeToolCall()}>
-          {(tc) => (
-            <div class="flex justify-center px-4 pb-2">
-              <Badge variant="secondary">Using {tc().name}...</Badge>
-            </div>
-          )}
-        </Show>
 
         {/* Controls */}
         <div class="flex items-center justify-center gap-4 p-6 pb-safe">

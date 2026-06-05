@@ -168,6 +168,137 @@
   animation: spin 3s linear infinite reverse;
 }
 
+/* Live Mode "evolution timeline" thinking scene ambient motion (#1528) */
+@keyframes liveEraFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes liveEraRise {
+  0% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  100% {
+    transform: translateY(-40px);
+    opacity: 0;
+  }
+}
+
+@keyframes liveEraDrift {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(40px);
+  }
+}
+
+@keyframes liveEraSway {
+  0%,
+  100% {
+    transform: rotate(-2deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes liveEraSnow {
+  0% {
+    transform: translateY(-6px);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(120px);
+    opacity: 0;
+  }
+}
+
+@keyframes liveEraFlicker {
+  0%,
+  100% {
+    transform: scaleY(1);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scaleY(1.15);
+    opacity: 0.75;
+  }
+}
+
+@keyframes liveEraGlow {
+  0%,
+  100% {
+    opacity: 0.7;
+    filter: drop-shadow(0 0 2px currentColor);
+  }
+  50% {
+    opacity: 1;
+    filter: drop-shadow(0 0 8px currentColor);
+  }
+}
+
+@keyframes liveEraTwinkle {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.live-era-float {
+  animation: liveEraFloat 4s ease-in-out infinite;
+}
+.live-era-float-delayed {
+  animation: liveEraFloat 5s ease-in-out infinite;
+  animation-delay: 0.8s;
+}
+.live-era-rise {
+  animation: liveEraRise 3s linear infinite;
+}
+.live-era-drift {
+  animation: liveEraDrift 8s ease-in-out infinite alternate;
+}
+.live-era-sway {
+  animation: liveEraSway 4s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+.live-era-snow {
+  animation: liveEraSnow 4s linear infinite;
+}
+.live-era-flicker {
+  animation: liveEraFlicker 0.6s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+.live-era-glow {
+  animation: liveEraGlow 2.5s ease-in-out infinite;
+}
+.live-era-twinkle {
+  animation: liveEraTwinkle 3s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-era-float,
+  .live-era-float-delayed,
+  .live-era-rise,
+  .live-era-drift,
+  .live-era-sway,
+  .live-era-snow,
+  .live-era-flicker,
+  .live-era-glow,
+  .live-era-twinkle {
+    animation: none;
+  }
+}
+
 /* Token coin spinning animation */
 @keyframes coinSpin {
   0% {

@@ -83,6 +83,13 @@ interface LiveModeContextValue {
   state: Accessor<LiveModeState>
   transcripts: Accessor<Transcript[]>
   activeToolCall: Accessor<ToolCallInfo | null>
+  /**
+   * Number of sequential tool calls in the current thinking chain. Resets to 0
+   * when Ditto starts speaking (chain complete) or a new session begins. Drives
+   * the Live Mode "evolution timeline" thinking animation — deeper chains
+   * advance the scene through later eras.
+   */
+  toolCallDepth: Accessor<number>
   amplitude: Accessor<number>
   /** True while the backend is generating a session summary after voice mode ends */
   isSummarizing: Accessor<boolean>
@@ -136,6 +143,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [activeToolCall, setActiveToolCall] = createSignal<ToolCallInfo | null>(
     null
   )
+  // Depth of the current sequential tool-call chain (see context value docs).
+  const [toolCallDepth, setToolCallDepth] = createSignal(0)
   const [isSummarizing, setIsSummarizing] = createSignal(false)
 
   let ws: WebSocket | null = null
@@ -161,7 +170,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     if (params.get("snapshot") !== "live-mode") return
 
     setIsActive(true)
-    setState("listening")
+    setState("tool_calling")
     setTranscripts([
       {
         role: "user",
@@ -174,6 +183,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         timestamp: Date.now() - 3_000,
       },
     ])
+    setToolCallDepth(3)
     setActiveToolCall({
       id: "snapshot-tool-call",
       name: "search_memories",
@@ -199,6 +209,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     resetToolResultGraceTimer()
     toolResultGraceTimer = setTimeout(() => {
       if (state() === "tool_calling") {
+        setToolCallDepth(0)
         setState("listening")
       }
       toolResultGraceTimer = null
@@ -243,6 +254,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "audio":
         resetToolResultGraceTimer()
+        // Thinking chain produced a spoken answer — reset era progression.
+        setToolCallDepth(0)
         if (state() !== "speaking") setState("speaking")
         lastAudioTime = Date.now()
         resetSilenceTimer()
@@ -269,6 +282,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           ])
           if (state() === "tool_calling") {
             resetToolResultGraceTimer()
+            setToolCallDepth(0)
             setState("listening")
           }
           // turnComplete on assistant transcript means model is done speaking
@@ -282,6 +296,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       case "tool_call":
         resetToolResultGraceTimer()
         setState("tool_calling")
+        // Accumulate chain depth so the thinking animation advances eras as
+        // Ditto reasons through more tools before responding.
+        setToolCallDepth((depth) => depth + 1)
         setActiveToolCall({
           id: (data.id as string) ?? "",
           name: (data.name as string) ?? "tool",
@@ -300,6 +317,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "interrupt":
         resetToolResultGraceTimer()
+        setToolCallDepth(0)
         audio.flushPlayback()
         resetSilenceTimer()
         setState("listening")
@@ -366,6 +384,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     sessionStartedAt = Date.now()
     setTranscripts([])
     setActiveToolCall(null)
+    setToolCallDepth(0)
 
     // Keep screen awake during live mode
     try {
@@ -558,6 +577,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setState("idle")
     setIsActive(false)
     setActiveToolCall(null)
+    setToolCallDepth(0)
     sessionStartedAt = 0
   }
 
@@ -577,6 +597,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     state,
     transcripts,
     activeToolCall,
+    toolCallDepth,
     amplitude: audio.amplitude,
     isSummarizing,
     clearSummarizing,
