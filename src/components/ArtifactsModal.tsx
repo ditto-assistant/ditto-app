@@ -5926,68 +5926,130 @@ ${instruction}`
                             >
                               {(project) => (
                                 <>
-                                  <Show when={project().serviceUrl}>
-                                    {(url) => (
+                                  <Show
+                                    when={project().serviceUrl}
+                                    fallback={
                                       <Button
                                         size="sm"
-                                        variant="ghost"
-                                        class="h-8 min-w-0 px-2 text-xs md:h-7"
-                                        onClick={() =>
-                                          void handleCopy(url(), "App URL", {
-                                            success: "App URL copied",
-                                            failure: "Could not copy app URL",
-                                          })
-                                        }
+                                        variant="outline"
+                                        class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
+                                        onClick={async () => {
+                                          const uid = authUser()?.uid
+                                          if (!uid) return
+                                          try {
+                                            const result =
+                                              await redeployAgentApp(
+                                                uid,
+                                                project().projectDir
+                                              )
+                                            toast.success(
+                                              `Published! ${result.serviceUrl}`
+                                            )
+                                            invalidateAllArtifactQueries()
+                                          } catch (err) {
+                                            toast.error(
+                                              `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                            )
+                                          }
+                                        }}
                                       >
-                                        <Link2 class="h-4 w-4" />
+                                        <Globe class="h-4 w-4 text-muted-foreground" />
                                         <span class="hidden md:inline">
-                                          Copy link
+                                          Publish
                                         </span>
                                       </Button>
+                                    }
+                                  >
+                                    {(url) => (
+                                      <>
+                                        <span class="flex items-center gap-1 rounded-md border border-green-500/40 bg-green-500/10 px-2 py-1 text-xs text-green-400">
+                                          <Globe class="h-3.5 w-3.5 text-green-400" />
+                                          <span class="hidden md:inline">
+                                            Live
+                                          </span>
+                                        </span>
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                          onClick={() =>
+                                            void handleCopy(url(), "App URL", {
+                                              success: "App URL copied",
+                                              failure: "Could not copy app URL",
+                                            })
+                                          }
+                                        >
+                                          <Link2 class="h-4 w-4" />
+                                          <span class="hidden md:inline">
+                                            Copy link
+                                          </span>
+                                        </Button>
+                                        <DropdownMenu>
+                                          <DropdownMenuTrigger
+                                            as="button"
+                                            class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground md:h-7 md:w-7"
+                                          >
+                                            <MoreHorizontal class="h-3.5 w-3.5" />
+                                          </DropdownMenuTrigger>
+                                          <DropdownMenuContent>
+                                            <DropdownMenuItem
+                                              onClick={async () => {
+                                                const uid = authUser()?.uid
+                                                if (!uid) return
+                                                try {
+                                                  const result =
+                                                    await redeployAgentApp(
+                                                      uid,
+                                                      project().projectDir
+                                                    )
+                                                  toast.success(
+                                                    `Re-published! ${result.serviceUrl}`
+                                                  )
+                                                  invalidateAllArtifactQueries()
+                                                } catch (err) {
+                                                  toast.error(
+                                                    `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                                  )
+                                                }
+                                              }}
+                                            >
+                                              <RefreshCw class="h-4 w-4" />
+                                              Publish changes
+                                            </DropdownMenuItem>
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuItem
+                                              variant="destructive"
+                                              onClick={async () => {
+                                                const uid = authUser()?.uid
+                                                if (!uid) return
+                                                const match = url().match(
+                                                  /(ditto-app-[a-f0-9]+)/
+                                                )
+                                                if (!match) return
+                                                try {
+                                                  await deleteAgentApp(
+                                                    uid,
+                                                    match[1]
+                                                  )
+                                                  toast.success(
+                                                    "App taken offline"
+                                                  )
+                                                  invalidateAllArtifactQueries()
+                                                } catch (err) {
+                                                  toast.error(
+                                                    `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                                  )
+                                                }
+                                              }}
+                                            >
+                                              <X class="h-4 w-4" />
+                                              Take offline
+                                            </DropdownMenuItem>
+                                          </DropdownMenuContent>
+                                        </DropdownMenu>
+                                      </>
                                     )}
                                   </Show>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    class={cn(
-                                      "h-8 min-w-0 px-2 text-xs md:h-7",
-                                      project().serviceUrl
-                                        ? "border-green-500/40 bg-green-500/10 text-green-400"
-                                        : "border-muted-foreground/30 text-muted-foreground"
-                                    )}
-                                    onClick={async () => {
-                                      const uid = authUser()?.uid
-                                      if (!uid) return
-                                      try {
-                                        const result = await redeployAgentApp(
-                                          uid,
-                                          project().projectDir
-                                        )
-                                        toast.success(
-                                          `Published! ${result.serviceUrl}`
-                                        )
-                                        invalidateAllArtifactQueries()
-                                      } catch (err) {
-                                        toast.error(
-                                          `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                        )
-                                      }
-                                    }}
-                                  >
-                                    <Globe
-                                      class={cn(
-                                        "h-4 w-4",
-                                        project().serviceUrl
-                                          ? "text-green-400"
-                                          : "text-muted-foreground"
-                                      )}
-                                    />
-                                    <span class="hidden md:inline">
-                                      {project().serviceUrl
-                                        ? "Live"
-                                        : "Publish"}
-                                    </span>
-                                  </Button>
                                 </>
                               )}
                             </Show>
@@ -6355,66 +6417,129 @@ ${instruction}`
                           >
                             {(project) => (
                               <>
-                                <Show when={project().serviceUrl}>
-                                  {(url) => (
+                                <Show
+                                  when={project().serviceUrl}
+                                  fallback={
                                     <Button
                                       size="sm"
-                                      variant="ghost"
-                                      class="h-8 min-w-0 px-2 text-xs md:h-7"
-                                      onClick={() =>
-                                        void handleCopy(url(), "App URL", {
-                                          success: "App URL copied",
-                                          failure: "Could not copy app URL",
-                                        })
-                                      }
+                                      variant="outline"
+                                      class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
+                                      onClick={async () => {
+                                        const uid = authUser()?.uid
+                                        if (!uid) return
+                                        try {
+                                          const result = await redeployAgentApp(
+                                            uid,
+                                            project().projectDir
+                                          )
+                                          toast.success(
+                                            `Published! ${result.serviceUrl}`
+                                          )
+                                          invalidateAllArtifactQueries()
+                                        } catch (err) {
+                                          toast.error(
+                                            `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                          )
+                                        }
+                                      }}
                                     >
-                                      <Link2 class="h-4 w-4" />
+                                      <Globe class="h-4 w-4 text-muted-foreground" />
                                       <span class="hidden md:inline">
-                                        Copy link
+                                        Publish
                                       </span>
                                     </Button>
+                                  }
+                                >
+                                  {(url) => (
+                                    <>
+                                      <span class="flex items-center gap-1 rounded-md border border-green-500/40 bg-green-500/10 px-2 py-1 text-xs text-green-400">
+                                        <Globe class="h-3.5 w-3.5 text-green-400" />
+                                        <span class="hidden md:inline">
+                                          Live
+                                        </span>
+                                      </span>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                        onClick={() =>
+                                          void handleCopy(url(), "App URL", {
+                                            success: "App URL copied",
+                                            failure: "Could not copy app URL",
+                                          })
+                                        }
+                                      >
+                                        <Link2 class="h-4 w-4" />
+                                        <span class="hidden md:inline">
+                                          Copy link
+                                        </span>
+                                      </Button>
+                                      <DropdownMenu>
+                                        <DropdownMenuTrigger
+                                          as="button"
+                                          class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground md:h-7 md:w-7"
+                                        >
+                                          <MoreHorizontal class="h-3.5 w-3.5" />
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent>
+                                          <DropdownMenuItem
+                                            onClick={async () => {
+                                              const uid = authUser()?.uid
+                                              if (!uid) return
+                                              try {
+                                                const result =
+                                                  await redeployAgentApp(
+                                                    uid,
+                                                    project().projectDir
+                                                  )
+                                                toast.success(
+                                                  `Re-published! ${result.serviceUrl}`
+                                                )
+                                                invalidateAllArtifactQueries()
+                                              } catch (err) {
+                                                toast.error(
+                                                  `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                                )
+                                              }
+                                            }}
+                                          >
+                                            <RefreshCw class="h-4 w-4" />
+                                            Publish changes
+                                          </DropdownMenuItem>
+                                          <DropdownMenuSeparator />
+                                          <DropdownMenuItem
+                                            variant="destructive"
+                                            onClick={async () => {
+                                              const uid = authUser()?.uid
+                                              if (!uid) return
+                                              const match = url().match(
+                                                /(ditto-app-[a-f0-9]+)/
+                                              )
+                                              if (!match) return
+                                              try {
+                                                await deleteAgentApp(
+                                                  uid,
+                                                  match[1]
+                                                )
+                                                toast.success(
+                                                  "App taken offline"
+                                                )
+                                                invalidateAllArtifactQueries()
+                                              } catch (err) {
+                                                toast.error(
+                                                  `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                                )
+                                              }
+                                            }}
+                                          >
+                                            <X class="h-4 w-4" />
+                                            Take offline
+                                          </DropdownMenuItem>
+                                        </DropdownMenuContent>
+                                      </DropdownMenu>
+                                    </>
                                   )}
                                 </Show>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  class={cn(
-                                    "h-8 min-w-0 px-2 text-xs md:h-7",
-                                    project().serviceUrl
-                                      ? "border-green-500/40 bg-green-500/10 text-green-400"
-                                      : "border-muted-foreground/30 text-muted-foreground"
-                                  )}
-                                  onClick={async () => {
-                                    const uid = authUser()?.uid
-                                    if (!uid) return
-                                    try {
-                                      const result = await redeployAgentApp(
-                                        uid,
-                                        project().projectDir
-                                      )
-                                      toast.success(
-                                        `Published! ${result.serviceUrl}`
-                                      )
-                                      invalidateAllArtifactQueries()
-                                    } catch (err) {
-                                      toast.error(
-                                        `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                      )
-                                    }
-                                  }}
-                                >
-                                  <Globe
-                                    class={cn(
-                                      "h-4 w-4",
-                                      project().serviceUrl
-                                        ? "text-green-400"
-                                        : "text-muted-foreground"
-                                    )}
-                                  />
-                                  <span class="hidden md:inline">
-                                    {project().serviceUrl ? "Live" : "Publish"}
-                                  </span>
-                                </Button>
                               </>
                             )}
                           </Show>
@@ -7687,7 +7812,11 @@ const ArtifactBody: Component<{
       </Match>
       <Match
         when={
-          displayKind() === "html" && props.viewMode === "edit" && props.canEdit
+          displayKind() === "html" &&
+          props.viewMode === "edit" &&
+          props.canEdit &&
+          !((props.artifact.metadata as Record<string, unknown> | undefined)
+            ?.serviceUrl as string | undefined)
         }
       >
         <SourceCodeEditor
