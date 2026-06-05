@@ -1,11 +1,9 @@
-import { createMemo, For, Index, type JSX, Show } from "solid-js"
+import { createMemo, For, Index, type JSX } from "solid-js"
 import { cn } from "@/lib/utils"
 
 interface LiveThinkingTimelineProps {
   /** Sequential tool-call depth of the current thinking chain (see LiveModeContext). */
   depth: number
-  /** Name of the tool Ditto is currently running, if any. */
-  toolName?: string
 }
 
 interface Era {
@@ -73,9 +71,7 @@ export default function LiveThinkingTimeline(props: LiveThinkingTimelineProps) {
   return (
     <div
       role="img"
-      aria-label={`Ditto is thinking — ${era().label}. ${
-        props.toolName ? `Using ${props.toolName}.` : ""
-      }`}
+      aria-label={`Ditto is thinking — ${era().label}.`}
       class="relative w-full max-w-2xl mx-auto aspect-[16/7] rounded-2xl overflow-hidden ring-1 ring-border/40 shadow-xl select-none"
     >
       {/* Stacked era scenes — only the active era is visible, cross-fading. */}
@@ -94,56 +90,28 @@ export default function LiveThinkingTimeline(props: LiveThinkingTimelineProps) {
         )}
       </Index>
 
-      {/* Foreground overlay: era label, tool name, progress. */}
-      <div class="absolute inset-0 flex flex-col justify-between p-4 text-white">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-medium uppercase tracking-[0.2em] text-white/80 drop-shadow">
-            {era().label}
-          </span>
-          <span class="text-[10px] text-white/60 italic drop-shadow">
-            {era().caption}
-          </span>
-        </div>
-
-        <div class="flex flex-col items-center gap-3">
-          <Show when={props.toolName}>
-            <div class="px-3 py-1.5 rounded-full bg-black/30 backdrop-blur-sm ring-1 ring-white/20">
-              <span class="text-sm font-semibold tracking-wide animate-pulse">
-                {formatToolName(props.toolName!)}
-              </span>
-            </div>
-          </Show>
-
-          {/* Era progress dots. */}
-          <div class="flex items-center gap-1.5">
-            <For each={ERAS}>
-              {(_, i) => (
-                <div
-                  class={cn(
-                    "h-1.5 rounded-full transition-all duration-500",
-                    i() <= eraIndex() ? "w-5 bg-white" : "w-1.5 bg-white/30"
-                  )}
-                />
-              )}
-            </For>
-          </div>
+      {/* Progress dots only — no text labels. */}
+      <div class="absolute inset-x-0 bottom-0 flex justify-center p-4">
+        <div class="flex items-center gap-1.5">
+          <For each={ERAS}>
+            {(_, i) => (
+              <div
+                class={cn(
+                  "h-1.5 rounded-full transition-all duration-500",
+                  i() <= eraIndex() ? "w-5 bg-white" : "w-1.5 bg-white/30"
+                )}
+              />
+            )}
+          </For>
         </div>
       </div>
 
-      {/* Screen-reader live status for era / tool transitions. */}
+      {/* Screen-reader live status for era transitions. */}
       <p class="sr-only" aria-live="polite">
         Ditto is thinking. {era().label}.
-        {props.toolName ? ` Running ${formatToolName(props.toolName)}.` : ""}
       </p>
     </div>
   )
-}
-
-function formatToolName(name: string): string {
-  return name
-    .replace(/[_-]+/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase())
-    .trim()
 }
 
 /* ----------------------------- Era scenes ----------------------------- */
