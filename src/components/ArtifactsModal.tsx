@@ -278,7 +278,6 @@ type ArtifactTreeNode =
   | { type: "file"; id: string; item: SavedItem }
 
 const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
-  { id: "all", label: "All" },
   { id: "projects", label: "Projects" },
   { id: "markdown", label: "Docs" },
   { id: "image_generation", label: "Images" },
@@ -287,7 +286,6 @@ const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
 ]
 
 const flatArtifactFilters = new Set<ArtifactFilter>([
-  "all",
   "image_generation",
   "audio",
   "projects",
@@ -299,7 +297,7 @@ const artifactAutosaveIdleTimeoutMs = 500
 const shortcutLabels = () => {
   const { isMac } = getPlatformInfo()
   return {
-    newDoc: isMac ? "New doc ⌘N" : "New doc Ctrl+N",
+    newDoc: isMac ? "New Doc ⌘N" : "New Doc Ctrl+N",
     undo: isMac ? "Undo ⌘Z" : "Undo Ctrl+Z",
     redo: isMac ? "Redo ⇧⌘Z" : "Redo Ctrl+Y",
   }
@@ -593,7 +591,7 @@ const getArtifactIcon = (artifact: AgentArtifact) => {
     return BookmarkCheck
   if (isAudioArtifact(artifact)) return Volume2
   if (isImageArtifact(artifact)) return FileImage
-  if (artifact.fileType === "markdown") return FileText
+  if (isMarkdownArtifact(artifact)) return FileText
   return File
 }
 
@@ -605,11 +603,9 @@ const getArtifactKindLabel = (artifact: AgentArtifact) => {
   if (isPdfArtifact(artifact)) return "PDF"
   if (isAudioArtifact(artifact)) return "Audio"
   if (artifact.artifactType === "attachment") {
-    return artifact.fileType === "markdown"
-      ? "Markdown attachment"
-      : "Attachment"
+    return isMarkdownArtifact(artifact) ? "Markdown attachment" : "Attachment"
   }
-  return artifact.fileType === "markdown" ? "Markdown" : artifact.fileType
+  return isMarkdownArtifact(artifact) ? "Markdown" : artifact.fileType
 }
 
 const truncateText = (value: string | undefined, maxLength = 180) => {
@@ -2813,10 +2809,6 @@ export const ArtifactsWorkspace: Component<{
   const [confirmDeleteId, setConfirmDeleteId] = createSignal<string | null>(
     null
   )
-  // Mobile uses a confirmation dialog instead of the desktop inline two-step
-  // confirm (which lives in an open dropdown and caused menu reflow/flicker).
-  const [deleteDialogArtifact, setDeleteDialogArtifact] =
-    createSignal<AgentArtifact | null>(null)
   const [confirmDeleteFolder, setConfirmDeleteFolder] = createSignal<
     string | null
   >(null)
@@ -2893,13 +2885,13 @@ export const ArtifactsWorkspace: Component<{
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
-        return { fileType: "markdown" }
+        return { surface: "documents" }
       case "image_generation":
+        return { surface: "images" }
       case "audio":
-        return {}
+        return { surface: "audio" }
       case "bookmark":
-        return { artifactType: "bookmark" }
-      case "all":
+        return { surface: "bookmarks" }
       case "projects":
         return {}
     }
@@ -3308,7 +3300,7 @@ export const ArtifactsWorkspace: Component<{
     const folders = new Set<string>()
     const targetAgentId = newDocumentWriteAgentId()
     for (const artifact of loadedArtifacts()) {
-      if (artifact.fileType !== "markdown") continue
+      if (!isMarkdownArtifact(artifact)) continue
       if (!artifactBelongsToAgent(artifact, targetAgentId)) continue
       const promptPath = promptPathFromArtifactPath(artifact.path)
       const parts = promptPath.split("/").filter(Boolean)
@@ -3553,11 +3545,14 @@ export const ArtifactsWorkspace: Component<{
 
   const artifactMatchesFilter = (artifact: AgentArtifact) => {
     switch (filter()) {
-      case "all":
       case "projects":
         return true
       case "markdown":
-        return artifact.fileType === "markdown"
+        return (
+          isMarkdownArtifact(artifact) ||
+          isHtmlArtifact(artifact) ||
+          isPdfArtifact(artifact)
+        )
       case "image_generation":
         return isImageArtifact(artifact)
       case "audio":
@@ -3687,14 +3682,14 @@ export const ArtifactsWorkspace: Component<{
     }
 
     if (initialTarget === "artifacts") {
-      setFilter("all")
+      setFilter("markdown")
       setWorkspaceScreen("browser")
       return
     }
 
     if (initialTarget.startsWith("artifact:")) {
       const artifactId = initialTarget.slice("artifact:".length)
-      setFilter("all")
+      setFilter("markdown")
       if (artifactId) {
         setSelectedArtifactId(artifactId)
         setViewMode("preview")
@@ -3703,7 +3698,7 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
-    setFilter("all")
+    setFilter("markdown")
   })
 
   createEffect(
@@ -3740,7 +3735,7 @@ export const ArtifactsWorkspace: Component<{
   createEffect(() => {
     const requestedMode = selectedArtifactWorkspaceMode()
     if (requestedMode) {
-      setFilter(requestedMode === "bookmarks" ? "bookmark" : "all")
+      setFilter(requestedMode === "bookmarks" ? "bookmark" : "markdown")
       setWorkspaceScreen("browser")
       requestArtifactWorkspaceMode(null)
     }
@@ -3749,7 +3744,7 @@ export const ArtifactsWorkspace: Component<{
   createEffect(() => {
     const requestedId = selectedArtifactViewerId()
     if (!requestedId) return
-    setFilter("all")
+    setFilter("markdown")
     setSelectedArtifactId(requestedId, selectedArtifactViewerAgentId())
     setViewMode("preview")
     setWorkspaceScreen("viewer")
@@ -4912,24 +4907,11 @@ ${instruction}`
     })
   })
 
-  // Files inside a project folder are managed at the project level; only loose
-  // files and those in known virtual folders may be deleted individually. Keep
-  // this in sync with the desktop inline delete guard below.
-  const canDeleteArtifactFile = (artifact: AgentArtifact) => {
-    if (isReaderMode()) return false
-    const path = (selectedArtifact() ?? artifact).path
-    if (!path.includes("/")) return true
-    return [
-      "messages",
-      "bookmarks",
-      "notes",
-      "memories",
-      "docs",
-      "workspace",
-    ].includes(path.split("/")[0].toLowerCase())
-  }
-
-  const performDelete = async (artifact: AgentArtifact) => {
+  const handleDelete = async (artifact: AgentArtifact) => {
+    if (confirmDeleteId() !== artifact.id) {
+      setConfirmDeleteId(artifact.id)
+      return
+    }
     const scrollTop = currentListScrollTop()
     await deleteArtifact.mutateAsync({
       agentId: artifact.agentId || agentId(),
@@ -4940,16 +4922,6 @@ ${instruction}`
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
     scheduleListScrollRestore(scrollTop)
-  }
-
-  // Desktop inline two-step confirm. Mobile routes through a dialog instead
-  // (see deleteDialogArtifact), so this is only reached on md+ breakpoints.
-  const handleDelete = async (artifact: AgentArtifact) => {
-    if (confirmDeleteId() !== artifact.id) {
-      setConfirmDeleteId(artifact.id)
-      return
-    }
-    await performDelete(artifact)
   }
 
   const handleDeleteFolder = async (target: ArtifactFolderTarget) => {
@@ -5230,12 +5202,12 @@ ${instruction}`
         <div class="artifact-file-column flex min-w-0 flex-1 flex-col overflow-hidden">
           <div
             class={cn(
-              "shrink-0 border-b border-border px-3",
-              props.hideSearchInput ? "flex h-[52px] items-center" : "py-2.5"
+              "shrink-0 border-b border-border px-2.5",
+              props.hideSearchInput ? "flex h-[48px] items-center" : "py-2"
             )}
           >
             <Show when={!props.hideSearchInput}>
-              <div class="mb-2 flex w-full min-w-0 items-center gap-2 md:block md:max-w-[30rem]">
+              <div class="mb-1.5 flex w-full min-w-0 items-center gap-2">
                 <div class="relative min-w-0 flex-1">
                   <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary z-10" />
                   <Input
@@ -5245,7 +5217,7 @@ ${instruction}`
                     }
                     placeholder="Search files..."
                     class={cn(
-                      "h-9 w-full pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
+                      "h-8 w-full pl-9 pr-3 rounded-md text-sm text-foreground font-medium",
                       "bg-muted border border-border shadow-inner",
                       "placeholder:text-muted-foreground/70",
                       "focus:outline-none focus:border-construction-gold focus:ring-0",
@@ -5268,14 +5240,14 @@ ${instruction}`
                   {threadTitle()}
                 </p>
               </Show>
-              <div class="artifact-filter-controls flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+              <div class="artifact-filter-controls flex max-w-full min-w-0 flex-1 justify-center gap-1 overflow-x-auto">
                 <For each={filterOptions}>
                   {(option) => (
                     <button
                       type="button"
                       onClick={() => setFilter(option.id)}
                       class={cn(
-                        "h-8 shrink-0 rounded-md border px-2.5 text-xs font-medium transition-colors",
+                        "h-7 shrink-0 rounded-md border px-2 text-xs font-medium transition-colors",
                         filter() === option.id
                           ? "border-construction-gold/50 bg-accent text-foreground shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
@@ -5285,18 +5257,6 @@ ${instruction}`
                     </button>
                   )}
                 </For>
-              </div>
-              <div class="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => openNewDocumentPrompt()}
-                  class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-muted/10 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label="New doc"
-                  title={shortcuts.newDoc}
-                >
-                  <FilePlus2 class="h-4 w-4" />
-                  <span>New doc</span>
-                </button>
               </div>
             </div>
           </div>
@@ -5347,6 +5307,7 @@ ${instruction}`
                     <ProjectCardList
                       artifacts={loadedArtifacts()}
                       namespaceByAgent={isAllConversationsList()}
+                      selectedArtifactId={selectedArtifactId()}
                       onSelectArtifact={(artifact) => {
                         selectSavedItem({
                           id: artifact.id,
@@ -5927,135 +5888,68 @@ ${instruction}`
                             >
                               {(project) => (
                                 <>
-                                  <Show
-                                    when={project().serviceUrl}
-                                    fallback={
+                                  <Show when={project().serviceUrl}>
+                                    {(url) => (
                                       <Button
                                         size="sm"
-                                        variant="outline"
-                                        class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
-                                        onClick={async () => {
-                                          const uid = authUser()?.uid
-                                          if (!uid) return
-                                          try {
-                                            const result =
-                                              await redeployAgentApp(
-                                                uid,
-                                                project().projectDir
-                                              )
-                                            toast.success(
-                                              `Published! ${result.serviceUrl}`
-                                            )
-                                            invalidateAllArtifactQueries()
-                                          } catch (err) {
-                                            toast.error(
-                                              `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                            )
-                                          }
-                                        }}
+                                        variant="ghost"
+                                        class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                        onClick={() =>
+                                          void handleCopy(url(), "App URL", {
+                                            success: "App URL copied",
+                                            failure: "Could not copy app URL",
+                                          })
+                                        }
                                       >
-                                        <Globe class="h-4 w-4 text-muted-foreground" />
+                                        <Link2 class="h-4 w-4" />
                                         <span class="hidden md:inline">
-                                          Publish
+                                          Copy link
                                         </span>
                                       </Button>
-                                    }
-                                  >
-                                    {(url) => (
-                                      <>
-                                        <span class="flex items-center gap-1 rounded-md border border-green-500/40 bg-green-500/10 px-2 py-1 text-xs text-green-400">
-                                          <Globe class="h-3.5 w-3.5 text-green-400" />
-                                          <span class="hidden md:inline">
-                                            Live
-                                          </span>
-                                        </span>
-                                        <Button
-                                          size="sm"
-                                          variant="ghost"
-                                          class="h-8 min-w-0 px-2 text-xs md:h-7"
-                                          onClick={() =>
-                                            void handleCopy(url(), "App URL", {
-                                              success: "App URL copied",
-                                              failure: "Could not copy app URL",
-                                            })
-                                          }
-                                        >
-                                          <Link2 class="h-4 w-4" />
-                                          <span class="hidden md:inline">
-                                            Copy link
-                                          </span>
-                                        </Button>
-                                        <DropdownMenu>
-                                          <DropdownMenuTrigger
-                                            as="button"
-                                            class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground md:h-7 md:w-7"
-                                          >
-                                            <MoreHorizontal class="h-3.5 w-3.5" />
-                                          </DropdownMenuTrigger>
-                                          <DropdownMenuContent>
-                                            <DropdownMenuItem
-                                              onSelect={async () => {
-                                                const uid = authUser()?.uid
-                                                if (!uid) return
-                                                try {
-                                                  const result =
-                                                    await redeployAgentApp(
-                                                      uid,
-                                                      project().projectDir
-                                                    )
-                                                  toast.success(
-                                                    `Re-published! ${result.serviceUrl}`
-                                                  )
-                                                  invalidateAllArtifactQueries()
-                                                } catch (err) {
-                                                  toast.error(
-                                                    `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                  )
-                                                }
-                                              }}
-                                            >
-                                              <RefreshCw class="h-4 w-4" />
-                                              Publish changes
-                                            </DropdownMenuItem>
-                                            <DropdownMenuSeparator />
-                                            <DropdownMenuItem
-                                              variant="destructive"
-                                              onSelect={async () => {
-                                                const uid = authUser()?.uid
-                                                if (!uid) return
-                                                const match = url().match(
-                                                  /(ditto-app-[a-f0-9]+)/
-                                                )
-                                                if (!match) {
-                                                  toast.error(
-                                                    "Could not extract service name from URL"
-                                                  )
-                                                  return
-                                                }
-                                                try {
-                                                  await deleteAgentApp(
-                                                    uid,
-                                                    match[1]
-                                                  )
-                                                  toast.success(
-                                                    "App taken offline"
-                                                  )
-                                                  invalidateAllArtifactQueries()
-                                                } catch (err) {
-                                                  toast.error(
-                                                    `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                  )
-                                                }
-                                              }}
-                                            >
-                                              <X class="h-4 w-4" />
-                                              Take offline
-                                            </DropdownMenuItem>
-                                          </DropdownMenuContent>
-                                        </DropdownMenu>
-                                      </>
                                     )}
                                   </Show>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    class={cn(
+                                      "h-8 min-w-0 px-2 text-xs md:h-7",
+                                      project().serviceUrl
+                                        ? "border-green-500/40 bg-green-500/10 text-green-400"
+                                        : "border-muted-foreground/30 text-muted-foreground"
+                                    )}
+                                    onClick={async () => {
+                                      const uid = authUser()?.uid
+                                      if (!uid) return
+                                      try {
+                                        const result = await redeployAgentApp(
+                                          uid,
+                                          project().projectDir
+                                        )
+                                        toast.success(
+                                          `Published! ${result.serviceUrl}`
+                                        )
+                                        invalidateAllArtifactQueries()
+                                      } catch (err) {
+                                        toast.error(
+                                          `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                        )
+                                      }
+                                    }}
+                                  >
+                                    <Globe
+                                      class={cn(
+                                        "h-4 w-4",
+                                        project().serviceUrl
+                                          ? "text-green-400"
+                                          : "text-muted-foreground"
+                                      )}
+                                    />
+                                    <span class="hidden md:inline">
+                                      {project().serviceUrl
+                                        ? "Live"
+                                        : "Publish"}
+                                    </span>
+                                  </Button>
                                 </>
                               )}
                             </Show>
@@ -6132,7 +6026,7 @@ ${instruction}`
                             <Button
                               size="icon"
                               variant="ghost"
-                              class="hidden h-8 w-8 md:inline-flex"
+                              class="h-8 w-8"
                               onClick={() => setConfirmDeleteId(null)}
                               aria-label="Cancel delete"
                             >
@@ -6161,16 +6055,24 @@ ${instruction}`
                                 Unpublish
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={canDeleteArtifactFile(artifact)}>
+                            <Show when={!isReaderMode()}>
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
-                                onSelect={() =>
-                                  setDeleteDialogArtifact(artifact)
-                                }
+                                onSelect={() => handleDelete(artifact)}
                               >
                                 <Trash2 class="h-4 w-4" />
-                                Delete
+                                {confirmDeleteId() === artifact.id
+                                  ? "Confirm delete"
+                                  : "Delete"}
+                              </DropdownMenuItem>
+                            </Show>
+                            <Show when={confirmDeleteId() === artifact.id}>
+                              <DropdownMenuItem
+                                onSelect={() => setConfirmDeleteId(null)}
+                              >
+                                <X class="h-4 w-4" />
+                                Cancel delete
                               </DropdownMenuItem>
                             </Show>
                           </DropdownMenuContent>
@@ -6423,134 +6325,66 @@ ${instruction}`
                           >
                             {(project) => (
                               <>
-                                <Show
-                                  when={project().serviceUrl}
-                                  fallback={
+                                <Show when={project().serviceUrl}>
+                                  {(url) => (
                                     <Button
                                       size="sm"
-                                      variant="outline"
-                                      class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
-                                      onClick={async () => {
-                                        const uid = authUser()?.uid
-                                        if (!uid) return
-                                        try {
-                                          const result = await redeployAgentApp(
-                                            uid,
-                                            project().projectDir
-                                          )
-                                          toast.success(
-                                            `Published! ${result.serviceUrl}`
-                                          )
-                                          invalidateAllArtifactQueries()
-                                        } catch (err) {
-                                          toast.error(
-                                            `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                          )
-                                        }
-                                      }}
+                                      variant="ghost"
+                                      class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                      onClick={() =>
+                                        void handleCopy(url(), "App URL", {
+                                          success: "App URL copied",
+                                          failure: "Could not copy app URL",
+                                        })
+                                      }
                                     >
-                                      <Globe class="h-4 w-4 text-muted-foreground" />
+                                      <Link2 class="h-4 w-4" />
                                       <span class="hidden md:inline">
-                                        Publish
+                                        Copy link
                                       </span>
                                     </Button>
-                                  }
-                                >
-                                  {(url) => (
-                                    <>
-                                      <span class="flex items-center gap-1 rounded-md border border-green-500/40 bg-green-500/10 px-2 py-1 text-xs text-green-400">
-                                        <Globe class="h-3.5 w-3.5 text-green-400" />
-                                        <span class="hidden md:inline">
-                                          Live
-                                        </span>
-                                      </span>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        class="h-8 min-w-0 px-2 text-xs md:h-7"
-                                        onClick={() =>
-                                          void handleCopy(url(), "App URL", {
-                                            success: "App URL copied",
-                                            failure: "Could not copy app URL",
-                                          })
-                                        }
-                                      >
-                                        <Link2 class="h-4 w-4" />
-                                        <span class="hidden md:inline">
-                                          Copy link
-                                        </span>
-                                      </Button>
-                                      <DropdownMenu>
-                                        <DropdownMenuTrigger
-                                          as="button"
-                                          class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground md:h-7 md:w-7"
-                                        >
-                                          <MoreHorizontal class="h-3.5 w-3.5" />
-                                        </DropdownMenuTrigger>
-                                        <DropdownMenuContent>
-                                          <DropdownMenuItem
-                                            onSelect={async () => {
-                                              const uid = authUser()?.uid
-                                              if (!uid) return
-                                              try {
-                                                const result =
-                                                  await redeployAgentApp(
-                                                    uid,
-                                                    project().projectDir
-                                                  )
-                                                toast.success(
-                                                  `Re-published! ${result.serviceUrl}`
-                                                )
-                                                invalidateAllArtifactQueries()
-                                              } catch (err) {
-                                                toast.error(
-                                                  `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                )
-                                              }
-                                            }}
-                                          >
-                                            <RefreshCw class="h-4 w-4" />
-                                            Publish changes
-                                          </DropdownMenuItem>
-                                          <DropdownMenuSeparator />
-                                          <DropdownMenuItem
-                                            variant="destructive"
-                                            onSelect={async () => {
-                                              const uid = authUser()?.uid
-                                              if (!uid) return
-                                              const match = url().match(
-                                                /(ditto-app-[a-f0-9]+)/
-                                              )
-                                              if (!match) {
-                                                toast.error(
-                                                  "Could not extract service name from URL"
-                                                )
-                                                return
-                                              }
-                                              try {
-                                                await deleteAgentApp(
-                                                  uid,
-                                                  match[1]
-                                                )
-                                                toast.success(
-                                                  "App taken offline"
-                                                )
-                                                invalidateAllArtifactQueries()
-                                              } catch (err) {
-                                                toast.error(
-                                                  `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                )
-                                              }
-                                            }}
-                                          >
-                                            <X class="h-4 w-4" />
-                                            Take offline
-                                          </DropdownMenuItem>
-                                        </DropdownMenuContent>
-                                      </DropdownMenu>
-                                    </>
                                   )}
                                 </Show>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  class={cn(
+                                    "h-8 min-w-0 px-2 text-xs md:h-7",
+                                    project().serviceUrl
+                                      ? "border-green-500/40 bg-green-500/10 text-green-400"
+                                      : "border-muted-foreground/30 text-muted-foreground"
+                                  )}
+                                  onClick={async () => {
+                                    const uid = authUser()?.uid
+                                    if (!uid) return
+                                    try {
+                                      const result = await redeployAgentApp(
+                                        uid,
+                                        project().projectDir
+                                      )
+                                      toast.success(
+                                        `Published! ${result.serviceUrl}`
+                                      )
+                                      invalidateAllArtifactQueries()
+                                    } catch (err) {
+                                      toast.error(
+                                        `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                      )
+                                    }
+                                  }}
+                                >
+                                  <Globe
+                                    class={cn(
+                                      "h-4 w-4",
+                                      project().serviceUrl
+                                        ? "text-green-400"
+                                        : "text-muted-foreground"
+                                    )}
+                                  />
+                                  <span class="hidden md:inline">
+                                    {project().serviceUrl ? "Live" : "Publish"}
+                                  </span>
+                                </Button>
                               </>
                             )}
                           </Show>
@@ -6667,7 +6501,6 @@ ${instruction}`
                           <ArtifactHeaderAction
                             label="Cancel delete"
                             onClick={() => setConfirmDeleteId(null)}
-                            class="hidden md:inline-flex"
                           >
                             <X class="h-4 w-4" />
                           </ArtifactHeaderAction>
@@ -6711,16 +6544,24 @@ ${instruction}`
                                 Unpublish
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={canDeleteArtifactFile(artifact)}>
+                            <Show when={!isReaderMode()}>
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
-                                onSelect={() =>
-                                  setDeleteDialogArtifact(artifact)
-                                }
+                                onSelect={() => handleDelete(artifact)}
                               >
                                 <Trash2 class="h-4 w-4" />
-                                Delete
+                                {confirmDeleteId() === artifact.id
+                                  ? "Confirm delete"
+                                  : "Delete"}
+                              </DropdownMenuItem>
+                            </Show>
+                            <Show when={confirmDeleteId() === artifact.id}>
+                              <DropdownMenuItem
+                                onSelect={() => setConfirmDeleteId(null)}
+                              >
+                                <X class="h-4 w-4" />
+                                Cancel delete
                               </DropdownMenuItem>
                             </Show>
                           </DropdownMenuContent>
@@ -6997,54 +6838,6 @@ ${instruction}`
           </Show>
         </div>
       </Show>
-      <Dialog
-        open={deleteDialogArtifact() !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteDialogArtifact(null)
-        }}
-      >
-        <DialogContent class="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Delete file</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete{" "}
-              <strong>
-                {deleteDialogArtifact()?.title ||
-                  titleFromPath(
-                    deleteDialogArtifact()?.path ?? "",
-                    "this file"
-                  )}
-              </strong>
-              ? This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter class="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setDeleteDialogArtifact(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={deleteArtifact.isPending}
-              onClick={async () => {
-                const target = deleteDialogArtifact()
-                if (!target) return
-                try {
-                  await performDelete(target)
-                  setDeleteDialogArtifact(null)
-                } catch {
-                  // performDelete surfaces its own error toast; keep the dialog
-                  // open so the user can retry.
-                }
-              }}
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }
@@ -7066,56 +6859,72 @@ const ArtifactsModal: Component = () => {
   }
 
   const headerRight = (
-    <div class="relative hidden sm:block">
+    <div class="hidden items-center gap-1.5 sm:flex">
       <button
         type="button"
-        class="flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label="Switch artifact workspace"
-        aria-expanded={workspaceMenuOpen()}
-        onClick={() => setWorkspaceMenuOpen((open) => !open)}
+        class="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border border-border bg-muted/10 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label="New Doc"
+        title={shortcutLabels().newDoc}
+        onClick={() =>
+          window.dispatchEvent(
+            new CustomEvent("ditto:open-new-artifact-document")
+          )
+        }
       >
-        <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
-        <span class="min-w-0 truncate">{threadTitle()}</span>
-        <ChevronDown class="h-3.5 w-3.5 shrink-0" />
+        <FilePlus2 class="h-3.5 w-3.5" />
+        <span>New Doc</span>
       </button>
-      <Show when={workspaceMenuOpen()}>
-        <div class="absolute right-0 top-full z-[80] mt-2 max-h-[min(70vh,34rem)] w-72 overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-          <button
-            type="button"
-            onClick={() => switchWorkspace(null)}
-            class="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-          >
-            <Check
-              class={cn(
-                "h-4 w-4",
-                activeThreadId() === null ? "opacity-100" : "opacity-0"
+      <div class="relative">
+        <button
+          type="button"
+          class="flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Switch artifact workspace"
+          aria-expanded={workspaceMenuOpen()}
+          onClick={() => setWorkspaceMenuOpen((open) => !open)}
+        >
+          <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
+          <span class="min-w-0 truncate">{threadTitle()}</span>
+          <ChevronDown class="h-3.5 w-3.5 shrink-0" />
+        </button>
+        <Show when={workspaceMenuOpen()}>
+          <div class="absolute right-0 top-full z-[80] mt-2 max-h-[min(70vh,34rem)] w-72 overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+            <button
+              type="button"
+              onClick={() => switchWorkspace(null)}
+              class="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+            >
+              <Check
+                class={cn(
+                  "h-4 w-4",
+                  activeThreadId() === null ? "opacity-100" : "opacity-0"
+                )}
+              />
+              <span class="min-w-0 truncate text-sm">All conversations</span>
+            </button>
+            <For each={sessions()}>
+              {(session) => (
+                <button
+                  type="button"
+                  onClick={() => switchWorkspace(session.id)}
+                  class="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                >
+                  <Check
+                    class={cn(
+                      "h-4 w-4",
+                      activeThreadId() === session.id
+                        ? "opacity-100"
+                        : "opacity-0"
+                    )}
+                  />
+                  <span class="min-w-0 truncate text-sm">
+                    {session.title || "Agent"}
+                  </span>
+                </button>
               )}
-            />
-            <span class="min-w-0 truncate text-sm">All conversations</span>
-          </button>
-          <For each={sessions()}>
-            {(session) => (
-              <button
-                type="button"
-                onClick={() => switchWorkspace(session.id)}
-                class="flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-              >
-                <Check
-                  class={cn(
-                    "h-4 w-4",
-                    activeThreadId() === session.id
-                      ? "opacity-100"
-                      : "opacity-0"
-                  )}
-                />
-                <span class="min-w-0 truncate text-sm">
-                  {session.title || "Agent"}
-                </span>
-              </button>
-            )}
-          </For>
-        </div>
-      </Show>
+            </For>
+          </div>
+        </Show>
+      </div>
     </div>
   )
 
@@ -7823,11 +7632,7 @@ const ArtifactBody: Component<{
       </Match>
       <Match
         when={
-          displayKind() === "html" &&
-          props.viewMode === "edit" &&
-          props.canEdit &&
-          !((props.artifact.metadata as Record<string, unknown> | undefined)
-            ?.serviceUrl as string | undefined)
+          displayKind() === "html" && props.viewMode === "edit" && props.canEdit
         }
       >
         <SourceCodeEditor
@@ -8207,22 +8012,37 @@ const ArtifactBody: Component<{
 function ProjectCardList(props: {
   artifacts: AgentArtifact[]
   namespaceByAgent?: boolean
+  selectedArtifactId?: string | null
   onSelectArtifact: (artifact: AgentArtifact) => void
   onDeleteProject?: (target: ArtifactFolderTarget) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
 }) {
+  type ProjectDetailTab = "preview" | "files" | "activity" | "settings"
   const projects = createMemo(() =>
     groupArtifactsByProject(props.artifacts, {
       namespaceByAgent: props.namespaceByAgent,
     })
   )
+  const [selectedProjectKey, setSelectedProjectKey] = createSignal<
+    string | null
+  >(null)
+  const [projectDetailTab, setProjectDetailTab] =
+    createSignal<ProjectDetailTab>("preview")
+  const [projectExpandedFolders, setProjectExpandedFolders] = createSignal<
+    Record<string, boolean>
+  >({})
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
   const confirmDeleteProject = () =>
     projects().find((project) => project.key === confirmDelete()) ?? null
   const [redeploying, setRedeploying] = createSignal<string | null>(null)
   const [unpublishing, setUnpublishing] = createSignal<string | null>(null)
   const [downloading, setDownloading] = createSignal<string | null>(null)
+  const selectedProject = createMemo(() => {
+    const selectedKey = selectedProjectKey()
+    if (!selectedKey) return null
+    return projects().find((project) => project.key === selectedKey) ?? null
+  })
 
   const handleDownloadZip = async (project: ProjectGroup) => {
     const targetAgentId = project.agentId
@@ -8262,6 +8082,492 @@ function ProjectCardList(props: {
     }
   }
 
+  createEffect(() => {
+    const selectedKey = selectedProjectKey()
+    if (!selectedKey) return
+    if (!projects().some((project) => project.key === selectedKey)) {
+      setSelectedProjectKey(null)
+    }
+  })
+
+  const projectArtifacts = (project: ProjectGroup) =>
+    props.artifacts.filter((artifact) => {
+      if (
+        project.agentId &&
+        normalizeArtifactAgentId(artifact.agentId) !== project.agentId
+      ) {
+        return false
+      }
+      const artifactProjectDir = metadataString(artifact, "projectDir")
+      return (
+        artifactProjectDir === project.projectDir ||
+        artifact.path === project.projectDir ||
+        artifact.path.startsWith(`${project.projectDir}/`)
+      )
+    })
+
+  const projectItems = (project: ProjectGroup): SavedItem[] =>
+    projectArtifacts(project).map((artifact) => ({
+      id: artifact.id,
+      artifact,
+      timestamp: timestampValue(artifact.updatedAt || artifact.createdAt),
+    }))
+
+  const projectUpdatedAt = (project: ProjectGroup) =>
+    projectArtifacts(project).reduce(
+      (latest, artifact) =>
+        Math.max(
+          latest,
+          timestampValue(artifact.updatedAt || artifact.createdAt)
+        ),
+      0
+    )
+
+  const openProject = (project: ProjectGroup, tab: ProjectDetailTab) => {
+    setSelectedProjectKey(project.key)
+    setProjectDetailTab(tab)
+  }
+
+  const projectFolderIsExpanded = (project: ProjectGroup, folderId: string) => {
+    const key = `${project.key}::${folderId}`
+    return projectExpandedFolders()[key] ?? true
+  }
+
+  const toggleProjectFolder = (project: ProjectGroup, folderId: string) => {
+    const key = `${project.key}::${folderId}`
+    setProjectExpandedFolders((current) => ({
+      ...current,
+      [key]: !(current[key] ?? true),
+    }))
+  }
+
+  const selectProjectEntrypoint = (project: ProjectGroup) => {
+    if (project.entrypointArtifact) {
+      props.onSelectArtifact(project.entrypointArtifact)
+      return
+    }
+    const firstArtifact = projectArtifacts(project)[0]
+    if (firstArtifact) props.onSelectArtifact(firstArtifact)
+  }
+
+  const copyProjectUrl = async (project: ProjectGroup) => {
+    if (!project.serviceUrl) return
+    await navigator.clipboard.writeText(project.serviceUrl)
+    toast.success("App URL copied")
+  }
+
+  const deleteProject = (project: ProjectGroup) => {
+    props.onDeleteProject?.({
+      path: project.projectDir,
+      agentId: project.agentId,
+    })
+  }
+
+  const ProjectStatusBadge = (project: ProjectGroup) => (
+    <span
+      class={cn(
+        "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
+        project.serviceUrl
+          ? "bg-green-500/10 text-green-400"
+          : "bg-muted text-muted-foreground"
+      )}
+    >
+      <Show when={project.serviceUrl} fallback={<Pause class="h-2.5 w-2.5" />}>
+        <Globe class="h-2.5 w-2.5" />
+      </Show>
+      {project.serviceUrl ? "Live" : "Draft"}
+    </span>
+  )
+
+  const ProjectActionsMenu = (project: ProjectGroup) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        as="button"
+        class="z-10 flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+        onClick={(event: MouseEvent) => event.stopPropagation()}
+      >
+        <Show
+          when={
+            redeploying() === project.projectDir ||
+            unpublishing() === project.projectDir ||
+            downloading() === project.key
+          }
+          fallback={<MoreHorizontal class="h-3.5 w-3.5" />}
+        >
+          <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
+        </Show>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        onClick={(event: MouseEvent) => event.stopPropagation()}
+      >
+        <DropdownMenuItem onSelect={() => openProject(project, "files")}>
+          <FolderOpen class="h-4 w-4" />
+          View files
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={downloading() !== null}
+          onSelect={() => {
+            void handleDownloadZip(project)
+          }}
+        >
+          <Download class="h-4 w-4" />
+          Download ZIP
+        </DropdownMenuItem>
+        <Show when={project.entrypointArtifact}>
+          <DropdownMenuItem onSelect={() => selectProjectEntrypoint(project)}>
+            <ExternalLink class="h-4 w-4" />
+            Open preview
+          </DropdownMenuItem>
+        </Show>
+        <Show when={project.serviceUrl}>
+          <DropdownMenuItem onSelect={() => void copyProjectUrl(project)}>
+            <Link2 class="h-4 w-4" />
+            Copy app URL
+          </DropdownMenuItem>
+        </Show>
+        <Show when={props.onRedeployProject && project.projectType !== "code"}>
+          <DropdownMenuItem
+            disabled={redeploying() !== null || unpublishing() !== null}
+            onSelect={async () => {
+              setRedeploying(project.projectDir)
+              try {
+                await props.onRedeployProject!(project.projectDir)
+              } finally {
+                setRedeploying(null)
+              }
+            }}
+          >
+            <Globe class="h-4 w-4" />
+            {project.serviceUrl ? "Publish changes" : "Publish"}
+          </DropdownMenuItem>
+        </Show>
+        <Show when={props.onUnpublishProject && project.serviceUrl}>
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={redeploying() !== null || unpublishing() !== null}
+            onSelect={async () => {
+              setUnpublishing(project.projectDir)
+              try {
+                await props.onUnpublishProject!(
+                  project.projectDir,
+                  project.serviceUrl
+                )
+              } finally {
+                setUnpublishing(null)
+              }
+            }}
+          >
+            <X class="h-4 w-4" />
+            Take offline
+          </DropdownMenuItem>
+        </Show>
+        <Show when={props.onDeleteProject}>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => setConfirmDelete(project.key)}
+          >
+            <Trash2 class="h-4 w-4" />
+            Delete project
+          </DropdownMenuItem>
+        </Show>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
+  const ProjectDetail = (project: ProjectGroup) => {
+    const files = createMemo(() => projectItems(project))
+    const fileTree = createMemo(() =>
+      buildArtifactTree(files(), project.projectDir, {
+        namespaceByAgent: props.namespaceByAgent,
+      })
+    )
+    const recentFiles = createMemo(() =>
+      [...files()].sort((a, b) => b.timestamp - a.timestamp).slice(0, 8)
+    )
+    const tabs: Array<{ id: ProjectDetailTab; label: string }> = [
+      { id: "preview", label: "Preview" },
+      { id: "files", label: "Files" },
+      { id: "activity", label: "Activity" },
+      { id: "settings", label: "Settings" },
+    ]
+
+    return (
+      <div class="flex min-h-full flex-col">
+        <div class="mb-3 flex items-start gap-2">
+          <button
+            type="button"
+            class="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setSelectedProjectKey(null)}
+            aria-label="Back to projects"
+          >
+            <ArrowLeft class="h-4 w-4" />
+          </button>
+          <div class="min-w-0 flex-1">
+            <div class="flex min-w-0 items-center gap-2">
+              <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
+              <h3 class="min-w-0 truncate text-sm font-semibold text-foreground">
+                {project.name}
+              </h3>
+              {ProjectStatusBadge(project)}
+            </div>
+            <p class="mt-1 truncate text-xs text-muted-foreground">
+              {project.projectDir}
+            </p>
+          </div>
+          {ProjectActionsMenu(project)}
+        </div>
+
+        <div class="mb-3 grid grid-cols-3 gap-2">
+          <div class="rounded-md border border-border bg-muted/10 p-2">
+            <p class="text-[10px] uppercase text-muted-foreground">Type</p>
+            <p class="mt-1 truncate text-xs font-medium capitalize">
+              {project.projectType}
+            </p>
+          </div>
+          <div class="rounded-md border border-border bg-muted/10 p-2">
+            <p class="text-[10px] uppercase text-muted-foreground">Files</p>
+            <p class="mt-1 text-xs font-medium">{project.fileCount}</p>
+          </div>
+          <div class="rounded-md border border-border bg-muted/10 p-2">
+            <p class="text-[10px] uppercase text-muted-foreground">Updated</p>
+            <p class="mt-1 truncate text-xs font-medium">
+              {projectUpdatedAt(project)
+                ? formatTimestamp(new Date(projectUpdatedAt(project)))
+                : "Unknown"}
+            </p>
+          </div>
+        </div>
+
+        <div class="mb-3 flex gap-1 overflow-x-auto rounded-md border border-border bg-muted/10 p-1">
+          <For each={tabs}>
+            {(tab) => (
+              <button
+                type="button"
+                class={cn(
+                  "h-7 shrink-0 rounded px-2 text-xs font-medium transition-colors",
+                  projectDetailTab() === tab.id
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                )}
+                onClick={() => setProjectDetailTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            )}
+          </For>
+        </div>
+
+        <Switch>
+          <Match when={projectDetailTab() === "preview"}>
+            <div class="space-y-3">
+              <Show
+                when={project.entrypointArtifact}
+                fallback={
+                  <div class="rounded-md border border-border bg-muted/10 p-4 text-sm text-muted-foreground">
+                    This project does not have a preview entrypoint yet.
+                  </div>
+                }
+              >
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-3 rounded-md border border-border bg-muted/10 p-3 text-left transition-colors hover:bg-muted/40"
+                  onClick={() => selectProjectEntrypoint(project)}
+                >
+                  <FileText class="h-4 w-4 shrink-0 text-primary" />
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm font-medium">
+                      {project.entrypoint}
+                    </p>
+                    <p class="mt-0.5 text-xs text-muted-foreground">
+                      Open in the preview pane
+                    </p>
+                  </div>
+                  <ExternalLink class="h-4 w-4 shrink-0 text-muted-foreground" />
+                </button>
+              </Show>
+              <Show when={project.serviceUrl}>
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-3 rounded-md border border-green-500/30 bg-green-500/10 p-3 text-left text-green-400 transition-colors hover:bg-green-500/15"
+                  onClick={() =>
+                    window.open(
+                      project.serviceUrl,
+                      "_blank",
+                      "noopener,noreferrer"
+                    )
+                  }
+                >
+                  <Globe class="h-4 w-4 shrink-0" />
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm font-medium">Open live app</p>
+                    <p class="mt-0.5 truncate text-xs opacity-80">
+                      {project.serviceUrl}
+                    </p>
+                  </div>
+                </button>
+              </Show>
+            </div>
+          </Match>
+
+          <Match when={projectDetailTab() === "files"}>
+            <Show
+              when={files().length > 0}
+              fallback={
+                <div class="rounded-md border border-border bg-muted/10 p-4 text-sm text-muted-foreground">
+                  No project files found.
+                </div>
+              }
+            >
+              <ArtifactTreeList
+                nodes={fileTree()}
+                selectedId={props.selectedArtifactId ?? null}
+                isExpanded={(folderId) =>
+                  projectFolderIsExpanded(project, folderId)
+                }
+                onToggle={(folderId) => toggleProjectFolder(project, folderId)}
+                onSelect={(item) => props.onSelectArtifact(item.artifact)}
+              />
+            </Show>
+          </Match>
+
+          <Match when={projectDetailTab() === "activity"}>
+            <div class="space-y-1">
+              <For each={recentFiles()}>
+                {(item) => (
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-muted/40"
+                    onClick={() => props.onSelectArtifact(item.artifact)}
+                  >
+                    {(() => {
+                      const Icon = getArtifactIcon(item.artifact)
+                      return (
+                        <Icon class="h-4 w-4 shrink-0 text-muted-foreground" />
+                      )
+                    })()}
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-xs font-medium">
+                        {titleFromPath(artifactDisplayPath(item.artifact))}
+                      </p>
+                      <p class="text-[10px] text-muted-foreground">
+                        {formatTimestamp(item.artifact.updatedAt)}
+                      </p>
+                    </div>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Match>
+
+          <Match when={projectDetailTab() === "settings"}>
+            <div class="space-y-3">
+              <div class="rounded-md border border-border bg-muted/10 p-3">
+                <p class="text-[10px] uppercase text-muted-foreground">
+                  Project path
+                </p>
+                <p class="mt-1 break-all text-xs font-medium">
+                  {project.projectDir}
+                </p>
+              </div>
+              <Show when={project.repos.length > 0}>
+                <div class="rounded-md border border-border bg-muted/10 p-3">
+                  <p class="text-[10px] uppercase text-muted-foreground">
+                    Repositories
+                  </p>
+                  <div class="mt-2 space-y-1">
+                    <For each={project.repos}>
+                      {(repo) => (
+                        <a
+                          href={`https://github.com/${repo}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="flex items-center gap-2 rounded px-1 py-1 text-xs text-primary hover:bg-muted/40"
+                        >
+                          <Github class="h-3.5 w-3.5" />
+                          {repo}
+                        </a>
+                      )}
+                    </For>
+                  </div>
+                </div>
+              </Show>
+              <div class="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={downloading() !== null}
+                  onClick={() => {
+                    void handleDownloadZip(project)
+                  }}
+                >
+                  <Show
+                    when={downloading() === project.key}
+                    fallback={<Download class="h-4 w-4" />}
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </Show>
+                  Download ZIP
+                </Button>
+                <Show when={project.serviceUrl}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void copyProjectUrl(project)}
+                  >
+                    <Link2 class="h-4 w-4" />
+                    Copy link
+                  </Button>
+                </Show>
+                <Show
+                  when={
+                    props.onRedeployProject && project.projectType !== "code"
+                  }
+                >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={redeploying() !== null || unpublishing() !== null}
+                    onClick={async () => {
+                      setRedeploying(project.projectDir)
+                      try {
+                        await props.onRedeployProject!(project.projectDir)
+                      } finally {
+                        setRedeploying(null)
+                      }
+                    }}
+                  >
+                    <Show
+                      when={redeploying() === project.projectDir}
+                      fallback={<Globe class="h-4 w-4" />}
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                    </Show>
+                    {project.serviceUrl ? "Publish changes" : "Publish"}
+                  </Button>
+                </Show>
+                <Show when={props.onDeleteProject}>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => setConfirmDelete(project.key)}
+                  >
+                    <Trash2 class="h-4 w-4" />
+                    Delete
+                  </Button>
+                </Show>
+              </div>
+            </div>
+          </Match>
+        </Switch>
+      </div>
+    )
+  }
+
   return (
     <Show
       when={projects().length > 0}
@@ -8275,221 +8581,77 @@ function ProjectCardList(props: {
         </div>
       }
     >
-      <div class="grid gap-3 sm:grid-cols-2">
-        <For each={projects()}>
-          {(project) => (
-            <div
-              class="group relative flex cursor-pointer flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
-              role="button"
-              tabIndex={0}
-              onClick={() => {
-                if (project.projectType === "code") {
-                  // Code projects: switch to Docs tab and expand the project folder
-                  window.dispatchEvent(
-                    new CustomEvent("ditto:set-artifact-filter", {
-                      detail: {
-                        filter: "docs",
-                        expandFolder: project.folderKey,
-                      },
-                    })
-                  )
-                } else if (project.entrypointArtifact) {
-                  props.onSelectArtifact(project.entrypointArtifact)
-                }
-              }}
-            >
-              <div class="flex flex-1 flex-col gap-2 text-left">
-                <div class="flex items-center gap-2">
-                  <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
-                  <span class="truncate text-sm font-semibold text-foreground">
-                    {project.name}
-                  </span>
-                </div>
-                <Show when={project.description}>
-                  <p class="line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
-                    {project.description}
-                  </p>
-                </Show>
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground/70">
-                  <span>{project.fileCount} files</span>
-                  <Show when={project.created}>
-                    <span>{project.created}</span>
+      <Show
+        when={selectedProject()}
+        fallback={
+          <div class="grid gap-3">
+            <For each={projects()}>
+              {(project) => (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  class="group relative flex min-h-36 w-full cursor-pointer flex-col gap-3 rounded-md border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => openProject(project, "preview")}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return
+                    event.preventDefault()
+                    openProject(project, "preview")
+                  }}
+                >
+                  <div class="flex min-w-0 items-start gap-2">
+                    <FolderOpen class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-sm font-semibold text-foreground">
+                        {project.name}
+                      </p>
+                      <p class="mt-0.5 truncate text-[11px] text-muted-foreground">
+                        {project.projectDir}
+                      </p>
+                    </div>
+                    {ProjectActionsMenu(project)}
+                  </div>
+                  <Show when={project.description}>
+                    <p class="line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
+                      {project.description}
+                    </p>
                   </Show>
-                  <Show when={project.serviceUrl}>
-                    <span class="flex items-center gap-1 rounded bg-green-500/10 px-1.5 py-0.5 text-green-400">
-                      <Globe class="h-2.5 w-2.5" />
-                      Live
+                  <div class="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
+                    <span class="rounded bg-muted px-1.5 py-0.5 capitalize">
+                      {project.projectType}
                     </span>
-                  </Show>
-                  <Show
-                    when={
-                      project.projectType === "code" && project.repos.length > 0
-                    }
-                    fallback={
-                      <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
-                        {project.entrypoint}
-                      </span>
-                    }
-                  >
-                    <For each={project.repos}>
-                      {(repo) => (
-                        <a
-                          href={`https://github.com/${repo}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-muted-foreground hover:text-foreground transition-colors"
-                          onClick={(e: MouseEvent) => e.stopPropagation()}
-                        >
-                          <Github class="h-2.5 w-2.5" />
-                          {repo.split("/").pop()}
-                        </a>
+                    <span>{project.fileCount} files</span>
+                    <Show when={projectUpdatedAt(project)}>
+                      {(updatedAt) => (
+                        <span>{formatTimestamp(new Date(updatedAt()))}</span>
                       )}
-                    </For>
-                  </Show>
-                </div>
-              </div>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  as="button"
-                  class="absolute right-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/40 transition-all hover:bg-muted hover:text-foreground"
-                  onClick={(e: MouseEvent) => e.stopPropagation()}
-                >
-                  <Show
-                    when={
-                      redeploying() === project.projectDir ||
-                      unpublishing() === project.projectDir ||
-                      downloading() === project.key
-                    }
-                    fallback={<MoreHorizontal class="h-3.5 w-3.5" />}
-                  >
-                    <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
-                  </Show>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  onClick={(e: MouseEvent) => e.stopPropagation()}
-                >
-                  <Show
-                    when={project.projectType !== "code"}
-                    fallback={
-                      <>
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            window.dispatchEvent(
-                              new CustomEvent("ditto:set-artifact-filter", {
-                                detail: {
-                                  filter: "docs",
-                                  expandFolder: project.folderKey,
-                                },
-                              })
-                            )
-                          }}
-                        >
-                          <FolderOpen class="h-4 w-4" />
-                          View files
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          disabled={downloading() !== null}
-                          onSelect={() => {
-                            void handleDownloadZip(project)
-                          }}
-                        >
-                          <Download class="h-4 w-4" />
-                          Download ZIP
-                        </DropdownMenuItem>
-                        <Show when={props.onDeleteProject}>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onSelect={() => {
-                              setConfirmDelete(project.key)
-                            }}
-                          >
-                            <Trash2 class="h-4 w-4" />
-                            Delete project
-                          </DropdownMenuItem>
-                        </Show>
-                      </>
-                    }
-                  >
-                    <DropdownMenuItem
-                      disabled={downloading() !== null}
-                      onSelect={() => {
-                        void handleDownloadZip(project)
-                      }}
-                    >
-                      <Download class="h-4 w-4" />
-                      Download ZIP
-                    </DropdownMenuItem>
+                    </Show>
+                    {ProjectStatusBadge(project)}
+                  </div>
+                  <div class="flex gap-2 pt-1">
+                    <span class="inline-flex h-7 items-center gap-1.5 rounded-md bg-primary px-2 text-xs font-medium text-primary-foreground">
+                      <Show
+                        when={project.projectType === "code"}
+                        fallback={<ExternalLink class="h-3.5 w-3.5" />}
+                      >
+                        <FolderOpen class="h-3.5 w-3.5" />
+                      </Show>
+                      {project.projectType === "code" ? "View files" : "Open"}
+                    </span>
                     <Show when={project.serviceUrl}>
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          navigator.clipboard.writeText(project.serviceUrl)
-                          toast.success("App URL copied")
-                        }}
-                      >
-                        <ExternalLink class="h-4 w-4" />
-                        Copy app URL
-                      </DropdownMenuItem>
+                      <span class="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground">
+                        <Globe class="h-3.5 w-3.5 text-green-400" />
+                        Live
+                      </span>
                     </Show>
-                    <Show when={props.onRedeployProject}>
-                      <DropdownMenuItem
-                        disabled={
-                          redeploying() !== null || unpublishing() !== null
-                        }
-                        onSelect={async () => {
-                          setRedeploying(project.projectDir)
-                          try {
-                            await props.onRedeployProject!(project.projectDir)
-                          } finally {
-                            setRedeploying(null)
-                          }
-                        }}
-                      >
-                        <Globe class="h-4 w-4" />
-                        {project.serviceUrl ? "Publish changes" : "Publish"}
-                      </DropdownMenuItem>
-                    </Show>
-                    <Show when={props.onUnpublishProject && project.serviceUrl}>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        disabled={
-                          redeploying() !== null || unpublishing() !== null
-                        }
-                        onSelect={async () => {
-                          setUnpublishing(project.projectDir)
-                          try {
-                            await props.onUnpublishProject!(
-                              project.projectDir,
-                              project.serviceUrl
-                            )
-                          } finally {
-                            setUnpublishing(null)
-                          }
-                        }}
-                      >
-                        <X class="h-4 w-4" />
-                        Take offline
-                      </DropdownMenuItem>
-                    </Show>
-                    <Show when={props.onDeleteProject}>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onSelect={() => {
-                          setConfirmDelete(project.key)
-                        }}
-                      >
-                        <Trash2 class="h-4 w-4" />
-                        Delete project
-                      </DropdownMenuItem>
-                    </Show>
-                  </Show>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          )}
-        </For>
-      </div>
+                  </div>
+                </div>
+              )}
+            </For>
+          </div>
+        }
+      >
+        {(project) => ProjectDetail(project())}
+      </Show>
       <Dialog
         open={confirmDelete() !== null}
         onOpenChange={(open) => {
@@ -8513,12 +8675,7 @@ function ProjectCardList(props: {
               variant="destructive"
               onClick={() => {
                 const project = confirmDeleteProject()
-                if (project) {
-                  props.onDeleteProject?.({
-                    path: project.projectDir,
-                    agentId: project.agentId,
-                  })
-                }
+                if (project) deleteProject(project)
                 setConfirmDelete(null)
               }}
             >

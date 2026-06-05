@@ -1,5 +1,4 @@
 export type ArtifactWorkspaceFilter =
-  | "all"
   | "markdown"
   | "image_generation"
   | "audio"
@@ -28,7 +27,6 @@ export const ARTIFACT_WORKSPACE_STATE_STORAGE_KEY =
   "ditto-artifact-workspace-state"
 
 const artifactWorkspaceFilters = new Set<ArtifactWorkspaceFilter>([
-  "all",
   "markdown",
   "image_generation",
   "audio",
@@ -44,7 +42,7 @@ export const defaultArtifactWorkspaceState = (): ArtifactWorkspaceState => ({
   selectedArtifactId: null,
   selectedArtifactAgentId: null,
   workspaceScreen: "browser",
-  filter: "all",
+  filter: "markdown",
   viewMode: "preview",
 })
 

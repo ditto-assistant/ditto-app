@@ -89,7 +89,7 @@ describe("artifactWorkspaceState", () => {
       selectedArtifactId: "artifact-1",
       selectedArtifactAgentId: "agent-1",
       workspaceScreen: "browser",
-      filter: "all",
+      filter: "markdown",
       viewMode: "preview",
     })
   })

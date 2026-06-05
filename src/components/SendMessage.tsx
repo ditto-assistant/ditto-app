@@ -383,8 +383,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
-  const { isMobile, isTablet, isIOS, isAndroid, isPWA, safeAreaBottom } =
-    getPlatformInfo()
+  const { isMobile, isTablet, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
   const {
     setRollbackData,
     addOptimisticMessage,
@@ -427,9 +426,6 @@ export default function SendMessage(props: SendMessageProps) {
   const hasCamera = () => cameraInfo().hasCamera
   const isNativeApp = isNativePlatform()
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
-  const shouldAdaptPhoneModelButton = createMemo(
-    () => isPhoneComposer() && (isIOS || isAndroid)
-  )
   const modelButtonMaxWidth = createMemo(() => {
     if (!isPhoneComposer()) return "14rem"
     return undefined
@@ -2018,21 +2014,14 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="model-button-slot"
                       class={cn(
                         "min-w-0",
-                        shouldAdaptPhoneModelButton()
-                          ? "flex-[0_1_auto]"
-                          : isPhoneComposer()
-                            ? "flex-1"
-                            : "flex-none"
+                        isPhoneComposer() ? "flex-1" : "flex-none"
                       )}
                       style={{ "max-width": modelButtonMaxWidth() }}
                     >
                       <Tooltip>
                         <TooltipTrigger
                           as="div"
-                          class={cn(
-                            "block max-w-full",
-                            shouldAdaptPhoneModelButton() ? "w-auto" : "w-full"
-                          )}
+                          class="block w-full max-w-full"
                         >
                           <Button
                             variant="ghost"
@@ -2043,14 +2032,15 @@ export default function SendMessage(props: SendMessageProps) {
                                 entry: "inline",
                               })
                               setModelSwitchReturnFocusTo(event.currentTarget)
+                              event.currentTarget.blur()
                               setIsModelSwitchOpen(true)
                             }}
                             disabled={isUploading()}
                             aria-label={currentModelAriaLabel()}
                             class={cn(
                               "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
-                              shouldAdaptPhoneModelButton()
-                                ? "w-auto max-w-full px-2.5"
+                              isPhoneComposer()
+                                ? "w-full px-2.5"
                                 : "w-full px-3",
                               currentModelButtonState() === "loading" &&
                                 "text-muted-foreground",
