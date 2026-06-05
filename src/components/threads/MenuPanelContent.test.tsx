@@ -171,7 +171,7 @@ describe("MenuPanelContent settings navigation", () => {
   it("closes the mobile drawer after selecting a settings page", () => {
     render(() => <MenuPanelContent onClose={mocks.onClose} />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Agents" }))
+    fireEvent.click(screen.getByRole("button", { name: "Tasks" }))
 
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("agents")
     expect(mocks.track).toHaveBeenCalledWith("settings", {
@@ -184,7 +184,7 @@ describe("MenuPanelContent settings navigation", () => {
   it("keeps the persistent desktop sidebar open after selecting a settings page", () => {
     render(() => <MenuPanelContent onClose={mocks.onClose} persistent />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Agents" }))
+    fireEvent.click(screen.getByRole("button", { name: "Tasks" }))
 
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("agents")
     expect(mocks.onClose).not.toHaveBeenCalled()

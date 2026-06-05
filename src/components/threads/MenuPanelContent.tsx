@@ -192,7 +192,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       badge: artifactCount.data,
     },
     {
-      label: "Agents",
+      label: "Tasks",
       icon: Terminal,
       onClick: openAgentTasks,
       selected: mainSurface() === "agent-tasks",
