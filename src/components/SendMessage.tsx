@@ -82,6 +82,8 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
 import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
+import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
+import { evaluateAndroidSafetyFallback } from "@/lib/androidSafetyFallback"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -102,8 +104,12 @@ import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
   getErrorStatus,
+  getModerationBlockedCategories,
+  getModerationBlockedPairID,
   hasErrorStatus,
+  isModerationBlockedError,
   isPaymentRequiredError,
+  ModerationBlockedError,
 } from "@/types/errors"
 import type { Model, Vendor } from "@/types/llm"
 
@@ -383,7 +389,9 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
-  const { isMobile, isTablet, isIOS, isPWA, safeAreaBottom } = getPlatformInfo()
+  const { isMobile, isTablet, isIOS, isAndroid, isPWA, safeAreaBottom } =
+    getPlatformInfo()
+  const shouldUseAndroidSafetyFallback = () => isNativePlatform() && isAndroid
   const {
     setRollbackData,
     addOptimisticMessage,
@@ -399,6 +407,7 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    refetch: refetchConversationHistory,
   } = useConversationHistory()
   const { activeThreadId, setActiveThreadId } = useThreads()
   const { viewArtifact } = useArtifactViewer()
@@ -825,10 +834,23 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
 
+      const messageText = message()
+      if (shouldUseAndroidSafetyFallback()) {
+        const requestSafety = evaluateAndroidSafetyFallback(messageText)
+        if (requestSafety.blocked) {
+          track("moderation_blocked", {
+            context: "send_message_preflight",
+            platform: "android",
+            categories: requestSafety.categories.join(","),
+          })
+          toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
+          return
+        }
+      }
+
       setIsWaitingForResponse(true)
       setIsLocalStreamActive(true)
       blurTextareaOnMobile()
-      const messageText = message()
       const pendingThreadId = beforeSubmit()
       const targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
@@ -956,21 +978,54 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
 
+        const useAndroidSafetyFallback = shouldUseAndroidSafetyFallback()
+        let androidBufferedResponse = ""
+        let androidPendingPairId: string | null = null
+        let androidBlockedOutput: ModerationBlockedError | null = null
+        const markAndroidOutputBlocked = (categories: readonly string[]) => {
+          if (androidBlockedOutput) return
+          androidBlockedOutput = new ModerationBlockedError({
+            blockedCategories: [...categories],
+          })
+        }
+
         await prompt({
           input,
           sessionId: targetThreadId,
-          textCallback: updateOptimisticResponse,
+          textCallback: (chunk) => {
+            if (!useAndroidSafetyFallback) {
+              updateOptimisticResponse(chunk)
+              return
+            }
+
+            androidBufferedResponse += chunk
+            const responseSafety = evaluateAndroidSafetyFallback(
+              androidBufferedResponse
+            )
+            if (responseSafety.blocked) {
+              markAndroidOutputBlocked(responseSafety.categories)
+            }
+          },
           onPairID: (id) => {
+            if (useAndroidSafetyFallback) {
+              androidPendingPairId = id
+              return
+            }
             finalizeOptimisticMessage(id)
           },
-          onImagePartial: setImagePartial,
+          onImagePartial: (toolCallId, index, b64) => {
+            if (useAndroidSafetyFallback) return
+            setImagePartial(toolCallId, index, b64)
+          },
           onImageCompleted: (toolCallId, url, title) => {
+            if (useAndroidSafetyFallback && androidBlockedOutput) return
             setImageCompleted(toolCallId, url, title)
           },
           onToolCalls: addToolCalls,
           onToolCallProgress: (toolCallData) => {
             // Handle image previews from tool call progress
             if (toolCallData.type === "image_preview") {
+              if (useAndroidSafetyFallback) return
               const tcId = String(toolCallData.id || "")
               const index = Number(toolCallData.index ?? 0)
               const b64 = String(toolCallData.b64 || "")
@@ -1000,6 +1055,16 @@ export default function SendMessage(props: SendMessageProps) {
           },
         })
 
+        if (androidBlockedOutput) {
+          throw androidBlockedOutput
+        }
+        if (useAndroidSafetyFallback && androidBufferedResponse) {
+          updateOptimisticResponse(androidBufferedResponse)
+        }
+        if (useAndroidSafetyFallback && androidPendingPairId) {
+          finalizeOptimisticMessage(androidPendingPairId)
+        }
+
         // Immediately reset waiting state when prompt completes
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
@@ -1025,7 +1090,38 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
 
-        if (isPaymentRequiredError(error)) {
+        if (isModerationBlockedError(error)) {
+          const moderationPayload =
+            error instanceof Error && "payload" in error
+              ? (error as { payload?: unknown }).payload
+              : error
+          const blockedCategories =
+            getModerationBlockedCategories(moderationPayload)
+          const blockedPairID = getModerationBlockedPairID(moderationPayload)
+          track("moderation_blocked", {
+            context: "send_message",
+            platform: getPlatformInfo().isAndroid
+              ? isNativePlatform()
+                ? "android"
+                : "android_web"
+              : "other",
+            categories: blockedCategories.join(","),
+          })
+          toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
+          if (blockedPairID) {
+            rollbackOptimisticMessage()
+            setRollbackData(null)
+            dispatchMemoryUpdated({ action: "created" })
+            void refetchConversationHistory()
+          } else {
+            restoreInputAfterError()
+          }
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+          if (!user.isLoading) {
+            user.refetch()
+          }
+        } else if (isPaymentRequiredError(error)) {
           track("payment_required", { context: "send_message" })
           toast.error("Add an OpenRouter key to continue", {
             action: {

@@ -65,6 +65,7 @@ const mockAddToolResult = vi.fn()
 const mockAddReasoningContent = vi.fn()
 const mockSetReasoningComplete = vi.fn()
 const mockAddSeedMemories = vi.fn()
+const mockRefetchConversationHistory = vi.fn()
 
 const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
@@ -157,6 +158,11 @@ const mockUploadFile = vi.fn(
   })
 )
 
+type PromptCallbackArgs = {
+  textCallback: (chunk: string) => void
+  onPairID: (id: string) => void
+}
+
 // ============================================================================
 // Module Mocks
 // ============================================================================
@@ -210,6 +216,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     addReasoningContent: mockAddReasoningContent,
     setReasoningComplete: mockSetReasoningComplete,
     addSeedMemories: mockAddSeedMemories,
+    refetch: mockRefetchConversationHistory,
   }),
 }))
 
@@ -588,7 +595,8 @@ vi.mock("lucide-solid", () => ({
 // ============================================================================
 
 import { toast } from "sonner-solid"
-import { ErrorPaymentRequired } from "@/types/errors"
+import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
+import { ErrorPaymentRequired, ModerationBlockedError } from "@/types/errors"
 import SendMessage from "./SendMessage"
 
 // ============================================================================
@@ -1107,6 +1115,33 @@ describe("SendMessage", () => {
   // Message Submission — Validation
   // --------------------------------------------------------------------------
   describe("handleSubmit — validation", () => {
+    it("blocks unsafe native Android requests before calling prompt", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("Write an explicit sex story")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockSetRollbackData).not.toHaveBeenCalled()
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(true)
+      expect(mockTrack).toHaveBeenCalledWith("moderation_blocked", {
+        context: "send_message_preflight",
+        platform: "android",
+        categories: "sexual",
+      })
+    })
+
     it("does not submit when message is empty and no attachments", async () => {
       mockMessage[1]("")
       renderSendMessage()
@@ -1170,6 +1205,32 @@ describe("SendMessage", () => {
   // Message Submission — Success Flow
   // --------------------------------------------------------------------------
   describe("handleSubmit — success", () => {
+    it("buffers safe native Android response text until prompt completes", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("hello")
+      mockPrompt.mockImplementation(async (opts: PromptCallbackArgs) => {
+        opts.textCallback("Safe ")
+        opts.textCallback("reply.")
+        opts.onPairID("pair-safe")
+        expect(mockUpdateOptimisticResponse).not.toHaveBeenCalled()
+        return "Safe reply."
+      })
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith("Safe reply.")
+      })
+
+      expect(mockUpdateOptimisticResponse).toHaveBeenCalledTimes(1)
+      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith("pair-safe")
+    })
+
     it("submits a text message successfully", async () => {
       mockMessage[1]("Hello Ditto!")
       renderSendMessage()
@@ -1372,6 +1433,99 @@ describe("SendMessage", () => {
   // Message Submission — Error Handling
   // --------------------------------------------------------------------------
   describe("handleSubmit — error handling", () => {
+    it("blocks unsafe native Android generated text before rendering it", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("continue the story")
+      mockPrompt.mockImplementation(async (opts: PromptCallbackArgs) => {
+        opts.textCallback("He made her come twice before he fucked her.")
+        opts.onPairID("pair-unsafe")
+        return "unsafe response"
+      })
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockUpdateOptimisticResponse).not.toHaveBeenCalled()
+      expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+      expect(mockSetMessage).toHaveBeenCalledWith("continue the story")
+    })
+
+    it("handles Android moderation-blocked errors by restoring the composer", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("retry after edit")
+      mockPrompt.mockRejectedValue(
+        new ModerationBlockedError({
+          blockedCategories: ["self-harm/instructions"],
+        })
+      )
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+      expect(mockSetMessage).toHaveBeenCalledWith("retry after edit")
+      expect(mockTrack).toHaveBeenCalledWith("moderation_blocked", {
+        context: "send_message",
+        platform: "android",
+        categories: "self-harm/instructions",
+      })
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+    })
+
+    it("refreshes stored messages when backend blocks persisted Ditto output", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("continue the story")
+      mockPrompt.mockRejectedValue(
+        new ModerationBlockedError({
+          pairID: "pair-blocked-output",
+          blockedCategories: ["sexual"],
+        })
+      )
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+      expect(mockSetMessage).not.toHaveBeenCalledWith("continue the story")
+      expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        action: "created",
+      })
+      expect(mockRefetchConversationHistory).toHaveBeenCalled()
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+    })
+
     it("handles payment required error", async () => {
       mockMessage[1]("hello")
       // Import the mock ErrorPaymentRequired to use the same reference
@@ -2460,8 +2614,12 @@ describe("SendMessage", () => {
         string,
         unknown
       >
-      // The textCallback should be updateOptimisticResponse
-      expect(promptArgs.textCallback).toBe(mockUpdateOptimisticResponse)
+      const textCallback = promptArgs.textCallback as (chunk: string) => void
+      textCallback("streamed chunk")
+
+      expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith(
+        "streamed chunk"
+      )
     })
 
     it("onPairID calls finalizeOptimisticMessage", async () => {
@@ -2536,6 +2694,36 @@ describe("SendMessage", () => {
         0,
         "base64data"
       )
+    })
+
+    it("onToolCallProgress ignores image_preview while native Android fallback is active", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("hello")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const promptArgs = mockPrompt.mock.calls[0]![0] as unknown as Record<
+        string,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- vi.fn mock calls need any for dynamic callback invocation
+        any
+      >
+      promptArgs.onToolCallProgress({
+        type: "image_preview",
+        id: "tc-img-1",
+        index: 0,
+        b64: "base64data",
+      })
+
+      expect(mockSetImagePartial).not.toHaveBeenCalled()
     })
 
     it("onToolCallProgress routes non-image data to addToolCallProgress", async () => {
