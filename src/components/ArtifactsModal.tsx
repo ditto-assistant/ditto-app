@@ -453,13 +453,13 @@ export const isStandaloneDocumentArtifact = (artifact: AgentArtifact) => {
   }
   if (belongsToProject(artifact)) return false
 
-  const rootSegment = displayPath
+  const pathParts = displayPath
     .split("/")
     .map((part) => part.trim())
-    .filter(Boolean)[0]
-    ?.toLowerCase()
+    .filter(Boolean)
 
-  return !rootSegment || rootSegment === "docs"
+  const rootSegment = pathParts[0]?.toLowerCase()
+  return pathParts.length <= 1 || rootSegment === "docs"
 }
 
 export function groupArtifactsByProject(

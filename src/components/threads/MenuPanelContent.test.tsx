@@ -115,6 +115,13 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   settingsSurfaceTab: () => mocks.settingsSurfaceTab,
 }))
 
+vi.mock("@/hooks/useMemoryCount", () => ({
+  useMemoryCount: () => ({
+    data: 0,
+    isLoading: false,
+  }),
+}))
+
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     setActiveThreadId: mocks.setActiveThreadId,
