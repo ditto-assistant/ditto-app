@@ -6070,6 +6070,7 @@ ${instruction}`
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
+                                closeOnSelect={false}
                                 onSelect={() => handleDelete(artifact)}
                               >
                                 <Trash2 class="h-4 w-4" />
@@ -6559,6 +6560,7 @@ ${instruction}`
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
+                                closeOnSelect={false}
                                 onSelect={() => handleDelete(artifact)}
                               >
                                 <Trash2 class="h-4 w-4" />
