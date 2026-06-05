@@ -190,16 +190,29 @@ const SectionHeader: Component<{
   </div>
 )
 
-const Stat: Component<{ label: string; value: string | number }> = (props) => (
-  <div class="rounded-md border border-border bg-muted/20 p-2.5">
-    <p class="text-[10px] uppercase tracking-wide text-muted-foreground">
-      {props.label}
-    </p>
-    <p class="mt-0.5 truncate font-serif text-lg font-bold text-foreground">
-      {props.value}
-    </p>
-  </div>
-)
+const Stat: Component<{ label: string; value: string | number }> = (props) => {
+  // Numeric stats are short and stay big/bold on one line. String values (the
+  // date-range span) are wider, so they wrap at a smaller size rather than being
+  // clipped with an ellipsis.
+  const isText = () => typeof props.value === "string"
+  return (
+    <div class="rounded-md border border-border bg-muted/20 p-2.5">
+      <p class="text-[10px] uppercase tracking-wide text-muted-foreground">
+        {props.label}
+      </p>
+      <p
+        class="mt-0.5 font-serif font-bold text-foreground"
+        classList={{
+          "truncate text-lg": !isText(),
+          "flex min-h-[1.75rem] items-center text-sm leading-tight break-words":
+            isText(),
+        }}
+      >
+        {props.value}
+      </p>
+    </div>
+  )
+}
 
 const SubjectChip: Component<{ text: string }> = (props) => (
   <span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">

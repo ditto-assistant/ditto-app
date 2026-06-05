@@ -781,6 +781,95 @@ const simulatorTopSubjects = [
   },
 ]
 
+// Whole-graph insight report served by GET /insights/latest and an unscoped
+// POST /insights/generate.
+const simulatorInsightReport = {
+  id: "sim-insight-1",
+  kind: "periodic",
+  title: "Your memory map is taking shape",
+  summary:
+    "Most of your memories cluster around Drive access rollout and operations, with launch planning bridging the two.",
+  highlights: {
+    stats: {
+      memories: 33,
+      subjects: simulatorTopSubjects.length,
+      sources: 2,
+      mergedSubjects: 2,
+      mergedConcepts: 4,
+    },
+    themes: [
+      {
+        label: "Drive access rollout",
+        blurb: "Scope planning and staged import work.",
+        subjectIds: ["sim-subject-artifacts", "sim-subject-ops"],
+        subjectTexts: ["Drive Access", "Operations"],
+        pairCount: 11,
+      },
+    ],
+    bridges: [
+      {
+        subjectId: "sim-subject-launch",
+        subject: "Launch",
+        sources: ["Ditto", "ChatGPT"],
+        pairCount: 4,
+        blurb: "Launch planning shows up across both your tools.",
+      },
+    ],
+    sourceMix: [
+      { source: "Ditto", pairs: 20 },
+      { source: "ChatGPT", pairs: 13 },
+    ],
+    timeline: [
+      { month: "2026-04", pairs: 12 },
+      { month: "2026-05", pairs: 21 },
+    ],
+  },
+  citations: [],
+  createdAt: simulatorTimestamp,
+}
+
+// A scoped report (time window + topic group) returned by a scoped
+// POST /insights/generate and surfaced in the history list.
+const simulatorScopedInsightReport = {
+  id: "sim-insight-2",
+  kind: "timeframe",
+  title: "Your memories, early 2026",
+  summary:
+    "In this window, your notes centered on the Drive access rollout, with a few launch-planning threads.",
+  scope: {
+    start: "2026-01-01T00:00:00Z",
+    end: "2026-04-01T00:00:00Z",
+    label: "Q1 2026",
+  },
+  highlights: {
+    stats: {
+      memories: 12,
+      subjects: 4,
+      sources: 1,
+      mergedSubjects: 0,
+      mergedConcepts: 1,
+    },
+    themes: [
+      {
+        label: "Drive access rollout",
+        blurb: "Early scope planning.",
+        subjectIds: ["sim-subject-artifacts"],
+        subjectTexts: ["Drive Access"],
+        pairCount: 6,
+      },
+    ],
+    bridges: [],
+    sourceMix: [{ source: "Ditto", pairs: 12 }],
+    timeline: [
+      { month: "2026-01", pairs: 3 },
+      { month: "2026-02", pairs: 4 },
+      { month: "2026-03", pairs: 5 },
+    ],
+  },
+  citations: [],
+  createdAt: simulatorTimestamp,
+}
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -1515,50 +1604,36 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: {
-        id: "sim-insight-1",
-        kind: "periodic",
-        title: "Your memory map is taking shape",
-        summary:
-          "Most of your memories cluster around Drive access rollout and operations, with launch planning bridging the two.",
-        highlights: {
-          stats: {
-            memories: 33,
-            subjects: simulatorTopSubjects.length,
-            sources: 2,
-            mergedSubjects: 2,
-            mergedConcepts: 4,
-          },
-          themes: [
-            {
-              label: "Drive access rollout",
-              blurb: "Scope planning and staged import work.",
-              subjectIds: ["sim-subject-artifacts", "sim-subject-ops"],
-              subjectTexts: ["Drive Access", "Operations"],
-              pairCount: 11,
-            },
-          ],
-          bridges: [
-            {
-              subjectId: "sim-subject-launch",
-              subject: "Launch",
-              sources: ["Ditto", "ChatGPT"],
-              pairCount: 4,
-              blurb: "Launch planning shows up across both your tools.",
-            },
-          ],
-          sourceMix: [
-            { source: "Ditto", pairs: 20 },
-            { source: "ChatGPT", pairs: 13 },
-          ],
-          timeline: [
-            { month: "2026-04", pairs: 12 },
-            { month: "2026-05", pairs: 21 },
-          ],
-        },
-        citations: [],
-        createdAt: simulatorTimestamp,
-      },
+      body: simulatorInsightReport,
+    }
+  }
+
+  // Memories "Insights" — browsable report history (newest first). Also serves
+  // the POST /insights/generate path (returns a scoped report when a scope body
+  // is sent, otherwise the whole-graph report).
+  if (/^\/api\/v4\/users\/[^/]+\/insights\/generate(?:\?|$)/.test(path)) {
+    const scope = (options.body ?? {}) as {
+      start?: string
+      end?: string
+      subjectIds?: string[]
+    }
+    const hasScope =
+      Boolean(scope.start) ||
+      Boolean(scope.end) ||
+      (Array.isArray(scope.subjectIds) && scope.subjectIds.length > 0)
+    return {
+      handled: true,
+      status: 200,
+      body: hasScope
+        ? { ...simulatorScopedInsightReport, scope }
+        : simulatorInsightReport,
+    }
+  }
+  if (/^\/api\/v4\/users\/[^/]+\/insights(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: [simulatorInsightReport, simulatorScopedInsightReport],
     }
   }
 

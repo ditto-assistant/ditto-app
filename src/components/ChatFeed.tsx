@@ -41,7 +41,6 @@ import {
 } from "@/hooks/useFilesSurfaceSelection"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
-import SubjectSurface from "@/components/SubjectSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import { LazyShow } from "@/lib/LazyShow"
 import {
@@ -274,7 +273,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
-  const showSubject = createMemo(() => mainSurface() === "subject")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
 
@@ -351,10 +349,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
         <Match when={showSettings()}>
           <SettingsSurface />
-        </Match>
-
-        <Match when={showSubject()}>
-          <SubjectSurface />
         </Match>
 
         <Match when={showAgentTasks()}>

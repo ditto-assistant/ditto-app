@@ -1,8 +1,8 @@
 import {
   ArrowLeft,
+  Brain,
   Briefcase,
   LucideIcon,
-  Network,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -152,7 +152,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     },
     {
       label: "Memories",
-      icon: Network,
+      icon: Brain,
       onClick: openMemories,
       selected: mainSurface() === "memories",
       disabled: isSurfaceSwitchDisabled("memories"),

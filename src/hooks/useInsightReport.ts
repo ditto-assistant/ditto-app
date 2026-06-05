@@ -5,6 +5,7 @@ import {
   generateInsight,
   getLatestInsight,
   InsightReport,
+  InsightScopeInput,
 } from "@/api/insights"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
@@ -54,20 +55,33 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
       : false,
   }))
 
-  const generate = async (): Promise<InsightReport | null> => {
+  /**
+   * Generate a report on demand. Pass a `scope` to restrict it to a time window
+   * and/or subject group; omit it for a whole-graph digest. The freshly stored
+   * report becomes the latest, so we prime that cache and refresh the browsable
+   * history list.
+   */
+  const generate = async (
+    scope?: InsightScopeInput
+  ): Promise<InsightReport | null> => {
     if (generating()) return null
     setGenerating(true)
     try {
-      const res = await generateInsight()
+      const res = await generateInsight(scope)
       if (res.err) {
         if (hasErrorStatus(res.err, 422)) {
           toast.error("Not enough memory yet to generate insights.")
+        } else if (hasErrorStatus(res.err, 400)) {
+          toast.error("That insight scope isn't valid — adjust it and retry.")
         } else {
           toast.error(`Couldn't generate insights: ${res.err.message}`)
         }
         return null
       }
       queryClient.setQueryData(insightQueryKey(user()?.uid), res.ok)
+      queryClient.invalidateQueries({
+        queryKey: ["insight-history", user()?.uid],
+      })
       return res.ok
     } finally {
       setGenerating(false)

@@ -2,7 +2,6 @@ import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import { useQuery } from "@tanstack/solid-query"
 import {
   ArrowLeft,
-  Brain,
   Check,
   Hash,
   Loader2,
@@ -25,8 +24,7 @@ import { useTopSubjects } from "@/hooks/useTopSubjects"
 import {
   type ActiveSubjectData,
   activeSubjectData,
-  requestMainAgent,
-  requestSubjectView,
+  setActiveSubject,
 } from "@/hooks/useHomeScreen"
 import { cn } from "@/lib/utils"
 
@@ -75,9 +73,9 @@ function getMemoryHeadline(detail: {
 
 /**
  * Subject browser body: sidebar list + detail viewer on desktop, single panel
- * on mobile. Shared between the full-page `SubjectSurface` and the Memories
- * "Subjects" subtab. Pass `onBack` to show a back-to-list control on mobile
- * when a subject is selected (the embedded subtab has no full-page header).
+ * on mobile. Rendered inside the Memories surface's "Subjects" subtab. Pass
+ * `onBack` to show a back-to-list control on mobile when a subject is selected
+ * (the embedded subtab has no full-page header).
  */
 export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
   const subject = activeSubjectData
@@ -126,50 +124,6 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
     </div>
   )
 }
-
-/**
- * Full-page subject browser surface (the standalone `subject` main surface,
- * reached from chat via subject links / search).
- */
-const SubjectSurface: Component = () => {
-  return (
-    <section
-      class="main-surface-shell"
-      aria-label="Memories"
-      data-main-surface="subject"
-    >
-      <div class="main-surface-header">
-        <div class="flex items-center gap-3 min-w-0">
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-9 w-9 rounded-full"
-            onClick={requestMainAgent}
-            aria-label="Back to chat"
-            title="Back to chat"
-          >
-            <ArrowLeft class="h-4 w-4 text-primary" />
-          </Button>
-          <Brain class="h-5 w-5 text-primary" />
-          <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Memory
-            </p>
-            <h1 class="truncate font-serif text-xl font-bold text-foreground">
-              Subjects
-            </h1>
-          </div>
-        </div>
-      </div>
-
-      <div class="main-surface-body">
-        <SubjectBrowser />
-      </div>
-    </section>
-  )
-}
-
-export default SubjectSurface
 
 // ---------------------------------------------------------------------------
 // Subject List — shared between desktop sidebar and mobile view
@@ -238,7 +192,7 @@ const SubjectList: Component = () => {
                       <button
                         type="button"
                         onClick={() =>
-                          requestSubjectView({
+                          setActiveSubject({
                             id: subject.id,
                             name: subject.subjectText,
                             description: subject.description,
@@ -351,7 +305,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
       }
       // Update the active subject data so the UI reflects changes
       const updated = result.ok.subject
-      requestSubjectView({
+      setActiveSubject({
         id: updated.id,
         name: updated.subjectText,
         description: updated.description,

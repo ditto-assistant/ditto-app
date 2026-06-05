@@ -94,17 +94,73 @@ const CitationSchema = z.object({
   subjectIds: arr(z.string()),
 })
 
+// Records the window/subject group a report was built over. Absent (or all
+// fields empty) on a whole-graph report; the backend marshals it with
+// omitzero/omitempty, so every field is optional here.
+const ScopeSchema = z.object({
+  start: z.string().optional(), // RFC3339, inclusive lower bound
+  end: z.string().optional(), // RFC3339, exclusive upper bound
+  subjectIds: arr(z.string()),
+  label: z.string().optional(), // user-facing display name, e.g. "Q1 2026"
+})
+export type InsightScope = z.infer<typeof ScopeSchema>
+
+// Mirror the backend's report `kind`. "import"/"periodic" cover the whole
+// graph; "timeframe"/"subjects" are scoped digests.
+export type InsightKind = "import" | "periodic" | "timeframe" | "subjects"
+
 export const InsightReportSchema = z.object({
   id: z.string(),
   kind: z.string(),
   vendor: z.string().optional(),
   title: z.string().default(""),
   summary: z.string().default(""),
+  scope: ScopeSchema.optional(),
   highlights: HighlightsSchema,
   citations: arr(CitationSchema),
   createdAt: z.string().optional(),
 })
 export type InsightReport = z.infer<typeof InsightReportSchema>
+
+function formatScopeMonth(iso?: string): string {
+  if (!iso) return ""
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ""
+  // Scope boundaries are UTC instants (the backend stores them as such), so
+  // format the month in UTC — otherwise a UTC-midnight boundary slips into the
+  // previous month for users west of GMT.
+  return d.toLocaleDateString(undefined, {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  })
+}
+
+/**
+ * Short, human description of what a report covers — its label, time window,
+ * topic group, or "Whole memory graph" for an unscoped report. Mirrors the
+ * backend's scopePhrase so the UI labels stored reports consistently.
+ */
+export function scopeSummary(report: InsightReport): string {
+  const sc = report.scope
+  if (sc?.label) return sc.label
+  if (sc?.start || sc?.end) {
+    const s = formatScopeMonth(sc.start)
+    // The window is half-open; the displayed end month is the last included one.
+    const e = sc.end
+      ? formatScopeMonth(
+          new Date(new Date(sc.end).getTime() - 1000).toISOString()
+        )
+      : ""
+    if (s && e) return s === e ? s : `${s} – ${e}`
+    if (s) return `${s} onward`
+    if (e) return `Up to ${e}`
+  }
+  if ((sc?.subjectIds?.length ?? 0) > 0) {
+    return `Selected topics (${sc?.subjectIds.length})`
+  }
+  return "Whole memory graph"
+}
 
 /**
  * Fetch the most recent synthesized memory insight report for the user.
@@ -119,14 +175,59 @@ export function getLatestInsight(): Promise<Result<InsightReport>> {
 }
 
 /**
- * Generate a fresh on-demand digest over the user's current memory graph
- * (kind=periodic) and return it. Synchronous on the backend (one synthesis LLM
- * call), so treat it as an explicit user action.
+ * Optional scope for a generated report. An empty/omitted scope covers the
+ * whole graph (kind=periodic). A time window yields kind=timeframe; a subject
+ * group yields kind=subjects (and takes precedence over a bare window).
  */
-export function generateInsight(): Promise<Result<InsightReport>> {
+export interface InsightScopeInput {
+  start?: string // RFC3339, inclusive lower bound
+  end?: string // RFC3339, exclusive upper bound
+  subjectIds?: string[] // subject group (UUIDs); backend caps at 200
+  label?: string // display name, e.g. "Q1 2026"
+}
+
+/** True when the scope applies no filters (a whole-graph report). */
+export function isWholeGraphScope(scope?: InsightScopeInput): boolean {
+  if (!scope) return true
+  return !scope.start && !scope.end && (scope.subjectIds?.length ?? 0) === 0
+}
+
+/**
+ * Generate a fresh on-demand digest over the user's memory graph and return it.
+ * Pass a `scope` to restrict it to a time window and/or subject group; omit it
+ * (or pass an empty scope) for the whole graph. Synchronous on the backend (one
+ * synthesis LLM call), so treat it as an explicit user action.
+ */
+export function generateInsight(
+  scope?: InsightScopeInput
+): Promise<Result<InsightReport>> {
+  // Send only the fields the user set; an empty object is a valid whole-graph
+  // request (the backend tolerates an empty body).
+  const body: InsightScopeInput = {}
+  if (scope?.start) body.start = scope.start
+  if (scope?.end) body.end = scope.end
+  if (scope?.subjectIds?.length) body.subjectIds = scope.subjectIds
+  if (scope?.label) body.label = scope.label
   return fetchDittoAPI(
     (userId) => `/api/v4/users/${userId}/insights/generate`,
     InsightReportSchema,
-    { method: "POST" }
+    { method: "POST", body }
+  )
+}
+
+const InsightReportListSchema = arr(InsightReportSchema)
+
+/**
+ * List the user's stored insight reports, newest first, for browsing history.
+ */
+export function listInsights(
+  opts: { limit?: number; offset?: number } = {}
+): Promise<Result<InsightReport[]>> {
+  const limit = opts.limit ?? 20
+  const offset = opts.offset ?? 0
+  return fetchDittoAPI(
+    (userId) =>
+      `/api/v4/users/${userId}/insights?limit=${limit}&offset=${offset}`,
+    InsightReportListSchema
   )
 }
