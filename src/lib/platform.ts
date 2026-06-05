@@ -21,6 +21,7 @@ interface PlatformInfo {
   isAndroid: boolean
   isMac: boolean
   isPWA: boolean
+  isDesktopApp: boolean
   safeAreaBottom: number
   /** Modifier key label for display: "⌘" on Mac/iOS, "Ctrl+" elsewhere */
   modKey: string
@@ -29,6 +30,8 @@ interface PlatformInfo {
 let cachedPlatformInfo: PlatformInfo | null = null
 
 function isPWAMode(): boolean {
+  if (isDesktopApp()) return false
+
   return (
     (window.matchMedia("(display-mode: standalone)").matches ||
       window.matchMedia("(display-mode: fullscreen)").matches ||
@@ -56,6 +59,7 @@ function getSafeAreaBottom(): number {
 function calculatePlatformInfo(): PlatformInfo {
   const userAgent = navigator.userAgent
   const hasTouchScreen = navigator.maxTouchPoints > 0
+  const isDesktop = isDesktopApp()
 
   // Mobile detection - simplified and optimized
   const isMobileUserAgent =
@@ -82,7 +86,7 @@ function calculatePlatformInfo(): PlatformInfo {
   const isMac = navigator.platform.startsWith("Mac") || isIOS
 
   // PWA detection
-  const isPWA = isPWAMode()
+  const isPWA = !isDesktop && isPWAMode()
 
   // Safe area bottom detection - for iOS and Android PWA
   // Android PWA also needs safe area insets for navigation bar
@@ -93,6 +97,7 @@ function calculatePlatformInfo(): PlatformInfo {
     isTablet,
     isIOS,
     isAndroid,
+    isDesktopApp: isDesktop,
     isMac,
     isPWA,
     safeAreaBottom,
@@ -107,7 +112,15 @@ export function getPlatformInfo(): PlatformInfo {
   return cachedPlatformInfo
 }
 
-export function getPlatformString(): "pwa" | "web" {
+export function isDesktopApp(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.dittoDesktop?.platform === "electron"
+  )
+}
+
+export function getPlatformString(): "desktop" | "pwa" | "web" {
+  if (getPlatformInfo().isDesktopApp) return "desktop"
   return getPlatformInfo().isPWA ? "pwa" : "web"
 }
 
@@ -118,7 +131,7 @@ export function getPlatformString(): "pwa" | "web" {
  * - Android: uses vh which works better for Android PWA
  */
 export function applyPlatformClasses(): void {
-  const { isIOS, isAndroid, isPWA, isMobile } = getPlatformInfo()
+  const { isIOS, isAndroid, isPWA, isMobile, isDesktopApp } = getPlatformInfo()
   const isNative = isNativePlatform()
   const body = document.body
 
@@ -128,7 +141,8 @@ export function applyPlatformClasses(): void {
     "platform-android",
     "platform-native",
     "platform-pwa",
-    "platform-mobile"
+    "platform-mobile",
+    "platform-desktop-app"
   )
 
   if (isNative) {
@@ -142,6 +156,9 @@ export function applyPlatformClasses(): void {
   }
   if (isPWA) {
     body.classList.add("platform-pwa")
+  }
+  if (isDesktopApp) {
+    body.classList.add("platform-desktop-app")
   }
   if (isMobile) {
     body.classList.add("platform-mobile")

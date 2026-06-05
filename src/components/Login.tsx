@@ -33,6 +33,12 @@ import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { auth } from "@/lib/firebase"
 import { getPlatformInfo } from "@/lib/platform"
+import {
+  createAppleSignInProvider,
+  createGithubSignInProvider,
+  createGoogleSignInProvider,
+  createTwitterSignInProvider,
+} from "@/lib/socialAuthProviders"
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: "Please verify your email before signing in.",
@@ -456,7 +462,7 @@ const Login = () => {
         handleSocialSignInError(error, "google")
       }
     } else {
-      await handleSocialSignIn(new GoogleAuthProvider(), "google")
+      await handleSocialSignIn(createGoogleSignInProvider(), "google")
     }
   }
 
@@ -494,7 +500,7 @@ const Login = () => {
         handleSocialSignInError(error, "github")
       }
     } else {
-      await handleSocialSignIn(new GithubAuthProvider(), "github")
+      await handleSocialSignIn(createGithubSignInProvider(), "github")
     }
   }
 
@@ -519,7 +525,7 @@ const Login = () => {
         handleSocialSignInError(error, "twitter")
       }
     } else {
-      await handleSocialSignIn(new TwitterAuthProvider(), "twitter")
+      await handleSocialSignIn(createTwitterSignInProvider(), "twitter")
     }
   }
 
@@ -547,10 +553,7 @@ const Login = () => {
       }
     } else {
       // Web: Firebase handles the popup + nonce for us.
-      const provider = new OAuthProvider("apple.com")
-      provider.addScope("email")
-      provider.addScope("name")
-      await handleSocialSignIn(provider, "apple")
+      await handleSocialSignIn(createAppleSignInProvider(), "apple")
     }
   }
 

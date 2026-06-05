@@ -1,7 +1,12 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["src/App.tsx"],
-  "project": ["src/**/*.{ts,tsx,js,jsx}"],
+  "entry": [
+    "src/App.tsx",
+    "desktop/main.ts",
+    "desktop/preload.ts",
+    "electron.vite.config.ts"
+  ],
+  "project": ["src/**/*.{ts,tsx,js,jsx}", "desktop/**/*.ts"],
   "ignore": [
     "scripts/**",
     "src/components/ui/**",

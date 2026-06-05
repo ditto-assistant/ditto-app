@@ -43,6 +43,22 @@ function clearLogoutStorage() {
   }
 }
 
+async function clearDesktopAuthSession() {
+  if (typeof window === "undefined") return
+
+  try {
+    const result = await window.dittoDesktop?.clearAuthSession?.()
+    if (result && !result.ok) {
+      console.error(
+        "Error clearing desktop auth provider session:",
+        result.error
+      )
+    }
+  } catch (error) {
+    console.error("Error clearing desktop auth provider session:", error)
+  }
+}
+
 /**
  * Access the authentication state.
  */
@@ -95,6 +111,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
 
     await auth.signOut()
+    await clearDesktopAuthSession()
     clearQueryCaches()
     setUser(null)
   }
