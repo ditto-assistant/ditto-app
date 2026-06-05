@@ -23,6 +23,11 @@ export const GraphNodeSchema = z.object({
   // True while the subject's edges are still being built — it renders with no
   // (or stale) connections until the next graph build lands.
   pending: z.boolean().optional(),
+  // Memory time span for this subject (ISO timestamps): earliest/latest pair
+  // timestamp across its linked memories. Drives the Atlas timeline layout.
+  // Absent when the subject has no linked pairs with timestamps.
+  firstSeen: z.string().optional(),
+  lastSeen: z.string().optional(),
 })
 export type GraphNode = z.infer<typeof GraphNodeSchema>
 

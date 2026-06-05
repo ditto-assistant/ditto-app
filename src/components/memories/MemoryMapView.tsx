@@ -21,6 +21,7 @@ import EdgeCurveProgram, {
 } from "@sigma/edge-curve"
 import {
   ArrowRight,
+  CalendarRange,
   Loader2,
   Maximize2,
   Minus,
@@ -48,8 +49,9 @@ import {
   rankRegions,
 } from "./map/clustering"
 import { assignRadialByCluster } from "./map/radialLayout"
+import { assignTimeline, type TimelineScale } from "./map/timelineLayout"
 
-type LayoutMode = "force" | "radial"
+type LayoutMode = "force" | "radial" | "timeline"
 type EdgeFilter = "all" | "semantic" | "cooccur"
 
 const EDGE_FILTERS: { id: EdgeFilter; label: string }[] = [
@@ -157,6 +159,28 @@ function nodeSize(connections: number): number {
   return Math.min(26, 6 + connections * 1.0)
 }
 
+const DAY_MS = 86_400_000
+// Evenly spaced axis ticks across the time domain, labeled at a granularity that
+// suits the span (year-only for multi-year ranges, month+year otherwise).
+function timelineTicks(
+  t0: number,
+  t1: number,
+  n = 6
+): { t: number; label: string }[] {
+  if (!(t1 > t0)) return []
+  const spanDays = (t1 - t0) / DAY_MS
+  const fmt = new Intl.DateTimeFormat(
+    undefined,
+    spanDays > 730 ? { year: "numeric" } : { month: "short", year: "numeric" }
+  )
+  const ticks: { t: number; label: string }[] = []
+  for (let i = 0; i < n; i++) {
+    const t = t0 + ((t1 - t0) * i) / (n - 1)
+    ticks.push({ t, label: fmt.format(new Date(t)) })
+  }
+  return ticks
+}
+
 interface GraphModel {
   graph: Graph
   groups: Map<number, string[]>
@@ -184,6 +208,10 @@ const MemoryMapView: Component = () => {
   const [query, setQuery] = createSignal("")
   const [edgeFilter, setEdgeFilter] = createSignal<EdgeFilter>("all")
   const [containerEl, setContainerEl] = createSignal<HTMLDivElement>()
+  // Canvas painted over the Sigma layers in timeline mode: the time axis and
+  // each subject's firstSeen→lastSeen whisker.
+  const [timelineCanvasEl, setTimelineCanvasEl] =
+    createSignal<HTMLCanvasElement>()
   const [progressiveOn, setProgressiveOn] = createSignal(false)
   const [visibleNodes, setVisibleNodes] = createSignal(0)
   // The subject shown in the reading panel (right rail). Clicking a node opens
@@ -204,6 +232,10 @@ const MemoryMapView: Component = () => {
   // needlessly re-run the layout.
   let laidOutGraph: Graph | undefined
   let laidOutMode: LayoutMode | undefined
+  // Time domain → graph-x mapping for the active timeline layout (null in other
+  // layouts, or when no subject has a usable timestamp). Read by the canvas
+  // overlay to place the axis + whiskers; persists across Sigma re-mounts.
+  let timelineScale: TimelineScale | null = null
 
   const destroySigma = () => {
     sigma?.kill()
@@ -226,6 +258,9 @@ const MemoryMapView: Component = () => {
         x: Math.cos(angle),
         y: Math.sin(angle),
         color: DEFAULT_NODE_COLOR,
+        // Memory time span (ms) for the timeline layout; NaN when undated.
+        tFirst: n.firstSeen ? Date.parse(n.firstSeen) : NaN,
+        tLast: n.lastSeen ? Date.parse(n.lastSeen) : NaN,
         // Pending subjects (edges not built yet) ring sky-blue; otherwise key
         // subjects ring amber. Both use the bordered node program.
         ...(n.pending
@@ -367,6 +402,10 @@ const MemoryMapView: Component = () => {
     if (laidOutGraph !== graph || laidOutMode !== mode) {
       if (mode === "radial") {
         assignRadialByCluster(graph, groups)
+      } else if (mode === "timeline") {
+        timelineScale = assignTimeline(graph, groups)
+        // No dated subjects → fall back to clustered so the view isn't blank.
+        if (!timelineScale) assignRadialByCluster(graph, groups)
       } else if (graph.order > 0) {
         // Seed positions by community so FA2 refines from an already-grouped
         // start. Starting from a circle-by-index instead let the layout settle
@@ -591,6 +630,85 @@ const MemoryMapView: Component = () => {
       })
     }
 
+    // --- Timeline axis + whiskers (canvas over the Sigma layers) --------------
+    // Draws each visible, dated subject's firstSeen→lastSeen span and a bottom
+    // time axis, kept in sync with the camera. LOD-gated like the nodes so a
+    // dense corpus doesn't paint thousands of bars at rest.
+    const drawTimeline = () => {
+      const canvas = timelineCanvasEl()
+      if (!canvas || !sigma || !timelineScale) return
+      const ctx = canvas.getContext("2d")
+      if (!ctx) return
+      const w = canvas.clientWidth
+      const h = canvas.clientHeight
+      if (w === 0 || h === 0) return
+      const dpr = window.devicePixelRatio || 1
+      if (
+        canvas.width !== Math.round(w * dpr) ||
+        canvas.height !== Math.round(h * dpr)
+      ) {
+        canvas.width = Math.round(w * dpr)
+        canvas.height = Math.round(h * dpr)
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, w, h)
+
+      // Whiskers for visible, dated subjects.
+      ctx.lineCap = "round"
+      graph.forEachNode((node, attrs) => {
+        if (attrs.dated !== true) return
+        if (progressiveActive && rankOf(node) >= visibleCount) return
+        const ny = attrs.y as number
+        const p1 = sigma!.graphToViewport({ x: attrs.gxFirst as number, y: ny })
+        const p2 = sigma!.graphToViewport({ x: attrs.gxLast as number, y: ny })
+        if (p1.y < -24 || p1.y > h + 24) return
+        if ((p1.x < -24 && p2.x < -24) || (p1.x > w + 24 && p2.x > w + 24))
+          return
+        const emphasized = node === hoveredNode || node === selectedNodeId
+        ctx.strokeStyle = emphasized ? hiColorOf(node) : (attrs.color as string)
+        ctx.globalAlpha = emphasized ? 0.95 : 0.4
+        ctx.lineWidth = emphasized ? 3 : 1.5
+        ctx.beginPath()
+        ctx.moveTo(p1.x, p1.y)
+        ctx.lineTo(p2.x, p2.y)
+        ctx.stroke()
+      })
+      ctx.globalAlpha = 1
+
+      // Bottom time axis: a fixed screen-space ruler whose tick x-positions
+      // track the data through the camera transform.
+      const ts = timelineScale
+      const axisY = h - 22
+      const scaleGX = (t: number) =>
+        ts.x0 + ((t - ts.t0) / (ts.t1 - ts.t0)) * (ts.x1 - ts.x0)
+      ctx.strokeStyle = "rgba(148,163,184,0.3)"
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(0, axisY)
+      ctx.lineTo(w, axisY)
+      ctx.stroke()
+      ctx.font = "600 11px ui-sans-serif, system-ui, sans-serif"
+      ctx.textAlign = "center"
+      ctx.textBaseline = "top"
+      ctx.lineJoin = "round"
+      for (const tk of timelineTicks(ts.t0, ts.t1)) {
+        const sx = sigma!.graphToViewport({ x: scaleGX(tk.t), y: 0 }).x
+        if (sx < 8 || sx > w - 8) continue
+        ctx.strokeStyle = "rgba(148,163,184,0.45)"
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(sx, axisY - 4)
+        ctx.lineTo(sx, axisY + 4)
+        ctx.stroke()
+        ctx.lineWidth = 3
+        ctx.strokeStyle = haloColor
+        ctx.strokeText(tk.label, sx, axisY + 6)
+        ctx.fillStyle = labelColor
+        ctx.fillText(tk.label, sx, axisY + 6)
+      }
+    }
+    if (mode === "timeline") sigma.on("afterRender", drawTimeline)
+
     const matchesSearch = (node: string) =>
       !searchTerm ||
       String(graph.getNodeAttribute(node, "label") ?? "")
@@ -600,6 +718,9 @@ const MemoryMapView: Component = () => {
     sigma.setSetting("nodeReducer", (node, attrs) => {
       const res = { ...attrs }
       const hiddenByZoom = progressiveActive && rankOf(node) >= visibleCount
+      // Timeline: undated subjects sit in the left gutter; recede them so the
+      // dated timeline reads as the foreground.
+      if (mode === "timeline" && attrs.dated === false) res.color = dimNodeColor
 
       if (searchTerm) {
         if (matchesSearch(node)) {
@@ -961,6 +1082,15 @@ const MemoryMapView: Component = () => {
                   aria-label="Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Use the Subjects tab for an accessible, keyboard-navigable list."
                   class="h-full w-full"
                 />
+                {/* Timeline axis + span whiskers; only mounted (and drawn) in
+                    timeline layout. */}
+                <Show when={layoutMode() === "timeline"}>
+                  <canvas
+                    ref={setTimelineCanvasEl}
+                    class="pointer-events-none absolute inset-0 h-full w-full"
+                    aria-hidden="true"
+                  />
+                </Show>
                 {/* Top-left controls: edge filter + layout toggle */}
                 <div class="absolute left-3 top-3 flex flex-col gap-1.5">
                   <div
@@ -1028,6 +1158,21 @@ const MemoryMapView: Component = () => {
                       <Workflow class="h-3 w-3" />
                       Organic
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setLayoutMode("timeline")}
+                      aria-pressed={layoutMode() === "timeline"}
+                      title="Timeline layout, by when memories were made"
+                      class={cn(
+                        "flex items-center gap-1 rounded px-2 py-1 transition-colors",
+                        layoutMode() === "timeline"
+                          ? "bg-muted text-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <CalendarRange class="h-3 w-3" />
+                      Timeline
+                    </button>
                   </div>
                 </div>
 
@@ -1066,6 +1211,12 @@ const MemoryMapView: Component = () => {
                     <span class="inline-block h-2 w-2 rounded-full bg-muted-foreground/70" />
                     Color = topic region · size = connections
                   </div>
+                  <Show when={layoutMode() === "timeline"}>
+                    <div class="flex items-center gap-1.5">
+                      <span class="inline-block h-[2px] w-4 rounded bg-muted-foreground/70" />
+                      Bar = active span · left → right = time
+                    </div>
+                  </Show>
                 </div>
 
                 {/* Bottom-right: zoom controls */}
