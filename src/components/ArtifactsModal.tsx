@@ -5407,7 +5407,7 @@ ${instruction}`
                       class={cn(
                         "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors",
                         filter() === option.id
-                          ? "border-[var(--construction-gold)]/45 bg-[var(--construction-gold-light)] text-[var(--construction-gold-text)] shadow-sm"
+                          ? "border-blue-500 bg-muted/10 text-foreground shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                       )}
                     >
@@ -5416,7 +5416,7 @@ ${instruction}`
                         class={cn(
                           "rounded px-1 text-[10px] font-semibold tabular-nums leading-4",
                           filter() === option.id
-                            ? "bg-background/70 text-[var(--construction-gold-text)]"
+                            ? "bg-muted text-foreground"
                             : "bg-muted text-muted-foreground"
                         )}
                       >
