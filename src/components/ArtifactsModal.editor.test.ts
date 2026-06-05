@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
-  artifactPathExistsForAgent,
-  buildArtifactTree,
-  deployableArtifactProjectTarget,
   editableElementToMarkdown,
-  groupArtifactsByProject,
   markdownToEditableHtml,
+} from "./ArtifactsModal"
+import {
+  deployableArtifactProjectTarget,
   nextImageEditVersionsForSelection,
   shouldIncludeArtifactInSavedList,
-} from "./ArtifactsModal"
+} from "./artifacts/helpers/capabilities"
+import {
+  artifactPathExistsForAgent,
+  buildArtifactTree,
+  groupArtifactsByProject,
+} from "./artifacts/helpers/grouping"
 
 const artifact = (
   id: string,
