@@ -79,7 +79,7 @@ export default function LiveThinkingTimeline(props: LiveThinkingTimelineProps) {
         {(item, i) => (
           <div
             class={cn(
-              "absolute inset-0 transition-opacity duration-1000 ease-in-out bg-linear-to-b",
+              "absolute inset-0 transition-opacity duration-1000 ease-in-out motion-reduce:transition-none motion-reduce:duration-0 bg-linear-to-b",
               item().sky,
               i === eraIndex() ? "opacity-100" : "opacity-0"
             )}
