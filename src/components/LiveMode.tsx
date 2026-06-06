@@ -1,4 +1,11 @@
-import { Camera, CameraOff, Mic, MicOff, Phone } from "lucide-solid"
+import {
+  Camera,
+  CameraOff,
+  Mic,
+  MicOff,
+  Phone,
+  SwitchCamera,
+} from "lucide-solid"
 import { createEffect, createMemo, For, Show } from "solid-js"
 import AudioWaveVisualizer from "@/components/AudioWaveVisualizer"
 import VideoPreview from "@/components/VideoPreview"
@@ -107,7 +114,8 @@ export default function LiveMode() {
         {/* Video preview */}
         <VideoPreview
           cameraOn={liveMode.cameraOn()}
-          getVideoElement={liveMode.getVideoElement}
+          stream={liveMode.cameraStream()}
+          facingBack={liveMode.cameraFacingBack()}
         />
 
         {/* Controls */}
@@ -157,6 +165,18 @@ export default function LiveMode() {
               <Camera class="h-5 w-5 text-green-400" />
             </Show>
           </Button>
+
+          <Show when={liveMode.cameraOn()}>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={liveMode.flipCamera}
+              aria-label="Switch camera"
+              class="h-10 w-10 rounded-full ring-1 ring-border hover:ring-foreground/50 transition-all"
+            >
+              <SwitchCamera class="h-4 w-4" />
+            </Button>
+          </Show>
         </div>
       </div>
     </Show>

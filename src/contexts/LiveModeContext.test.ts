@@ -55,9 +55,11 @@ vi.mock("@/hooks/useLiveModeAudio", () => ({
 vi.mock("@/hooks/useLiveModeCamera", () => ({
   useLiveModeCamera: () => ({
     cameraOn: vi.fn(() => false),
+    stream: vi.fn(() => null),
+    facingMode: vi.fn(() => "user"),
     startCamera: vi.fn(async () => {}),
     stopCamera: vi.fn(),
-    getVideoElement: vi.fn(() => null),
+    flipCamera: vi.fn(async () => {}),
   }),
 }))
 

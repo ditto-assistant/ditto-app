@@ -11,6 +11,10 @@ export interface LiveModeCameraOptions {
 
 export function useLiveModeCamera() {
   const [cameraOn, setCameraOn] = createSignal(false)
+  const [stream, setStream] = createSignal<MediaStream | null>(null)
+  const [facingMode, setFacingMode] = createSignal<"user" | "environment">(
+    "user"
+  )
 
   let videoEl: HTMLVideoElement | null = null
   let captureInterval: ReturnType<typeof setInterval> | undefined
@@ -31,62 +35,97 @@ export function useLiveModeCamera() {
     return { canvas, ctx: canvasCtx! }
   }
 
-  async function startCamera(opts: LiveModeCameraOptions): Promise<void> {
-    if (cameraOn()) return
-    setCameraOn(true)
-    currentOnFrame = opts.onFrame
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          width: CAPTURE_WIDTH,
-          height: CAPTURE_HEIGHT,
-          facingMode: "user",
-        },
-      })
-
-      videoEl = document.createElement("video")
-      videoEl.srcObject = stream
-      videoEl.playsInline = true
-      videoEl.muted = true
-      await videoEl.play()
-      await new Promise((resolve) => {
-        videoEl!.addEventListener("loadeddata", resolve, { once: true })
-      })
-
-      const { ctx } = getCanvas()
-      captureInterval = setInterval(() => {
-        if (!videoEl || !currentOnFrame) return
-        ctx.drawImage(videoEl, 0, 0, CAPTURE_WIDTH, CAPTURE_HEIGHT)
-        const dataUrl = canvas!.toDataURL("image/jpeg", JPEG_QUALITY)
-        const base64 = dataUrl.split(",")[1]
-        currentOnFrame(base64, "image/jpeg")
-      }, CAPTURE_INTERVAL_MS)
-    } catch (err) {
-      setCameraOn(false)
-      throw err
-    }
+  async function acquireStream(
+    facing: "user" | "environment"
+  ): Promise<MediaStream> {
+    const newStream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        width: CAPTURE_WIDTH,
+        height: CAPTURE_HEIGHT,
+        facingMode: facing,
+      },
+    })
+    return newStream
   }
 
-  function stopCamera(): void {
+  function stopExistingStream(): void {
     if (captureInterval !== undefined) {
       clearInterval(captureInterval)
       captureInterval = undefined
     }
-    if (videoEl?.srcObject) {
-      ;(videoEl.srcObject as MediaStream).getTracks().forEach((t) => t.stop())
+    const s = stream()
+    if (s) {
+      s.getTracks().forEach((t) => t.stop())
+      setStream(null)
+    }
+    if (videoEl) {
       videoEl.srcObject = null
     }
+  }
+
+  function startCaptureLoop(): void {
+    if (captureInterval !== undefined) clearInterval(captureInterval)
+    const { ctx } = getCanvas()
+    captureInterval = setInterval(() => {
+      if (!videoEl || !currentOnFrame) return
+      ctx.drawImage(videoEl, 0, 0, CAPTURE_WIDTH, CAPTURE_HEIGHT)
+      const dataUrl = canvas!.toDataURL("image/jpeg", JPEG_QUALITY)
+      const base64 = dataUrl.split(",")[1]
+      currentOnFrame(base64, "image/jpeg")
+    }, CAPTURE_INTERVAL_MS)
+  }
+
+  async function startCamera(opts: LiveModeCameraOptions): Promise<void> {
+    if (cameraOn()) return
+    currentOnFrame = opts.onFrame
+
+    const facing = facingMode()
+    const newStream = await acquireStream(facing)
+
+    videoEl = document.createElement("video")
+    videoEl.srcObject = newStream
+    videoEl.playsInline = true
+    videoEl.muted = true
+    videoEl.setAttribute("autoplay", "")
+    await videoEl.play()
+
+    setStream(newStream)
+    setCameraOn(true)
+    startCaptureLoop()
+  }
+
+  function stopCamera(): void {
+    stopExistingStream()
     videoEl = null
     currentOnFrame = null
     setCameraOn(false)
   }
 
-  function getVideoElement(): HTMLVideoElement | null {
-    return videoEl
+  async function flipCamera(): Promise<void> {
+    if (!cameraOn() || !currentOnFrame) return
+    const nextFacing = facingMode() === "user" ? "environment" : "user"
+    setFacingMode(nextFacing)
+
+    stopExistingStream()
+
+    try {
+      const newStream = await acquireStream(nextFacing)
+      if (!videoEl) {
+        videoEl = document.createElement("video")
+        videoEl.playsInline = true
+        videoEl.muted = true
+        videoEl.setAttribute("autoplay", "")
+      }
+      videoEl.srcObject = newStream
+      await videoEl.play()
+      setStream(newStream)
+      startCaptureLoop()
+    } catch {
+      stopCamera()
+    }
   }
 
   onCleanup(stopCamera)
 
-  return { cameraOn, startCamera, stopCamera, getVideoElement }
+  return { cameraOn, stream, facingMode, startCamera, stopCamera, flipCamera }
 }

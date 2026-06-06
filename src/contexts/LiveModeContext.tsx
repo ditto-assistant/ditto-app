@@ -97,7 +97,9 @@ interface LiveModeContextValue {
   toggleMute: () => void
   cameraOn: Accessor<boolean>
   toggleCamera: () => void
-  getVideoElement: () => HTMLVideoElement | null
+  flipCamera: () => void
+  cameraStream: Accessor<MediaStream | null>
+  cameraFacingBack: Accessor<boolean>
 }
 
 const LiveModeContext = createContext<LiveModeContextValue | undefined>(
@@ -616,7 +618,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     },
     cameraOn: camera.cameraOn,
     toggleCamera,
-    getVideoElement: camera.getVideoElement,
+    flipCamera: () => void camera.flipCamera(),
+    cameraStream: camera.stream,
+    cameraFacingBack: () => camera.facingMode() === "environment",
   }
 
   return (
