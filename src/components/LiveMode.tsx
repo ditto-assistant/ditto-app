@@ -172,9 +172,9 @@ export default function LiveMode() {
               size="icon"
               onClick={liveMode.flipCamera}
               aria-label="Switch camera"
-              class="h-10 w-10 rounded-full ring-1 ring-border hover:ring-foreground/50 transition-all"
+              class="h-12 w-12 rounded-full ring-1 ring-border hover:ring-foreground/50 transition-all"
             >
-              <SwitchCamera class="h-4 w-4" />
+              <SwitchCamera class="h-5 w-5" />
             </Button>
           </Show>
         </div>

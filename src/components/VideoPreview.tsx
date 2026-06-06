@@ -24,7 +24,7 @@ export default function VideoPreview(props: VideoPreviewProps) {
   return (
     <div
       class={cn(
-        "absolute bottom-28 left-4 z-10 transition-all duration-300",
+        "absolute bottom-28 right-4 z-10 transition-all duration-300",
         props.cameraOn && props.stream
           ? "opacity-100 scale-100"
           : "opacity-0 scale-95 pointer-events-none"

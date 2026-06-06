@@ -63,6 +63,10 @@ export function useLiveModeCamera() {
     }
   }
 
+  function stopStream(s: MediaStream): void {
+    s.getTracks().forEach((t) => t.stop())
+  }
+
   function startCaptureLoop(): void {
     if (captureInterval !== undefined) clearInterval(captureInterval)
     const { ctx } = getCanvas()
@@ -79,19 +83,30 @@ export function useLiveModeCamera() {
     if (cameraOn()) return
     currentOnFrame = opts.onFrame
 
-    const facing = facingMode()
-    const newStream = await acquireStream(facing)
+    let newStream: MediaStream | null = null
+    try {
+      const facing = facingMode()
+      newStream = await acquireStream(facing)
 
-    videoEl = document.createElement("video")
-    videoEl.srcObject = newStream
-    videoEl.playsInline = true
-    videoEl.muted = true
-    videoEl.setAttribute("autoplay", "")
-    await videoEl.play()
+      videoEl = document.createElement("video")
+      videoEl.srcObject = newStream
+      videoEl.playsInline = true
+      videoEl.muted = true
+      videoEl.setAttribute("autoplay", "")
+      await videoEl.play()
 
-    setStream(newStream)
-    setCameraOn(true)
-    startCaptureLoop()
+      setStream(newStream)
+      setCameraOn(true)
+      startCaptureLoop()
+    } catch (err) {
+      if (newStream) stopStream(newStream)
+      if (videoEl) videoEl.srcObject = null
+      videoEl = null
+      currentOnFrame = null
+      setStream(null)
+      setCameraOn(false)
+      throw err
+    }
   }
 
   function stopCamera(): void {
@@ -104,12 +119,12 @@ export function useLiveModeCamera() {
   async function flipCamera(): Promise<void> {
     if (!cameraOn() || !currentOnFrame) return
     const nextFacing = facingMode() === "user" ? "environment" : "user"
-    setFacingMode(nextFacing)
 
     stopExistingStream()
 
+    let newStream: MediaStream | null = null
     try {
-      const newStream = await acquireStream(nextFacing)
+      newStream = await acquireStream(nextFacing)
       if (!videoEl) {
         videoEl = document.createElement("video")
         videoEl.playsInline = true
@@ -119,8 +134,10 @@ export function useLiveModeCamera() {
       videoEl.srcObject = newStream
       await videoEl.play()
       setStream(newStream)
+      setFacingMode(nextFacing)
       startCaptureLoop()
     } catch {
+      if (newStream) stopStream(newStream)
       stopCamera()
     }
   }
