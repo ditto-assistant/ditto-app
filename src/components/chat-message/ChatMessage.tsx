@@ -19,7 +19,9 @@ import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
 import { useFontSize } from "@/hooks/useFontSize"
 import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
@@ -88,6 +90,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
   const isRealtimeSummary = () => props.source === "realtime" && !props.isUser
   const isArtifactEdit = () => props.source === "artifact_edit"
+  const isAndroidExplicitContentHidden = () =>
+    isNativePlatform() &&
+    getPlatformInfo().isAndroid &&
+    hasAndroidExplicitContentSafety(
+      props.isUser ? props.inputParts : props.outputParts
+    )
   const [summaryOpen, setSummaryOpen] = createSignal(false)
 
   return (
@@ -347,6 +355,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 initialFeedbackComment={props.feedbackComment}
                 onCopy={async () => {
                   triggerHaptic(HapticPattern.Light)
+                  if (isAndroidExplicitContentHidden()) return false
 
                   // Collect all text content first
                   let textToCopy = ""

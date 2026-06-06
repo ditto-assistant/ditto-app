@@ -23,6 +23,16 @@ export interface ToolCallResponse {
   output: string // JSON string or plain text
 }
 
+export interface ContentSafety {
+  flagged?: boolean
+  explicit?: boolean
+  code?: string
+  blockedCategories?: string[]
+  source?: string
+  androidDisplayBlocked?: boolean
+  [key: string]: unknown
+}
+
 export interface ContentV2 {
   type: ContentTypeV2
   content: string
@@ -36,6 +46,8 @@ export interface ContentV2 {
   alt?: string
   // reasoning-specific properties
   isStreaming?: boolean
+  // safety metadata supplied by backend moderation for display decisions
+  safety?: ContentSafety
 }
 
 // ============================================================================
