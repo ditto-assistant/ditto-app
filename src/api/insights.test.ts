@@ -7,9 +7,14 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 import {
+  DAILY_ON_DEMAND_INSIGHT_LIMIT,
+  describeRateLimitReset,
   generateInsight,
   getLatestInsight,
+  type InsightReport,
   InsightReportSchema,
+  insightRateLimitStatus,
+  isOnDemandReport,
   isWholeGraphScope,
   listInsights,
   scopeSummary,
@@ -142,9 +147,88 @@ describe("scopeSummary", () => {
     expect(scopeSummary(report)).toBe("Selected topics (3)")
   })
 
+  it("ignores a malformed scope.end instead of throwing", () => {
+    const report = InsightReportSchema.parse({
+      ...base,
+      scope: { start: "2026-01-01T00:00:00Z", end: "not-a-date" },
+    })
+    // The end-month math must not throw a RangeError; it degrades to "onward".
+    expect(scopeSummary(report)).toBe("Jan 2026 onward")
+  })
+
   it("falls back to whole-graph for an unscoped report", () => {
     const report = InsightReportSchema.parse({ ...base, kind: "periodic" })
     expect(scopeSummary(report)).toBe("Whole memory graph")
+  })
+})
+
+describe("insight rate limit", () => {
+  const NOW = Date.parse("2026-06-06T12:00:00Z")
+  const HOUR = 60 * 60 * 1000
+
+  // Build a minimal report with a given kind/createdAt for the accounting math.
+  function report(kind: string, agoHours: number): InsightReport {
+    return InsightReportSchema.parse({
+      id: `r-${kind}-${agoHours}`,
+      kind,
+      highlights: {
+        stats: { memories: 0, subjects: 0, sources: 0 },
+        themes: [],
+        bridges: [],
+        sourceMix: [],
+        timeline: [],
+      },
+      citations: [],
+      createdAt: new Date(NOW - agoHours * HOUR).toISOString(),
+    })
+  }
+
+  it("isOnDemandReport excludes import-kind reports", () => {
+    expect(isOnDemandReport(report("periodic", 1))).toBe(true)
+    expect(isOnDemandReport(report("timeframe", 1))).toBe(true)
+    expect(isOnDemandReport(report("subjects", 1))).toBe(true)
+    expect(isOnDemandReport(report("import", 1))).toBe(false)
+  })
+
+  it("counts only on-demand reports within the trailing 24h", () => {
+    const reports = [
+      report("periodic", 1),
+      report("timeframe", 5),
+      report("import", 2), // exempt — automatic
+      report("periodic", 30), // outside the window
+    ]
+    const status = insightRateLimitStatus(reports, NOW)
+    expect(status.used).toBe(2)
+    expect(status.remaining).toBe(DAILY_ON_DEMAND_INSIGHT_LIMIT - 2)
+    expect(status.limited).toBe(false)
+    expect(status.resetsAt).toBeUndefined()
+  })
+
+  it("flags limited once the cap is reached and reports the reset time", () => {
+    // 10 on-demand reports in-window; the oldest is 20h old.
+    const reports = Array.from(
+      { length: DAILY_ON_DEMAND_INSIGHT_LIMIT },
+      (_, i) => report("periodic", i === 0 ? 20 : 1)
+    )
+    const status = insightRateLimitStatus(reports, NOW)
+    expect(status.used).toBe(DAILY_ON_DEMAND_INSIGHT_LIMIT)
+    expect(status.remaining).toBe(0)
+    expect(status.limited).toBe(true)
+    // Oldest (20h ago) ages out 4h from now.
+    expect(status.resetsAt).toBe(new Date(NOW + 4 * HOUR).toISOString())
+  })
+
+  it("describeRateLimitReset renders a human phrase", () => {
+    expect(describeRateLimitReset(undefined, NOW)).toBe("")
+    expect(
+      describeRateLimitReset(new Date(NOW + 30 * 60 * 1000).toISOString(), NOW)
+    ).toBe("in 30 min")
+    expect(
+      describeRateLimitReset(new Date(NOW + 3 * HOUR).toISOString(), NOW)
+    ).toBe("in about 3 hours")
+    expect(
+      describeRateLimitReset(new Date(NOW - HOUR).toISOString(), NOW)
+    ).toBe("shortly")
   })
 })
 

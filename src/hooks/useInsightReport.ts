@@ -1,7 +1,8 @@
-import { createSignal } from "solid-js"
+import { createMemo, createSignal } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
+  DAILY_ON_DEMAND_INSIGHT_LIMIT,
   generateInsight,
   getLatestInsight,
   InsightReport,
@@ -64,12 +65,25 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
   const generate = async (
     scope?: InsightScopeInput
   ): Promise<InsightReport | null> => {
+    // Capture the user id up front: the cache writes below happen after the
+    // await, and reading user()?.uid then could target a different account if
+    // identity changes mid-flight (e.g. sign-out/sign-in).
+    const uid = user()?.uid
+    if (!uid) return null
     if (generating()) return null
     setGenerating(true)
     try {
       const res = await generateInsight(scope)
       if (res.err) {
-        if (hasErrorStatus(res.err, 422)) {
+        if (hasErrorStatus(res.err, 429)) {
+          toast.error(
+            `Daily insight limit reached (${DAILY_ON_DEMAND_INSIGHT_LIMIT} per day). Try again later.`
+          )
+          // Refresh the rate-limit accounting so the button reflects the cap.
+          queryClient.invalidateQueries({
+            queryKey: ["insight-rate-limit", uid],
+          })
+        } else if (hasErrorStatus(res.err, 422)) {
           toast.error("Not enough memory yet to generate insights.")
         } else if (hasErrorStatus(res.err, 400)) {
           toast.error("That insight scope isn't valid — adjust it and retry.")
@@ -78,9 +92,13 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
         }
         return null
       }
-      queryClient.setQueryData(insightQueryKey(user()?.uid), res.ok)
+      queryClient.setQueryData(insightQueryKey(uid), res.ok)
       queryClient.invalidateQueries({
-        queryKey: ["insight-history", user()?.uid],
+        queryKey: ["insight-history", uid],
+      })
+      // A fresh report consumes a slot — re-account for the daily cap.
+      queryClient.invalidateQueries({
+        queryKey: ["insight-rate-limit", uid],
       })
       return res.ok
     } finally {
@@ -88,8 +106,15 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
     }
   }
 
+  // Guard .data behind an isLoading check so reading `report()` inside a
+  // Suspense boundary can't suspend the surrounding tree while the fetch is in
+  // flight.
+  const report = createMemo(() =>
+    query.isLoading ? null : (query.data ?? null)
+  )
+
   return {
-    report: () => query.data ?? null,
+    report,
     isLoading: () => query.isLoading,
     isFetching: () => query.isFetching,
     error: () => query.error,

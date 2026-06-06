@@ -147,11 +147,14 @@ export function scopeSummary(report: InsightReport): string {
   if (sc?.start || sc?.end) {
     const s = formatScopeMonth(sc.start)
     // The window is half-open; the displayed end month is the last included one.
-    const e = sc.end
-      ? formatScopeMonth(
-          new Date(new Date(sc.end).getTime() - 1000).toISOString()
-        )
-      : ""
+    // Guard the date math: a malformed sc.end yields NaN, and new Date(NaN)
+    // .toISOString() throws a RangeError before formatScopeMonth can react.
+    const e = (() => {
+      if (!sc.end) return ""
+      const endMs = new Date(sc.end).getTime()
+      if (Number.isNaN(endMs)) return ""
+      return formatScopeMonth(new Date(endMs - 1000).toISOString())
+    })()
     if (s && e) return s === e ? s : `${s} – ${e}`
     if (s) return `${s} onward`
     if (e) return `Up to ${e}`
@@ -230,4 +233,92 @@ export function listInsights(
       `/api/v4/users/${userId}/insights?limit=${limit}&offset=${offset}`,
     InsightReportListSchema
   )
+}
+
+// ---------------------------------------------------------------------------
+// On-demand generation rate limit
+//
+// The backend caps on-demand insight generation (POST /insights/generate) at
+// DAILY_ON_DEMAND_INSIGHT_LIMIT reports per user per rolling 24h window and
+// returns HTTP 429 once the cap is hit. Synthesis runs an LLM call inline, so
+// the cap bounds per-user cost/abuse. Import-kind reports are automatic and
+// exempt — they neither count toward nor are blocked by the limit (mirrors the
+// backend's insight.DailyOnDemandReportLimit / CountRecentOnDemandInsightReports).
+//
+// We mirror the accounting client-side from the report list so the UI can
+// pre-disable the Generate button and explain when it frees up, rather than
+// only learning the limit was hit via a failed request. The backend remains the
+// source of truth — its 429 is the real enforcement; this is a best-effort UX
+// signal computed from whatever reports the list endpoint returned.
+// ---------------------------------------------------------------------------
+
+/** Per-user cap on on-demand insight reports in a rolling 24h window. */
+export const DAILY_ON_DEMAND_INSIGHT_LIMIT = 10
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** True for reports that count toward the daily cap (everything but imports). */
+export function isOnDemandReport(report: InsightReport): boolean {
+  return report.kind !== "import"
+}
+
+export interface InsightRateLimitStatus {
+  /** On-demand reports generated in the trailing 24h. */
+  used: number
+  /** Reports remaining before the cap is reached. */
+  remaining: number
+  /** True once the cap has been reached — Generate should be disabled. */
+  limited: boolean
+  /**
+   * When the next slot frees up (the oldest counted report ages out of the
+   * rolling window), as an ISO string. Only set while `limited`.
+   */
+  resetsAt?: string
+}
+
+/**
+ * Compute the on-demand generation rate-limit status from a list of reports
+ * (any order). Counts non-import reports created within the trailing 24h.
+ * `reports` should include at least the most recent on-demand reports — pass a
+ * page large enough to cover the daily cap (see useInsightRateLimit).
+ */
+export function insightRateLimitStatus(
+  reports: InsightReport[],
+  now: number = Date.now()
+): InsightRateLimitStatus {
+  const windowStart = now - DAY_MS
+  const inWindow = reports
+    .filter(isOnDemandReport)
+    .map((r) => (r.createdAt ? new Date(r.createdAt).getTime() : Number.NaN))
+    .filter((t) => !Number.isNaN(t) && t > windowStart)
+    .sort((a, b) => a - b) // oldest first
+  const used = inWindow.length
+  const remaining = Math.max(0, DAILY_ON_DEMAND_INSIGHT_LIMIT - used)
+  const limited = used >= DAILY_ON_DEMAND_INSIGHT_LIMIT
+  // Once capped, the next slot opens when the oldest counted report crosses the
+  // 24h boundary.
+  const resetsAt =
+    limited && inWindow.length > 0
+      ? new Date(inWindow[0] + DAY_MS).toISOString()
+      : undefined
+  return { used, remaining, limited, resetsAt }
+}
+
+/**
+ * A short, human phrase for when the rate limit frees up, e.g. "in about 3
+ * hours" or "in 12 min". Empty string when there's nothing to describe.
+ */
+export function describeRateLimitReset(
+  resetsAt: string | undefined,
+  now: number = Date.now()
+): string {
+  if (!resetsAt) return ""
+  const t = new Date(resetsAt).getTime()
+  if (Number.isNaN(t)) return ""
+  const ms = t - now
+  if (ms <= 0) return "shortly"
+  const mins = Math.ceil(ms / 60_000)
+  if (mins < 60) return `in ${mins} min`
+  const hrs = Math.round(mins / 60)
+  return `in about ${hrs} hour${hrs === 1 ? "" : "s"}`
 }

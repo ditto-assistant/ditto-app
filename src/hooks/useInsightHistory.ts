@@ -2,7 +2,7 @@ import { useInfiniteQuery } from "@tanstack/solid-query"
 import { InsightReport, listInsights } from "@/api/insights"
 import { useAuth } from "@/hooks/useAuth"
 
-const PAGE_SIZE = 20
+const PAGE_SIZE = 5
 
 /**
  * useInsightHistory exposes the user's stored insight reports (newest first) for

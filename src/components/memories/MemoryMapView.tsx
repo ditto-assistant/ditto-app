@@ -938,7 +938,7 @@ const MemoryMapView: Component = () => {
                                 : "Show all connections"
                           }
                           class={cn(
-                            "rounded px-2 py-1 transition-colors",
+                            "flex min-h-11 items-center justify-center rounded px-3 py-1 transition-colors",
                             edgeFilter() === f.id
                               ? "bg-muted text-foreground"
                               : "text-muted-foreground hover:text-foreground"
@@ -960,7 +960,7 @@ const MemoryMapView: Component = () => {
                       aria-pressed={layoutMode() === "radial"}
                       title="Clustered layout, grouped by topic region"
                       class={cn(
-                        "flex items-center gap-1 rounded px-2 py-1 transition-colors",
+                        "flex min-h-11 items-center gap-1 rounded px-3 py-1 transition-colors",
                         layoutMode() === "radial"
                           ? "bg-muted text-foreground"
                           : "text-muted-foreground hover:text-foreground"
@@ -975,7 +975,7 @@ const MemoryMapView: Component = () => {
                       aria-pressed={layoutMode() === "force"}
                       title="Organic (force-directed) layout"
                       class={cn(
-                        "flex items-center gap-1 rounded px-2 py-1 transition-colors",
+                        "flex min-h-11 items-center gap-1 rounded px-3 py-1 transition-colors",
                         layoutMode() === "force"
                           ? "bg-muted text-foreground"
                           : "text-muted-foreground hover:text-foreground"
@@ -1030,7 +1030,7 @@ const MemoryMapView: Component = () => {
                     type="button"
                     onClick={() => zoom("in")}
                     aria-label="Zoom in"
-                    class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
+                    class="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
                   >
                     <Plus class="h-4 w-4" />
                   </button>
@@ -1038,7 +1038,7 @@ const MemoryMapView: Component = () => {
                     type="button"
                     onClick={() => zoom("out")}
                     aria-label="Zoom out"
-                    class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
+                    class="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
                   >
                     <Minus class="h-4 w-4" />
                   </button>
@@ -1046,7 +1046,7 @@ const MemoryMapView: Component = () => {
                     type="button"
                     onClick={() => zoom("reset")}
                     aria-label="Reset view"
-                    class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
+                    class="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
                   >
                     <Maximize2 class="h-4 w-4" />
                   </button>

@@ -70,6 +70,8 @@ const InsightsView: Component = () => {
               <button
                 type="button"
                 role="tab"
+                id={`insights-tab-${tab.id}`}
+                aria-controls="insights-tabpanel"
                 aria-selected={insightsSubTab() === tab.id}
                 onClick={() => selectSubTab(tab.id)}
                 class={cn(
@@ -87,7 +89,12 @@ const InsightsView: Component = () => {
         </div>
       </div>
 
-      <div class="min-h-0 flex-1" role="tabpanel">
+      <div
+        class="min-h-0 flex-1"
+        role="tabpanel"
+        id="insights-tabpanel"
+        aria-labelledby={`insights-tab-${insightsSubTab()}`}
+      >
         <Switch>
           <Match when={insightsSubTab() === "memory"}>
             <SidebarErrorBoundary context="memories_insights">

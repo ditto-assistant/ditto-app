@@ -3,13 +3,19 @@ import {
   CalendarRange,
   Check,
   ChevronDown,
+  Clock,
   Loader2,
   Search,
   Sparkles,
   Tags,
   X,
 } from "lucide-solid"
-import type { InsightScopeInput } from "@/api/insights"
+import {
+  DAILY_ON_DEMAND_INSIGHT_LIMIT,
+  describeRateLimitReset,
+  type InsightRateLimitStatus,
+  type InsightScopeInput,
+} from "@/api/insights"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -40,6 +46,8 @@ interface InsightScopeControlsProps {
   generating: boolean
   /** Invoked with the assembled scope; an empty scope means the whole graph. */
   onGenerate: (scope: InsightScopeInput) => void
+  /** Daily on-demand generation cap status; disables Generate when limited. */
+  rateLimit?: InsightRateLimitStatus
 }
 
 // startOfDayISO / nextDayISO convert a yyyy-mm-dd date-input value into RFC3339
@@ -141,6 +149,16 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
     const e = nextDayISO(customEnd())
     return Boolean(s && e && s >= e)
   })
+
+  // Daily on-demand generation cap (mirrors the backend; the 429 is authoritative).
+  const rateLimited = createMemo(() => props.rateLimit?.limited === true)
+  const remaining = createMemo(
+    () => props.rateLimit?.remaining ?? DAILY_ON_DEMAND_INSIGHT_LIMIT
+  )
+  const used = createMemo(() => props.rateLimit?.used ?? 0)
+  const resetPhrase = createMemo(() =>
+    describeRateLimitReset(props.rateLimit?.resetsAt)
+  )
 
   const scope = createMemo((): InsightScopeInput => {
     const w = window()
@@ -361,11 +379,13 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
           <Button
             size="sm"
             onClick={() => props.onGenerate(scope())}
-            disabled={props.generating || customInvalid()}
+            disabled={props.generating || customInvalid() || rateLimited()}
             title={
-              isWholeGraph()
-                ? "Generate a digest over your whole memory graph"
-                : "Generate a scoped digest"
+              rateLimited()
+                ? `Daily limit of ${DAILY_ON_DEMAND_INSIGHT_LIMIT} reports reached`
+                : isWholeGraph()
+                  ? "Generate a digest over your whole memory graph"
+                  : "Generate a scoped digest"
             }
           >
             <Show
@@ -450,6 +470,41 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
             placeholder={autoLabel() || "e.g. Q1 2026"}
             class="h-9 max-w-xs"
           />
+        </div>
+      </Show>
+
+      {/* Daily generation cap: explain the limit and when it frees up. */}
+      <Show
+        when={rateLimited()}
+        fallback={
+          <Show when={used() > 0}>
+            <p class="mt-2 text-[11px] text-muted-foreground">
+              {remaining()} of {DAILY_ON_DEMAND_INSIGHT_LIMIT} daily reports
+              remaining. The limit keeps synthesis fast and affordable for
+              everyone.
+            </p>
+          </Show>
+        }
+      >
+        <div
+          role="status"
+          class="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
+        >
+          <Clock
+            class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+            aria-hidden="true"
+          />
+          <span>
+            You've reached the daily limit of {DAILY_ON_DEMAND_INSIGHT_LIMIT}{" "}
+            insight reports.{" "}
+            <Show
+              when={resetPhrase()}
+              fallback={<>You can generate more soon.</>}
+            >
+              You can generate more {resetPhrase()}.
+            </Show>{" "}
+            Browsing your past reports below is always available.
+          </span>
         </div>
       </Show>
     </section>

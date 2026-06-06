@@ -139,7 +139,7 @@ const InsightReport: Component<InsightReportProps> = (props) => {
                         >
                           <button
                             type="button"
-                            class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-primary/15 hover:text-foreground"
+                            class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-primary/15 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                             onClick={() =>
                               props.onOpenSubject?.(theme.subjectIds[i()], text)
                             }

@@ -10,6 +10,7 @@ import InsightReport from "@/components/InsightReport"
 import InsightHistoryList from "@/components/memories/InsightHistoryList"
 import InsightScopeControls from "@/components/memories/InsightScopeControls"
 import { useInsightReport } from "@/hooks/useInsightReport"
+import { useInsightRateLimit } from "@/hooks/useInsightRateLimit"
 import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 
 function formatCreatedAt(iso?: string): string {
@@ -34,6 +35,7 @@ function formatCreatedAt(iso?: string): string {
  */
 const MemoryInsightsView: Component = () => {
   const insight = useInsightReport()
+  const rateLimit = useInsightRateLimit()
 
   // null = follow the latest report; otherwise show this specific report (a
   // freshly generated one or a pick from history).
@@ -54,6 +56,7 @@ const MemoryInsightsView: Component = () => {
         <InsightScopeControls
           generating={insight.generating()}
           onGenerate={(scope) => void handleGenerate(scope)}
+          rateLimit={rateLimit.status()}
         />
 
         <Show
