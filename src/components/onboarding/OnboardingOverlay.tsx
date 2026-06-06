@@ -43,7 +43,12 @@ const highlights: FeatureHighlight[] = [
 export default function OnboardingOverlay() {
   const { step, dismissed, advance, dismiss } = useOnboarding()
 
-  const isVisible = () => step() === 0 && !dismissed()
+  // Never show the welcome overlay inside the simulator harness: it is a
+  // fullscreen z-[9999] portal that would sit on top of the ChatFeed and
+  // swallow the Send-button click, so streaming scroll regression tests can
+  // never trigger a response. The simulator is not a real first-time user.
+  const isVisible = () =>
+    !import.meta.env.VITE_SIMULATOR && step() === 0 && !dismissed()
 
   // ESC key to dismiss
   createEffect(() => {
