@@ -855,7 +855,6 @@ export default function SendMessage(props: SendMessageProps) {
       setIsWaitingForResponse(true)
       setIsLocalStreamActive(true)
       blurTextareaOnMobile()
-      props.onMessageSent?.()
       const pendingThreadId = beforeSubmit()
       const targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
@@ -997,6 +996,11 @@ export default function SendMessage(props: SendMessageProps) {
         await prompt({
           input,
           sessionId: targetThreadId,
+          onOpen: () => {
+            // Advance onboarding only once the stream is actually accepted,
+            // so failed/blocked sends don't mis-advance the tour or counters.
+            props.onMessageSent?.()
+          },
           textCallback: (chunk) => {
             if (!useAndroidSafetyFallback) {
               updateOptimisticResponse(chunk)
