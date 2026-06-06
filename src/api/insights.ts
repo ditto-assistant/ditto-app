@@ -71,8 +71,21 @@ const MonthCountSchema = z.object({
 })
 export type InsightMonthCount = z.infer<typeof MonthCountSchema>
 
+// Zero-valued stats for a report with no data yet (e.g. a pending build whose
+// highlights blob is still `{}`). zod v4's .default() takes the output value, so
+// this is spelled out explicitly.
+const EMPTY_STATS: InsightStats = {
+  memories: 0,
+  subjects: 0,
+  sources: 0,
+  mergedSubjects: 0,
+  mergedConcepts: 0,
+}
+
 const HighlightsSchema = z.object({
-  stats: StatsSchema,
+  // A pending report carries an empty `{}` highlights blob until its build
+  // finishes, so every field must tolerate being absent.
+  stats: StatsSchema.default(EMPTY_STATS),
   themes: arr(ThemeSchema),
   bridges: arr(BridgeSchema),
   // Relabel raw provenance ("unknown"/"") to "Ditto" and merge rows that
@@ -109,18 +122,41 @@ export type InsightScope = z.infer<typeof ScopeSchema>
 // graph; "timeframe"/"subjects" are scoped digests.
 export type InsightKind = "import" | "periodic" | "timeframe" | "subjects"
 
+// Build state of a report. On-demand generation is async: a report is born
+// "pending", and a background worker flips it to "ready" or "failed". Reports
+// built synchronously (import) are always "ready".
+export const ReportStatusSchema = z
+  .enum(["pending", "ready", "failed"])
+  .default("ready")
+export type ReportStatus = z.infer<typeof ReportStatusSchema>
+
 export const InsightReportSchema = z.object({
   id: z.string(),
   kind: z.string(),
   vendor: z.string().optional(),
   title: z.string().default(""),
   summary: z.string().default(""),
+  status: ReportStatusSchema,
+  error: z.string().optional(), // set only when status === "failed"
   scope: ScopeSchema.optional(),
-  highlights: HighlightsSchema,
+  // A pending/failed report has an empty highlights blob; fall back to a fully
+  // zero-valued payload so consumers can read .stats/.themes unconditionally.
+  highlights: HighlightsSchema.default({
+    stats: EMPTY_STATS,
+    themes: [],
+    bridges: [],
+    sourceMix: [],
+    timeline: [],
+  }),
   citations: arr(CitationSchema),
   createdAt: z.string().optional(),
 })
 export type InsightReport = z.infer<typeof InsightReportSchema>
+
+/** True while a report's async build is still running. */
+export function isPendingReport(report: InsightReport): boolean {
+  return report.status === "pending"
+}
 
 function formatScopeMonth(iso?: string): string {
   if (!iso) return ""
@@ -196,10 +232,11 @@ export function isWholeGraphScope(scope?: InsightScopeInput): boolean {
 }
 
 /**
- * Generate a fresh on-demand digest over the user's memory graph and return it.
- * Pass a `scope` to restrict it to a time window and/or subject group; omit it
- * (or pass an empty scope) for the whole graph. Synchronous on the backend (one
- * synthesis LLM call), so treat it as an explicit user action.
+ * Start a fresh on-demand digest over the user's memory graph. Pass a `scope` to
+ * restrict it to a time window and/or subject group; omit it (or pass an empty
+ * scope) for the whole graph. Async on the backend (HTTP 202): the returned
+ * report is "pending" — poll getInsight(report.id) until its status leaves
+ * "pending". Treat it as an explicit user action.
  */
 export function generateInsight(
   scope?: InsightScopeInput
@@ -215,6 +252,18 @@ export function generateInsight(
     (userId) => `/api/v4/users/${userId}/insights/generate`,
     InsightReportSchema,
     { method: "POST", body }
+  )
+}
+
+/**
+ * Fetch a single report by id (the user's own), including its build status, for
+ * polling a pending async generation to completion. Returns a 404 (mapped to a
+ * DittoHTTPError) when the id is unknown or not the user's.
+ */
+export function getInsight(reportId: string): Promise<Result<InsightReport>> {
+  return fetchDittoAPI(
+    (userId) => `/api/v4/users/${userId}/insights/${reportId}`,
+    InsightReportSchema
   )
 }
 
