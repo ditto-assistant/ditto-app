@@ -168,7 +168,7 @@ describe("MCPKeysTabContent", () => {
     expect(primaryCommand).not.toContain("--bearer-token-env-var")
   })
 
-  it("renders the Codex advanced token command with an inline bearer token", () => {
+  it("renders the Codex advanced token command with zsh/bash env var setup", () => {
     renderTab()
 
     fireEvent.click(screen.getByRole("button", { name: "Codex" }))
@@ -176,18 +176,21 @@ describe("MCPKeysTabContent", () => {
 
     const advancedBlock = Array.from(
       document.querySelectorAll("pre code")
-    ).find((el) => (el.textContent ?? "").includes("bearer_token"))
+    ).find((el) => (el.textContent ?? "").includes("DITTO_MCP_API_KEY"))
     expect(advancedBlock).toBeTruthy()
     const advancedCommand = advancedBlock?.textContent ?? ""
 
-    expect(advancedCommand).toContain("python3 -c")
+    expect(advancedCommand).toContain(".zshrc")
+    expect(advancedCommand).toContain(".bashrc")
+    expect(advancedCommand).toContain("export DITTO_MCP_API_KEY")
+    expect(advancedCommand).toContain("codex mcp add ditto --url")
+    expect(advancedCommand).toContain(
+      "--bearer-token-env-var DITTO_MCP_API_KEY"
+    )
     expect(advancedCommand).toContain("codex mcp list")
-    expect(advancedCommand).toContain("bearer_token")
     expect(advancedCommand).toContain("YOUR_API_KEY")
-    expect(advancedCommand).not.toContain("codex mcp add")
-    expect(advancedCommand).not.toContain("--bearer-token-env-var")
-    expect(advancedCommand).not.toContain("DITTO_MCP_API_KEY")
-    expect(advancedCommand).not.toContain("export")
+    expect(advancedCommand).not.toContain("bearer_token")
+    expect(advancedCommand).not.toContain("python3 -c")
   })
 
   it("shows the Authorization header in the Codex App primary view (no OAuth)", () => {

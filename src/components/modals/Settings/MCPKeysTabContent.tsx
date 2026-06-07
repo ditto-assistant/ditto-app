@@ -142,11 +142,11 @@ function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
     // Apply other syntax highlighting
     processed = processed
       .replace(
-        /(claude|codex|opencode|python3|import|export|mcp|add|list|login|auth|remove|--transport|--url|http|--header)/g,
+        /(claude|codex|opencode|printf|touch|grep|source|export|mcp|add|list|login|auth|remove|--transport|--url|http|--header|--bearer-token-env-var)/g,
         '<span class="text-blue-400">$1</span>'
       ) // Commands and flags
       .replace(
-        /(Bearer|Authorization|bearer_token)/g,
+        /(Bearer|Authorization|DITTO_MCP_API_KEY)/g,
         '<span class="text-yellow-400">$1</span>'
       ) // Auth keywords
 
@@ -380,10 +380,17 @@ const SetupInstructions: Component<{
   const codexCliCommand = () =>
     `codex mcp add ditto --url ${getCurrentMCPURL()}`
 
-  // Advanced fallback: write the bearer token directly into Codex config so
-  // server startup does not depend on a shell environment variable.
+  // Advanced fallback: persist the bearer token in the user's shell rc file
+  // so Codex can resolve it whenever it starts the MCP server.
   const codexCliTokenCommand = () =>
-    `python3 -c 'import re; from pathlib import Path; p=Path.home()/".codex/config.toml"; p.parent.mkdir(parents=True, exist_ok=True); s=p.read_text() if p.exists() else ""; block="[mcp_servers.ditto]\\nurl = \\"${getCurrentMCPURL()}\\"\\nbearer_token = \\"${apiKeyPlaceholder()}\\"\\n"; s=re.sub(r"(?ms)^\\[mcp_servers\\.ditto\\]\\n.*?(?=^\\[|\\Z)", "", s).rstrip(); p.write_text((s+"\\n\\n"+block).lstrip())'; codex mcp list`
+    `if [ -n "$ZSH_VERSION" ]; then rc="$HOME/.zshrc"; else rc="$HOME/.bashrc"; fi
+line='export DITTO_MCP_API_KEY="${apiKeyPlaceholder()}"'
+touch "$rc"
+grep -qxF "$line" "$rc" || printf '\\n%s\\n' "$line" >> "$rc"
+export DITTO_MCP_API_KEY="${apiKeyPlaceholder()}"
+codex mcp remove ditto >/dev/null 2>&1 || true
+codex mcp add ditto --url ${getCurrentMCPURL()} --bearer-token-env-var DITTO_MCP_API_KEY
+codex mcp list`
 
   // Inline the bearer token directly in config.toml — no separate env var.
   const codexConfig = () => `[mcp_servers.ditto]
@@ -526,8 +533,8 @@ opencode mcp list`
           advanced: {
             title: "Advanced: bearer-token fallback",
             description:
-              "Use this only if OAuth is unavailable or you need a long-lived service token. This writes the bearer token directly into Codex's config.toml — no env var setup.",
-            codeLabel: "Copy Codex CLI config command",
+              "Use this only if OAuth is unavailable or you need a long-lived service token. This adds the token to your zsh or bash rc file, exports it for the current shell, then registers Codex with the env var fallback.",
+            codeLabel: "Copy Codex CLI token command",
             code: codexCliTokenCommand(),
             lang: "bash",
             needsApiKey: true,
