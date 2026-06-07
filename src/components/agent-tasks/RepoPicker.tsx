@@ -32,7 +32,7 @@ export function RepoPicker(props: RepoPickerProps) {
   // so a fresh read here always reflects the latest persisted list.
   const recents = getRecentRepos()
 
-  const connected = () => !!status.data?.connected
+  const connected = () => !status.isLoading && !!status.data?.connected
 
   const repos = createMemo<GitHubRepo[]>(() =>
     reposQuery.isLoading ? [] : (reposQuery.data ?? [])

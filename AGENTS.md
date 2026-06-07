@@ -81,44 +81,39 @@ enabled: !!authUser()?.uid && !isLocalStreamActive()
 
 ## Solid Query
 
-- **Suspense by default**: Unlike React Query, Solid Query suspends automatically when accessing `.data` inside a Suspense boundary. Always guard `.data` access with `.isLoading` check to prevent unintended suspension:
+- **Suspense by default**: Unlike React Query, Solid Query suspends automatically when `.data` is read while the query is pending, inside any reactive render-tracking scope (component body, `createMemo`, JSX expression, or a derived accessor called from one). The throw propagates to the **nearest enclosing `<Suspense>`** and replaces that whole subtree with its fallback. Our nearest boundary for almost every surface (TopBar, sidebar, ChatFeed, SendMessage, modals, settings) is the high-level `FullApp` `AppSkeleton` — so one unguarded read blanks the entire app. Always guard:
 
   ```typescript
-  // ❌ Triggers suspension - blocks entire component tree
-  const value = createMemo(() => query.data?.property)
+  // ❌ Reads query.data while pending → suspends → whole app shows AppSkeleton
+  const value = createMemo(() => query.data?.property ?? fallback)
 
-  // ✅ Safe - returns default while loading, no suspension
+  // ✅ Guard with isLoading/isPending before touching .data
   const value = createMemo(() =>
-    query.isLoading ? null : query.data?.property
+    query.isLoading ? fallback : (query.data?.property ?? fallback)
   )
   ```
 
-- **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`)
-- See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns
+- **`fallback` does NOT prevent suspense.** `useDittoQuery`'s `fallback` only substitutes on fetch/validation error or HTTP 204 — during the initial pending state `.data` is still `undefined` and the read still suspends. Optional chaining (`data?.x`) does not help either; the suspense fires on the `.data` read itself. The only things that prevent suspension are: an `isLoading`/`isPending` guard, an enclosing `<Show when={!q.isLoading && q.data}>`, `placeholderData`/`initialData` (data is defined from first render), or an intentional inner `<Suspense>` that isolates the region.
+- **Reads in event handlers / `createEffect` / `onMount` never suspend** — suspense only triggers during render tracking. Don't add guards there.
+- **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`).
+- See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns.
 
-### Hooks Requiring isLoading Guards
+### Guard at the source: derived accessors are the worst landmine
 
-The following hooks return query objects. When accessing `.data` or derived accessors in `createMemo`, always guard with `.isLoading` to prevent unintended Suspense:
-
-| Hook              | Returns                            | Guard Pattern                          |
-| ----------------- | ---------------------------------- | -------------------------------------- |
-| `useSubjectGraph` | `{ data, isLoading, error }`       | `if (result.isLoading) return []`      |
-| `useTopSubjects`  | `{ subjects(), isLoading(), ... }` | `if (query.isLoading()) return []`     |
-| `useMemorySearch` | Query with data                    | `if (query.isLoading) return fallback` |
-| `useDittoQuery`   | Standard query                     | `if (query.isLoading) return fallback` |
-
-**Example from DesktopLayout.tsx (lines 117-136)**:
+A hook that returns a **derived accessor reading `.data`** (e.g. `const status = () => q.data ?? EMPTY`, or `syncedAt: () => q.data?.syncedAt ?? 0`) suspends at the **consumer's** call site, inheriting whatever boundary the consumer sits under. The consumer can't see the hazard. **Fix it once, inside the hook**, so every consumer is safe:
 
 ```typescript
-// Guard .data access with .isLoading check to prevent Suspense from
-// blocking the entire layout
-const graphMemories = createMemo((): Memory[] => {
-  if (subjectGraphResult.isLoading) return []
-  const data = subjectGraphResult.data
-  if (!data) return []
-  return data.memories
-})
+// ❌ Hidden landmine — suspends wherever a consumer calls status() during render
+const status = () => statusQuery.data ?? EMPTY
+
+// ✅ Guard inside the hook; consumers stay simple and safe
+const status = () =>
+  statusQuery.isLoading || statusQuery.isPending
+    ? EMPTY
+    : (statusQuery.data ?? EMPTY)
 ```
+
+Any hook exposing `data`, a derived accessor over `.data`, or a `get`-property over `.data` must guard internally with `isLoading`/`isPending`. Hooks already hardened this way (use as reference): `useAIDataConsent`, `useUserAvatar`, `useModelsSync`, `useTermsOfService`, `useRunningJobCount` (in `useAgentJobs`), plus `useSubjectGraph`, `useTopSubjects`, `useMemorySearch`. When you guard a derived accessor, return the **same** value the accessor already yields for the empty case (`[]`, `0`, `""`, `null`, `EMPTY_*`) — that keeps behavior identical, swapping only "suspend" for "show the empty state briefly."
 
 ### useDittoQuery - Preferred Pattern for Data Fetching
 
