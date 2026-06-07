@@ -237,6 +237,7 @@ import {
   buildArtifactTree,
   groupArtifactsByProject,
   normalizeArtifactAgentId,
+  type ProjectGroup,
   type SavedItem,
 } from "./artifacts/helpers/grouping"
 import {
