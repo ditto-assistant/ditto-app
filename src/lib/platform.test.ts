@@ -3,6 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 // We need to test a module that caches state at module level.
 // Each test group will dynamically import the module after setting up mocks.
 
+const capacitorMock = vi.hoisted(() => ({
+  isNativePlatform: false,
+  platform: "web" as "android" | "ios" | "web",
+}))
+
+vi.mock("@capacitor/core", () => ({
+  Capacitor: {
+    isNativePlatform: () => capacitorMock.isNativePlatform,
+    getPlatform: () => capacitorMock.platform,
+  },
+}))
+
 // ============================================================================
 // Helpers to mock browser APIs
 // ============================================================================
@@ -65,6 +77,8 @@ function mockSafeAreaBottom(value: number) {
 describe("platform detection utilities", () => {
   beforeEach(() => {
     vi.resetModules()
+    capacitorMock.isNativePlatform = false
+    capacitorMock.platform = "web"
     // Default: desktop browser
     mockNavigator({})
     mockMatchMedia(false, false)
@@ -650,6 +664,36 @@ describe("platform detection utilities", () => {
 
       const { getPlatformString } = await import("./platform")
       expect(getPlatformString()).toBe("pwa")
+    })
+
+    it('should return "android" for native Android', async () => {
+      capacitorMock.isNativePlatform = true
+      capacitorMock.platform = "android"
+      mockNavigator({
+        userAgent:
+          "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile",
+        maxTouchPoints: 5,
+        platform: "Linux armv8l",
+      })
+      mockMatchMedia(false, false)
+
+      const { getPlatformString } = await import("./platform")
+      expect(getPlatformString()).toBe("android")
+    })
+
+    it('should return "ios" for native iOS', async () => {
+      capacitorMock.isNativePlatform = true
+      capacitorMock.platform = "ios"
+      mockNavigator({
+        userAgent:
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+        maxTouchPoints: 5,
+        platform: "iPhone",
+      })
+      mockMatchMedia(false, false)
+
+      const { getPlatformString } = await import("./platform")
+      expect(getPlatformString()).toBe("ios")
     })
   })
 
