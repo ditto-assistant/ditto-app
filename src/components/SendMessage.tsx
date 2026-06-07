@@ -458,14 +458,17 @@ export default function SendMessage(props: SendMessageProps) {
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
 
   // @ repo mention popover state
-  const githubRepos = useGitHubRepos()
   const [mentionActive, setMentionActive] = createSignal(false)
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
+  const githubRepos = useGitHubRepos({ enabled: mentionActive })
+  const mentionRepos = createMemo(() =>
+    githubRepos.isLoading ? [] : (githubRepos.data ?? [])
+  )
 
   const mentionFiltered = createMemo(() => {
-    const allRepos = githubRepos.data ?? []
+    const allRepos = mentionRepos()
     const q = mentionQuery().toLowerCase()
     if (!q) return allRepos.slice(0, 8)
     return allRepos
@@ -1959,7 +1962,8 @@ export default function SendMessage(props: SendMessageProps) {
               <div class="relative w-full mb-2">
                 <RepoMentionPopover
                   query={mentionQuery()}
-                  repos={githubRepos.data ?? []}
+                  repos={mentionRepos()}
+                  isLoading={githubRepos.isLoading}
                   visible={mentionActive()}
                   selectedIndex={mentionIndex()}
                   onSelect={handleMentionSelect}
