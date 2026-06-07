@@ -21,6 +21,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { GitHubRepo } from "@/api/github"
 import type { EnterKeyBehavior } from "@/api/getUser"
 
 // ============================================================================
@@ -396,12 +397,35 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 // Mock child components to avoid deep dependency chains
+type MockUseGitHubReposOptions = {
+  enabled?: () => boolean
+}
+type MockUseGitHubReposResult = {
+  data: GitHubRepo[] | undefined
+  isLoading: boolean
+}
+type MockRepoMentionPopoverProps = {
+  repos: GitHubRepo[]
+  isLoading: boolean
+}
+const mockUseGitHubRepos = vi.hoisted(() =>
+  vi.fn(
+    (_: MockUseGitHubReposOptions = {}): MockUseGitHubReposResult => ({
+      data: [],
+      isLoading: false,
+    })
+  )
+)
+const mockRepoMentionPopover = vi.hoisted(() =>
+  vi.fn((_: MockRepoMentionPopoverProps) => null)
+)
+
 vi.mock("@/hooks/useGitHub", () => ({
-  useGitHubRepos: () => ({ data: [], isLoading: false }),
+  useGitHubRepos: mockUseGitHubRepos,
 }))
 
 vi.mock("@/components/RepoMentionPopover", () => ({
-  RepoMentionPopover: () => null,
+  RepoMentionPopover: mockRepoMentionPopover,
 }))
 
 vi.mock("@/components/AudioControlsOverlay", () => ({
@@ -690,6 +714,8 @@ beforeEach(() => {
   mockIsNativePlatform = false
 
   // Reset mock implementations
+  mockUseGitHubRepos.mockReturnValue({ data: [], isLoading: false })
+  mockRepoMentionPopover.mockReturnValue(null)
   mockRollbackOptimisticMessage.mockReturnValue(null)
   mockBeforeSubmit.mockReturnValue(undefined)
   mockEnsureAIDataConsent.mockResolvedValue(true)
@@ -728,6 +754,32 @@ describe("SendMessage", () => {
       const textarea = screen.getByTestId("message-textarea")
       expect(textarea).toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+    })
+
+    it("keeps GitHub repo lookup lazy until an @ repo mention starts", () => {
+      renderSendMessage()
+
+      const options = mockUseGitHubRepos.mock.calls[0]?.[0]
+      expect(options?.enabled).toBeDefined()
+      expect(options!.enabled!()).toBe(false)
+
+      fireEvent.input(screen.getByTestId("message-textarea"), {
+        target: { value: "please check @ditto" },
+      })
+
+      expect(options!.enabled!()).toBe(true)
+    })
+
+    it("isolates GitHub repo loading to the mention popover", () => {
+      mockUseGitHubRepos.mockReturnValue({ data: undefined, isLoading: true })
+
+      renderSendMessage()
+
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props).toMatchObject({
+        repos: [],
+        isLoading: true,
+      })
     })
 
     it("autofocuses installed mobile PWA composers", () => {

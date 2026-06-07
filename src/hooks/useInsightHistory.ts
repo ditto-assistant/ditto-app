@@ -1,0 +1,43 @@
+import { useInfiniteQuery } from "@tanstack/solid-query"
+import { InsightReport, listInsights } from "@/api/insights"
+import { useAuth } from "@/hooks/useAuth"
+
+const PAGE_SIZE = 5
+
+/**
+ * useInsightHistory exposes the user's stored insight reports (newest first) for
+ * browsing past digests. Paginated via the GET /insights endpoint; the active
+ * report is selected by the caller. The query key is shared with
+ * `useInsightReport.generate`, which invalidates it after a new report lands.
+ */
+export function useInsightHistory() {
+  const { user } = useAuth()
+
+  const query = useInfiniteQuery(() => ({
+    queryKey: ["insight-history", user()?.uid],
+    queryFn: async ({ pageParam = 0 }) => {
+      const res = await listInsights({ limit: PAGE_SIZE, offset: pageParam })
+      if (res.err) throw res.err
+      const items = res.ok ?? []
+      return {
+        items,
+        nextOffset: items.length === PAGE_SIZE ? pageParam + PAGE_SIZE : null,
+      }
+    },
+    initialPageParam: 0,
+    getNextPageParam: (last: { nextOffset: number | null }) => last.nextOffset,
+    enabled: !!user()?.uid,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  }))
+
+  return {
+    reports: (): InsightReport[] =>
+      query.isPending ? [] : (query.data?.pages.flatMap((p) => p.items) ?? []),
+    isLoading: () => query.isLoading,
+    isFetchingNextPage: () => query.isFetchingNextPage,
+    hasNextPage: () => !!query.hasNextPage,
+    fetchNextPage: () => query.fetchNextPage(),
+    refetch: () => query.refetch(),
+  }
+}

@@ -22,7 +22,6 @@ import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModa
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
-import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 // Settings Components
 import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
@@ -156,8 +155,6 @@ function useSettingsContent() {
         return <MemoryControlsModal />
       case "voice":
         return <VoiceSettingsContent />
-      case "personality":
-        return <PersonalitySidebarContent />
       case "mcp":
         return mcpTabContent
       case "dev":
@@ -280,9 +277,6 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "voice"}>
               {content.tabContent("voice")}
-            </Match>
-            <Match when={settingsSurfaceTab() === "personality"}>
-              {content.tabContent("personality")}
             </Match>
             <Match when={settingsSurfaceTab() === "mcp"}>
               {content.tabContent("mcp")}

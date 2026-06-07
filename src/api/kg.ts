@@ -11,6 +11,60 @@ import {
 
 const COMPREHENSIVE_PAIR_DETAILS_MAX_IDS_PER_REQUEST = 50
 
+// --- Subject knowledge graph (nodes + edges) for the Memories "Map" view ---
+export const GraphNodeSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string().optional().default(""),
+  pairCount: z.number().default(0),
+  isKey: z.boolean().default(false),
+  // source -> linked-pair count (provenance mix); absent when empty
+  sourceMix: z.record(z.string(), z.number()).optional(),
+})
+export type GraphNode = z.infer<typeof GraphNodeSchema>
+
+export const GraphEdgeSchema = z.object({
+  src: z.string(),
+  dst: z.string(),
+  type: z.enum(["cooccur", "semantic"]).catch("cooccur"),
+  weight: z.number().default(0),
+  pairCount: z.number().optional(),
+})
+export type GraphEdge = z.infer<typeof GraphEdgeSchema>
+
+const KGGraphResponseSchema = z.object({
+  nodes: z.array(GraphNodeSchema).default([]),
+  edges: z.array(GraphEdgeSchema).default([]),
+})
+export type KGGraph = z.infer<typeof KGGraphResponseSchema>
+
+/**
+ * Fetch the subject<->subject knowledge graph: top subjects as nodes (with a
+ * per-source provenance mix) and the subject edges among them. Powers the
+ * interactive Memories "Map".
+ */
+export function getKGGraph({
+  limit = 60,
+  minWeight = 0.15,
+  maxEdges = 600,
+  edgeType,
+}: {
+  limit?: number
+  minWeight?: number
+  maxEdges?: number
+  edgeType?: "cooccur" | "semantic"
+} = {}): Promise<Result<KGGraph>> {
+  return fetchDittoAPI((userId) => {
+    const params = new URLSearchParams({
+      limit: String(limit),
+      minWeight: String(minWeight),
+      maxEdges: String(maxEdges),
+    })
+    if (edgeType) params.set("edgeType", edgeType)
+    return `/api/v4/users/${userId}/kg/graph?${params}`
+  }, KGGraphResponseSchema)
+}
+
 const GetTopSubjectsResponseSchema = z.object({
   results: z.array(SubjectSchema),
   metadata: z.object({
