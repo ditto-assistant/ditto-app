@@ -15,76 +15,54 @@ const sections: Section[] = [
         type: "new",
         title: "Knowledge Graph Map",
         description:
-          "Interactive Sigma.js visualization of your subject knowledge graph. Pan, zoom, hover, and click to explore topic clusters, connections, and semantic relationships.",
+          "Interactive visualization of your subject knowledge graph. Pan, zoom, hover, and click to explore topic clusters with Louvain community detection, semantic zoom, and region-based coloring.",
+      },
+      {
+        type: "new",
+        title: "Subject Browser",
+        description:
+          "Click any node on the map to open a reading panel with subject details, connected subjects ranked by relevance (semantic similarity + shared memory count), and a link to drill deeper.",
       },
       {
         type: "new",
         title: "Memory Insights",
         description:
-          "On-demand AI-generated insight reports that surface themes, cross-source bridges, and patterns across your memories — with daily rate-limited generation.",
+          "On-demand AI-generated insight reports that surface themes, cross-source bridges, and patterns across your memories. Generate up to 10 reports per day with a visual countdown when you hit the cap.",
+      },
+      {
+        type: "new",
+        title: "Subject Knowledge Graph (Backend)",
+        description:
+          "New subject-edge infrastructure powering the Map — semantic similarity and co-occurrence edges between subjects, with a graph API and backfill tooling for existing memories.",
       },
     ],
   },
   {
-    title: "Agent Tasks",
+    title: "Memory Map Features",
     features: [
       {
         type: "new",
-        title: "Workflow Orchestration",
+        title: "Topic Region Clustering",
         description:
-          "Multi-agent workflows with planning, approval, and parallel execution. See subtask breakdowns, cost estimates, and live progress in the Agent Tasks panel.",
+          "Subjects automatically cluster into labeled topic regions using Louvain community detection on semantic and co-occurrence weights. Regions form distinct, color-coded groups on the map.",
       },
       {
         type: "new",
-        title: "New Agent Task Modal",
+        title: "Edge Filtering",
         description:
-          "Launch coding agents directly from the Agent Tasks panel — single tasks or multi-agent workflows with templates, repo pickers, and billing controls.",
+          "Filter the map by edge type — All, Similar (semantic), or Shared (co-occurrence) — to explore different relationship dimensions between your subjects.",
       },
       {
         type: "new",
-        title: "Approval Cards in Chat",
+        title: "Layout Modes",
         description:
-          "Agent jobs and workflows now show inline approval cards in chat. Review the task, see cost estimates, and approve with a single click before execution begins.",
+          "Switch between Organic (force-directed) and Clustered (radial) layouts. The map scales to 1000+ subjects with level-of-detail rendering and progressive label display.",
       },
       {
         type: "improved",
-        title: "Job Durability & Retry",
+        title: "Focus & Context",
         description:
-          "Agent jobs now auto-recover from runner crashes with durable heartbeat monitoring and automatic retries. See attempt counts and reconciler events in the job timeline.",
-      },
-    ],
-  },
-  {
-    title: "Live Mode",
-    features: [
-      {
-        type: "new",
-        title: "Video Calling",
-        description:
-          "FaceTime Ditto — toggle your camera during a live voice session and Ditto can see you. Frames are sent efficiently at 1fps. Switch between front and back cameras.",
-      },
-    ],
-  },
-  {
-    title: "Platform",
-    features: [
-      {
-        type: "new",
-        title: "Android Safety Handling",
-        description:
-          "Graceful handling of content moderation blocks on Android with clear user-facing messages and automatic recovery.",
-      },
-      {
-        type: "improved",
-        title: "Live App Project Viewer",
-        description:
-          "Deployed Cloud Run apps now always render in an iframe instead of showing HTML source. The Live button is a status indicator with republish/unpublish in a dropdown menu.",
-      },
-      {
-        type: "improved",
-        title: "Project ZIP Export",
-        description:
-          "Download any code or app project as a ZIP file with proper filename unwrapping, path sanitization, and CRLF handling.",
+          "Hovering or selecting a subject highlights its neighborhood and dims unconnected nodes. Search matches center the camera and spotlight results in real time.",
       },
     ],
   },
