@@ -168,6 +168,28 @@ describe("MCPKeysTabContent", () => {
     expect(primaryCommand).not.toContain("--bearer-token-env-var")
   })
 
+  it("renders the Codex advanced token command with an inline bearer token", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    fireEvent.click(screen.getByText("Advanced: bearer-token fallback"))
+
+    const advancedBlock = Array.from(
+      document.querySelectorAll("pre code")
+    ).find((el) => (el.textContent ?? "").includes("bearer_token"))
+    expect(advancedBlock).toBeTruthy()
+    const advancedCommand = advancedBlock?.textContent ?? ""
+
+    expect(advancedCommand).toContain("python3 -c")
+    expect(advancedCommand).toContain("codex mcp list")
+    expect(advancedCommand).toContain("bearer_token")
+    expect(advancedCommand).toContain("YOUR_API_KEY")
+    expect(advancedCommand).not.toContain("codex mcp add")
+    expect(advancedCommand).not.toContain("--bearer-token-env-var")
+    expect(advancedCommand).not.toContain("DITTO_MCP_API_KEY")
+    expect(advancedCommand).not.toContain("export")
+  })
+
   it("shows the Authorization header in the Codex App primary view (no OAuth)", () => {
     renderTab()
 
