@@ -84,10 +84,6 @@ vi.mock("@/components/model-preferences/ModelPreferencesModal", () => ({
   default: () => <div>Models settings content</div>,
 }))
 
-vi.mock("@/components/PersonalitySidebarContent", () => ({
-  default: () => <div>Personality settings content</div>,
-}))
-
 vi.mock("@/components/ui/buttons/ModalButton", () => ({
   ModalButton: (props: { children: JSX.Element }) => (
     <button>{props.children}</button>

@@ -8,7 +8,6 @@ import {
   Palette,
   Skull,
   SlidersHorizontal,
-  UserCheck,
   UserCircle,
   Volume2,
 } from "lucide-solid"
@@ -65,11 +64,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "voice",
     label: "Voice",
     icon: <Volume2 size={16} />,
-  },
-  {
-    id: "personality",
-    label: "Personality",
-    icon: <UserCheck size={16} />,
   },
   {
     id: "mcp",
