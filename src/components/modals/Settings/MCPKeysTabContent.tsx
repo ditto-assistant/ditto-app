@@ -142,7 +142,7 @@ function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
     // Apply other syntax highlighting
     processed = processed
       .replace(
-        /(claude|codex|opencode|export|mcp|add|list|login|auth|remove|--transport|--url|http|--header|--bearer-token-env-var)/g,
+        /(claude|codex|opencode|printf|touch|grep|source|export|mcp|add|list|login|auth|remove|--transport|--url|http|--header|--bearer-token-env-var)/g,
         '<span class="text-blue-400">$1</span>'
       ) // Commands and flags
       .replace(
@@ -380,12 +380,16 @@ const SetupInstructions: Component<{
   const codexCliCommand = () =>
     `codex mcp add ditto --url ${getCurrentMCPURL()}`
 
-  // Advanced fallback: inline the env var on the same line so nothing leaks
-  // into shell history via `export`.
-  const codexCliTokenCommand =
-    () => `DITTO_MCP_API_KEY="${apiKeyPlaceholder()}" codex mcp add ditto \\
-  --url ${getCurrentMCPURL()} \\
-  --bearer-token-env-var DITTO_MCP_API_KEY
+  // Advanced fallback: persist the bearer token in the user's shell rc file
+  // so Codex can resolve it whenever it starts the MCP server.
+  const codexCliTokenCommand = () =>
+    `if [ -n "$ZSH_VERSION" ]; then rc="$HOME/.zshrc"; else rc="$HOME/.bashrc"; fi
+line='export DITTO_MCP_API_KEY="${apiKeyPlaceholder()}"'
+touch "$rc"
+grep -qxF "$line" "$rc" || printf '\\n%s\\n' "$line" >> "$rc"
+export DITTO_MCP_API_KEY="${apiKeyPlaceholder()}"
+codex mcp remove ditto >/dev/null 2>&1 || true
+codex mcp add ditto --url ${getCurrentMCPURL()} --bearer-token-env-var DITTO_MCP_API_KEY
 codex mcp list`
 
   // Inline the bearer token directly in config.toml — no separate env var.
@@ -529,7 +533,7 @@ opencode mcp list`
           advanced: {
             title: "Advanced: bearer-token fallback",
             description:
-              "Use this only if OAuth is unavailable or you need a long-lived service token. The env var is inlined on the same shell line — no separate export.",
+              "Use this only if OAuth is unavailable or you need a long-lived service token. This adds the token to your zsh or bash rc file, exports it for the current shell, then registers Codex with the env var fallback.",
             codeLabel: "Copy Codex CLI token command",
             code: codexCliTokenCommand(),
             lang: "bash",
