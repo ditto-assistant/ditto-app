@@ -121,21 +121,27 @@ export function AgentJobsList() {
   )
 
   const selectedJob = (): AgentJob | undefined =>
-    detailQuery.data as AgentJob | undefined
+    detailQuery.isPending
+      ? undefined
+      : (detailQuery.data as AgentJob | undefined)
   const selectedWorkflow = (): AgentWorkflow | undefined =>
-    workflowDetailQuery.data as AgentWorkflow | undefined
+    workflowDetailQuery.isPending
+      ? undefined
+      : (workflowDetailQuery.data as AgentWorkflow | undefined)
 
   // Hide jobs that belong to a workflow from the top-level standalone list —
   // they're presented inside the workflow's detail view instead, so the panel
   // stays grouped by user-visible task (one workflow, not N child jobs).
   const workflowJobIds = () => {
     const ids = new Set<string>()
+    if (workflowsQuery.isPending) return ids
     for (const wf of workflowsQuery.data?.workflows ?? []) {
       for (const id of wf.jobIds) ids.add(id)
     }
     return ids
   }
   const standaloneJobs = () => {
+    if (query.isPending) return []
     const exclude = workflowJobIds()
     return (query.data?.jobs ?? []).filter((j) => !exclude.has(j.id))
   }
@@ -212,7 +218,10 @@ function CombinedListView(props: {
 }) {
   const modal = useModal()
   const openNewAgent = modal.createOpenHandler(ModalId.newAgent)
-  const workflows = () => props.workflowsQuery.data?.workflows ?? []
+  const workflows = () =>
+    props.workflowsQuery.isPending
+      ? []
+      : (props.workflowsQuery.data?.workflows ?? [])
   const totallyEmpty = () =>
     !props.jobsQuery.isPending &&
     !props.workflowsQuery.isPending &&

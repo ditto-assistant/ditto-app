@@ -67,7 +67,10 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
   let activePromise: Promise<boolean> | null = null
   let resolveActive: ((accepted: boolean) => void) | null = null
 
-  const status = () => statusQuery.data ?? EMPTY_AI_DATA_CONSENT_STATUS
+  const status = () =>
+    statusQuery.isLoading || statusQuery.isPending
+      ? EMPTY_AI_DATA_CONSENT_STATUS
+      : (statusQuery.data ?? EMPTY_AI_DATA_CONSENT_STATUS)
   const hasAccepted = () => hasAcceptedCurrentAIDataConsent(statusQuery.data)
   const isLoading = () => statusQuery.isLoading || statusQuery.isPending
 
