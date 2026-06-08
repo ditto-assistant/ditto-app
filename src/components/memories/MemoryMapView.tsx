@@ -38,13 +38,18 @@ import { cn } from "@/lib/utils"
 import {
   colorForName,
   isDarkColor,
+  legibleLabelColor,
   REGION_PALETTE_SIZE,
   variedRegionColor,
 } from "./map/colors"
 import {
   assignCommunities,
+  computeRegionShapes,
   groupByCommunity,
   rankRegions,
+  type RegionShape,
+  type RegionSummary,
+  smoothClosedPath,
 } from "./map/clustering"
 import { assignRadialByCluster } from "./map/radialLayout"
 
@@ -104,6 +109,7 @@ const PROGRESSIVE_MIN_NODES = 150
 const BASE_VISIBLE_NODES = 80
 const ZOOM_GROWTH = 1.8
 const VISIBLE_STEP = 25
+const SVGNS = "http://www.w3.org/2000/svg"
 
 // A semantic edge whose similarity is too low to be worth drawing.
 function isWeakSemanticEdge(e: { type: string; weight: number }): boolean {
@@ -152,7 +158,14 @@ function nodeSize(connections: number): number {
 interface GraphModel {
   graph: Graph
   groups: Map<number, string[]>
+  regions: RegionSummary[]
   count: number
+}
+
+interface OverlayItem {
+  path: SVGPathElement
+  text: SVGTextElement
+  shape: RegionShape
 }
 
 // A connection from the open subject to one neighbor, for the reading panel. A
@@ -176,6 +189,7 @@ const MemoryMapView: Component = () => {
   const [query, setQuery] = createSignal("")
   const [edgeFilter, setEdgeFilter] = createSignal<EdgeFilter>("all")
   const [containerEl, setContainerEl] = createSignal<HTMLDivElement>()
+  const [overlayEl, setOverlayEl] = createSignal<SVGSVGElement>()
   const [progressiveOn, setProgressiveOn] = createSignal(false)
   const [visibleNodes, setVisibleNodes] = createSignal(0)
   // The subject shown in the reading panel (right rail). Clicking a node opens
@@ -184,6 +198,9 @@ const MemoryMapView: Component = () => {
   const prefersReducedMotion = useReducedMotion()
 
   let sigma: Sigma | undefined
+  let resizeObserver: ResizeObserver | undefined
+  let resizeFrame: number | undefined
+  let mountFrame: number | undefined
   let hoveredNode: string | undefined
   // Mirror of selected()?.id read by the reducers for a persistent focus+context
   // spotlight on the open subject (and its neighbors).
@@ -201,7 +218,12 @@ const MemoryMapView: Component = () => {
     sigma?.kill()
     sigma = undefined
   }
-  onCleanup(destroySigma)
+  onCleanup(() => {
+    destroySigma()
+    resizeObserver?.disconnect()
+    if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
+    if (mountFrame !== undefined) cancelAnimationFrame(mountFrame)
+  })
 
   // Single source of truth for the clustered graph: built once per data change.
   const graphModel = createMemo<GraphModel | null>(() => {
@@ -263,7 +285,7 @@ const MemoryMapView: Component = () => {
     // region rank + color, which drives the node fill below.
     assignCommunities(graph)
     const groups = groupByCommunity(graph)
-    rankRegions(graph, groups, MAX_REGIONS, (id) =>
+    const regions = rankRegions(graph, groups, MAX_REGIONS, (id) =>
       String(graph.getNodeAttribute(id, "label") ?? "")
     )
 
@@ -318,7 +340,7 @@ const MemoryMapView: Component = () => {
 
     // A fresh model means the cached layout is stale.
     laidOutGraph = undefined
-    return { graph, groups, count }
+    return { graph, groups, regions, count }
   })
 
   // Resolve a subject's full region color for the accessible list/dots.
@@ -335,8 +357,11 @@ const MemoryMapView: Component = () => {
     model: GraphModel,
     mode: LayoutMode
   ) => {
+    const rect = el.getBoundingClientRect()
+    if (rect.width < 1 || rect.height < 1) return
+
     destroySigma()
-    const { graph, groups, count } = model
+    const { graph, groups, regions: modelRegions, count } = model
 
     const dense = count > 400
     const huge = count > 900
@@ -402,6 +427,15 @@ const MemoryMapView: Component = () => {
       "#0b1220"
     )
     const darkBg = isDarkColor(haloColor)
+    const labelColorCache = new Map<string, string>()
+    const labelColorFor = (dotHex: string): string => {
+      let c = labelColorCache.get(dotHex)
+      if (!c) {
+        c = legibleLabelColor(dotHex, darkBg)
+        labelColorCache.set(dotHex, c)
+      }
+      return c
+    }
 
     // Resting node fill: a calm, muted tone of the region color, nudged per node
     // so subjects in one region read as distinct dots rather than a flat wash.
@@ -566,6 +600,68 @@ const MemoryMapView: Component = () => {
       })
     }
 
+    // Region overlay: soft SVG hulls and labels, computed after layout and kept
+    // aligned to Sigma's camera. This is the original Atlas rendering method:
+    // WebGL for the graph, SVG for topic regions.
+    const shapes = computeRegionShapes(graph, modelRegions)
+    const overlay = overlayEl()
+    const overlayItems: OverlayItem[] = []
+    if (overlay) {
+      overlay.replaceChildren()
+      for (const shape of shapes) {
+        if (shape.hull.length < 3) continue
+        const region = modelRegions[shape.rank]
+        if (!region) continue
+
+        const path = document.createElementNS(SVGNS, "path")
+        path.setAttribute("fill", region.color)
+        path.setAttribute("stroke", region.color)
+        path.setAttribute("stroke-width", "2")
+        path.setAttribute("stroke-opacity", "0.35")
+        path.setAttribute("stroke-linejoin", "round")
+
+        const text = document.createElementNS(SVGNS, "text")
+        text.setAttribute("text-anchor", "middle")
+        text.setAttribute("paint-order", "stroke")
+        text.setAttribute("stroke", haloColor)
+        text.setAttribute("stroke-width", "3")
+        text.setAttribute("stroke-linejoin", "round")
+        text.setAttribute("fill", labelColorFor(region.color))
+        text.setAttribute("font-weight", "700")
+        text.style.letterSpacing = "0.04em"
+        text.textContent = region.label
+
+        overlay.append(path)
+        overlay.append(text)
+        overlayItems.push({ path, text, shape })
+      }
+    }
+
+    const updateOverlay = () => {
+      if (!sigma || overlayItems.length === 0) return
+      const ratio = sigma.getCamera().ratio
+      const zoomFactor = Math.max(1, baseRatio / Math.max(ratio, 1e-4))
+      const zoomedIn = Math.min(1, Math.max(0, (zoomFactor - 1) / 1.5))
+      const fillOpacity = (0.2 - 0.15 * zoomedIn).toFixed(3)
+      const labelOpacity = (1 - 0.7 * zoomedIn).toFixed(3)
+      const fontPx = (20 - 8 * zoomedIn).toFixed(1)
+
+      for (const item of overlayItems) {
+        const viewportHull = item.shape.hull.map((p) =>
+          sigma!.graphToViewport(p)
+        )
+        item.path.setAttribute("d", smoothClosedPath(viewportHull))
+        item.path.setAttribute("fill-opacity", fillOpacity)
+
+        const center = sigma.graphToViewport(item.shape.centroid)
+        item.text.setAttribute("x", center.x.toFixed(1))
+        item.text.setAttribute("y", center.y.toFixed(1))
+        item.text.setAttribute("font-size", fontPx)
+        item.text.setAttribute("opacity", labelOpacity)
+      }
+    }
+    sigma.on("afterRender", updateOverlay)
+
     const matchesSearch = (node: string) =>
       !searchTerm ||
       String(graph.getNodeAttribute(node, "label") ?? "")
@@ -707,6 +803,31 @@ const MemoryMapView: Component = () => {
       if (query()) setQuery("")
       if (selected()) setSelected(null)
     })
+
+    sigma.resize(true).refresh({ schedule: true })
+  }
+
+  const scheduleMountGraph = (
+    el: HTMLDivElement,
+    model: GraphModel,
+    mode: LayoutMode
+  ) => {
+    if (mountFrame !== undefined) cancelAnimationFrame(mountFrame)
+    mountFrame = requestAnimationFrame(() => {
+      mountFrame = undefined
+      if (containerEl() !== el) return
+      mountGraph(el, model, mode)
+    })
+  }
+
+  const scheduleSigmaResize = () => {
+    const current = sigma
+    if (!current || resizeFrame !== undefined) return
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = undefined
+      if (sigma !== current) return
+      current.resize(true).refresh({ schedule: true })
+    })
   }
 
   // (Re)mount the Sigma graph whenever data, container, or layout changes.
@@ -715,8 +836,39 @@ const MemoryMapView: Component = () => {
     const model = graphModel()
     const mode = layoutMode()
     if (!el || !model) return
-    requestAnimationFrame(() => {
-      if (containerEl() === el) mountGraph(el, model, mode)
+
+    resizeObserver?.disconnect()
+    scheduleMountGraph(el, model, mode)
+
+    resizeObserver = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      if (width < 1 || height < 1) return
+      if (!sigma) {
+        scheduleMountGraph(el, graphModel() ?? model, layoutMode())
+        return
+      }
+
+      const dims = sigma.getDimensions()
+      if (
+        Math.round(width) !== dims.width ||
+        Math.round(height) !== dims.height
+      ) {
+        scheduleSigmaResize()
+      }
+    })
+    resizeObserver.observe(el)
+
+    onCleanup(() => {
+      resizeObserver?.disconnect()
+      resizeObserver = undefined
+      if (mountFrame !== undefined) {
+        cancelAnimationFrame(mountFrame)
+        mountFrame = undefined
+      }
+      if (resizeFrame !== undefined) {
+        cancelAnimationFrame(resizeFrame)
+        resizeFrame = undefined
+      }
     })
   })
 
@@ -916,6 +1068,11 @@ const MemoryMapView: Component = () => {
                   role="application"
                   aria-label="Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Use the Subjects tab for an accessible, keyboard-navigable list."
                   class="h-full w-full"
+                />
+                <svg
+                  ref={setOverlayEl}
+                  class="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+                  aria-hidden="true"
                 />
                 {/* Top-left controls: edge filter + layout toggle */}
                 <div class="absolute left-3 top-3 flex flex-col gap-1.5">
