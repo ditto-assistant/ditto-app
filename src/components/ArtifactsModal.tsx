@@ -8283,8 +8283,14 @@ function ProjectCardList(props: {
               role="button"
               tabIndex={0}
               onClick={() => {
-                if (project.projectType === "code") {
-                  // Code projects: switch to Docs tab and expand the project folder
+                if (
+                  project.projectType !== "code" &&
+                  project.entrypointArtifact
+                ) {
+                  props.onSelectArtifact(project.entrypointArtifact)
+                } else {
+                  // Code projects or projects without an entrypoint:
+                  // switch to Docs tab and expand the project folder
                   window.dispatchEvent(
                     new CustomEvent("ditto:set-artifact-filter", {
                       detail: {
@@ -8293,8 +8299,6 @@ function ProjectCardList(props: {
                       },
                     })
                   )
-                } else if (project.entrypointArtifact) {
-                  props.onSelectArtifact(project.entrypointArtifact)
                 }
               }}
             >
