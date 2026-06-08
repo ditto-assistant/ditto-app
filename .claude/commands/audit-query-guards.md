@@ -26,11 +26,17 @@ Both are documented in the "Solid Query" section of `AGENTS.md`.
 2. Invoke the workflow:
 
    ```js
-   Workflow({ name: "audit-query-guards", args: { /* dryRun, classes, targets from above */ } })
+   Workflow({
+     name: "audit-query-guards",
+     args: {
+       /* dryRun, classes, targets from above */
+     },
+   })
    ```
 
    This requires multi-agent orchestration (it spawns many subagents). If the session hasn't opted in, tell
    the user it will run a multi-agent workflow and roughly what that costs before proceeding.
+
 3. When it completes, summarize the returned report: classes audited, sites evaluated, candidate vs confirmed
    bugs, and the files touched (or, for a dry run, the confirmed findings per file). If fixes were applied,
    remind the user to run `bun run lint` + `bun run typecheck` and review the diff.
