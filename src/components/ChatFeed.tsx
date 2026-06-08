@@ -1041,7 +1041,7 @@ const SummarizingIndicator: Component = () => {
             <img
               src="/assets/ditto-smile.svg"
               alt=""
-              class="h-full w-full scale-[1.28] object-cover"
+              class="h-full w-full object-cover"
               draggable={false}
             />
           </div>
