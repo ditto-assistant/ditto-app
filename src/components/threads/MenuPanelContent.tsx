@@ -477,18 +477,12 @@ function DefaultSidebarNav(props: {
           when={props.compact}
           fallback={
             <div class="flex items-center justify-between mb-6">
-              <div class="flex items-center">
-                <div class="flex h-8 items-center gap-2 select-none">
-                  <img
-                    src="/assets/ditto-smile.svg"
-                    alt=""
-                    class="h-8 w-8 object-contain"
-                    draggable={false}
-                  />
+              <div class="flex min-w-0 items-center">
+                <div class="flex h-8 min-w-0 items-center select-none">
                   <img
                     src="/assets/ditto-logo-text.png"
                     alt="Ditto"
-                    class="h-8 w-auto max-w-[120px] object-contain"
+                    class="h-8 w-auto max-w-[140px] object-contain"
                     draggable={false}
                   />
                 </div>
