@@ -157,6 +157,7 @@ import {
   isBookmarkArtifact,
   isGeneratedPdfArtifact,
   isHtmlArtifact,
+  isHtmlWrappedArtifact,
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
@@ -6312,7 +6313,11 @@ ${instruction}`
                         <Show
                           when={
                             (isGeneratedPdfArtifact(artifact) ||
-                              isHtmlArtifact(artifact)) &&
+                              isHtmlArtifact(artifact) ||
+                              isHtmlWrappedArtifact(
+                                artifact,
+                                draftContent()
+                              )) &&
                             artifact.editable &&
                             !isReaderMode()
                           }
@@ -6774,7 +6779,8 @@ ${instruction}`
                         artifact.editable &&
                         !isReaderMode() &&
                         !isGeneratedPdfArtifact(artifact) &&
-                        !isHtmlArtifact(artifact)
+                        !isHtmlArtifact(artifact) &&
+                        !isHtmlWrappedArtifact(artifact, draftContent())
                           ? "edit"
                           : viewMode()
                       }
