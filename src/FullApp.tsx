@@ -50,6 +50,7 @@ import { installSimulatorSnapshotController } from "@/simulator/snapshotControll
 
 const Login = lazy(() => import("@/components/Login"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
+const CLIAuth = lazy(() => import("@/screens/CLIAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
 const GitHubOAuthCallback = lazy(() => import("@/screens/GitHubOAuthCallback"))
@@ -246,6 +247,18 @@ const FullApp = () => (
                                   <AuthenticatedRoute>
                                     <Layout class="device-auth-layout">
                                       <DeviceAuth />
+                                    </Layout>
+                                  </AuthenticatedRoute>
+                                </Suspense>
+                              )}
+                            />
+                            <Route
+                              path="/cli-auth"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <AuthenticatedRoute>
+                                    <Layout class="device-auth-layout">
+                                      <CLIAuth />
                                     </Layout>
                                   </AuthenticatedRoute>
                                 </Suspense>
