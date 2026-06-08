@@ -573,6 +573,16 @@ const canDownloadMarkdownArtifact = (
 const canPublishArtifact = (artifact: AgentArtifact) =>
   artifactActionCapabilities(artifact).canPublish
 
+const isAppProjectArtifact = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  return meta?.projectType === "app"
+}
+
+const appProjectName = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  return (meta?.project as string) || (meta?.projectDir as string) || ""
+}
+
 type DeployableArtifactProjectTarget = {
   projectDir: string
   serviceUrl: string
@@ -3278,6 +3288,9 @@ export const ArtifactsWorkspace: Component<{
 
   const displayArtifactPath = () => {
     const artifact = selectedArtifact()
+    if (artifact && isAppProjectArtifact(artifact)) {
+      return appProjectName(artifact) || artifact?.title || "App"
+    }
     const raw = draftPath() || artifact?.path || artifact?.title || "Untitled"
     // Strip trailing .md wrapper from double extensions like .html.md
     if (/\.\w+\.md$/i.test(raw)) return raw.replace(/\.md$/i, "")
@@ -6325,7 +6338,8 @@ ${instruction}`
                                 draftContent()
                               )) &&
                             artifact.editable &&
-                            !isReaderMode()
+                            !isReaderMode() &&
+                            !isAppProjectArtifact(artifact)
                           }
                         >
                           <ArtifactHeaderAction
