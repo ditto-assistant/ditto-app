@@ -579,9 +579,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           <Show
             when={props.isUser}
             fallback={
-              <div class="flex items-center justify-center h-7 w-7 overflow-hidden rounded-full bg-transparent shadow-paper ring-1 ring-border/70">
+              <div class="flex aspect-square h-8 items-center justify-center overflow-hidden rounded-full bg-transparent shadow-paper ring-1 ring-border/70">
                 <img
-                  src="/assets/ditto-smile.svg"
+                  src="/assets/ditto-smile.png"
                   alt=""
                   class="block h-full w-full rounded-full"
                   draggable={false}

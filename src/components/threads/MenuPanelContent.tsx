@@ -459,7 +459,7 @@ function DefaultSidebarNav(props: {
 
   const smileLogo = (
     <img
-      src="/assets/ditto-smile.svg"
+      src="/assets/ditto-smile.png"
       alt="Ditto"
       class="h-8 w-8 object-contain"
       draggable={false}

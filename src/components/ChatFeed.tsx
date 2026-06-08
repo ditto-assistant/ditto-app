@@ -1037,9 +1037,9 @@ const SummarizingIndicator: Component = () => {
       </div>
       <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
         <div class="shrink-0" role="img" aria-label="Ditto assistant message">
-          <div class="flex items-center justify-center h-7 w-7 overflow-hidden rounded-full bg-transparent shadow-paper ring-1 ring-border/70">
+          <div class="flex aspect-square h-8 items-center justify-center overflow-hidden rounded-full bg-transparent shadow-paper ring-1 ring-border/70">
             <img
-              src="/assets/ditto-smile.svg"
+              src="/assets/ditto-smile.png"
               alt=""
               class="block h-full w-full rounded-full"
               draggable={false}
