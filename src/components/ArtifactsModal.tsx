@@ -382,6 +382,7 @@ interface ProjectGroup {
   fileCount: number
   created: string
   serviceUrl: string
+  hasBackend: boolean
   entrypointArtifact: AgentArtifact | undefined
 }
 
@@ -480,6 +481,7 @@ export function groupArtifactsByProject(
         fileCount: 0,
         created: projectCreated || artifact.createdAt || "",
         serviceUrl: "",
+        hasBackend: false,
         entrypointArtifact: undefined,
       }
       groups.set(groupKey, group)
@@ -487,6 +489,10 @@ export function groupArtifactsByProject(
     group.fileCount++
     if (!group.serviceUrl && meta?.serviceUrl) {
       group.serviceUrl = meta.serviceUrl as string
+    }
+    const fname = artifact.path.split("/").pop()?.toLowerCase() || ""
+    if (fname === "server.py" || fname === "server.py.md") {
+      group.hasBackend = true
     }
 
     // Match entrypoint artifact
@@ -7861,6 +7867,11 @@ const ArtifactBody: Component<{
                 <span class="text-[11px] font-medium text-muted-foreground">
                   {serviceUrl() ? "Live App" : "HTML Preview"}
                 </span>
+                <Show when={!serviceUrl() && meta()?.projectType === "app"}>
+                  <span class="flex items-center gap-1.5 rounded bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-400">
+                    Frontend only — publish to deploy the backend
+                  </span>
+                </Show>
                 <Show when={serviceUrl()}>
                   <div class="ml-auto">
                     <DropdownMenu>
@@ -7980,7 +7991,7 @@ const ArtifactBody: Component<{
                 </Show>
               </div>
               <iframe
-                sandbox="allow-scripts allow-same-origin allow-forms"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
                 class="flex-1 border-0 bg-white"
                 src={serviceUrl() || undefined}
                 srcdoc={
@@ -8325,7 +8336,16 @@ function ProjectCardList(props: {
                   <Show when={project.created}>
                     <span>{project.created}</span>
                   </Show>
-                  <Show when={project.serviceUrl}>
+                  <Show
+                    when={project.serviceUrl}
+                    fallback={
+                      <Show when={project.projectType === "app"}>
+                        <span class="flex items-center gap-1 rounded bg-orange-500/10 px-1.5 py-0.5 text-orange-400">
+                          Not deployed
+                        </span>
+                      </Show>
+                    }
+                  >
                     <span class="flex items-center gap-1 rounded bg-green-500/10 px-1.5 py-0.5 text-green-400">
                       <Globe class="h-2.5 w-2.5" />
                       Live
@@ -8337,7 +8357,9 @@ function ProjectCardList(props: {
                     }
                     fallback={
                       <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
-                        {project.entrypoint}
+                        {project.projectType === "app"
+                          ? "app"
+                          : project.entrypoint}
                       </span>
                     }
                   >
@@ -8421,6 +8443,21 @@ function ProjectCardList(props: {
                       </>
                     }
                   >
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        window.dispatchEvent(
+                          new CustomEvent("ditto:set-artifact-filter", {
+                            detail: {
+                              filter: "docs",
+                              expandFolder: project.folderKey,
+                            },
+                          })
+                        )
+                      }}
+                    >
+                      <FolderOpen class="h-4 w-4" />
+                      View project files
+                    </DropdownMenuItem>
                     <DropdownMenuItem
                       disabled={downloading() !== null}
                       onSelect={() => {
