@@ -8379,9 +8379,7 @@ function ProjectCardList(props: {
                     </span>
                   </Show>
                   <Show
-                    when={
-                      project.projectType === "code" && project.repos.length > 0
-                    }
+                    when={project.repos.length > 0}
                     fallback={
                       <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
                         {project.projectType === "app"
@@ -8390,6 +8388,11 @@ function ProjectCardList(props: {
                       </span>
                     }
                   >
+                    <Show when={project.projectType === "app"}>
+                      <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                        app
+                      </span>
+                    </Show>
                     <For each={project.repos}>
                       {(repo) => (
                         <a
