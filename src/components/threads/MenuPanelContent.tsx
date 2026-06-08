@@ -482,7 +482,10 @@ function DefaultSidebarNav(props: {
                   <img
                     src="/assets/ditto-logo-text.png"
                     alt="Ditto"
-                    class="h-8 w-auto max-w-[140px] object-contain"
+                    class="h-10 w-auto max-w-[160px] object-contain"
+                    style={{
+                      filter: isDark() ? "invert(1) brightness(1.25)" : "none",
+                    }}
                     draggable={false}
                   />
                 </div>
