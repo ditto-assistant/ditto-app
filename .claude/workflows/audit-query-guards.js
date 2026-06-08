@@ -19,40 +19,79 @@
  */
 
 export const meta = {
-  name: 'audit-query-guards',
+  name: "audit-query-guards",
   description:
-    'Audit + fix Solid Query correctness: unguarded .data suspense reads and missing error/loading states',
+    "Audit + fix Solid Query correctness: unguarded .data suspense reads and missing error/loading states",
   whenToUse:
-    'When auditing or fixing Solid Query usage — unguarded query.data reads that blank the app via Suspense, or content surfaces that show an empty state instead of an error on fetch failure.',
+    "When auditing or fixing Solid Query usage — unguarded query.data reads that blank the app via Suspense, or content surfaces that show an empty state instead of an error on fetch failure.",
   phases: [
-    { title: 'Map', detail: 'Map the Suspense boundary tree (high-level vs isolated-inner)' },
-    { title: 'Find', detail: 'Parallel finders locate unguarded reads + missing error states' },
-    { title: 'Verify', detail: 'Adversarially confirm each file\'s findings are real bugs' },
-    { title: 'Fix', detail: 'Apply minimal guards / error states per file (skipped on dryRun)' },
+    {
+      title: "Map",
+      detail: "Map the Suspense boundary tree (high-level vs isolated-inner)",
+    },
+    {
+      title: "Find",
+      detail: "Parallel finders locate unguarded reads + missing error states",
+    },
+    {
+      title: "Verify",
+      detail: "Adversarially confirm each file's findings are real bugs",
+    },
+    {
+      title: "Fix",
+      detail:
+        "Apply minimal guards / error states per file (skipped on dryRun)",
+    },
   ],
 }
 
 // ---- Parameters (args) -------------------------------------------------------
-const ALL_CLASSES = ['suspense-guard', 'missing-error-state']
+const ALL_CLASSES = ["suspense-guard", "missing-error-state"]
 const CLASSES =
-  Array.isArray(args?.classes) && args.classes.length ? args.classes : ALL_CLASSES
-const DO_SUSPENSE = CLASSES.includes('suspense-guard')
-const DO_ERRORSTATE = CLASSES.includes('missing-error-state')
+  Array.isArray(args?.classes) && args.classes.length
+    ? args.classes
+    : ALL_CLASSES
+const DO_SUSPENSE = CLASSES.includes("suspense-guard")
+const DO_ERRORSTATE = CLASSES.includes("missing-error-state")
 const DRY_RUN = !!args?.dryRun
 
 const DEFAULT_BUCKETS = [
-  { label: 'find:top-surfaces', files: 'src/App.tsx, src/FullApp.tsx, src/OnboardingApp.tsx, src/components/DesktopLayout.tsx, src/components/MobileLayout.tsx, src/components/TopBar.tsx, src/components/SubjectSurface.tsx, src/components/MemoriesSurface.tsx, src/components/PersonalitySidebarContent.tsx, src/components/NewChat.tsx, src/components/HomeScreen.tsx, src/components/theme-provider.tsx, src/components/LiveMode.tsx, src/components/InsightReport.tsx' },
-  { label: 'find:chat', files: 'src/components/ChatFeed.tsx, src/components/SendMessage.tsx, and every file under src/components/chat-message/' },
-  { label: 'find:settings', files: 'every file under src/components/modals/Settings/ (skip *.test.* files)' },
-  { label: 'find:modals-modelprefs', files: 'src/components/modals/*.tsx (NOT the Settings subdir, skip *.test.*), and every file under src/components/model-preferences/' },
-  { label: 'find:agent-apps-screens', files: 'every file under src/components/agent-tasks/, src/components/apps/, src/components/threads/, src/components/memories/, src/components/WhatsNew/, and src/screens/ (skip *.test.*)' },
-  { label: 'find:hooks', files: 'every hook under src/hooks/ that returns a query or exposes a DERIVED ACCESSOR which internally reads query.data (e.g. const x = () => query.data?...). Grep for "createMemo", "=> .*\\.data", and ".data" in src/hooks.' },
+  {
+    label: "find:top-surfaces",
+    files:
+      "src/App.tsx, src/FullApp.tsx, src/OnboardingApp.tsx, src/components/DesktopLayout.tsx, src/components/MobileLayout.tsx, src/components/TopBar.tsx, src/components/SubjectSurface.tsx, src/components/MemoriesSurface.tsx, src/components/PersonalitySidebarContent.tsx, src/components/NewChat.tsx, src/components/HomeScreen.tsx, src/components/theme-provider.tsx, src/components/LiveMode.tsx, src/components/InsightReport.tsx",
+  },
+  {
+    label: "find:chat",
+    files:
+      "src/components/ChatFeed.tsx, src/components/SendMessage.tsx, and every file under src/components/chat-message/",
+  },
+  {
+    label: "find:settings",
+    files:
+      "every file under src/components/modals/Settings/ (skip *.test.* files)",
+  },
+  {
+    label: "find:modals-modelprefs",
+    files:
+      "src/components/modals/*.tsx (NOT the Settings subdir, skip *.test.*), and every file under src/components/model-preferences/",
+  },
+  {
+    label: "find:agent-apps-screens",
+    files:
+      "every file under src/components/agent-tasks/, src/components/apps/, src/components/threads/, src/components/memories/, src/components/WhatsNew/, and src/screens/ (skip *.test.*)",
+  },
+  {
+    label: "find:hooks",
+    files:
+      'every hook under src/hooks/ that returns a query or exposes a DERIVED ACCESSOR which internally reads query.data (e.g. const x = () => query.data?...). Grep for "createMemo", "=> .*\\.data", and ".data" in src/hooks.',
+  },
 ]
 
 const BUCKETS =
   Array.isArray(args?.targets) && args.targets.length
     ? args.targets.map((t, i) =>
-        typeof t === 'string' ? { label: `find:custom-${i}`, files: t } : t
+        typeof t === "string" ? { label: `find:custom-${i}`, files: t } : t
       )
     : DEFAULT_BUCKETS
 
@@ -113,16 +152,16 @@ Reference implementation: src/components/agent-tasks/AgentJobsList.tsx (Combined
 `
 
 const GROUNDING =
-  (DO_SUSPENSE ? GROUNDING_A : '') + (DO_ERRORSTATE ? GROUNDING_B : '')
+  (DO_SUSPENSE ? GROUNDING_A : "") + (DO_ERRORSTATE ? GROUNDING_B : "")
 
 log(
-  `Auditing classes: ${CLASSES.join(', ')} | ${BUCKETS.length} buckets | ${DRY_RUN ? 'DRY RUN (no edits)' : 'will apply fixes'}`
+  `Auditing classes: ${CLASSES.join(", ")} | ${BUCKETS.length} buckets | ${DRY_RUN ? "DRY RUN (no edits)" : "will apply fixes"}`
 )
 
 // ---- Phase: Map (suspense boundaries; only needed for class A) ----------------
-let MAP_CONTEXT = ''
+let MAP_CONTEXT = ""
 if (DO_SUSPENSE) {
-  phase('Map')
+  phase("Map")
   const boundaryMap = await agent(
     `${GROUNDING_A}
 
@@ -139,20 +178,31 @@ a small widget); and a one-line description of what it wraps. Then produce a rou
 surfaces (top bar, sidebar, chat feed, send message, modals, settings, personality/memories), which boundary's
 fallback would appear if a query there suspended. Call out surfaces whose ONLY enclosing boundary is high-level.`,
     {
-      label: 'map:suspense-tree',
+      label: "map:suspense-tree",
       schema: {
-        type: 'object', additionalProperties: false,
-        required: ['boundaries', 'highLevelBoundaries', 'routingSummary'],
+        type: "object",
+        additionalProperties: false,
+        required: ["boundaries", "highLevelBoundaries", "routingSummary"],
         properties: {
-          boundaries: { type: 'array', items: { type: 'object', additionalProperties: false,
-            required: ['location', 'fallback', 'kind', 'wraps'],
-            properties: {
-              location: { type: 'string' }, fallback: { type: 'string' },
-              kind: { type: 'string', enum: ['high-level', 'isolated-inner'] },
-              wraps: { type: 'string' },
-            } } },
-          highLevelBoundaries: { type: 'array', items: { type: 'string' } },
-          routingSummary: { type: 'string' },
+          boundaries: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["location", "fallback", "kind", "wraps"],
+              properties: {
+                location: { type: "string" },
+                fallback: { type: "string" },
+                kind: {
+                  type: "string",
+                  enum: ["high-level", "isolated-inner"],
+                },
+                wraps: { type: "string" },
+              },
+            },
+          },
+          highLevelBoundaries: { type: "array", items: { type: "string" } },
+          routingSummary: { type: "string" },
         },
       },
     }
@@ -161,37 +211,73 @@ fallback would appear if a query there suspended. Call out surfaces whose ONLY e
     `Mapped ${boundaryMap.boundaries.length} Suspense boundaries (${boundaryMap.highLevelBoundaries.length} high-level)`
   )
   MAP_CONTEXT = `\n## Suspense boundary map\nHigh-level boundaries (suspension here is BAD):\n${boundaryMap.highLevelBoundaries
-    .map((b) => '- ' + b)
-    .join('\n')}\n\nRouting summary:\n${boundaryMap.routingSummary}\n`
+    .map((b) => "- " + b)
+    .join("\n")}\n\nRouting summary:\n${boundaryMap.routingSummary}\n`
 }
 
 // ---- Phase: Find -------------------------------------------------------------
 const FINDING_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['findings'],
-  properties: { findings: { type: 'array', items: {
-    type: 'object', additionalProperties: false,
-    required: ['file', 'line', 'bugClass', 'symbol', 'snippet', 'isBug', 'evidence', 'severity'],
-    properties: {
-      file: { type: 'string' },
-      line: { type: 'number' },
-      bugClass: { type: 'string', enum: ['suspense-guard', 'missing-error-state'] },
-      symbol: { type: 'string', description: 'the query var / derived accessor / component whose behavior is at issue' },
-      snippet: { type: 'string', description: 'the exact line(s) of code' },
-      isBug: { type: 'boolean', description: 'true if this is a candidate bug (unguarded read / missing error state); false if evaluated-but-fine' },
-      evidence: { type: 'string', description: 'why it is (or is not) a bug' },
-      suspectedBubbleTarget: { type: 'string', enum: ['high-level', 'inner', 'unknown', 'n/a'] },
-      severity: { type: 'string', enum: ['high', 'medium', 'low'] },
+  type: "object",
+  additionalProperties: false,
+  required: ["findings"],
+  properties: {
+    findings: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "file",
+          "line",
+          "bugClass",
+          "symbol",
+          "snippet",
+          "isBug",
+          "evidence",
+          "severity",
+        ],
+        properties: {
+          file: { type: "string" },
+          line: { type: "number" },
+          bugClass: {
+            type: "string",
+            enum: ["suspense-guard", "missing-error-state"],
+          },
+          symbol: {
+            type: "string",
+            description:
+              "the query var / derived accessor / component whose behavior is at issue",
+          },
+          snippet: { type: "string", description: "the exact line(s) of code" },
+          isBug: {
+            type: "boolean",
+            description:
+              "true if this is a candidate bug (unguarded read / missing error state); false if evaluated-but-fine",
+          },
+          evidence: {
+            type: "string",
+            description: "why it is (or is not) a bug",
+          },
+          suspectedBubbleTarget: {
+            type: "string",
+            enum: ["high-level", "inner", "unknown", "n/a"],
+          },
+          severity: { type: "string", enum: ["high", "medium", "low"] },
+        },
+      },
     },
-  } } },
+  },
 }
 
-phase('Find')
-const rawFindings = (await parallel(
-  BUCKETS.map((b) => () =>
-    agent(
-      `${GROUNDING}${MAP_CONTEXT}
+phase("Find")
+const rawFindings = (
+  await parallel(
+    BUCKETS.map(
+      (b) => () =>
+        agent(
+          `${GROUNDING}${MAP_CONTEXT}
 
-TASK: Audit these files for the bug class(es) above (${CLASSES.join(' and ')}). Files in scope:
+TASK: Audit these files for the bug class(es) above (${CLASSES.join(" and ")}). Files in scope:
 ${b.files}
 
 For class A (suspense-guard): find every place a Solid Query result's \`.data\` is read — directly or through a
@@ -206,10 +292,11 @@ Report ALL accesses/surfaces you evaluate with isBug set (true = candidate bug, 
 so the verify phase has full context. Be rigorous about false positives (reads in handlers/effects don't
 suspend; placeholderData/initialData are safe; fallback is NOT a guard for class A but IS the masking culprit
 for class B; scalar surfaces are out of scope for class B). Return raw data only.`,
-      { label: b.label, phase: 'Find', schema: FINDING_SCHEMA }
+          { label: b.label, phase: "Find", schema: FINDING_SCHEMA }
+        )
     )
   )
-))
+)
   .filter(Boolean)
   .flatMap((r) => r.findings)
 
@@ -219,41 +306,98 @@ log(`Evaluated ${rawFindings.length} sites; ${bugs.length} candidate bugs`)
 // Group by file so each file is verified + fixed by one agent (no parallel write conflicts).
 const byFile = {}
 for (const f of bugs) (byFile[f.file] ||= []).push(f)
-const fileGroups = Object.entries(byFile).map(([file, findings]) => ({ file, findings }))
+const fileGroups = Object.entries(byFile).map(([file, findings]) => ({
+  file,
+  findings,
+}))
 log(`${fileGroups.length} files with candidate bugs`)
 
 // ---- Phase: Verify (+ Fix) ---------------------------------------------------
 const VERDICT_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['file', 'confirmed'],
+  type: "object",
+  additionalProperties: false,
+  required: ["file", "confirmed"],
   properties: {
-    file: { type: 'string' },
-    confirmed: { type: 'array', items: { type: 'object', additionalProperties: false,
-      required: ['line', 'bugClass', 'symbol', 'snippet', 'isRealBug', 'prescribedFix', 'fixSketch', 'reasoning'],
-      properties: {
-        line: { type: 'number' },
-        bugClass: { type: 'string', enum: ['suspense-guard', 'missing-error-state'] },
-        symbol: { type: 'string' }, snippet: { type: 'string' },
-        isRealBug: { type: 'boolean' },
-        prescribedFix: { type: 'string', enum: ['isLoading-guard', 'show-guard', 'inner-suspense', 'switch-error-state', 'remove-fallback', 'none'] },
-        fixSketch: { type: 'string', description: 'concrete description of the exact edit to make' },
-        reasoning: { type: 'string' },
-      } } },
+    file: { type: "string" },
+    confirmed: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "line",
+          "bugClass",
+          "symbol",
+          "snippet",
+          "isRealBug",
+          "prescribedFix",
+          "fixSketch",
+          "reasoning",
+        ],
+        properties: {
+          line: { type: "number" },
+          bugClass: {
+            type: "string",
+            enum: ["suspense-guard", "missing-error-state"],
+          },
+          symbol: { type: "string" },
+          snippet: { type: "string" },
+          isRealBug: { type: "boolean" },
+          prescribedFix: {
+            type: "string",
+            enum: [
+              "isLoading-guard",
+              "show-guard",
+              "inner-suspense",
+              "switch-error-state",
+              "remove-fallback",
+              "none",
+            ],
+          },
+          fixSketch: {
+            type: "string",
+            description: "concrete description of the exact edit to make",
+          },
+          reasoning: { type: "string" },
+        },
+      },
+    },
   },
 }
 
 const FIX_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['file', 'edits', 'summary'],
+  type: "object",
+  additionalProperties: false,
+  required: ["file", "edits", "summary"],
   properties: {
-    file: { type: 'string' },
-    edits: { type: 'array', items: { type: 'object', additionalProperties: false,
-      required: ['line', 'change', 'fixType'],
-      properties: { line: { type: 'number' }, change: { type: 'string' },
-        fixType: { type: 'string', enum: ['isLoading-guard', 'show-guard', 'inner-suspense', 'switch-error-state', 'remove-fallback'] } } } },
-    summary: { type: 'string' },
+    file: { type: "string" },
+    edits: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["line", "change", "fixType"],
+        properties: {
+          line: { type: "number" },
+          change: { type: "string" },
+          fixType: {
+            type: "string",
+            enum: [
+              "isLoading-guard",
+              "show-guard",
+              "inner-suspense",
+              "switch-error-state",
+              "remove-fallback",
+            ],
+          },
+        },
+      },
+    },
+    summary: { type: "string" },
   },
 }
 
-phase('Verify')
+phase("Verify")
 const results = await pipeline(
   fileGroups,
   // Stage 1: adversarial verify (no edits)
@@ -273,14 +417,40 @@ For class B, confirm the surface genuinely renders fetched content and has no er
 error-masking \`fallback\` to remove). Reject trivial scalar surfaces.
 
 For each REAL bug prescribe the minimal fix and a concrete fixSketch. Candidates:
-${JSON.stringify(group.findings.map((f) => ({ line: f.line, bugClass: f.bugClass, symbol: f.symbol, snippet: f.snippet, suspectedBubbleTarget: f.suspectedBubbleTarget, evidence: f.evidence })), null, 2)}`,
-      { label: `verify:${group.file.split('/').pop()}`, phase: 'Verify', schema: VERDICT_SCHEMA }
+${JSON.stringify(
+  group.findings.map((f) => ({
+    line: f.line,
+    bugClass: f.bugClass,
+    symbol: f.symbol,
+    snippet: f.snippet,
+    suspectedBubbleTarget: f.suspectedBubbleTarget,
+    evidence: f.evidence,
+  })),
+  null,
+  2
+)}`,
+      {
+        label: `verify:${group.file.split("/").pop()}`,
+        phase: "Verify",
+        schema: VERDICT_SCHEMA,
+      }
     ),
   // Stage 2: fix confirmed bugs (skipped entirely on dryRun)
   (verdict, group) => {
     const real = (verdict?.confirmed || []).filter((c) => c.isRealBug)
-    if (DRY_RUN) return { file: group.file, edits: [], summary: `dry run: ${real.length} confirmed bug(s) — not applied`, confirmed: real }
-    if (!real.length) return { file: group.file, edits: [], summary: 'No real bugs confirmed; no changes.' }
+    if (DRY_RUN)
+      return {
+        file: group.file,
+        edits: [],
+        summary: `dry run: ${real.length} confirmed bug(s) — not applied`,
+        confirmed: real,
+      }
+    if (!real.length)
+      return {
+        file: group.file,
+        edits: [],
+        summary: "No real bugs confirmed; no changes.",
+      }
     return agent(
       `${GROUNDING}
 
@@ -294,7 +464,11 @@ ${JSON.stringify(real, null, 2)}
 
 Return exactly what you changed. If an edit would break behavior or was already safe, skip it and note that in
 summary rather than forcing a bad edit.`,
-      { label: `fix:${group.file.split('/').pop()}`, phase: 'Fix', schema: FIX_SCHEMA }
+      {
+        label: `fix:${group.file.split("/").pop()}`,
+        phase: "Fix",
+        schema: FIX_SCHEMA,
+      }
     )
   }
 )
@@ -313,6 +487,8 @@ return {
     .filter((r) => (r.edits?.length || 0) > 0)
     .map((r) => ({ file: r.file, edits: r.edits, summary: r.summary })),
   dryRunFindings: DRY_RUN
-    ? done.filter((r) => r.confirmed?.length).map((r) => ({ file: r.file, confirmed: r.confirmed }))
+    ? done
+        .filter((r) => r.confirmed?.length)
+        .map((r) => ({ file: r.file, confirmed: r.confirmed }))
     : undefined,
 }
