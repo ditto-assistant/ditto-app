@@ -5752,16 +5752,29 @@ ${instruction}`
                               <Show
                                 when={editingArtifactPath()}
                                 fallback={
-                                  <button
-                                    type="button"
-                                    class="block min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                    onClick={() => setEditingArtifactPath(true)}
-                                    aria-label="Rename file"
+                                  <Show
+                                    when={
+                                      !isAppProjectArtifact(selectedArtifact()!)
+                                    }
+                                    fallback={
+                                      <span class="block min-h-9 max-w-full truncate px-2 py-1.5 font-mono text-sm font-semibold text-foreground">
+                                        {displayArtifactPath()}
+                                      </span>
+                                    }
                                   >
-                                    <span class="block truncate">
-                                      {displayArtifactPath()}
-                                    </span>
-                                  </button>
+                                    <button
+                                      type="button"
+                                      class="block min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      onClick={() =>
+                                        setEditingArtifactPath(true)
+                                      }
+                                      aria-label="Rename file"
+                                    >
+                                      <span class="block truncate">
+                                        {displayArtifactPath()}
+                                      </span>
+                                    </button>
+                                  </Show>
                                 }
                               >
                                 <Input
