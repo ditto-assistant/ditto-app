@@ -583,7 +583,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 <img
                   src="/assets/ditto-smile.svg"
                   alt=""
-                  class="h-4 w-4 object-contain"
+                  class="h-6 w-6 object-contain"
                   draggable={false}
                 />
               </div>

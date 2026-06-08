@@ -121,7 +121,7 @@ const NewChat: Component = () => {
             <img
               src="/assets/ditto-smile.svg"
               alt=""
-              class="h-9 w-9 object-contain sm:h-10 sm:w-10"
+              class="h-[3.25rem] w-[3.25rem] object-contain sm:h-14 sm:w-14"
               draggable={false}
             />
           </div>
