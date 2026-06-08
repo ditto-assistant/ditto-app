@@ -260,6 +260,12 @@ const artifactAssistantDocumentContentTypeFor = (
     ? "text/markdown"
     : "application/pdf"
 
+const svgImageContent = (content: string) => {
+  const trimmed = content.trim()
+  const fenced = /^```svg\s*\n([\s\S]*?)\n?```\s*$/i.exec(trimmed)
+  return fenced?.[1]?.trim() || trimmed
+}
+
 const formatArtifactAssistantPasteFilename = (date = new Date()) => {
   const pad = (value: number) => String(value).padStart(2, "0")
   return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
@@ -6932,7 +6938,11 @@ ${instruction}`
                 <div class="flex h-full min-h-0">
                   <div class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
                     <ArtifactBody
-                      artifact={artifact}
+                      artifact={{
+                        ...artifact,
+                        path: draftPath() || artifact.path,
+                        title: draftTitle() || artifact.title,
+                      }}
                       readLoading={artifactBodyReadLoading()}
                       readError={readQuery.error}
                       viewMode={
@@ -7942,14 +7952,14 @@ const ArtifactBody: Component<{
     if (
       !isSvgArtifact(props.artifact, props.attachment) ||
       previewURL() ||
-      !props.content.trim()
+      !svgImageContent(props.content)
     ) {
       setSvgContentURL("")
       return
     }
 
     const url = URL.createObjectURL(
-      new Blob([props.content], { type: "image/svg+xml" })
+      new Blob([svgImageContent(props.content)], { type: "image/svg+xml" })
     )
     setSvgContentURL(url)
     onCleanup(() => URL.revokeObjectURL(url))

@@ -184,6 +184,20 @@ describe("artifactDisplayKind", () => {
     ).toBe(false)
   })
 
+  it("routes fenced SVG content to the image viewer even without SVG metadata", () => {
+    const svg = artifact("fenced-svg", {
+      path: "generated.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown; charset=utf-8",
+      content: '```svg\n<svg viewBox="0 0 10 10"></svg>\n```',
+      editable: true,
+    })
+
+    expect(artifactDisplayKind(svg, { content: svg.content })).toBe("image")
+    expect(artifactSourceKind(svg, { content: svg.content })).toBe("image")
+  })
+
   it("routes generic SVG attachments to the image viewer", () => {
     expect(
       artifactDisplayKind(
