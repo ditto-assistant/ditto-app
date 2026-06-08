@@ -457,15 +457,13 @@ function DefaultSidebarNav(props: {
   const isDark = () => theme.effectiveTheme() === "dark"
   const toggleTheme = () => theme.setTheme(isDark() ? "light" : "dark")
 
-  const colonLogo = (
-    <svg
-      class="w-8 h-8 text-foreground fill-current transition-colors"
-      viewBox="0 0 24 24"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <rect x="4" y="5" width="16" height="5" rx="1.5" />
-      <rect x="4" y="14" width="16" height="5" rx="1.5" />
-    </svg>
+  const smileLogo = (
+    <img
+      src="/assets/ditto-smile.svg"
+      alt="Ditto"
+      class="h-8 w-8 object-contain"
+      draggable={false}
+    />
   )
 
   const newChatAction =
@@ -480,32 +478,18 @@ function DefaultSidebarNav(props: {
           fallback={
             <div class="flex items-center justify-between mb-6">
               <div class="flex items-center">
-                <div class="flex items-center h-8 transition-colors select-none">
-                  <div
-                    class="h-full w-[8px] bg-foreground transition-colors"
-                    style={{
-                      "mask-image": "url(/assets/ditto-smile.svg)",
-                      "-webkit-mask-image": "url(/assets/ditto-smile.svg)",
-                      "mask-size": "contain",
-                      "-webkit-mask-size": "contain",
-                      "mask-repeat": "no-repeat",
-                      "-webkit-mask-repeat": "no-repeat",
-                      "mask-position": "center",
-                      "-webkit-mask-position": "center",
-                    }}
+                <div class="flex h-8 items-center gap-2 select-none">
+                  <img
+                    src="/assets/ditto-smile.svg"
+                    alt=""
+                    class="h-8 w-8 object-contain"
+                    draggable={false}
                   />
-                  <div
-                    class="h-full w-[90px] bg-foreground transition-colors"
-                    style={{
-                      "mask-image": "url(/assets/ditto-logo-text.png)",
-                      "-webkit-mask-image": "url(/assets/ditto-logo-text.png)",
-                      "mask-size": "contain",
-                      "-webkit-mask-size": "contain",
-                      "mask-repeat": "no-repeat",
-                      "-webkit-mask-repeat": "no-repeat",
-                      "mask-position": "center",
-                      "-webkit-mask-position": "center",
-                    }}
+                  <img
+                    src="/assets/ditto-logo-text.png"
+                    alt="Ditto"
+                    class="h-8 w-auto max-w-[120px] object-contain"
+                    draggable={false}
                   />
                 </div>
               </div>
@@ -522,7 +506,7 @@ function DefaultSidebarNav(props: {
           }
         >
           <div class="flex flex-col items-center gap-4 mb-4">
-            {colonLogo}
+            {smileLogo}
             <button
               onClick={toggleTheme}
               class="p-2 rounded-lg hover:bg-sidebar-accent text-muted-foreground hover:text-foreground transition-colors focus:outline-none"

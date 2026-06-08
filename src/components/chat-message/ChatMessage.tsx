@@ -580,18 +580,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             when={props.isUser}
             fallback={
               <div class="flex items-center justify-center h-7 w-7 rounded-full bg-card shadow-paper ring-1 ring-border/70">
-                <div
-                  class="h-[12px] w-[14px] bg-foreground transition-colors"
-                  style={{
-                    "mask-image": "url(/assets/ditto-smile.svg)",
-                    "-webkit-mask-image": "url(/assets/ditto-smile.svg)",
-                    "mask-size": "contain",
-                    "-webkit-mask-size": "contain",
-                    "mask-repeat": "no-repeat",
-                    "-webkit-mask-repeat": "no-repeat",
-                    "mask-position": "center",
-                    "-webkit-mask-position": "center",
-                  }}
+                <img
+                  src="/assets/ditto-smile.svg"
+                  alt=""
+                  class="h-4 w-4 object-contain"
+                  draggable={false}
                 />
               </div>
             }
