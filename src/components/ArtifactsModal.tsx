@@ -150,16 +150,13 @@ import {
 } from "@/lib/artifactDownloads"
 import { downloadProjectAsZip } from "@/lib/projectZip"
 import {
-  artifactActionCapabilities,
   artifactDisplayKind,
-  artifactViewerCapabilities,
   isAudioArtifact,
   isBookmarkArtifact,
   isGeneratedPdfArtifact,
   isHtmlArtifact,
   isImageArtifact,
   isMarkdownArtifact,
-  isPdfArtifact,
 } from "@/lib/artifactTypes"
 import {
   type ArtifactEditHistory,
@@ -211,8 +208,52 @@ import {
   validateFileSizeCallback,
 } from "@/lib/utils"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
+import {
+  canCopyArtifactValue,
+  canDownloadMarkdownArtifact,
+  canOpenSourceMemory,
+  canPublishArtifact,
+  canReadArtifactContent,
+  deployableArtifactProjectTarget,
+  imageEditSourceArtifactID,
+  nextImageEditVersionsForSelection,
+  shouldIncludeArtifactInSavedList,
+  shouldShowDocumentChrome,
+  shouldShowLineCount,
+  shouldShowViewerPath,
+} from "./artifacts/helpers/capabilities"
+import {
+  formatTimestamp,
+  getBookmarkPreview,
+  getBookmarkTitle,
+  metadataString,
+  timestampValue,
+} from "./artifacts/helpers/format"
+import {
+  artifactBelongsToAgent,
+  artifactFolderId,
+  artifactPathExistsForAgent,
+  type ArtifactTreeNode,
+  buildArtifactTree,
+  groupArtifactsByProject,
+  normalizeArtifactAgentId,
+  type ProjectGroup,
+  type SavedItem,
+} from "./artifacts/helpers/grouping"
+import {
+  getArtifactIcon,
+  getArtifactKindLabel,
+} from "./artifacts/helpers/icons"
+import {
+  getArtifactOpenURL,
+  getArtifactPreviewURL,
+  getAttachmentOpenURL,
+  getAttachmentPreviewURL,
+  joinArtifactPath,
+  stripMdWrapper,
+  titleFromPath,
+} from "./artifacts/helpers/paths"
 
-type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
 type ArtifactFolderTarget = {
   path: string
   agentId?: string | null
@@ -264,19 +305,6 @@ const formatArtifactAssistantPasteFilename = (date = new Date()) => {
   return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
 }
 
-type ArtifactTreeNode =
-  | {
-      type: "folder"
-      id: string
-      name: string
-      path: string
-      canonicalPath: string
-      agentId?: string
-      count: number
-      children: ArtifactTreeNode[]
-    }
-  | { type: "file"; id: string; item: SavedItem }
-
 const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
   { id: "all", label: "All" },
   { id: "projects", label: "Projects" },
@@ -303,24 +331,6 @@ const shortcutLabels = () => {
     undo: isMac ? "Undo ⌘Z" : "Undo Ctrl+Z",
     redo: isMac ? "Redo ⇧⌘Z" : "Redo Ctrl+Y",
   }
-}
-
-const formatTimestamp = (value: string | Date) => {
-  if (!value) return "Unknown"
-  const date = value instanceof Date ? value : new Date(value)
-  if (Number.isNaN(date.getTime())) return "Unknown"
-  return new Intl.DateTimeFormat(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date)
-}
-
-const timestampValue = (value: string | Date) => {
-  const date = value instanceof Date ? value : new Date(value)
-  const timestamp = date.getTime()
-  return Number.isNaN(timestamp) ? 0 : timestamp
 }
 
 const scheduleIdleTask = (callback: () => void) => {
@@ -361,430 +371,6 @@ const draftSignatureFor = (
 function extractHtmlFromCodeBlock(content: string): string {
   const match = content.match(/^```html?\s*\n([\s\S]*?)\n```\s*$/m)
   return match ? match[1] : content
-}
-
-const canOpenSourceMemory = (artifact: AgentArtifact) =>
-  !!artifact.sourcePairID &&
-  (artifact.artifactType === "attachment" || isImageArtifact(artifact))
-
-// --- Project grouping ---
-interface ProjectGroup {
-  key: string
-  name: string
-  description: string
-  entrypoint: string
-  projectType: string // "app" or "code"
-  repos: string[] // GitHub repos for code projects
-  projectDir: string
-  agentId?: string
-  folderKey: string
-  fileCount: number
-  created: string
-  serviceUrl: string
-  entrypointArtifact: AgentArtifact | undefined
-}
-
-const normalizeArtifactAgentId = (agentId?: string | null) =>
-  agentId?.trim() || "main"
-
-const artifactBelongsToAgent = (
-  artifact: AgentArtifact,
-  targetAgentId: string
-) => normalizeArtifactAgentId(artifact.agentId) === targetAgentId
-
-export const artifactPathExistsForAgent = (
-  artifacts: AgentArtifact[],
-  path: string,
-  targetAgentId: string
-) =>
-  artifacts.some(
-    (artifact) =>
-      artifactBelongsToAgent(artifact, targetAgentId) &&
-      artifact.path.toLowerCase() === path.toLowerCase()
-  )
-
-const scopedArtifactGroupKey = (agentId: string | undefined, value: string) =>
-  `${normalizeArtifactAgentId(agentId)}::${value}`
-
-const artifactFolderId = (path: string, agentId?: string) =>
-  `folder:${agentId ? scopedArtifactGroupKey(agentId, path) : path}`
-
-export function groupArtifactsByProject(
-  artifacts: AgentArtifact[],
-  options: { namespaceByAgent?: boolean } = {}
-): ProjectGroup[] {
-  const groups = new Map<string, ProjectGroup>()
-  for (const artifact of artifacts) {
-    const meta = artifact.metadata as Record<string, unknown> | undefined
-
-    // Detect project dir from metadata OR from path hierarchy
-    let dir: string | undefined
-    let projectName: string | undefined
-    let projectDesc = ""
-    let entrypointFile = "index.html"
-    let projectCreated = ""
-
-    let projectType = "app"
-    let projectRepos: string[] = []
-
-    if (meta?.projectDir) {
-      dir = meta.projectDir as string
-      projectName = (meta.project as string) || dir
-      projectDesc = (meta.projectDescription as string) || ""
-      entrypointFile = (meta.entrypoint as string) || "index.html"
-      projectCreated = (meta.projectCreated as string) || ""
-      projectType = (meta.projectType as string) || "app"
-      if (Array.isArray(meta.repos)) {
-        projectRepos = meta.repos as string[]
-      }
-    } else {
-      // Fallback: detect from path — if path has a folder (e.g. "my-project/file.md")
-      // Exclude system folders that aren't real projects
-      const systemFolders = new Set([
-        "messages",
-        "bookmarks",
-        "notes",
-        "memories",
-        "docs",
-        "workspace",
-        "generated-images",
-      ])
-      const parts = artifact.path.split("/")
-      if (parts.length >= 2 && !systemFolders.has(parts[0].toLowerCase())) {
-        dir = parts[0]
-        projectName = dir
-      }
-    }
-
-    if (!dir) continue
-
-    const groupAgentId = options.namespaceByAgent
-      ? normalizeArtifactAgentId(artifact.agentId)
-      : undefined
-    const groupKey = groupAgentId
-      ? scopedArtifactGroupKey(groupAgentId, dir)
-      : dir
-    let group = groups.get(groupKey)
-    if (!group) {
-      group = {
-        key: groupKey,
-        name: projectName || dir,
-        description: projectDesc,
-        entrypoint: entrypointFile,
-        projectType,
-        repos: projectRepos,
-        projectDir: dir,
-        agentId: groupAgentId,
-        folderKey: artifactFolderId(dir, groupAgentId),
-        fileCount: 0,
-        created: projectCreated || artifact.createdAt || "",
-        serviceUrl: "",
-        entrypointArtifact: undefined,
-      }
-      groups.set(groupKey, group)
-    }
-    group.fileCount++
-    if (!group.serviceUrl && meta?.serviceUrl) {
-      group.serviceUrl = meta.serviceUrl as string
-    }
-
-    // Match entrypoint artifact
-    const entrypointPath = `${dir}/${group.entrypoint}`
-    if (
-      artifact.path === entrypointPath ||
-      artifact.path === `${entrypointPath}.md`
-    ) {
-      group.entrypointArtifact = artifact
-    }
-    // Fallback entrypoint: README.md or first .md file
-    if (!group.entrypointArtifact) {
-      const fname = artifact.path.split("/").pop() || ""
-      if (
-        fname.toLowerCase() === "readme.md" ||
-        fname.toLowerCase() === "index.html.md"
-      ) {
-        group.entrypointArtifact = artifact
-      }
-    }
-  }
-
-  // Filter out single-file "folders" like "notes/" — only show 2+ file projects
-  const result = Array.from(groups.values()).filter((g) => g.fileCount >= 2)
-  return result.sort((a, b) => b.created.localeCompare(a.created))
-}
-
-const getArtifactPreviewURL = (
-  artifact: AgentArtifact,
-  attachment?: AgentArtifactAttachment | null
-) =>
-  artifact.previewURL ||
-  attachment?.previewURL ||
-  artifact.downloadURL ||
-  artifact.fileURL ||
-  attachment?.url ||
-  attachment?.fileURL ||
-  ""
-
-const getArtifactOpenURL = (
-  artifact: AgentArtifact,
-  attachment?: AgentArtifactAttachment | null
-) =>
-  artifact.downloadURL ||
-  artifact.fileURL ||
-  attachment?.url ||
-  attachment?.fileURL ||
-  artifact.previewURL ||
-  attachment?.previewURL ||
-  ""
-
-const getAttachmentPreviewURL = (attachment?: AgentArtifactAttachment | null) =>
-  attachment?.previewURL || attachment?.url || attachment?.fileURL || ""
-
-const getAttachmentOpenURL = (attachment?: AgentArtifactAttachment | null) =>
-  attachment?.url || attachment?.fileURL || attachment?.previewURL || ""
-
-const shouldShowLineCount = (artifact: AgentArtifact, content?: string) =>
-  artifactViewerCapabilities(artifact, { content }).shouldShowLineCount
-
-const canReadArtifactContent = (artifact: AgentArtifact, content?: string) =>
-  artifactViewerCapabilities(artifact, { content }).canReadContent
-
-const shouldShowViewerPath = (artifact: AgentArtifact, content?: string) =>
-  artifactViewerCapabilities(artifact, { content }).shouldShowViewerPath
-
-const shouldShowDocumentChrome = (artifact: AgentArtifact, content?: string) =>
-  artifactViewerCapabilities(artifact, { content }).shouldShowDocumentChrome
-
-const canCopyArtifactValue = (artifact: AgentArtifact, content?: string) =>
-  artifactActionCapabilities(artifact, { content }).canCopy
-
-const canDownloadMarkdownArtifact = (
-  artifact: AgentArtifact,
-  content?: string
-) => artifactActionCapabilities(artifact, { content }).canDownloadMarkdown
-
-const canPublishArtifact = (artifact: AgentArtifact) =>
-  artifactActionCapabilities(artifact).canPublish
-
-type DeployableArtifactProjectTarget = {
-  projectDir: string
-  serviceUrl: string
-}
-
-export const deployableArtifactProjectTarget = (
-  artifact: AgentArtifact
-): DeployableArtifactProjectTarget | null => {
-  const meta = artifact.metadata as Record<string, unknown> | undefined
-  const fromMeta =
-    typeof meta?.projectDir === "string" ? meta.projectDir.trim() : ""
-
-  if (!fromMeta || meta?.projectType === "code") {
-    return null
-  }
-
-  return {
-    projectDir: fromMeta,
-    serviceUrl: typeof meta?.serviceUrl === "string" ? meta.serviceUrl : "",
-  }
-}
-
-const getArtifactIcon = (artifact: AgentArtifact) => {
-  if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
-    return BookmarkCheck
-  if (isAudioArtifact(artifact)) return Volume2
-  if (isImageArtifact(artifact)) return FileImage
-  if (artifact.fileType === "markdown") return FileText
-  return File
-}
-
-const getArtifactKindLabel = (artifact: AgentArtifact) => {
-  if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
-    return "Bookmark"
-  if (artifact.artifactType === "image_generation") return "Generated image"
-  if (isImageArtifact(artifact)) return "Image"
-  if (isPdfArtifact(artifact)) return "PDF"
-  if (isAudioArtifact(artifact)) return "Audio"
-  if (artifact.artifactType === "attachment") {
-    return artifact.fileType === "markdown"
-      ? "Markdown attachment"
-      : "Attachment"
-  }
-  return artifact.fileType === "markdown" ? "Markdown" : artifact.fileType
-}
-
-const truncateText = (value: string | undefined, maxLength = 180) => {
-  if (!value) return ""
-  if (value.length <= maxLength) return value
-  return `${value.slice(0, maxLength).trim()}...`
-}
-
-const metadataString = (
-  artifact: AgentArtifact,
-  key: string
-): string | undefined => {
-  const value = artifact.metadata?.[key]
-  return typeof value === "string" ? value.trim() : undefined
-}
-
-const imageEditSourceArtifactID = (artifact: AgentArtifact) =>
-  metadataString(artifact, "sourceArtifactID") ||
-  metadataString(artifact, "sourceArtifactId")
-
-const isImageEditVersionArtifact = (artifact: AgentArtifact) =>
-  isImageArtifact(artifact) &&
-  metadataString(artifact, "operation") === "edit_image" &&
-  !!imageEditSourceArtifactID(artifact)
-
-export const shouldIncludeArtifactInSavedList = (
-  artifact: AgentArtifact,
-  selectedArtifactID: string | null
-) => !isImageEditVersionArtifact(artifact) || artifact.id === selectedArtifactID
-
-export const nextImageEditVersionsForSelection = (
-  versions: AgentArtifact[],
-  selectedArtifactID: string | null,
-  artifact: AgentArtifact | null
-) => {
-  if (!selectedArtifactID) return []
-  if (!artifact) return versions
-  if (!isImageArtifact(artifact)) return []
-  return versions.some((version) => version.id === artifact.id)
-    ? versions
-    : [artifact]
-}
-
-const getBookmarkTitle = (artifact: AgentArtifact) =>
-  truncateText(
-    metadataString(artifact, "userMessage") ||
-      metadataString(artifact, "assistantMessage") ||
-      artifact.title,
-    64
-  ) || "Saved conversation"
-
-const getBookmarkPreview = (artifact: AgentArtifact) =>
-  truncateText(
-    metadataString(artifact, "assistantMessage") ||
-      metadataString(artifact, "userMessage") ||
-      artifact.path,
-    180
-  )
-
-const joinArtifactPath = (...parts: string[]) =>
-  parts
-    .flatMap((part) => part.split("/"))
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .join("/")
-
-const titleFromPath = (path: string, fallback = "") => {
-  const trimmed = path.trim()
-  if (!trimmed) return fallback.trim()
-  return trimmed.split("/").filter(Boolean).pop() ?? trimmed
-}
-
-const artifactDisplayPath = (artifact: AgentArtifact) =>
-  stripMdWrapper(
-    artifact.path || artifact.originalFilename || artifact.title || "Untitled"
-  )
-
-/** Strip trailing .md from double-extension paths like foo.py.md → foo.py */
-const stripMdWrapper = (name: string): string =>
-  /\.\w+\.md$/i.test(name) ? name.replace(/\.md$/i, "") : name
-
-export const buildArtifactTree = (
-  items: SavedItem[],
-  hiddenRootSegment = "",
-  options: { namespaceByAgent?: boolean } = {}
-): ArtifactTreeNode[] => {
-  const normalizedHiddenRootSegment = hiddenRootSegment.toLowerCase()
-  const root: ArtifactTreeNode & { type: "folder" } = {
-    type: "folder",
-    id: "root",
-    name: "",
-    path: "",
-    canonicalPath: "",
-    count: 0,
-    children: [],
-  }
-
-  const folders = new Map<string, ArtifactTreeNode & { type: "folder" }>([
-    ["", root],
-  ])
-
-  const ensureFolder = (
-    parent: ArtifactTreeNode & { type: "folder" },
-    name: string,
-    canonicalPath: string,
-    agentId?: string
-  ) => {
-    const path = parent.path ? `${parent.path}/${name}` : name
-    const folderId = artifactFolderId(path, agentId)
-    const folderKey = options.namespaceByAgent
-      ? scopedArtifactGroupKey(agentId, path)
-      : path
-    const existing = folders.get(folderKey)
-    if (existing) return existing
-
-    const folder: ArtifactTreeNode & { type: "folder" } = {
-      type: "folder",
-      id: folderId,
-      name,
-      path,
-      canonicalPath,
-      ...(agentId ? { agentId } : {}),
-      count: 0,
-      children: [],
-    }
-    folders.set(folderKey, folder)
-    parent.children.push(folder)
-    return folder
-  }
-
-  for (const item of items) {
-    const ownerAgentId = options.namespaceByAgent
-      ? normalizeArtifactAgentId(item.artifact.agentId)
-      : undefined
-    const rawParts = artifactDisplayPath(item.artifact)
-      .split("/")
-      .map((part) => part.trim())
-      .filter(Boolean)
-    const hiddenRootOffset =
-      normalizedHiddenRootSegment &&
-      rawParts[0]?.toLowerCase() === normalizedHiddenRootSegment
-        ? 1
-        : 0
-    const parts = rawParts.slice(hiddenRootOffset)
-    let parent = root
-    for (const [index, folderName] of parts.slice(0, -1).entries()) {
-      const canonicalPath = rawParts
-        .slice(0, hiddenRootOffset + index + 1)
-        .join("/")
-      parent = ensureFolder(parent, folderName, canonicalPath, ownerAgentId)
-      parent.count += 1
-    }
-    root.count += 1
-    parent.children.push({ type: "file", id: item.id, item })
-  }
-
-  const sortChildren = (nodes: ArtifactTreeNode[]) => {
-    nodes.sort((a, b) => {
-      if (a.type !== b.type) return a.type === "folder" ? -1 : 1
-      if (a.type === "folder" && b.type === "folder") {
-        return a.name.localeCompare(b.name)
-      }
-      if (a.type === "file" && b.type === "file") {
-        return b.item.timestamp - a.item.timestamp
-      }
-      return 0
-    })
-
-    for (const node of nodes) {
-      if (node.type === "folder") sortChildren(node.children)
-    }
-  }
-
-  sortChildren(root.children)
-  return root.children
 }
 
 const ArtifactHeaderAction: Component<{
