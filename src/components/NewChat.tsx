@@ -121,8 +121,8 @@ const NewChat: Component = () => {
             <div
               class="h-7 w-[34px] bg-foreground transition-colors sm:h-8 sm:w-[39px]"
               style={{
-                "mask-image": "url(/assets/ditto-smile.png)",
-                "-webkit-mask-image": "url(/assets/ditto-smile.png)",
+                "mask-image": "url(/assets/ditto-smile.svg)",
+                "-webkit-mask-image": "url(/assets/ditto-smile.svg)",
                 "mask-size": "contain",
                 "-webkit-mask-size": "contain",
                 "mask-repeat": "no-repeat",

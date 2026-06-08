@@ -484,8 +484,8 @@ function DefaultSidebarNav(props: {
                   <div
                     class="h-full w-[8px] bg-foreground transition-colors"
                     style={{
-                      "mask-image": "url(/assets/ditto-logo-colon.png)",
-                      "-webkit-mask-image": "url(/assets/ditto-logo-colon.png)",
+                      "mask-image": "url(/assets/ditto-smile.svg)",
+                      "-webkit-mask-image": "url(/assets/ditto-smile.svg)",
                       "mask-size": "contain",
                       "-webkit-mask-size": "contain",
                       "mask-repeat": "no-repeat",

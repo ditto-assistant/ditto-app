@@ -583,8 +583,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 <div
                   class="h-[12px] w-[14px] bg-foreground transition-colors"
                   style={{
-                    "mask-image": "url(/assets/ditto-smile.png)",
-                    "-webkit-mask-image": "url(/assets/ditto-smile.png)",
+                    "mask-image": "url(/assets/ditto-smile.svg)",
+                    "-webkit-mask-image": "url(/assets/ditto-smile.svg)",
                     "mask-size": "contain",
                     "-webkit-mask-size": "contain",
                     "mask-repeat": "no-repeat",
