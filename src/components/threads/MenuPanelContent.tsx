@@ -69,6 +69,11 @@ interface SidebarAction {
 
 const { modKey } = getPlatformInfo()
 
+const compactBadgeLabel = (count?: number) => {
+  if (!count || count <= 0) return undefined
+  return count > 999 ? "999+" : String(count)
+}
+
 /**
  * Shared content for the left menu panel — used by both
  * the mobile ThreadDrawer and the desktop left sidebar.
@@ -472,7 +477,12 @@ function DefaultSidebarNav(props: {
   return (
     <>
       {/* 1. Header with Logo and Theme Toggle */}
-      <div class="px-6 py-6 border-b border-border shrink-0">
+      <div
+        class={cn(
+          "border-b border-border shrink-0",
+          props.compact ? "px-0 py-4" : "px-6 py-6"
+        )}
+      >
         <Show
           when={props.compact}
           fallback={
@@ -503,11 +513,13 @@ function DefaultSidebarNav(props: {
             </div>
           }
         >
-          <div class="flex flex-col items-center gap-4 mb-4">
-            {smileLogo}
+          <div class="flex flex-col items-center gap-3 mb-4">
+            <div class="flex h-10 w-10 items-center justify-center rounded-full">
+              {smileLogo}
+            </div>
             <button
               onClick={toggleTheme}
-              class="p-2 rounded-lg hover:bg-sidebar-accent text-muted-foreground hover:text-foreground transition-colors focus:outline-none"
+              class="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
               aria-label="Toggle theme"
             >
               <Show when={isDark()} fallback={<Moon class="w-4 h-4" />}>
@@ -534,7 +546,7 @@ function DefaultSidebarNav(props: {
             <TooltipTrigger asChild>
               <button
                 onClick={newChatAction}
-                class="mx-auto h-10 w-10 bg-primary text-primary-foreground rounded-lg flex items-center justify-center hover:opacity-90 transition-all paper-2 focus:outline-none"
+                class="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-all hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary/35"
                 aria-label="New Chat"
               >
                 <Plus class="w-4 h-4" />
@@ -548,7 +560,12 @@ function DefaultSidebarNav(props: {
       </div>
 
       {/* 3. Search Box Container */}
-      <div class="px-4 py-4 border-b border-border shrink-0">
+      <div
+        class={cn(
+          "border-b border-border shrink-0",
+          props.compact ? "px-0 py-3" : "px-4 py-4"
+        )}
+      >
         <Show
           when={props.compact}
           fallback={
@@ -582,11 +599,19 @@ function DefaultSidebarNav(props: {
       </div>
 
       {/* 4. Navigation Menu Items */}
-      <div class="px-4 py-4 border-b border-border shrink-0">
+      <div
+        class={cn(
+          "border-b border-border shrink-0",
+          props.compact ? "px-0 py-3" : "px-4 py-4"
+        )}
+      >
         <div class={cn(props.compact ? "flex flex-col gap-2" : "space-y-1")}>
           <For each={props.actions}>
             {(action) => {
               const displayCount = createMemo(() => action.badge)
+              const compactCount = createMemo(() =>
+                compactBadgeLabel(displayCount())
+              )
 
               return (
                 <Show
@@ -654,13 +679,16 @@ function DefaultSidebarNav(props: {
                               : "text-muted-foreground"
                           )}
                         />
-                        <Show
-                          when={
-                            displayCount() !== undefined && displayCount()! > 0
-                          }
-                        >
-                          <span class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 text-[9px] font-bold text-white px-0.5">
-                            {displayCount()}
+                        <Show when={compactCount()}>
+                          <span
+                            class={cn(
+                              "absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none shadow-sm ring-2 ring-background",
+                              action.selected
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-foreground text-background"
+                            )}
+                          >
+                            {compactCount()}
                           </span>
                         </Show>
                       </button>
