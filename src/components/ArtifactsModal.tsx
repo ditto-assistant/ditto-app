@@ -8311,7 +8311,7 @@ function ProjectCardList(props: {
                   window.dispatchEvent(
                     new CustomEvent("ditto:set-artifact-filter", {
                       detail: {
-                        filter: "docs",
+                        filter: "markdown",
                         expandFolder: project.folderKey,
                       },
                     })
@@ -8409,7 +8409,7 @@ function ProjectCardList(props: {
                             window.dispatchEvent(
                               new CustomEvent("ditto:set-artifact-filter", {
                                 detail: {
-                                  filter: "docs",
+                                  filter: "markdown",
                                   expandFolder: project.folderKey,
                                 },
                               })
@@ -8448,7 +8448,7 @@ function ProjectCardList(props: {
                         window.dispatchEvent(
                           new CustomEvent("ditto:set-artifact-filter", {
                             detail: {
-                              filter: "docs",
+                              filter: "markdown",
                               expandFolder: project.folderKey,
                             },
                           })
