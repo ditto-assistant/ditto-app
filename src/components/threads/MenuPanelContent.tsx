@@ -480,7 +480,11 @@ function DefaultSidebarNav(props: {
               <div class="flex min-w-0 items-center">
                 <div class="flex h-8 min-w-0 items-center select-none">
                   <img
-                    src="/assets/ditto-logo-text-sidebar.png"
+                    src={
+                      isDark()
+                        ? "/assets/ditto-logo-text-sidebar.png"
+                        : "/assets/ditto-logo-text.png"
+                    }
                     alt="Ditto"
                     class="h-9 w-auto max-w-[132px] object-contain"
                     draggable={false}
