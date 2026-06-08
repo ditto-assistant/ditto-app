@@ -1,4 +1,12 @@
-import { createEffect, createSignal, For, on, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  For,
+  Match,
+  on,
+  Show,
+  Switch,
+} from "solid-js"
 import { Layers, Plus, Terminal } from "lucide-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
@@ -14,6 +22,7 @@ import {
   useAgentWorkflowsList,
 } from "@/hooks/useAgentWorkflows"
 import { ModalId, useModal } from "@/hooks/useModal"
+import ErrorState from "@/components/ui/ErrorState"
 import { AgentJobCard } from "./AgentJobCard"
 import { AgentJobDetail } from "./AgentJobDetail"
 import { AgentWorkflowCard } from "./AgentWorkflowCard"
@@ -222,11 +231,19 @@ function CombinedListView(props: {
     props.workflowsQuery.isPending
       ? []
       : (props.workflowsQuery.data?.workflows ?? [])
-  const totallyEmpty = () =>
-    !props.jobsQuery.isPending &&
-    !props.workflowsQuery.isPending &&
-    workflows().length === 0 &&
-    props.standaloneJobs.length === 0
+  const bothEmpty = () =>
+    workflows().length === 0 && props.standaloneJobs.length === 0
+  const listPending = () =>
+    props.jobsQuery.isPending || props.workflowsQuery.isPending
+  // Only a hard error when there's nothing to show. A failed background poll
+  // must not blow away an already-rendered list — react-query keeps the last
+  // successful data, so we keep displaying it and let polling recover.
+  const listError = () =>
+    (props.jobsQuery.isError || props.workflowsQuery.isError) && bothEmpty()
+  const retry = () => {
+    void props.jobsQuery.refetch()
+    void props.workflowsQuery.refetch()
+  }
 
   return (
     <div class="flex flex-col gap-3 p-4">
@@ -243,67 +260,84 @@ function CombinedListView(props: {
         New Agent Task
       </button>
 
-      {/* Loading skeleton (cover the slower of the two queries) */}
-      <Show when={props.jobsQuery.isPending || props.workflowsQuery.isPending}>
-        <div class="flex flex-col gap-3">
-          <For each={[1, 2, 3]}>
-            {() => (
-              <div class="h-24 animate-pulse rounded-xl border border-border/50 bg-muted/10" />
-            )}
-          </For>
-        </div>
-      </Show>
+      {/* Task state. Ordered error → loading → empty → content: a failed fetch
+          surfaces a retry affordance instead of silently falling through to the
+          "no tasks yet" empty state. */}
+      <Switch
+        fallback={
+          <>
+            {/* Workflows section */}
+            <Show when={workflows().length > 0}>
+              <div class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <Layers class="h-3 w-3" />
+                Workflows
+              </div>
+              <For each={workflows()}>
+                {(workflow) => (
+                  <AgentWorkflowCard
+                    workflow={workflow}
+                    selected={props.selectedWorkflowId === workflow.id}
+                    onClick={() => props.onSelectWorkflow(workflow.id)}
+                    onCancel={props.onCancelWorkflow}
+                  />
+                )}
+              </For>
+            </Show>
 
-      {/* Empty state */}
-      <Show when={totallyEmpty()}>
-        <div class="flex flex-col items-center justify-center gap-3 py-12 text-center">
-          <Terminal class="h-8 w-8 text-muted-foreground/50" />
-          <p class="text-sm text-muted-foreground">No agent tasks yet</p>
-          <p class="max-w-xs text-[12px] text-muted-foreground/70">
-            Click{" "}
-            <span class="font-medium text-foreground">+ New Agent Task</span>{" "}
-            above, or ask Ditto in chat to run a coding, research, or
-            multi-agent task.
-          </p>
-        </div>
-      </Show>
+            {/* Standalone jobs section */}
+            <Show when={props.standaloneJobs.length > 0}>
+              <div class="mt-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <Terminal class="h-3 w-3" />
+                Jobs
+              </div>
+              <For each={props.standaloneJobs}>
+                {(job) => (
+                  <AgentJobCard
+                    job={job}
+                    selected={props.selectedJobId === job.id}
+                    onClick={() => props.onSelectJob(job.id)}
+                    onDelete={props.onDeleteJob}
+                    onCancel={props.onCancelJob}
+                  />
+                )}
+              </For>
+            </Show>
+          </>
+        }
+      >
+        <Match when={listError()}>
+          <ErrorState
+            title="Couldn't load agent tasks"
+            message="Something went wrong fetching your tasks. Check your connection and try again."
+            onRetry={retry}
+          />
+        </Match>
 
-      {/* Workflows section */}
-      <Show when={workflows().length > 0}>
-        <div class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          <Layers class="h-3 w-3" />
-          Workflows
-        </div>
-        <For each={workflows()}>
-          {(workflow) => (
-            <AgentWorkflowCard
-              workflow={workflow}
-              selected={props.selectedWorkflowId === workflow.id}
-              onClick={() => props.onSelectWorkflow(workflow.id)}
-              onCancel={props.onCancelWorkflow}
-            />
-          )}
-        </For>
-      </Show>
+        {/* Loading skeleton (cover the slower of the two queries) */}
+        <Match when={listPending()}>
+          <div class="flex flex-col gap-3">
+            <For each={[1, 2, 3]}>
+              {() => (
+                <div class="h-24 animate-pulse rounded-xl border border-border/50 bg-muted/10" />
+              )}
+            </For>
+          </div>
+        </Match>
 
-      {/* Standalone jobs section */}
-      <Show when={props.standaloneJobs.length > 0}>
-        <div class="mt-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          <Terminal class="h-3 w-3" />
-          Jobs
-        </div>
-        <For each={props.standaloneJobs}>
-          {(job) => (
-            <AgentJobCard
-              job={job}
-              selected={props.selectedJobId === job.id}
-              onClick={() => props.onSelectJob(job.id)}
-              onDelete={props.onDeleteJob}
-              onCancel={props.onCancelJob}
-            />
-          )}
-        </For>
-      </Show>
+        {/* Empty state */}
+        <Match when={bothEmpty()}>
+          <div class="flex flex-col items-center justify-center gap-3 py-12 text-center">
+            <Terminal class="h-8 w-8 text-muted-foreground/50" />
+            <p class="text-sm text-muted-foreground">No agent tasks yet</p>
+            <p class="max-w-xs text-[12px] text-muted-foreground/70">
+              Click{" "}
+              <span class="font-medium text-foreground">+ New Agent Task</span>{" "}
+              above, or ask Ditto in chat to run a coding, research, or
+              multi-agent task.
+            </p>
+          </div>
+        </Match>
+      </Switch>
     </div>
   )
 }

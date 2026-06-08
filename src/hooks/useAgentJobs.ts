@@ -1,7 +1,6 @@
 import { createMemo } from "solid-js"
 import {
   AgentJobEventsResponseSchema,
-  type AgentJobListResponse,
   AgentJobListResponseSchema,
   AgentJobSchema,
   type AgentJobStatus,
@@ -11,8 +10,6 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-
-const EMPTY_LIST: AgentJobListResponse = { jobs: [], total: 0 }
 
 /** List agent jobs for the authenticated user, with optional status filter. */
 export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
@@ -29,7 +26,6 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
     schema: AgentJobListResponseSchema,
     refetchInterval: 15_000,
     staleTime: 0,
-    fallback: EMPTY_LIST,
   })
   return query
 }
