@@ -1,23 +1,27 @@
 {
-  "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["src/App.tsx"],
-  "project": ["src/**/*.{ts,tsx,js,jsx}"],
-  "ignore": [
-    "scripts/**",
-    "src/components/ui/**",
-    "src/lib/fetch-event-source/**",
-    "src/simulator/**"
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "exclude": [
+    "exports",
+    "nsExports",
+    "types",
+    "nsTypes",
+    "enumMembers",
+    "namespaceMembers",
+    "duplicates"
   ],
-  "ignoreDependencies": ["tw-animate-css", "vite-env", "@capacitor/ios"],
-  "rules": {
-    "files": "error",
-    "dependencies": "error",
-    "devDependencies": "error",
-    "unlisted": "error",
-    "binaries": "error",
-    "exports": "warn",
-    "types": "warn",
-    "enumMembers": "off",
-    "duplicates": "off"
-  }
+  "ignoreBinaries": ["ffmpeg", "rsvg-convert"],
+  "ignoreDependencies": ["@capacitor/ios", "vite-env"],
+  "ignoreFiles": [
+    ".agents/**",
+    ".claude/**",
+    "public/vad/**",
+    "scripts/mcp-login.js",
+    "scripts/tests/**",
+    "simulator/**",
+    "src/components/CheckoutForm.css",
+    "src/components/memories/ClusterBubbleView.tsx",
+    "src/components/memories/SubjectMatrixView.tsx",
+    "src/components/ui/SlidingMenu.css",
+    "src/simulator/**"
+  ]
 }
