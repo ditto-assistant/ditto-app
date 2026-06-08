@@ -20,6 +20,7 @@ import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 import { useFontSize } from "@/hooks/useFontSize"
 import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
@@ -377,16 +378,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     textToCopy = props.content
                   }
 
-                  // Copy to clipboard - inline feedback handled by MessageActions
+                  // Copy to clipboard - inline feedback handled by MessageActions.
+                  // copyTextToClipboard falls back to execCommand on mobile
+                  // WebViews where navigator.clipboard is unavailable (#1552).
                   if (textToCopy) {
-                    try {
-                      await navigator.clipboard.writeText(textToCopy)
-                      return true
-                    } catch (e) {
-                      console.error("Failed to copy to clipboard", e)
+                    const success = await copyTextToClipboard(textToCopy)
+                    if (!success) {
                       toast.error("Failed to copy to clipboard")
-                      return false
                     }
+                    return success
                   }
                   return false
                 }}
