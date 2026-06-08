@@ -166,6 +166,24 @@ describe("artifactDisplayKind", () => {
     expect(artifactViewerCapabilities(svg).canReadContent).toBe(true)
   })
 
+  it("routes SVG paths to the image viewer ahead of text metadata", () => {
+    const svg = artifact("text-svg", {
+      path: "icons/logo.svg",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/html; charset=utf-8",
+      content: '<svg viewBox="0 0 10 10"></svg>',
+      editable: true,
+    })
+
+    expect(artifactDisplayKind(svg, { content: svg.content })).toBe("image")
+    expect(artifactSourceKind(svg, { content: svg.content })).toBe("image")
+    expect(
+      artifactViewerCapabilities(svg, { content: svg.content })
+        .shouldShowDocumentChrome
+    ).toBe(false)
+  })
+
   it("routes generic SVG attachments to the image viewer", () => {
     expect(
       artifactDisplayKind(

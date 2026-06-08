@@ -8288,6 +8288,23 @@ const ArtifactBody: Component<{
           </div>
         </div>
       </Match>
+      <Match when={displayKind() === "image" && props.readLoading}>
+        <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+          <Loader2 class="h-5 w-5 animate-spin" />
+          Loading image artifact
+        </div>
+      </Match>
+      <Match when={displayKind() === "image" && props.readError}>
+        <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+          <AlertCircle class="h-8 w-8 text-destructive" />
+          <div>
+            <p class="text-sm font-medium">Image did not load</p>
+            <p class="mt-1 text-xs text-muted-foreground">
+              Try opening or downloading the file instead.
+            </p>
+          </div>
+        </div>
+      </Match>
       <Match
         when={
           displayKind() === "pdf" &&
