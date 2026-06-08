@@ -27,6 +27,14 @@ import {
   makeSimulatorMemory,
   simulatorTimestamp,
 } from "./mockChatState"
+import { matchSimulatorOverride } from "./simulatorOverrides"
+import {
+  simulatorAgentJobById,
+  simulatorAgentJobEvents,
+  simulatorAgentJobList,
+  simulatorAgentWorkflowById,
+  simulatorAgentWorkflowList,
+} from "./simulatorAgentData"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -875,6 +883,58 @@ const handleSimulatorRequest = (
   options: FetchDittoAPIOptions
 ): SimulatorResponse => {
   const method = options.method ?? "GET"
+
+  // Injected failure scenarios win over everything — including endpoints that
+  // would otherwise fall through to the network — so a test has total control
+  // over what any endpoint returns. See simulatorOverrides.ts.
+  const override = matchSimulatorOverride(path, method)
+  if (override) {
+    return { handled: true, status: override.status, body: override.body }
+  }
+
+  // --- Agent tasks (jobs + workflows) success scenario ---
+  // Order matters: list/events patterns are checked before the bare-id detail
+  // pattern so `/agent/jobs` and `/agent/jobs/{id}/events` aren't swallowed.
+  if (method === "GET" && /\/agent\/jobs(?:\?|$)/.test(path)) {
+    return { handled: true, status: 200, body: simulatorAgentJobList() }
+  }
+  const agentJobEventsMatch = path.match(
+    /\/agent\/jobs\/([^/?]+)\/events(?:\?|$)/
+  )
+  if (method === "GET" && agentJobEventsMatch) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        events: simulatorAgentJobEvents(
+          decodeURIComponent(agentJobEventsMatch[1])
+        ),
+      },
+    }
+  }
+  const agentJobDetailMatch = path.match(/\/agent\/jobs\/([^/?]+)(?:\?|$)/)
+  if (method === "GET" && agentJobDetailMatch) {
+    const job = simulatorAgentJobById(
+      decodeURIComponent(agentJobDetailMatch[1])
+    )
+    return job
+      ? { handled: true, status: 200, body: job }
+      : { handled: true, status: 404, body: { error: "job not found" } }
+  }
+  if (method === "GET" && /\/agent\/workflows(?:\?|$)/.test(path)) {
+    return { handled: true, status: 200, body: simulatorAgentWorkflowList() }
+  }
+  const agentWorkflowDetailMatch = path.match(
+    /\/agent\/workflows\/([^/?]+)(?:\?|$)/
+  )
+  if (method === "GET" && agentWorkflowDetailMatch) {
+    const workflow = simulatorAgentWorkflowById(
+      decodeURIComponent(agentWorkflowDetailMatch[1])
+    )
+    return workflow
+      ? { handled: true, status: 200, body: workflow }
+      : { handled: true, status: 404, body: { error: "workflow not found" } }
+  }
 
   const modelDetailsMatch = path.match(
     /^\/api\/v5\/models\/prompt\?modelId=([^&]+)/
