@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/solid-query"
 import {
   requestArtifactWorkspaceMode,
+  setRightPaneTab,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import {
@@ -12,6 +13,14 @@ import type { useThreads } from "@/hooks/useThreads"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
+import {
+  clearSimulatorOverride,
+  clearSimulatorOverrides,
+  listSimulatorOverrides,
+  setSimulatorOverride,
+  type SimulatorOverride,
+  type SimulatorOverrideMatcher,
+} from "./simulatorOverrides"
 
 type ThreadsContext = ReturnType<typeof useThreads>
 
@@ -37,6 +46,34 @@ declare global {
         messageId: string
         newImageUrl: string
       }) => Promise<void>
+      /**
+       * Force a simulated endpoint to return a custom status/body — the failure
+       * scenarios. `matcher` is a path substring or RegExp; `override` controls
+       * the status, body, method filter, and optional `times` auto-expiry. See
+       * simulatorOverrides.ts. Call `refetchAgentTasks()` (or trigger a poll) to
+       * make the UI pick up the change.
+       */
+      setEndpointOverride: (
+        matcher: SimulatorOverrideMatcher,
+        override: SimulatorOverride
+      ) => void
+      /** Remove a single override (by matcher), restoring its success scenario. */
+      clearEndpointOverride: (matcher: SimulatorOverrideMatcher) => void
+      /** Remove every override (reset to the pure success scenario). */
+      clearEndpointOverrides: () => void
+      /** Snapshot of active overrides, for assertions. */
+      listEndpointOverrides: () => ReturnType<typeof listSimulatorOverrides>
+      /** Open the agent-tasks panel (right pane) deterministically. */
+      openAgentTasks: () => void
+      /** Refetch the agent jobs + workflows queries (background — keeps data). */
+      refetchAgentTasks: () => Promise<void>
+      /**
+       * Reset the agent jobs + workflows queries — clears cached data so the
+       * next fetch is a *first load*. Use with an active error override to
+       * exercise the no-data error state (vs `refetchAgentTasks`, which keeps
+       * the last data and models a background-poll failure).
+       */
+      resetAgentTasks: () => Promise<void>
     }
   }
 }
@@ -115,6 +152,27 @@ export function installSimulatorControls(
       await queryClient.invalidateQueries({
         queryKey: conversationsQueryKey(),
       })
+    },
+    setEndpointOverride: (matcher, override) =>
+      setSimulatorOverride(matcher, override),
+    clearEndpointOverride: (matcher) => clearSimulatorOverride(matcher),
+    clearEndpointOverrides: () => clearSimulatorOverrides(),
+    listEndpointOverrides: () => listSimulatorOverrides(),
+    openAgentTasks: () => {
+      setRightPaneTab("agent-tasks")
+      setRightSidebarOpen(true)
+    },
+    refetchAgentTasks: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["agent-jobs"] }),
+        queryClient.invalidateQueries({ queryKey: ["agent-workflows"] }),
+      ])
+    },
+    resetAgentTasks: async () => {
+      await Promise.all([
+        queryClient.resetQueries({ queryKey: ["agent-jobs"] }),
+        queryClient.resetQueries({ queryKey: ["agent-workflows"] }),
+      ])
     },
   }
 }
