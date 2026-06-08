@@ -117,11 +117,11 @@ const NewChat: Component = () => {
       <div class="w-full max-w-4xl space-y-7">
         {/* Greeting */}
         <div class="flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
-          <div class="flex items-center justify-center h-16 w-16 shrink-0 overflow-hidden rounded-full bg-card shadow-paper ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]">
+          <div class="flex items-center justify-center h-16 w-16 shrink-0 overflow-hidden rounded-full bg-transparent shadow-paper ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]">
             <img
               src="/assets/ditto-smile.svg"
               alt=""
-              class="h-full w-full object-cover"
+              class="block h-full w-full rounded-full"
               draggable={false}
             />
           </div>
