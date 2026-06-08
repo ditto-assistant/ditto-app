@@ -21,7 +21,9 @@ export function assignRadialByCluster(
   if (k === 0) return
 
   // Ring radius grows with the count of communities so discs don't collide.
-  const ringRadius = Math.max(6, k * 1.6)
+  // A tighter factor draws the regions a little closer together (a more compact,
+  // map-like whole) while still leaving a clear gap between discs.
+  const ringRadius = Math.max(5, k * 1.3)
 
   communities.forEach(([, ids], i) => {
     const angle = (2 * Math.PI * i) / k
@@ -30,8 +32,9 @@ export function assignRadialByCluster(
 
     // Sort members so the most-connected sit at the disc center.
     const members = [...ids].sort((a, b) => graph.degree(b) - graph.degree(a))
-    // Disc radius scales with sqrt(size) for roughly even node density.
-    const discRadius = Math.max(1.2, Math.sqrt(members.length) * 0.95)
+    // Disc radius scales with sqrt(size) for roughly even node density; a small
+    // bump keeps the larger node dots from crowding inside a region.
+    const discRadius = Math.max(1.5, Math.sqrt(members.length) * 1.05)
     const spacing = discRadius / Math.max(1, Math.sqrt(members.length))
 
     members.forEach((id, j) => {

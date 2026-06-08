@@ -67,24 +67,26 @@ export function colorForName(name: string): string {
   return hslToHex(hueForName(name), 62, 60)
 }
 
-// Hand-picked, perceptually-distinct region palette (Tailwind-500 family).
-// A curated set reads far cleaner than 18 golden-angle hues, which drift into
-// muddy near-duplicates. Ordered so the first ~8 (the largest regions) are
-// maximally distinct; later ranks cycle.
+// Okabe–Ito: the reference colorblind-safe qualitative palette (distinguishable
+// under deuteranopia/protanopia/tritanopia). Ordered so consecutive ranks sit far
+// apart in hue — no two near-duplicate blues or purples next to each other, the
+// single biggest readability win over a Tailwind rainbow. We cap displayed
+// regions at the palette length (see MAX_REGIONS) so colors never cycle into
+// near-duplicates; the long tail renders neutral instead.
 const REGION_PALETTE = [
-  "#6366f1", // indigo
-  "#10b981", // emerald
-  "#f59e0b", // amber
-  "#f43f5e", // rose
-  "#0ea5e9", // sky
-  "#a855f7", // purple
-  "#14b8a6", // teal
-  "#f97316", // orange
-  "#ec4899", // pink
-  "#84cc16", // lime
-  "#06b6d4", // cyan
-  "#eab308", // yellow
+  "#0072b2", // blue
+  "#e69f00", // orange
+  "#009e73", // bluish green
+  "#d55e00", // vermillion
+  "#cc79a7", // reddish purple
+  "#56b4e9", // sky blue
+  "#f0e442", // yellow
+  "#999999", // neutral gray (distinct from the muted out-of-region tone)
 ]
+
+// Number of distinct region colors available — used to cap how many topic
+// regions we name/color so the palette never wraps into near-duplicates.
+export const REGION_PALETTE_SIZE = REGION_PALETTE.length
 
 // Distinct, stable full-strength color per topic region (region label + hull,
 // and the highlight color when a region/node is focused).
@@ -98,6 +100,52 @@ export function clusterColor(rank: number): string {
 export function mutedRegionColor(hex: string, darkBg: boolean): string {
   const { h, s } = hexToHsl(hex)
   return hslToHex(h, s * 0.42, darkBg ? 58 : 62)
+}
+
+const clamp = (v: number, lo: number, hi: number) =>
+  Math.max(lo, Math.min(hi, v))
+
+// Deterministic 0..1 hash of a string (FNV-1a), salted so independent draws
+// (hue vs. saturation vs. lightness) don't correlate.
+function unitHash(name: string, salt: string): number {
+  let h = 2166136261
+  const s = name + salt
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return ((h >>> 0) % 100000) / 100000
+}
+
+// A per-node variant of a region color: same hue, lightly textured so nodes
+// within one region read as individual dots without breaking the region's color
+// identity. Hue is held almost fixed (a wide hue jitter is what made regions look
+// multicolored and scattered); only lightness — and a touch of saturation — vary,
+// so "color = region" stays legible at a glance. `muted` = the calm resting fill;
+// otherwise the brighter focus/hover color.
+export function variedRegionColor(
+  hex: string,
+  seed: string,
+  darkBg: boolean,
+  muted: boolean
+): string {
+  const { h, s } = hexToHsl(hex)
+  const dh = (unitHash(seed, "h") - 0.5) * 8 // ±4° — barely perceptible, keeps hue
+  const ds = (unitHash(seed, "s") - 0.5) * 14
+  const dl = (unitHash(seed, "l") - 0.5) * 20
+  const hue = (h + dh + 360) % 360
+  if (muted) {
+    return hslToHex(
+      hue,
+      clamp(s * 0.5 + ds, 12, 72),
+      clamp((darkBg ? 52 : 60) + dl, 30, 82)
+    )
+  }
+  return hslToHex(
+    hue,
+    clamp(s + ds, 38, 96),
+    clamp((darkBg ? 60 : 50) + dl, 32, 80)
+  )
 }
 
 // Muted neutral for subjects that fall outside the top displayed regions, so

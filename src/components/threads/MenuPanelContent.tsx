@@ -1,20 +1,16 @@
 import {
-  ArrowLeft,
-  Brain,
   Briefcase,
   LucideIcon,
   MessageSquare,
+  Moon,
   Network,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Search,
-  Settings,
-  SquarePen,
+  Sun,
   Terminal,
   X,
-  Plus,
-  Moon,
-  Sun,
 } from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 
@@ -24,7 +20,6 @@ import {
   type SettingsNavItem,
   settingsNavItems,
 } from "@/components/modals/Settings/settingsNav"
-import { Button } from "@/components/ui/button"
 import {
   Tooltip,
   TooltipContent,
@@ -39,7 +34,6 @@ import {
   requestNewChat,
   requestSettings,
   returnFromSettings,
-  setMainSurface,
   setSettingsSurfaceTab,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
@@ -368,17 +362,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       </Portal>
     </div>
   )
-}
-
-interface SidebarIconButtonProps {
-  icon: LucideIcon
-  label: string
-  onClick: () => void
-  buttonRef?: (el: HTMLButtonElement) => void
-  selected?: boolean
-  disabled?: boolean
-  disabledReason?: string
-  badge?: number
 }
 
 function SettingsSidebarNav(props: {
@@ -725,45 +708,6 @@ function DefaultSidebarNav(props: {
         />
       </div>
     </>
-  )
-}
-
-function SidebarIconButton(props: SidebarIconButtonProps) {
-  return (
-    <Tooltip placement="right">
-      <TooltipTrigger asChild>
-        <button
-          ref={props.buttonRef}
-          type="button"
-          onClick={props.onClick}
-          disabled={props.disabled}
-          class={cn(
-            "relative mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-            props.selected && "bg-muted text-foreground ring-1 ring-primary/50",
-            props.disabled
-              ? "cursor-not-allowed opacity-45 grayscale"
-              : "hover:bg-muted hover:text-foreground"
-          )}
-          aria-label={props.label}
-          aria-current={props.selected ? "page" : undefined}
-        >
-          <props.icon
-            class={cn(
-              "h-[18px] w-[18px] text-primary/85",
-              props.selected && "text-primary"
-            )}
-          />
-          <Show when={props.badge && props.badge > 0}>
-            <span class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/80 px-0.5 text-[9px] font-bold text-white">
-              {props.badge}
-            </span>
-          </Show>
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="right" gapSize={8}>
-        {props.disabled ? props.disabledReason || props.label : props.label}
-      </TooltipContent>
-    </Tooltip>
   )
 }
 

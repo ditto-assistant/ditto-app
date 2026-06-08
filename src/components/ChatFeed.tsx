@@ -39,7 +39,6 @@ import {
 } from "@/hooks/useFilesSurfaceSelection"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
-import SubjectSurface from "@/components/SubjectSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import { LazyShow } from "@/lib/LazyShow"
 import {
@@ -77,8 +76,6 @@ import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { DITTO_AVATAR } from "@/constants"
 import { Card, CardContent } from "@/components/ui/card"
 import {
   DropdownMenu,
@@ -272,9 +269,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
-  const showSubject = createMemo(() => mainSurface() === "subject")
-  const showMemories = createMemo(() => mainSurface() === "memories")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
+  const showMemories = createMemo(() => mainSurface() === "memories")
 
   // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
@@ -351,16 +347,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <SettingsSurface />
         </Match>
 
-        <Match when={showSubject()}>
-          <SubjectSurface />
+        <Match when={showAgentTasks()}>
+          <AgentTasksSurface />
         </Match>
 
         <Match when={showMemories()}>
           <MemoriesSurface />
-        </Match>
-
-        <Match when={showAgentTasks()}>
-          <AgentTasksSurface />
         </Match>
 
         <Match when={true}>

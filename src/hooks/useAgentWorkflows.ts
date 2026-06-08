@@ -1,6 +1,5 @@
 import { createMemo } from "solid-js"
 import {
-  type AgentWorkflowListResponse,
   AgentWorkflowListResponseSchema,
   AgentWorkflowSchema,
   type AgentWorkflowStatus,
@@ -9,11 +8,6 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-
-const EMPTY_WORKFLOW_LIST: AgentWorkflowListResponse = {
-  workflows: [],
-  total: 0,
-}
 
 const RUNNING_STATUSES: AgentWorkflowStatus[] = [
   "planning",
@@ -40,7 +34,6 @@ export function useAgentWorkflowsList(
     schema: AgentWorkflowListResponseSchema,
     refetchInterval: 15_000,
     staleTime: 0,
-    fallback: EMPTY_WORKFLOW_LIST,
   })
 }
 

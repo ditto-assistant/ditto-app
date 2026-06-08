@@ -1,10 +1,12 @@
-import { createSignal } from "solid-js"
+import { createMemo, createSignal } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
+  DAILY_ON_DEMAND_INSIGHT_LIMIT,
   generateInsight,
   getLatestInsight,
   InsightReport,
+  InsightScopeInput,
 } from "@/api/insights"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
@@ -54,28 +56,65 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
       : false,
   }))
 
-  const generate = async (): Promise<InsightReport | null> => {
+  /**
+   * Generate a report on demand. Pass a `scope` to restrict it to a time window
+   * and/or subject group; omit it for a whole-graph digest. The freshly stored
+   * report becomes the latest, so we prime that cache and refresh the browsable
+   * history list.
+   */
+  const generate = async (
+    scope?: InsightScopeInput
+  ): Promise<InsightReport | null> => {
+    // Capture the user id up front: the cache writes below happen after the
+    // await, and reading user()?.uid then could target a different account if
+    // identity changes mid-flight (e.g. sign-out/sign-in).
+    const uid = user()?.uid
+    if (!uid) return null
     if (generating()) return null
     setGenerating(true)
     try {
-      const res = await generateInsight()
+      const res = await generateInsight(scope)
       if (res.err) {
-        if (hasErrorStatus(res.err, 422)) {
+        if (hasErrorStatus(res.err, 429)) {
+          toast.error(
+            `Daily insight limit reached (${DAILY_ON_DEMAND_INSIGHT_LIMIT} per day). Try again later.`
+          )
+          // Refresh the rate-limit accounting so the button reflects the cap.
+          queryClient.invalidateQueries({
+            queryKey: ["insight-rate-limit", uid],
+          })
+        } else if (hasErrorStatus(res.err, 422)) {
           toast.error("Not enough memory yet to generate insights.")
+        } else if (hasErrorStatus(res.err, 400)) {
+          toast.error("That insight scope isn't valid — adjust it and retry.")
         } else {
           toast.error(`Couldn't generate insights: ${res.err.message}`)
         }
         return null
       }
-      queryClient.setQueryData(insightQueryKey(user()?.uid), res.ok)
+      queryClient.setQueryData(insightQueryKey(uid), res.ok)
+      queryClient.invalidateQueries({
+        queryKey: ["insight-history", uid],
+      })
+      // A fresh report consumes a slot — re-account for the daily cap.
+      queryClient.invalidateQueries({
+        queryKey: ["insight-rate-limit", uid],
+      })
       return res.ok
     } finally {
       setGenerating(false)
     }
   }
 
+  // Guard .data behind an isLoading check so reading `report()` inside a
+  // Suspense boundary can't suspend the surrounding tree while the fetch is in
+  // flight.
+  const report = createMemo(() =>
+    query.isLoading ? null : (query.data ?? null)
+  )
+
   return {
-    report: () => query.data ?? null,
+    report,
     isLoading: () => query.isLoading,
     isFetching: () => query.isFetching,
     error: () => query.error,

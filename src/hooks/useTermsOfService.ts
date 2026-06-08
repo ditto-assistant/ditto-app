@@ -196,10 +196,10 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
   // Return object with getters to maintain SolidJS reactivity
   return {
     get tos() {
-      return tosQuery.data || null
+      return tosQuery.isLoading ? null : tosQuery.data || null
     },
     get status() {
-      return statusQuery.data || null
+      return statusQuery.isLoading ? null : statusQuery.data || null
     },
     get tosLoading() {
       return tosQuery.isLoading

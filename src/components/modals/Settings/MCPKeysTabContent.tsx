@@ -334,12 +334,16 @@ const SetupInstructions: Component<{
   const codexCliCommand = () =>
     `codex mcp add ditto --url ${getCurrentMCPURL()}`
 
-  // Advanced fallback: inline the env var on the same line so nothing leaks
-  // into shell history via `export`.
-  const codexCliTokenCommand =
-    () => `DITTO_MCP_API_KEY="${apiKeyPlaceholder()}" codex mcp add ditto \\
-  --url ${getCurrentMCPURL()} \\
-  --bearer-token-env-var DITTO_MCP_API_KEY
+  // Advanced fallback: persist the bearer token in the user's shell rc file
+  // so Codex can resolve it whenever it starts the MCP server.
+  const codexCliTokenCommand = () =>
+    `if [ -n "$ZSH_VERSION" ]; then rc="$HOME/.zshrc"; else rc="$HOME/.bashrc"; fi
+line='export DITTO_MCP_API_KEY="${apiKeyPlaceholder()}"'
+touch "$rc"
+grep -qxF "$line" "$rc" || printf '\\n%s\\n' "$line" >> "$rc"
+export DITTO_MCP_API_KEY="${apiKeyPlaceholder()}"
+codex mcp remove ditto >/dev/null 2>&1 || true
+codex mcp add ditto --url ${getCurrentMCPURL()} --bearer-token-env-var DITTO_MCP_API_KEY
 codex mcp list`
 
   // Inline the bearer token directly in config.toml — no separate env var.
@@ -483,7 +487,7 @@ opencode mcp list`
           advanced: {
             title: "Advanced: bearer-token fallback",
             description:
-              "Use this only if OAuth is unavailable or you need a long-lived service token. The env var is inlined on the same shell line — no separate export.",
+              "Use this only if OAuth is unavailable or you need a long-lived service token. This adds the token to your zsh or bash rc file, exports it for the current shell, then registers Codex with the env var fallback.",
             codeLabel: "Copy Codex CLI token command",
             code: codexCliTokenCommand(),
             lang: "bash",
@@ -951,7 +955,18 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
   )
+  // Where the key was created from, so the confirmation banner renders in the
+  // same container the user acted in: "manual" -> Manage API Keys card,
+  // "inline" -> Setup Instructions card. See #1509.
+  const [keyCreationSource, setKeyCreationSource] = createSignal<
+    "manual" | "inline" | null
+  >(null)
   const [keysExpanded, setKeysExpanded] = createSignal(!!props.autoOpenCreate)
+
+  const dismissNewKey = () => {
+    setNewlyCreatedKey(null)
+    setKeyCreationSource(null)
+  }
 
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let newKeyNameInputRef: HTMLInputElement | undefined
@@ -982,6 +997,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
       track("mcp_keys", { action: "create" })
       const result = await createKeyMutation.mutateAsync(name)
       if (result.key) {
+        setKeyCreationSource("manual")
         setNewlyCreatedKey(result.key)
       }
       setNewKeyName("")
@@ -1011,6 +1027,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
       track("mcp_keys", { action: "create", context: `inline_${name}` })
       const result = await createKeyMutation.mutateAsync(name)
       if (result.key) {
+        setKeyCreationSource("inline")
         setNewlyCreatedKey(result.key)
       }
     } catch {
@@ -1041,8 +1058,10 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
           {/* Setup Instructions — expanded by default, primary view */}
           <SetupInstructions
             apiKey={newlyCreatedKey() || undefined}
-            newlyCreatedKey={newlyCreatedKey()}
-            onDismissNewKey={() => setNewlyCreatedKey(null)}
+            newlyCreatedKey={
+              keyCreationSource() === "inline" ? newlyCreatedKey() : null
+            }
+            onDismissNewKey={dismissNewKey}
             onCreateKeyInline={handleCreateKeyInline}
             isCreatingKey={createKeyMutation.isPending}
           />
@@ -1130,6 +1149,16 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                       </Show>
                     </Button>
                   </form>
+                </Show>
+
+                {/* Newly created key confirmation — shown here, in the same
+                    container the user created it from (see #1509). */}
+                <Show
+                  when={keyCreationSource() === "manual" && newlyCreatedKey()}
+                >
+                  {(key) => (
+                    <NewKeyDisplay apiKey={key()} onDismiss={dismissNewKey} />
+                  )}
                 </Show>
 
                 {/* Keys List */}

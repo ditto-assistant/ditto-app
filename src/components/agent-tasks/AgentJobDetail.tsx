@@ -175,7 +175,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
       {/* Event Log */}
       <AgentEventLog
-        events={eventsQuery.data?.events ?? []}
+        events={eventsQuery.isLoading ? [] : (eventsQuery.data?.events ?? [])}
         isRunning={isRunning()}
       />
 

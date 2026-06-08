@@ -2,7 +2,6 @@ import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import { useQuery } from "@tanstack/solid-query"
 import {
   ArrowLeft,
-  Brain,
   Check,
   Hash,
   Loader2,
@@ -25,8 +24,7 @@ import { useTopSubjects } from "@/hooks/useTopSubjects"
 import {
   type ActiveSubjectData,
   activeSubjectData,
-  requestMainAgent,
-  requestSubjectView,
+  setActiveSubject,
 } from "@/hooks/useHomeScreen"
 import { cn } from "@/lib/utils"
 
@@ -75,9 +73,9 @@ function getMemoryHeadline(detail: {
 
 /**
  * Subject browser body: sidebar list + detail viewer on desktop, single panel
- * on mobile. Shared between the full-page `SubjectSurface` and the Memories
- * "Subjects" subtab. Pass `onBack` to show a back-to-list control on mobile
- * when a subject is selected (the embedded subtab has no full-page header).
+ * on mobile. Rendered inside the Memories surface's "Subjects" subtab. Pass
+ * `onBack` to show a back-to-list control on mobile when a subject is selected
+ * (the embedded subtab has no full-page header).
  */
 export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
   const subject = activeSubjectData
@@ -127,50 +125,6 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
   )
 }
 
-/**
- * Full-page subject browser surface (the standalone `subject` main surface,
- * reached from chat via subject links / search).
- */
-const SubjectSurface: Component = () => {
-  return (
-    <section
-      class="main-surface-shell"
-      aria-label="Memories"
-      data-main-surface="subject"
-    >
-      <div class="main-surface-header">
-        <div class="flex items-center gap-3 min-w-0">
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-9 w-9 rounded-full"
-            onClick={requestMainAgent}
-            aria-label="Back to chat"
-            title="Back to chat"
-          >
-            <ArrowLeft class="h-4 w-4 text-primary" />
-          </Button>
-          <Brain class="h-5 w-5 text-primary" />
-          <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Memory
-            </p>
-            <h1 class="truncate font-serif text-xl font-bold text-foreground">
-              Subjects
-            </h1>
-          </div>
-        </div>
-      </div>
-
-      <div class="main-surface-body">
-        <SubjectBrowser />
-      </div>
-    </section>
-  )
-}
-
-export default SubjectSurface
-
 // ---------------------------------------------------------------------------
 // Subject List — shared between desktop sidebar and mobile view
 // ---------------------------------------------------------------------------
@@ -200,8 +154,8 @@ const SubjectList: Component = () => {
             value={filterText()}
             onInput={(e) => setFilterText(e.currentTarget.value)}
             class={cn(
-              "w-full rounded-lg border border-border bg-input py-2.5 pl-9 pr-3 text-sm transition-all paper-1",
-              "placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/50"
+              "w-full rounded-lg border border-border bg-background py-1.5 pl-8 pr-3 text-sm",
+              "placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
             )}
             aria-label="Filter subjects"
           />
@@ -238,7 +192,7 @@ const SubjectList: Component = () => {
                       <button
                         type="button"
                         onClick={() =>
-                          requestSubjectView({
+                          setActiveSubject({
                             id: subject.id,
                             name: subject.subjectText,
                             description: subject.description,
@@ -249,8 +203,8 @@ const SubjectList: Component = () => {
                           "group flex w-full items-center gap-2.5 rounded-lg px-3 py-2",
                           "text-left text-sm transition-all",
                           isSelected()
-                            ? "bg-primary/10 text-primary paper-1 border border-primary/10"
-                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                            ? "bg-muted text-foreground ring-1 ring-primary/50"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground"
                         )}
                         aria-current={isSelected() ? "page" : undefined}
                         aria-label={`View subject: ${subject.subjectText}`}
@@ -351,7 +305,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
       }
       // Update the active subject data so the UI reflects changes
       const updated = result.ok.subject
-      requestSubjectView({
+      setActiveSubject({
         id: updated.id,
         name: updated.subjectText,
         description: updated.description,
@@ -602,8 +556,8 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                     disabled={isMemoryLoading(memory.pairId)}
                     onClick={() => viewMemory(memory.pairId)}
                     class={cn(
-                      "group flex w-full flex-col gap-1 rounded-xl border border-border bg-card p-4",
-                      "text-left transition-all paper-2 hover:paper-3 hover:border-primary/20 hover:bg-muted/50",
+                      "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
+                      "text-left transition-all hover:border-primary/30 hover:bg-muted",
                       "disabled:cursor-wait disabled:opacity-60"
                     )}
                     aria-label={`View memory: ${memory.headline}`}

@@ -5,7 +5,6 @@ export type MainSurface =
   | "chat"
   | "files"
   | "settings"
-  | "subject"
   | "agent-tasks"
   | "memories"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
@@ -41,9 +40,13 @@ export interface ActiveSubjectData {
 const [activeSubjectData, setActiveSubjectData] =
   createSignal<ActiveSubjectData | null>(null)
 
+// Open a subject in the Memories surface's "Subjects" tab. Subjects always
+// live inside the Memories surface now; there is no separate full-page subject
+// view. Used by external entry points (quick search, chat subject links).
 const requestSubjectView = (subject: ActiveSubjectData) => {
   setActiveSubjectData(subject)
-  setMainSurface("subject")
+  setMemoriesTab("subjects")
+  setMainSurface("memories")
 }
 
 // Select a subject without leaving the current surface (used by the Memories
@@ -62,7 +65,6 @@ export type SettingsSurfaceTab =
   | "models"
   | "memory"
   | "voice"
-  | "personality"
   | "mcp"
   | "dev"
   | "about"
@@ -80,7 +82,6 @@ export const normalizeSettingsSurfaceTab = (
     case "models":
     case "memory":
     case "voice":
-    case "personality":
     case "mcp":
     case "dev":
     case "about":
@@ -88,6 +89,10 @@ export const normalizeSettingsSurfaceTab = (
       return value
     case "account":
       return "general"
+    // Personality moved out of Settings into the Memories → Insights tab; send
+    // any lingering deep-link to the closest surviving Settings tab.
+    case "personality":
+      return "memory"
     case "api-keys":
     case "billing":
       return "usage"

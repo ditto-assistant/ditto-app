@@ -1,7 +1,7 @@
 import { type Component, For, lazy, Match, Switch } from "solid-js"
 import { ArrowLeft, Hash, Lightbulb, Network } from "lucide-solid"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
-import MemoryInsightsView from "@/components/memories/MemoryInsightsView"
+import InsightsView from "@/components/memories/InsightsView"
 import { SubjectBrowser } from "@/components/SubjectSurface"
 import {
   type MemoriesTab,
@@ -22,7 +22,7 @@ const TABS: ReadonlyArray<{
   label: string
   icon: typeof Network
 }> = [
-  { id: "map", label: "Map", icon: Network },
+  { id: "map", label: "Atlas", icon: Network },
   { id: "subjects", label: "Subjects", icon: Hash },
   { id: "insights", label: "Insights", icon: Lightbulb },
 ]
@@ -87,9 +87,7 @@ const MemoriesSurface: Component = () => {
             </SidebarErrorBoundary>
           </Match>
           <Match when={memoriesTab() === "insights"}>
-            <SidebarErrorBoundary context="memories_insights">
-              <MemoryInsightsView />
-            </SidebarErrorBoundary>
+            <InsightsView />
           </Match>
         </Switch>
       </div>

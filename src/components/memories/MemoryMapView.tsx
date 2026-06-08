@@ -15,11 +15,12 @@ import Sigma from "sigma"
 import forceAtlas2 from "graphology-layout-forceatlas2"
 import noverlap from "graphology-layout-noverlap"
 import { NodeBorderProgram } from "@sigma/node-border"
+import EdgeCurveProgram, {
+  DEFAULT_EDGE_CURVATURE,
+  indexParallelEdgesIndex,
+} from "@sigma/edge-curve"
 import {
   ArrowRight,
-  Grid3x3,
-  Layers,
-  List as ListIcon,
   Loader2,
   Maximize2,
   Minus,
@@ -31,33 +32,22 @@ import {
   X,
 } from "lucide-solid"
 import { getKGGraph, type GraphNode, type KGGraph } from "@/api/kg"
-import {
-  activeSubjectData,
-  setActiveSubject,
-  setMemoriesTab,
-} from "@/hooks/useHomeScreen"
+import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 import {
   colorForName,
   isDarkColor,
-  legibleLabelColor,
-  mutedRegionColor,
+  REGION_PALETTE_SIZE,
+  variedRegionColor,
 } from "./map/colors"
 import {
   assignCommunities,
-  computeRegionShapes,
   groupByCommunity,
   rankRegions,
-  type RegionShape,
-  type RegionSummary,
-  smoothClosedPath,
 } from "./map/clustering"
 import { assignRadialByCluster } from "./map/radialLayout"
-import ClusterBubbleView from "./ClusterBubbleView"
-import SubjectMatrixView from "./SubjectMatrixView"
 
-type ViewMode = "graph" | "clusters" | "matrix" | "list"
 type LayoutMode = "force" | "radial"
 type EdgeFilter = "all" | "semantic" | "cooccur"
 
@@ -68,16 +58,38 @@ const EDGE_FILTERS: { id: EdgeFilter; label: string }[] = [
 ]
 
 const DEFAULT_NODE_COLOR = "#6366f1"
-const EDGE_SEMANTIC = "rgba(129,140,248,0.14)"
-const EDGE_COOCCUR = "rgba(148,163,184,0.12)"
-const DIM_COLOR = "rgba(148,163,184,0.18)"
-const EDGE_FADED = "rgba(148,163,184,0.07)"
+// Resting edges are a single low-opacity neutral so they recede behind the
+// region-colored nodes (blue/purple edges used to disappear into same-hue nodes
+// and read as a tangle). Edge *type* is only colored for the focused node's own
+// connections, where the distinction actually matters.
+const EDGE_RESTING = "rgba(148,163,184,0.10)"
+// Typed edge hues, revealed only for the active node's connections. Two clearly
+// separated hues — indigo (similar meaning) vs teal (shared memories) — so the
+// two link kinds are easy to tell apart (the old indigo-vs-slate pair was nearly
+// the same color). `_HI` = hover emphasis; `_STRONG` = the bolder, near-opaque
+// tone used when a subject is clicked open. The `*_SWATCH` solids feed the legend
+// and the reading-panel relevance badges so every surface stays in sync.
+const SEMANTIC_SWATCH = "rgb(129,140,248)"
+const COOCCUR_SWATCH = "rgb(45,212,191)"
+const EDGE_SEMANTIC_HI = "rgba(129,140,248,0.7)"
+const EDGE_COOCCUR_HI = "rgba(45,212,191,0.7)"
+const EDGE_SEMANTIC_STRONG = "rgba(129,140,248,0.95)"
+const EDGE_COOCCUR_STRONG = "rgba(45,212,191,0.95)"
+const EDGE_FADED = "rgba(148,163,184,0.06)"
 // Key subjects get a bright amber ring so they stand out against region colors.
 const KEY_BORDER_COLOR = "#f59e0b"
-// Cap on how many topic regions we color + draw hulls for; matches the curated
-// palette size. The long tail renders neutral so named regions read as
-// foreground and the canvas stays calm.
-const MAX_REGIONS = 12
+// Cap on how many topic regions we color; matches the colorblind-safe palette so
+// colors never wrap into near-duplicates. The long tail renders neutral so named
+// regions read as foreground and the canvas stays calm.
+const MAX_REGIONS = REGION_PALETTE_SIZE
+// At rest we draw only each subject's strongest few links (a readable skeleton),
+// revealing the full set on hover/focus or when a single edge type is selected —
+// so the default view isn't a wall of crossings.
+const RESTING_EDGES_PER_NODE = 3
+// Extra layout attraction applied to edges that stay inside one community, so
+// Louvain communities settle into spatially separated regions (color then marks
+// location, not just identity).
+const INTRA_COMMUNITY_PULL = 2.6
 
 // Semantic-similarity edge weights run ~0.45–0.75; below this floor the link is
 // too weak to be meaningful, so we drop it to keep the map free of noisy
@@ -130,26 +142,27 @@ function readCssColor(
   return value || fallback
 }
 
-// Node size scales (near-linearly) with connection count (graph degree).
+// Node size scales (near-linearly) with connection count (graph degree). A
+// healthy baseline keeps even single-link subjects legible; the cap stops big
+// hubs from swamping their neighbors once the camera zooms out to fit.
 function nodeSize(connections: number): number {
-  return Math.min(60, 5 + connections * 2.6)
+  return Math.min(26, 6 + connections * 1.0)
 }
-
-const SVGNS = "http://www.w3.org/2000/svg"
 
 interface GraphModel {
   graph: Graph
   groups: Map<number, string[]>
-  regions: RegionSummary[]
   count: number
 }
 
-// One overlay item per drawn region: a soft blob path + a centered label, kept
-// in sync with the camera on every frame.
-interface OverlayItem {
-  path: SVGPathElement
-  text: SVGTextElement
-  shape: RegionShape
+// A connection from the open subject to one neighbor, for the reading panel. A
+// pair can be linked both semantically and by co-occurrence, so we keep both
+// components and show whichever exist.
+interface NeighborLink {
+  node: GraphNode
+  semantic?: number // semantic similarity (0–1), if such a link exists
+  shared?: number // shared-memory count, if a co-occurrence link exists
+  score: number // strongest component, for sorting
 }
 
 const MemoryMapView: Component = () => {
@@ -159,25 +172,10 @@ const MemoryMapView: Component = () => {
       return res.ok ?? { nodes: [], edges: [] }
     })
   )
-  const [viewMode, setViewMode] = createSignal<ViewMode>("graph")
-  const initialLayoutMode = (): LayoutMode => {
-    if (typeof localStorage === "undefined") return "radial"
-    const saved = localStorage.getItem("ditto-memories-layout-mode")
-    return saved === "force" || saved === "radial" ? saved : "radial"
-  }
-  const [layoutMode, setLayoutMode] =
-    createSignal<LayoutMode>(initialLayoutMode())
-
-  createEffect(() => {
-    if (typeof localStorage !== "undefined") {
-      localStorage.setItem("ditto-memories-layout-mode", layoutMode())
-    }
-  })
+  const [layoutMode, setLayoutMode] = createSignal<LayoutMode>("radial")
   const [query, setQuery] = createSignal("")
   const [edgeFilter, setEdgeFilter] = createSignal<EdgeFilter>("all")
-  const [clusterFocus, setClusterFocus] = createSignal<number | null>(null)
   const [containerEl, setContainerEl] = createSignal<HTMLDivElement>()
-  const [overlayEl, setOverlayEl] = createSignal<SVGSVGElement>()
   const [progressiveOn, setProgressiveOn] = createSignal(false)
   const [visibleNodes, setVisibleNodes] = createSignal(0)
   // The subject shown in the reading panel (right rail). Clicking a node opens
@@ -194,9 +192,8 @@ const MemoryMapView: Component = () => {
   // reactive scope, so we refresh manually on change).
   let searchTerm = ""
   let edgeFilterValue: EdgeFilter = "all"
-  let clusterFocusValue: number | null = null
-  // Track which (graph, layout) we've already laid out, so re-mounting (e.g.
-  // returning from list view) doesn't needlessly re-run the layout.
+  // Track which (graph, layout) we've already laid out, so re-mounting doesn't
+  // needlessly re-run the layout.
   let laidOutGraph: Graph | undefined
   let laidOutMode: LayoutMode | undefined
 
@@ -206,9 +203,7 @@ const MemoryMapView: Component = () => {
   }
   onCleanup(destroySigma)
 
-  // Single source of truth for the clustered graph: built once per data change,
-  // shared by the graph, clusters, and matrix views so colors/regions are
-  // consistent across them.
+  // Single source of truth for the clustered graph: built once per data change.
   const graphModel = createMemo<GraphModel | null>(() => {
     const payload = data()
     if (!payload || payload.nodes.length === 0) return null
@@ -233,7 +228,7 @@ const MemoryMapView: Component = () => {
       if (isWeakSemanticEdge(e)) continue
       graph.addUndirectedEdge(e.src, e.dst, {
         size: 0.3 + e.weight * 0.9,
-        color: e.type === "semantic" ? EDGE_SEMANTIC : EDGE_COOCCUR,
+        color: EDGE_RESTING,
         edgeType: e.type,
         weight: 1 + e.weight,
         // Raw link strength used by clustering only — semantic similarity is the
@@ -241,6 +236,9 @@ const MemoryMapView: Component = () => {
         // drive communities; weak ones barely count (vs. the layout `weight`,
         // which keeps a +1 floor so every edge still pulls in the layout).
         clusterWeight: e.type === "semantic" ? e.weight : e.weight * 0.5,
+        // Raw relevance + shared-memory count, shown in the reading panel.
+        relWeight: e.weight,
+        pairCount: e.pairCount ?? 0,
       })
     }
 
@@ -261,17 +259,67 @@ const MemoryMapView: Component = () => {
       .forEach((node, i) => graph.setNodeAttribute(node, "rank", i))
 
     // Detect topic regions and paint nodes by region (or neutral for the tail).
+    // rankRegions is called for its side effect: tagging each node with its
+    // region rank + color, which drives the node fill below.
     assignCommunities(graph)
     const groups = groupByCommunity(graph)
-    const regions = rankRegions(graph, groups, MAX_REGIONS, (id) =>
+    rankRegions(graph, groups, MAX_REGIONS, (id) =>
       String(graph.getNodeAttribute(id, "label") ?? "")
     )
+
+    // Pull same-community subjects together in the layout so communities settle
+    // into spatially separate regions (the single biggest legibility lever — it
+    // makes "color = region" hold spatially instead of scattering across the
+    // center). Cross-community edges keep their base pull.
+    graph.forEachEdge((edge, attrs, s, t) => {
+      const sc = graph.getNodeAttribute(s, "community") as number | undefined
+      const tc = graph.getNodeAttribute(t, "community") as number | undefined
+      if (typeof sc === "number" && sc >= 0 && sc === tc) {
+        graph.setEdgeAttribute(
+          edge,
+          "weight",
+          ((attrs.weight as number) ?? 1) * INTRA_COMMUNITY_PULL
+        )
+      }
+    })
+
+    // Curve edges so crossing links and the (up to two) parallel edges between a
+    // pair fan apart instead of stacking into one opaque line.
+    indexParallelEdgesIndex(graph)
+    graph.forEachEdge((edge, attrs) => {
+      const idx = attrs.parallelIndex as number | undefined
+      const maxIdx = attrs.parallelMaxIndex as number | undefined
+      if (typeof idx === "number" && typeof maxIdx === "number") {
+        // Spread parallel edges symmetrically around the straight path.
+        graph.setEdgeAttribute(
+          edge,
+          "curvature",
+          DEFAULT_EDGE_CURVATURE * (idx - maxIdx / 2)
+        )
+      } else {
+        // Lone edges get a gentle, consistent bow to ease crossings.
+        graph.setEdgeAttribute(edge, "curvature", 0.12)
+      }
+    })
+
+    // Resting skeleton: keep each subject's strongest few links visible at rest,
+    // hide the rest until hover/focus/single-type filter reveals them.
+    graph.forEachNode((node) => {
+      graph
+        .edges(node)
+        .map((e) => ({
+          e,
+          w: (graph.getEdgeAttribute(e, "clusterWeight") as number) ?? 0,
+        }))
+        .sort((a, b) => b.w - a.w)
+        .slice(0, RESTING_EDGES_PER_NODE)
+        .forEach(({ e }) => graph.setEdgeAttribute(e, "restingVisible", true))
+    })
+
     // A fresh model means the cached layout is stale.
     laidOutGraph = undefined
-    return { graph, groups, regions, count }
+    return { graph, groups, count }
   })
-
-  const regions = createMemo(() => graphModel()?.regions ?? [])
 
   // Resolve a subject's full region color for the accessible list/dots.
   const nodeColorOf = (id: string, title: string): string => {
@@ -288,7 +336,7 @@ const MemoryMapView: Component = () => {
     mode: LayoutMode
   ) => {
     destroySigma()
-    const { graph, groups, regions: modelRegions, count } = model
+    const { graph, groups, count } = model
 
     const dense = count > 400
     const huge = count > 900
@@ -298,6 +346,11 @@ const MemoryMapView: Component = () => {
       if (mode === "radial") {
         assignRadialByCluster(graph, groups)
       } else if (graph.order > 0) {
+        // Seed positions by community so FA2 refines from an already-grouped
+        // start. Starting from a circle-by-index instead let the layout settle
+        // into a tangled blob where communities never separated; this single
+        // change is what makes the colored regions actually hold together.
+        assignRadialByCluster(graph, groups)
         forceAtlas2.assign(graph, {
           iterations: huge
             ? 80
@@ -309,25 +362,30 @@ const MemoryMapView: Component = () => {
           getEdgeWeight: "weight",
           settings: {
             ...forceAtlas2.inferSettings(graph),
+            // LinLog + outbound attraction give tight, separated clusters with
+            // hubs pushed to the rim rather than jammed in the center.
             linLogMode: true,
             outboundAttractionDistribution: true,
             adjustSizes: true,
             edgeWeightInfluence: 1,
-            // Lower gravity + higher repulsion spreads the topic regions apart
-            // so they read as separate islands instead of one packed blob.
-            gravity: 0.35,
-            scalingRatio: 12,
+            // Strong gravity (proportional to distance) keeps disconnected
+            // communities from drifting off while a high scaling ratio keeps
+            // intra-region breathing room — together they pull each community
+            // into its own clearly separated cluster.
+            strongGravityMode: true,
+            gravity: 0.05,
+            scalingRatio: 10,
             slowDown: 2,
             barnesHutOptimize: graph.order > 200,
           },
         })
-        if (!huge) {
-          // Push overlapping nodes apart so labels have room to breathe.
-          noverlap.assign(graph, {
-            maxIterations: 120,
-            settings: { margin: 7, ratio: 1, expansion: 1.1, gridSize: 20 },
-          })
-        }
+        // Resolve any remaining circle overlaps and add breathing room. noverlap
+        // separates nodes by their size; run it to convergence (high iteration
+        // cap) so nothing piles up. Capped lower on huge graphs for perf.
+        noverlap.assign(graph, {
+          maxIterations: huge ? 200 : 500,
+          settings: { margin: 8, ratio: 1, expansion: 1.12, gridSize: 20 },
+        })
       }
       laidOutGraph = graph
       laidOutMode = mode
@@ -344,31 +402,60 @@ const MemoryMapView: Component = () => {
       "#0b1220"
     )
     const darkBg = isDarkColor(haloColor)
-    const labelColorCache = new Map<string, string>()
-    const labelColorFor = (dotHex: string): string => {
-      let c = labelColorCache.get(dotHex)
-      if (!c) {
-        c = legibleLabelColor(dotHex, darkBg)
-        labelColorCache.set(dotHex, c)
-      }
-      return c
-    }
 
-    // Resting node fill: a calm, muted tone of the region color so the layout
-    // reads as a quiet landscape rather than a saturated rainbow. The full
-    // region color is reserved for focus/hover/search (focus + context).
+    // Resting node fill: a calm, muted tone of the region color, nudged per node
+    // so subjects in one region read as distinct dots rather than a flat wash.
+    // `hiColor` is the brighter per-node tone used on focus/hover/search.
     graph.forEachNode((node) => {
       const rc = graph.getNodeAttribute(node, "regionColor") as string
-      graph.setNodeAttribute(node, "color", mutedRegionColor(rc, darkBg))
+      graph.setNodeAttribute(
+        node,
+        "color",
+        variedRegionColor(rc, node, darkBg, true)
+      )
+      graph.setNodeAttribute(
+        node,
+        "hiColor",
+        variedRegionColor(rc, node, darkBg, false)
+      )
     })
 
     const rankOf = (node: string) =>
       (graph.getNodeAttribute(node, "rank") as number | undefined) ?? 0
-    const regionOf = (node: string) =>
-      (graph.getNodeAttribute(node, "region") as number | undefined) ?? -1
     const regionColorOf = (node: string) =>
       (graph.getNodeAttribute(node, "regionColor") as string | undefined) ??
       DEFAULT_NODE_COLOR
+    // The brighter per-node highlight tone (varies within a region for variety).
+    const hiColorOf = (node: string) =>
+      (graph.getNodeAttribute(node, "hiColor") as string | undefined) ??
+      regionColorOf(node)
+    // Flat, muted fill for dimmed (unconnected) nodes. A low-opacity slate only
+    // nudged the dot a little fainter — not enough to read as "off". A quiet,
+    // low-contrast tone (paired with the size shrink below) makes the whole
+    // unconnected field recede while still staying visible, so the lit
+    // neighborhood is what stands out.
+    const dimNodeColor = darkBg ? "#394354" : "#c2cad6"
+    // Push a node into the dimmed state: near-bg recede color (fill + ring), a
+    // markedly smaller dot, no label, behind the lit neighborhood.
+    const dimNode = (
+      res: Record<string, unknown>,
+      baseSize: number | undefined
+    ) => {
+      res.color = dimNodeColor
+      res.borderColor = dimNodeColor
+      res.size = Math.max((baseSize ?? 6) * 0.45, 1.5)
+      res.label = ""
+      res.zIndex = 0
+      return res
+    }
+    // Typed (semantic vs shared) edge color, revealed only for the active node's
+    // own connections on hover/focus — neutral everywhere else. `strong` is the
+    // bolder tone used for the clicked-open subject's connections.
+    const typedEdgeColor = (edge: string, strong = false) => {
+      const semantic = graph.getEdgeAttribute(edge, "edgeType") === "semantic"
+      if (strong) return semantic ? EDGE_SEMANTIC_STRONG : EDGE_COOCCUR_STRONG
+      return semantic ? EDGE_SEMANTIC_HI : EDGE_COOCCUR_HI
+    }
 
     let baseRatio = 1
     let visibleCount = Infinity
@@ -377,6 +464,10 @@ const MemoryMapView: Component = () => {
     sigma = new Sigma(graph, el, {
       renderLabels: true,
       nodeProgramClasses: { border: NodeBorderProgram },
+      // Curved edges (per-edge `curvature`) so crossings and parallel links read
+      // as separate strands instead of one opaque overlapping line.
+      defaultEdgeType: "curve",
+      edgeProgramClasses: { curve: EdgeCurveProgram },
       // Sparse, well-spaced labels: a larger grid cell + lower density mean
       // Sigma draws fewer, non-overlapping labels (biggest/most-connected win),
       // revealing the rest on hover or zoom rather than stacking them.
@@ -391,13 +482,12 @@ const MemoryMapView: Component = () => {
       maxCameraRatio: 4,
       defaultDrawNodeLabel: (context, d, settings) => {
         if (!d.label) return
-        const fontSize = Math.max(10, Math.min(22, d.size * 0.62))
+        const fontSize = Math.max(13, Math.min(26, d.size * 0.66))
         context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`
         const x = d.x + d.size + 4
         const y = d.y + fontSize / 3
-        // Neutral label text over a background halo. Region identity is carried
-        // by the soft blobs + colored region names, so node text stays calm and
-        // readable instead of adding 1000+ tinted strings to the canvas.
+        // Neutral label text over a background halo — region identity is carried
+        // by node color, so labels stay calm and readable.
         context.lineJoin = "round"
         context.lineWidth = 3
         context.strokeStyle = haloColor
@@ -406,7 +496,7 @@ const MemoryMapView: Component = () => {
         context.fillText(d.label, x, y)
       },
       defaultDrawNodeHover: (context, d, settings) => {
-        const fontSize = Math.max(11, Math.min(22, d.size * 0.62))
+        const fontSize = Math.max(13, Math.min(26, d.size * 0.66))
         context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`
         const PADDING = 4
         if (typeof d.label === "string" && d.label) {
@@ -445,71 +535,6 @@ const MemoryMapView: Component = () => {
       },
     })
 
-    // --- Region overlay (soft blobs + labels) ---------------------------------
-    const shapes = computeRegionShapes(graph, modelRegions)
-    const overlay = overlayEl()
-    const overlayItems: OverlayItem[] = []
-    if (overlay) {
-      overlay.replaceChildren()
-      for (const shape of shapes) {
-        if (shape.hull.length < 3) continue
-        const region = modelRegions[shape.rank]
-        if (!region) continue
-        const path = document.createElementNS(SVGNS, "path")
-        path.setAttribute("fill", region.color)
-        path.setAttribute("stroke", region.color)
-        path.setAttribute("stroke-width", "2")
-        path.setAttribute("stroke-opacity", "0.35")
-        path.setAttribute("stroke-linejoin", "round")
-        const text = document.createElementNS(SVGNS, "text")
-        text.setAttribute("text-anchor", "middle")
-        text.setAttribute("paint-order", "stroke")
-        text.setAttribute("stroke", haloColor)
-        text.setAttribute("stroke-width", "3")
-        text.setAttribute("stroke-linejoin", "round")
-        text.setAttribute("fill", labelColorFor(region.color))
-        text.setAttribute("font-weight", "700")
-        text.style.letterSpacing = "0.04em"
-        // One concise core label per region. Two-term names ran long and stacked
-        // on top of each other; the single most-central subject keeps regions
-        // legible (full term list still lives in the Regions view).
-        text.textContent = region.label
-        // Click a region name to focus it on the map.
-        const rank = shape.rank
-        text.style.pointerEvents = "auto"
-        text.style.cursor = "pointer"
-        text.addEventListener("click", () =>
-          setClusterFocus(clusterFocus() === rank ? null : rank)
-        )
-        overlay.append(path)
-        overlay.append(text)
-        overlayItems.push({ path, text, shape })
-      }
-    }
-
-    // Keep the overlay aligned with the camera, and drive semantic zoom: regions
-    // dominate when zoomed out (overview) and recede as the user zooms in.
-    const updateOverlay = () => {
-      if (!sigma || overlayItems.length === 0) return
-      const ratio = sigma.getCamera().ratio
-      const zf = Math.max(1, baseRatio / Math.max(ratio, 1e-4))
-      const out = Math.min(1, Math.max(0, (zf - 1) / 1.5)) // 0 = fit, 1 = zoomed in
-      const fillOpacity = (0.16 - 0.11 * out).toFixed(3)
-      const labelOpacity = (1 - 0.7 * out).toFixed(3)
-      const fontPx = (16 - 6 * out).toFixed(1)
-      for (const it of overlayItems) {
-        const vpts = it.shape.hull.map((p) => sigma!.graphToViewport(p))
-        it.path.setAttribute("d", smoothClosedPath(vpts))
-        it.path.setAttribute("fill-opacity", fillOpacity)
-        const c = sigma.graphToViewport(it.shape.centroid)
-        it.text.setAttribute("x", c.x.toFixed(1))
-        it.text.setAttribute("y", c.y.toFixed(1))
-        it.text.setAttribute("font-size", fontPx)
-        it.text.setAttribute("opacity", labelOpacity)
-      }
-    }
-    sigma.on("afterRender", updateOverlay)
-
     // --- Progressive level of detail -----------------------------------------
     baseRatio = sigma.getCamera().ratio || 1
     progressiveActive = count > PROGRESSIVE_MIN_NODES
@@ -521,20 +546,23 @@ const MemoryMapView: Component = () => {
 
     if (progressiveActive) {
       const camera = sigma.getCamera()
-      let rafPending = false
+      const mySigma = sigma
+      let lodTimer: ReturnType<typeof setTimeout> | undefined
+      // Recompute the visible set only after the camera settles, so zooming
+      // doesn't pop batches of nodes in and out mid-gesture (a jumpy feel).
       camera.on("updated", () => {
-        if (rafPending || !sigma) return
-        rafPending = true
-        requestAnimationFrame(() => {
-          rafPending = false
-          if (!sigma) return
+        if (sigma !== mySigma) return
+        if (lodTimer) clearTimeout(lodTimer)
+        lodTimer = setTimeout(() => {
+          lodTimer = undefined
+          if (sigma !== mySigma) return
           const next = computeVisibleCount(camera.ratio, baseRatio, count)
           if (next !== visibleCount) {
             visibleCount = next
             setVisibleNodes(next)
-            sigma.refresh()
+            mySigma.refresh()
           }
-        })
+        }, 150)
       })
     }
 
@@ -553,7 +581,7 @@ const MemoryMapView: Component = () => {
           res.highlighted = true
           res.forceLabel = true
           res.hidden = false
-          res.color = regionColorOf(node)
+          res.color = hiColorOf(node)
           res.zIndex = 1
           return res
         }
@@ -561,29 +589,24 @@ const MemoryMapView: Component = () => {
           res.hidden = true
           return res
         }
-        res.color = DIM_COLOR
-        res.label = ""
-        return res
+        return dimNode(res, attrs.size as number | undefined)
       }
       if (hoveredNode) {
         if (node === hoveredNode || graph.areNeighbors(node, hoveredNode)) {
           res.zIndex = 1
           res.hidden = false
-          // Bring the hovered node + its neighbors up to full region color.
-          res.color = regionColorOf(node)
-          if (node === hoveredNode) {
-            res.highlighted = true
-            res.forceLabel = true
-          }
+          // Bring the hovered node + its neighbors up to full region color, and
+          // label the whole neighborhood (not just the hovered node).
+          res.color = hiColorOf(node)
+          res.forceLabel = true
+          if (node === hoveredNode) res.highlighted = true
           return res
         }
         if (hiddenByZoom) {
           res.hidden = true
           return res
         }
-        res.color = DIM_COLOR
-        res.label = ""
-        return res
+        return dimNode(res, attrs.size as number | undefined)
       }
       // Open subject: persistent spotlight on it + its neighbors (focus + context).
       if (selectedNodeId && graph.hasNode(selectedNodeId)) {
@@ -593,32 +616,17 @@ const MemoryMapView: Component = () => {
         ) {
           res.zIndex = 1
           res.hidden = false
-          res.color = regionColorOf(node)
-          if (node === selectedNodeId) {
-            res.highlighted = true
-            res.forceLabel = true
-          }
+          res.color = hiColorOf(node)
+          // Label the whole highlighted neighborhood, not just the open node.
+          res.forceLabel = true
+          if (node === selectedNodeId) res.highlighted = true
           return res
         }
         if (hiddenByZoom) {
           res.hidden = true
           return res
         }
-        res.color = DIM_COLOR
-        res.label = ""
-        return res
-      }
-      // Region focus: spotlight one region (full color), dim the rest.
-      if (clusterFocusValue !== null) {
-        if (regionOf(node) === clusterFocusValue) {
-          res.hidden = false
-          res.color = regionColorOf(node)
-          return res
-        }
-        res.color = DIM_COLOR
-        res.label = ""
-        if (hiddenByZoom) res.hidden = true
-        return res
+        return dimNode(res, attrs.size as number | undefined)
       }
       if (hiddenByZoom) res.hidden = true
       return res
@@ -631,29 +639,30 @@ const MemoryMapView: Component = () => {
         graph.getEdgeAttribute(edge, "edgeType") === edgeFilterValue
 
       if (hoveredNode) {
-        if (!graph.hasExtremity(edge, hoveredNode) || !passesType)
+        if (!graph.hasExtremity(edge, hoveredNode) || !passesType) {
           res.hidden = true
+        } else {
+          res.color = typedEdgeColor(edge)
+          res.size = Math.max(((attrs.size as number) ?? 1) * 1.6, 1.4)
+          res.zIndex = 1
+        }
         return res
       }
       if (!passesType) {
         res.hidden = true
         return res
       }
-      // Open subject: only its own connections stay drawn.
+      // Open subject: only its own connections stay drawn, and they're
+      // emphasized — bolder color + noticeably thicker — so the clicked subject's
+      // links stand out as its own little neighborhood.
       if (selectedNodeId && graph.hasNode(selectedNodeId)) {
         if (!graph.hasExtremity(edge, selectedNodeId)) res.hidden = true
-        return res
-      }
-      if (clusterFocusValue !== null) {
-        const src = graph.source(edge)
-        const dst = graph.target(edge)
-        if (
-          regionOf(src) !== clusterFocusValue ||
-          regionOf(dst) !== clusterFocusValue
-        ) {
-          res.hidden = true
-          return res
+        else {
+          res.color = typedEdgeColor(edge, true)
+          res.size = Math.max(((attrs.size as number) ?? 1) * 2.4, 2.2)
+          res.zIndex = 1
         }
+        return res
       }
       if (
         progressiveActive &&
@@ -663,7 +672,20 @@ const MemoryMapView: Component = () => {
         res.hidden = true
         return res
       }
-      if (searchTerm) res.color = EDGE_FADED
+      if (searchTerm) {
+        res.color = EDGE_FADED
+        return res
+      }
+      // Resting view (no hover/selection/search): draw only each subject's
+      // strongest few links so the default isn't a wall of crossings. Picking a
+      // single edge type counts as an explicit "reveal that type".
+      if (
+        edgeFilterValue === "all" &&
+        !graph.getEdgeAttribute(edge, "restingVisible")
+      ) {
+        res.hidden = true
+        return res
+      }
       return res
     })
 
@@ -683,50 +705,7 @@ const MemoryMapView: Component = () => {
     })
     sigma.on("clickStage", () => {
       if (query()) setQuery("")
-      if (clusterFocus() !== null) setClusterFocus(null)
       if (selected()) setSelected(null)
-    })
-
-    // Apply an already-selected region focus (e.g. arriving from the bubble view).
-    if (clusterFocusValue !== null) focusRegion(clusterFocusValue)
-  }
-
-  // Fit the camera to a region's full extent. Deferred one frame so Sigma has
-  // normalized node coordinates (they're not ready synchronously right after the
-  // graph mounts — focusing then sent the camera into empty space). Fitting the
-  // members' bounding box (not a single rep node at a fixed zoom) keeps the whole
-  // region in view even when it's spatially spread.
-  const focusRegion = (rank: number) => {
-    const region = regions()[rank]
-    if (!sigma || !region) return
-    requestAnimationFrame(() => {
-      if (!sigma) return
-      const g = sigma.getGraph()
-      let minX = Infinity
-      let minY = Infinity
-      let maxX = -Infinity
-      let maxY = -Infinity
-      let n = 0
-      for (const id of region.memberIds) {
-        if (!g.hasNode(id)) continue
-        const p = sigma.getNodeDisplayData(id)
-        if (!p) continue
-        minX = Math.min(minX, p.x)
-        maxX = Math.max(maxX, p.x)
-        minY = Math.min(minY, p.y)
-        maxY = Math.max(maxY, p.y)
-        n++
-      }
-      if (n === 0) return
-      const span = Math.max(maxX - minX, maxY - minY, 0.08)
-      sigma.getCamera().animate(
-        {
-          x: (minX + maxX) / 2,
-          y: (minY + maxY) / 2,
-          ratio: Math.min(2, Math.max(0.12, span * 1.5)),
-        },
-        { duration: prefersReducedMotion() ? 0 : 500 }
-      )
     })
   }
 
@@ -735,10 +714,9 @@ const MemoryMapView: Component = () => {
     const el = containerEl()
     const model = graphModel()
     const mode = layoutMode()
-    if (viewMode() !== "graph" || !el || !model) return
+    if (!el || !model) return
     requestAnimationFrame(() => {
-      if (containerEl() === el && viewMode() === "graph")
-        mountGraph(el, model, mode)
+      if (containerEl() === el) mountGraph(el, model, mode)
     })
   })
 
@@ -775,47 +753,77 @@ const MemoryMapView: Component = () => {
     edgeFilterValue = edgeFilter()
     sigma?.refresh()
   })
-  // Live region focus.
-  createEffect(() => {
-    const focus = clusterFocus()
-    clusterFocusValue = focus
-    if (sigma) {
-      sigma.refresh()
-      if (focus !== null) focusRegion(focus)
-    }
-  })
-  // Open subject → refresh the spotlight and bring the node into view (matters
-  // when hopping to a neighbor that's off-screen or dimmed).
+  // Open subject → refresh the spotlight, and bring the node into view ONLY when
+  // it isn't already comfortably on screen. Clicking a visible node must not move
+  // the camera (it used to always animate, starting from wherever the last
+  // auto-center left it — a jump). Deferred a frame so the panel has opened and
+  // the canvas resized before we measure.
   createEffect(() => {
     const sel = selected()
     selectedNodeId = sel?.id
     if (!sigma) return
     sigma.refresh()
     if (!sel) return
-    const pos = sigma.getNodeDisplayData(sel.id)
-    if (pos)
-      sigma
-        .getCamera()
-        .animate(
-          { x: pos.x, y: pos.y },
-          { duration: prefersReducedMotion() ? 0 : 350 }
-        )
+    const id = sel.id
+    requestAnimationFrame(() => {
+      if (!sigma || selected()?.id !== id) return
+      const g = sigma.getGraph()
+      if (!g.hasNode(id)) return
+      const vp = sigma.graphToViewport({
+        x: g.getNodeAttribute(id, "x") as number,
+        y: g.getNodeAttribute(id, "y") as number,
+      })
+      const { width, height } = sigma.getDimensions()
+      const margin = Math.min(80, width * 0.15)
+      const onScreen =
+        vp.x >= margin &&
+        vp.x <= width - margin &&
+        vp.y >= margin &&
+        vp.y <= height - margin
+      if (onScreen) return
+      const disp = sigma.getNodeDisplayData(id)
+      if (disp)
+        sigma
+          .getCamera()
+          .animate(
+            { x: disp.x, y: disp.y },
+            { duration: prefersReducedMotion() ? 0 : 350 }
+          )
+    })
   })
 
-  // Neighbors of the open subject, richest-connected first — the discoverability
-  // hop list in the reading panel.
-  const selectedNeighbors = createMemo<GraphNode[]>(() => {
+  // Connections from the open subject, strongest first — the discoverability hop
+  // list in the reading panel, each with its relevance value. A pair can have
+  // both a semantic and a co-occurrence edge; we keep the more relevant one.
+  const selectedNeighbors = createMemo<NeighborLink[]>(() => {
     const model = graphModel()
     const sel = selected()
     const payload = data()
     if (!model || !sel || !payload || !model.graph.hasNode(sel.id)) return []
+    const g = model.graph
     const byId = new Map(payload.nodes.map((n) => [n.id, n]))
-    return model.graph
-      .neighbors(sel.id)
-      .map((id) => byId.get(id))
-      .filter((n): n is GraphNode => !!n)
-      .sort((a, b) => model.graph.degree(b.id) - model.graph.degree(a.id))
-      .slice(0, 10)
+    const best = new Map<string, NeighborLink>()
+    g.forEachEdge(sel.id, (_e, attrs, s, t) => {
+      const otherId = s === sel.id ? t : s
+      const node = byId.get(otherId)
+      if (!node) return
+      let link = best.get(otherId)
+      if (!link) {
+        link = { node, score: 0 }
+        best.set(otherId, link)
+      }
+      const weight = (attrs.relWeight as number) ?? 0
+      if ((attrs.edgeType as string) === "semantic") {
+        link.semantic = Math.max(link.semantic ?? 0, weight)
+      } else {
+        const pairCount = (attrs.pairCount as number) ?? 0
+        if (pairCount > 0) link.shared = Math.max(link.shared ?? 0, pairCount)
+      }
+      // Rank semantic-linked pairs first (similarity is the stronger relevance
+      // signal), breaking ties by shared-memory count.
+      link.score = (link.semantic ?? 0) * 1000 + (link.shared ?? 0)
+    })
+    return [...best.values()].sort((a, b) => b.score - a.score).slice(0, 12)
   })
 
   // Hand off to the full Subjects tab (deep detail, edit, linked memories).
@@ -842,89 +850,36 @@ const MemoryMapView: Component = () => {
       )
   }
 
-  const focusedRegionLabel = createMemo(() => {
-    const f = clusterFocus()
-    return f === null ? "" : (regions()[f]?.label ?? "")
-  })
-
-  // Switch view, tearing down the WebGL graph when leaving it.
-  const selectView = (mode: ViewMode) => {
-    if (mode !== "graph") {
-      destroySigma()
-      setSelected(null)
-    }
-    setViewMode(mode)
-  }
-
-  const VIEW_TABS: {
-    id: ViewMode
-    label: string
-    icon: Component<{ class?: string }>
-  }[] = [
-    { id: "graph", label: "Graph", icon: Network },
-    { id: "clusters", label: "Regions", icon: Layers },
-    { id: "matrix", label: "Grid", icon: Grid3x3 },
-    { id: "list", label: "List", icon: ListIcon },
-  ]
-
   return (
     <div class="flex h-full min-h-0 flex-col">
       {/* Toolbar */}
       <div class="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <Show when={viewMode() === "graph" || viewMode() === "list"}>
-          <div class="relative max-w-xs flex-1">
-            <Search class="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              value={query()}
-              onInput={(e) => setQuery(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") focusTopMatch()
-              }}
-              placeholder="Search subjects…"
-              aria-label="Search subjects"
-              class="h-8 w-full rounded-md border border-border bg-background pl-7 pr-16 text-sm focus:outline-none focus:ring-2 focus:ring-primary/35"
-            />
-            <Show when={query().trim()}>
-              <span class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-                {filteredNodes().length}{" "}
-                {filteredNodes().length === 1 ? "match" : "matches"}
-              </span>
-            </Show>
-          </div>
-        </Show>
+        <div class="relative max-w-xs flex-1">
+          <Search class="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="search"
+            value={query()}
+            onInput={(e) => setQuery(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") focusTopMatch()
+            }}
+            placeholder="Search subjects…"
+            aria-label="Search subjects"
+            class="h-8 w-full rounded-md border border-border bg-background pl-7 pr-16 text-sm focus:outline-none focus:ring-2 focus:ring-primary/35"
+          />
+          <Show when={query().trim()}>
+            <span class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+              {filteredNodes().length}{" "}
+              {filteredNodes().length === 1 ? "match" : "matches"}
+            </span>
+          </Show>
+        </div>
         <div class="flex-1" />
         <Show when={(data()?.nodes.length ?? 0) > 0}>
           <span class="hidden whitespace-nowrap text-xs text-muted-foreground md:block">
             {data()!.nodes.length} subjects · {renderedEdgeCount()} links
           </span>
         </Show>
-        <div
-          role="tablist"
-          aria-label="Map display mode"
-          class="flex items-center gap-1 rounded-md bg-muted/60 p-0.5"
-        >
-          <For each={VIEW_TABS}>
-            {(tab) => (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode() === tab.id}
-                aria-label={`${tab.label} view`}
-                title={`${tab.label} view`}
-                onClick={() => selectView(tab.id)}
-                class={cn(
-                  "flex h-7 w-7 items-center justify-center rounded transition-colors",
-                  viewMode() === tab.id
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <tab.icon class="h-4 w-4" />
-              </button>
-            )}
-          </For>
-        </div>
       </div>
 
       <div class="relative min-h-0 flex-1">
@@ -937,7 +892,7 @@ const MemoryMapView: Component = () => {
 
           <Match when={data.error}>
             <div class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
-              Couldn't load your memory map.
+              Couldn't load your memory atlas.
             </div>
           </Match>
 
@@ -945,7 +900,7 @@ const MemoryMapView: Component = () => {
             <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
               <Network class="h-10 w-10 text-primary/60" />
               <p class="max-w-sm text-sm text-muted-foreground">
-                Your memory map is empty for now. As you chat with Ditto or
+                Your memory atlas is empty for now. As you chat with Ditto or
                 import memories, subjects and their connections will appear
                 here.
               </p>
@@ -953,21 +908,15 @@ const MemoryMapView: Component = () => {
           </Match>
 
           {/* Graph view */}
-          <Match when={viewMode() === "graph"}>
+          <Match when={(data()?.nodes.length ?? 0) > 0}>
             <div class="flex h-full">
               <div class="relative h-full min-w-0 flex-1">
                 <div
                   ref={setContainerEl}
                   role="application"
-                  aria-label="Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Switch to list view for an accessible, keyboard-navigable version."
+                  aria-label="Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Use the Subjects tab for an accessible, keyboard-navigable list."
                   class="h-full w-full"
                 />
-                <svg
-                  ref={setOverlayEl}
-                  class="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-                  aria-hidden="true"
-                />
-
                 {/* Top-left controls: edge filter + layout toggle */}
                 <div class="absolute left-3 top-3 flex flex-col gap-1.5">
                   <div
@@ -989,7 +938,7 @@ const MemoryMapView: Component = () => {
                                 : "Show all connections"
                           }
                           class={cn(
-                            "rounded px-2 py-1 transition-colors",
+                            "flex min-h-11 items-center justify-center rounded px-3 py-1 transition-colors",
                             edgeFilter() === f.id
                               ? "bg-muted text-foreground"
                               : "text-muted-foreground hover:text-foreground"
@@ -1007,11 +956,26 @@ const MemoryMapView: Component = () => {
                   >
                     <button
                       type="button"
+                      onClick={() => setLayoutMode("radial")}
+                      aria-pressed={layoutMode() === "radial"}
+                      title="Clustered layout, grouped by topic region"
+                      class={cn(
+                        "flex min-h-11 items-center gap-1 rounded px-3 py-1 transition-colors",
+                        layoutMode() === "radial"
+                          ? "bg-muted text-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      <Orbit class="h-3 w-3" />
+                      Clustered
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setLayoutMode("force")}
                       aria-pressed={layoutMode() === "force"}
                       title="Organic (force-directed) layout"
                       class={cn(
-                        "flex items-center gap-1 rounded px-2 py-1 transition-colors",
+                        "flex min-h-11 items-center gap-1 rounded px-3 py-1 transition-colors",
                         layoutMode() === "force"
                           ? "bg-muted text-foreground"
                           : "text-muted-foreground hover:text-foreground"
@@ -1020,56 +984,18 @@ const MemoryMapView: Component = () => {
                       <Workflow class="h-3 w-3" />
                       Organic
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setLayoutMode("radial")}
-                      aria-pressed={layoutMode() === "radial"}
-                      title="Radial layout, grouped by topic region"
-                      class={cn(
-                        "flex items-center gap-1 rounded px-2 py-1 transition-colors",
-                        layoutMode() === "radial"
-                          ? "bg-muted text-foreground"
-                          : "text-muted-foreground hover:text-foreground"
-                      )}
-                    >
-                      <Orbit class="h-3 w-3" />
-                      Radial
-                    </button>
                   </div>
                 </div>
 
-                {/* Top-right: focus chip or progressive hint */}
-                <Show
-                  when={clusterFocus() !== null}
-                  fallback={
-                    <Show when={progressiveOn() && !query().trim()}>
-                      <div
-                        aria-live="polite"
-                        class="pointer-events-none absolute right-3 top-3 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur"
-                      >
-                        Showing top {visibleNodes().toLocaleString()} of{" "}
-                        {data()!.nodes.length.toLocaleString()} · zoom in for
-                        more
-                      </div>
-                    </Show>
-                  }
-                >
-                  <button
-                    type="button"
-                    onClick={() => setClusterFocus(null)}
-                    class="absolute right-3 top-3 flex items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] text-foreground shadow-sm backdrop-blur hover:bg-muted"
+                {/* Top-right: progressive level-of-detail hint */}
+                <Show when={progressiveOn() && !query().trim()}>
+                  <div
+                    aria-live="polite"
+                    class="pointer-events-none absolute right-3 top-3 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur"
                   >
-                    <span
-                      class="inline-block h-2.5 w-2.5 rounded-full"
-                      style={{
-                        "background-color":
-                          regions()[clusterFocus()!]?.color ??
-                          DEFAULT_NODE_COLOR,
-                      }}
-                    />
-                    Region: {focusedRegionLabel()}
-                    <X class="h-3 w-3" />
-                  </button>
+                    Showing top {visibleNodes().toLocaleString()} of{" "}
+                    {data()!.nodes.length.toLocaleString()} · zoom in for more
+                  </div>
                 </Show>
 
                 {/* Legend */}
@@ -1081,16 +1007,16 @@ const MemoryMapView: Component = () => {
                   <div class="flex items-center gap-1.5">
                     <span
                       class="inline-block h-[2px] w-4 rounded"
-                      style={{ "background-color": "rgb(129,140,248)" }}
+                      style={{ "background-color": SEMANTIC_SWATCH }}
                     />
-                    Similar meaning
+                    Similar meaning <span class="opacity-70">(on select)</span>
                   </div>
                   <div class="flex items-center gap-1.5">
                     <span
                       class="inline-block h-[2px] w-4 rounded"
-                      style={{ "background-color": "rgb(148,163,184)" }}
+                      style={{ "background-color": COOCCUR_SWATCH }}
                     />
-                    Shared memories
+                    Shared memories <span class="opacity-70">(on select)</span>
                   </div>
                   <div class="flex items-center gap-1.5">
                     <span class="inline-block h-2 w-2 rounded-full bg-muted-foreground/70" />
@@ -1104,7 +1030,7 @@ const MemoryMapView: Component = () => {
                     type="button"
                     onClick={() => zoom("in")}
                     aria-label="Zoom in"
-                    class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
+                    class="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
                   >
                     <Plus class="h-4 w-4" />
                   </button>
@@ -1112,7 +1038,7 @@ const MemoryMapView: Component = () => {
                     type="button"
                     onClick={() => zoom("out")}
                     aria-label="Zoom out"
-                    class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
+                    class="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
                   >
                     <Minus class="h-4 w-4" />
                   </button>
@@ -1120,7 +1046,7 @@ const MemoryMapView: Component = () => {
                     type="button"
                     onClick={() => zoom("reset")}
                     aria-label="Reset view"
-                    class="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
+                    class="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground"
                   >
                     <Maximize2 class="h-4 w-4" />
                   </button>
@@ -1184,29 +1110,55 @@ const MemoryMapView: Component = () => {
 
                       <Show when={selectedNeighbors().length > 0}>
                         <div class="mt-4">
-                          <h4 class="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          <h4 class="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                             Connected
                           </h4>
+                          <p class="mb-2 text-[11px] leading-snug text-muted-foreground">
+                            Relevance is each link's strength — semantic
+                            similarity (how close two subjects' meanings are),
+                            or shared memories (how often they're tagged
+                            together). Higher means more related.
+                          </p>
                           <ul class="flex flex-col gap-0.5">
                             <For each={selectedNeighbors()}>
-                              {(n) => (
+                              {(link) => (
                                 <li>
                                   <button
                                     type="button"
-                                    onClick={() => setSelected(n)}
+                                    onClick={() => setSelected(link.node)}
                                     class="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
                                   >
                                     <span
                                       class="h-2 w-2 shrink-0 rounded-full"
                                       style={{
                                         "background-color": nodeColorOf(
-                                          n.id,
-                                          n.title
+                                          link.node.id,
+                                          link.node.title
                                         ),
                                       }}
                                     />
-                                    <span class="truncate text-foreground">
-                                      {n.title}
+                                    <span class="min-w-0 flex-1 truncate text-foreground">
+                                      {link.node.title}
+                                    </span>
+                                    <span class="flex shrink-0 items-center gap-1">
+                                      <Show when={link.semantic != null}>
+                                        <span
+                                          class="rounded bg-muted px-1 py-0.5 text-[10px] tabular-nums"
+                                          style={{ color: SEMANTIC_SWATCH }}
+                                          title="Semantic similarity"
+                                        >
+                                          {Math.round(link.semantic! * 100)}%
+                                        </span>
+                                      </Show>
+                                      <Show when={link.shared}>
+                                        <span
+                                          class="rounded bg-muted px-1 py-0.5 text-[10px] tabular-nums"
+                                          style={{ color: COOCCUR_SWATCH }}
+                                          title="Shared memories"
+                                        >
+                                          {link.shared} shared
+                                        </span>
+                                      </Show>
                                     </span>
                                   </button>
                                 </li>
@@ -1231,79 +1183,6 @@ const MemoryMapView: Component = () => {
                 )}
               </Show>
             </div>
-          </Match>
-
-          {/* Clusters (regions) bubble view */}
-          <Match when={viewMode() === "clusters"}>
-            <ClusterBubbleView
-              regions={regions()}
-              totalSubjects={data()?.nodes.length ?? 0}
-              onSelectRegion={(rank) => {
-                setClusterFocus(rank)
-                setLayoutMode("force")
-                setViewMode("graph")
-              }}
-            />
-          </Match>
-
-          {/* Adjacency-matrix lens */}
-          <Match when={viewMode() === "matrix"}>
-            <SubjectMatrixView
-              data={data()!}
-              focusId={activeSubjectData()?.id}
-              onSelectSubject={(id, name) => {
-                setActiveSubject({ id, name })
-                setMemoriesTab("subjects")
-              }}
-            />
-          </Match>
-
-          {/* List view (accessible fallback) */}
-          <Match when={viewMode() === "list"}>
-            <ul class="h-full overflow-y-auto p-2">
-              <For each={filteredNodes()}>
-                {(node) => (
-                  <li>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveSubject({
-                          id: node.id,
-                          name: node.title,
-                          description: node.description,
-                          pairCount: node.pairCount,
-                        })
-                        setMemoriesTab("subjects")
-                      }}
-                      class="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
-                    >
-                      <span class="flex items-center gap-2 truncate">
-                        <span
-                          class="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{
-                            "background-color": nodeColorOf(
-                              node.id,
-                              node.title
-                            ),
-                          }}
-                        />
-                        <span class="truncate text-foreground">
-                          {node.title}
-                        </span>
-                      </span>
-                      <span class="shrink-0 text-xs text-muted-foreground">
-                        {node.pairCount.toLocaleString()}
-                      </span>
-                    </button>
-                  </li>
-                )}
-              </For>
-              <Show when={filteredNodes().length === 0}>
-                <li class="px-3 py-6 text-center text-sm text-muted-foreground">
-                  No subjects match "{query()}".
-                </li>
-              </Show>
-            </ul>
           </Match>
         </Switch>
       </div>

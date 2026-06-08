@@ -148,6 +148,7 @@ import {
   filenameWithExtension,
   markdownToPdfBlob,
 } from "@/lib/artifactDownloads"
+import { downloadProjectAsZip } from "@/lib/projectZip"
 import {
   artifactActionCapabilities,
   artifactDisplayKind,
@@ -6090,68 +6091,135 @@ ${instruction}`
                             >
                               {(project) => (
                                 <>
-                                  <Show when={project().serviceUrl}>
-                                    {(url) => (
+                                  <Show
+                                    when={project().serviceUrl}
+                                    fallback={
                                       <Button
                                         size="sm"
-                                        variant="ghost"
-                                        class="h-8 min-w-0 px-2 text-xs md:h-7"
-                                        onClick={() =>
-                                          void handleCopy(url(), "App URL", {
-                                            success: "App URL copied",
-                                            failure: "Could not copy app URL",
-                                          })
-                                        }
+                                        variant="outline"
+                                        class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
+                                        onClick={async () => {
+                                          const uid = authUser()?.uid
+                                          if (!uid) return
+                                          try {
+                                            const result =
+                                              await redeployAgentApp(
+                                                uid,
+                                                project().projectDir
+                                              )
+                                            toast.success(
+                                              `Published! ${result.serviceUrl}`
+                                            )
+                                            invalidateAllArtifactQueries()
+                                          } catch (err) {
+                                            toast.error(
+                                              `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                            )
+                                          }
+                                        }}
                                       >
-                                        <Link2 class="h-4 w-4" />
+                                        <Globe class="h-4 w-4 text-muted-foreground" />
                                         <span class="hidden md:inline">
-                                          Copy link
+                                          Publish
                                         </span>
                                       </Button>
+                                    }
+                                  >
+                                    {(url) => (
+                                      <>
+                                        <span class="flex items-center gap-1 rounded-md border border-green-500/40 bg-green-500/10 px-2 py-1 text-xs text-green-400">
+                                          <Globe class="h-3.5 w-3.5 text-green-400" />
+                                          <span class="hidden md:inline">
+                                            Live
+                                          </span>
+                                        </span>
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                          onClick={() =>
+                                            void handleCopy(url(), "App URL", {
+                                              success: "App URL copied",
+                                              failure: "Could not copy app URL",
+                                            })
+                                          }
+                                        >
+                                          <Link2 class="h-4 w-4" />
+                                          <span class="hidden md:inline">
+                                            Copy link
+                                          </span>
+                                        </Button>
+                                        <DropdownMenu>
+                                          <DropdownMenuTrigger
+                                            as="button"
+                                            class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground md:h-7 md:w-7"
+                                          >
+                                            <MoreHorizontal class="h-3.5 w-3.5" />
+                                          </DropdownMenuTrigger>
+                                          <DropdownMenuContent>
+                                            <DropdownMenuItem
+                                              onSelect={async () => {
+                                                const uid = authUser()?.uid
+                                                if (!uid) return
+                                                try {
+                                                  const result =
+                                                    await redeployAgentApp(
+                                                      uid,
+                                                      project().projectDir
+                                                    )
+                                                  toast.success(
+                                                    `Re-published! ${result.serviceUrl}`
+                                                  )
+                                                  invalidateAllArtifactQueries()
+                                                } catch (err) {
+                                                  toast.error(
+                                                    `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                                  )
+                                                }
+                                              }}
+                                            >
+                                              <RefreshCw class="h-4 w-4" />
+                                              Publish changes
+                                            </DropdownMenuItem>
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuItem
+                                              variant="destructive"
+                                              onSelect={async () => {
+                                                const uid = authUser()?.uid
+                                                if (!uid) return
+                                                const match = url().match(
+                                                  /(ditto-app-[a-f0-9]+)/
+                                                )
+                                                if (!match) {
+                                                  toast.error(
+                                                    "Could not extract service name from URL"
+                                                  )
+                                                  return
+                                                }
+                                                try {
+                                                  await deleteAgentApp(
+                                                    uid,
+                                                    match[1]
+                                                  )
+                                                  toast.success(
+                                                    "App taken offline"
+                                                  )
+                                                  invalidateAllArtifactQueries()
+                                                } catch (err) {
+                                                  toast.error(
+                                                    `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                                  )
+                                                }
+                                              }}
+                                            >
+                                              <X class="h-4 w-4" />
+                                              Take offline
+                                            </DropdownMenuItem>
+                                          </DropdownMenuContent>
+                                        </DropdownMenu>
+                                      </>
                                     )}
                                   </Show>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    class={cn(
-                                      "h-8 min-w-0 px-2 text-xs md:h-7",
-                                      project().serviceUrl
-                                        ? "border-green-500/40 bg-green-500/10 text-green-400"
-                                        : "border-muted-foreground/30 text-muted-foreground"
-                                    )}
-                                    onClick={async () => {
-                                      const uid = authUser()?.uid
-                                      if (!uid) return
-                                      try {
-                                        const result = await redeployAgentApp(
-                                          uid,
-                                          project().projectDir
-                                        )
-                                        toast.success(
-                                          `Published! ${result.serviceUrl}`
-                                        )
-                                        invalidateAllArtifactQueries()
-                                      } catch (err) {
-                                        toast.error(
-                                          `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                        )
-                                      }
-                                    }}
-                                  >
-                                    <Globe
-                                      class={cn(
-                                        "h-4 w-4",
-                                        project().serviceUrl
-                                          ? "text-green-400"
-                                          : "text-muted-foreground"
-                                      )}
-                                    />
-                                    <span class="hidden md:inline">
-                                      {project().serviceUrl
-                                        ? "Live"
-                                        : "Publish"}
-                                    </span>
-                                  </Button>
                                 </>
                               )}
                             </Show>
@@ -6519,66 +6587,134 @@ ${instruction}`
                           >
                             {(project) => (
                               <>
-                                <Show when={project().serviceUrl}>
-                                  {(url) => (
+                                <Show
+                                  when={project().serviceUrl}
+                                  fallback={
                                     <Button
                                       size="sm"
-                                      variant="ghost"
-                                      class="h-8 min-w-0 px-2 text-xs md:h-7"
-                                      onClick={() =>
-                                        void handleCopy(url(), "App URL", {
-                                          success: "App URL copied",
-                                          failure: "Could not copy app URL",
-                                        })
-                                      }
+                                      variant="outline"
+                                      class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
+                                      onClick={async () => {
+                                        const uid = authUser()?.uid
+                                        if (!uid) return
+                                        try {
+                                          const result = await redeployAgentApp(
+                                            uid,
+                                            project().projectDir
+                                          )
+                                          toast.success(
+                                            `Published! ${result.serviceUrl}`
+                                          )
+                                          invalidateAllArtifactQueries()
+                                        } catch (err) {
+                                          toast.error(
+                                            `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                          )
+                                        }
+                                      }}
                                     >
-                                      <Link2 class="h-4 w-4" />
+                                      <Globe class="h-4 w-4 text-muted-foreground" />
                                       <span class="hidden md:inline">
-                                        Copy link
+                                        Publish
                                       </span>
                                     </Button>
+                                  }
+                                >
+                                  {(url) => (
+                                    <>
+                                      <span class="flex items-center gap-1 rounded-md border border-green-500/40 bg-green-500/10 px-2 py-1 text-xs text-green-400">
+                                        <Globe class="h-3.5 w-3.5 text-green-400" />
+                                        <span class="hidden md:inline">
+                                          Live
+                                        </span>
+                                      </span>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                        onClick={() =>
+                                          void handleCopy(url(), "App URL", {
+                                            success: "App URL copied",
+                                            failure: "Could not copy app URL",
+                                          })
+                                        }
+                                      >
+                                        <Link2 class="h-4 w-4" />
+                                        <span class="hidden md:inline">
+                                          Copy link
+                                        </span>
+                                      </Button>
+                                      <DropdownMenu>
+                                        <DropdownMenuTrigger
+                                          as="button"
+                                          class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground md:h-7 md:w-7"
+                                        >
+                                          <MoreHorizontal class="h-3.5 w-3.5" />
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent>
+                                          <DropdownMenuItem
+                                            onSelect={async () => {
+                                              const uid = authUser()?.uid
+                                              if (!uid) return
+                                              try {
+                                                const result =
+                                                  await redeployAgentApp(
+                                                    uid,
+                                                    project().projectDir
+                                                  )
+                                                toast.success(
+                                                  `Re-published! ${result.serviceUrl}`
+                                                )
+                                                invalidateAllArtifactQueries()
+                                              } catch (err) {
+                                                toast.error(
+                                                  `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                                )
+                                              }
+                                            }}
+                                          >
+                                            <RefreshCw class="h-4 w-4" />
+                                            Publish changes
+                                          </DropdownMenuItem>
+                                          <DropdownMenuSeparator />
+                                          <DropdownMenuItem
+                                            variant="destructive"
+                                            onSelect={async () => {
+                                              const uid = authUser()?.uid
+                                              if (!uid) return
+                                              const match = url().match(
+                                                /(ditto-app-[a-f0-9]+)/
+                                              )
+                                              if (!match) {
+                                                toast.error(
+                                                  "Could not extract service name from URL"
+                                                )
+                                                return
+                                              }
+                                              try {
+                                                await deleteAgentApp(
+                                                  uid,
+                                                  match[1]
+                                                )
+                                                toast.success(
+                                                  "App taken offline"
+                                                )
+                                                invalidateAllArtifactQueries()
+                                              } catch (err) {
+                                                toast.error(
+                                                  `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                                )
+                                              }
+                                            }}
+                                          >
+                                            <X class="h-4 w-4" />
+                                            Take offline
+                                          </DropdownMenuItem>
+                                        </DropdownMenuContent>
+                                      </DropdownMenu>
+                                    </>
                                   )}
                                 </Show>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  class={cn(
-                                    "h-8 min-w-0 px-2 text-xs md:h-7",
-                                    project().serviceUrl
-                                      ? "border-green-500/40 bg-green-500/10 text-green-400"
-                                      : "border-muted-foreground/30 text-muted-foreground"
-                                  )}
-                                  onClick={async () => {
-                                    const uid = authUser()?.uid
-                                    if (!uid) return
-                                    try {
-                                      const result = await redeployAgentApp(
-                                        uid,
-                                        project().projectDir
-                                      )
-                                      toast.success(
-                                        `Published! ${result.serviceUrl}`
-                                      )
-                                      invalidateAllArtifactQueries()
-                                    } catch (err) {
-                                      toast.error(
-                                        `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                      )
-                                    }
-                                  }}
-                                >
-                                  <Globe
-                                    class={cn(
-                                      "h-4 w-4",
-                                      project().serviceUrl
-                                        ? "text-green-400"
-                                        : "text-muted-foreground"
-                                    )}
-                                  />
-                                  <span class="hidden md:inline">
-                                    {project().serviceUrl ? "Live" : "Publish"}
-                                  </span>
-                                </Button>
                               </>
                             )}
                           </Show>
@@ -7851,7 +7987,11 @@ const ArtifactBody: Component<{
       </Match>
       <Match
         when={
-          displayKind() === "html" && props.viewMode === "edit" && props.canEdit
+          displayKind() === "html" &&
+          props.viewMode === "edit" &&
+          props.canEdit &&
+          !((props.artifact.metadata as Record<string, unknown> | undefined)
+            ?.serviceUrl as string | undefined)
         }
       >
         <SourceCodeEditor
@@ -8320,6 +8460,45 @@ function ProjectCardList(props: {
     projects().find((project) => project.key === confirmDelete()) ?? null
   const [redeploying, setRedeploying] = createSignal<string | null>(null)
   const [unpublishing, setUnpublishing] = createSignal<string | null>(null)
+  const [downloading, setDownloading] = createSignal<string | null>(null)
+
+  const handleDownloadZip = async (project: ProjectGroup) => {
+    const targetAgentId = project.agentId
+      ? normalizeArtifactAgentId(project.agentId)
+      : ""
+    const files = props.artifacts.filter((artifact) => {
+      if (!artifact.path.startsWith(project.projectDir + "/")) return false
+      return (
+        !targetAgentId ||
+        normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+      )
+    })
+    if (files.length === 0) {
+      toast.error("No files found for this project")
+      return
+    }
+    setDownloading(project.key)
+    try {
+      const result = await downloadProjectAsZip({
+        projectName: project.name,
+        projectDir: project.projectDir,
+        artifacts: files,
+      })
+      if (result.skipped > 0) {
+        toast.warning(
+          `Downloaded ${result.fileCount} files (${result.skipped} could not be read)`
+        )
+      } else {
+        toast.success(`Downloaded ${result.fileCount} files as ZIP`)
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to download project"
+      )
+    } finally {
+      setDownloading(null)
+    }
+  }
 
   return (
     <Show
@@ -8429,7 +8608,8 @@ function ProjectCardList(props: {
                   <Show
                     when={
                       redeploying() === project.projectDir ||
-                      unpublishing() === project.projectDir
+                      unpublishing() === project.projectDir ||
+                      downloading() === project.key
                     }
                     fallback={<MoreHorizontal class="h-3.5 w-3.5" />}
                   >
@@ -8449,6 +8629,15 @@ function ProjectCardList(props: {
                           <FolderOpen class="h-4 w-4" />
                           View files
                         </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={downloading() !== null}
+                          onSelect={() => {
+                            void handleDownloadZip(project)
+                          }}
+                        >
+                          <Download class="h-4 w-4" />
+                          Download ZIP
+                        </DropdownMenuItem>
                         <Show when={props.onDeleteProject}>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
@@ -8464,6 +8653,15 @@ function ProjectCardList(props: {
                       </>
                     }
                   >
+                    <DropdownMenuItem
+                      disabled={downloading() !== null}
+                      onSelect={() => {
+                        void handleDownloadZip(project)
+                      }}
+                    >
+                      <Download class="h-4 w-4" />
+                      Download ZIP
+                    </DropdownMenuItem>
                     <Show when={project.serviceUrl}>
                       <DropdownMenuItem
                         onSelect={() => {
