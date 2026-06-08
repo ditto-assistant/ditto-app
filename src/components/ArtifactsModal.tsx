@@ -3042,6 +3042,14 @@ export const ArtifactsWorkspace: Component<{
     const read = selectedRead()
     return read?.artifact.id === selectedArtifactId() ? read.artifact : null
   })
+  const selectedArtifactForBody = createMemo(() => {
+    const artifact = selectedArtifact()
+    if (!artifact) return null
+    const path = draftPath() || artifact.path
+    const title = draftTitle() || artifact.title
+    if (path === artifact.path && title === artifact.title) return artifact
+    return { ...artifact, path, title }
+  })
   const imageVersionArtifacts = createMemo(() => {
     const byId = new Map<string, AgentArtifact>()
     for (const artifact of loadedArtifacts()) {
@@ -6938,11 +6946,7 @@ ${instruction}`
                 <div class="flex h-full min-h-0">
                   <div class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
                     <ArtifactBody
-                      artifact={{
-                        ...artifact,
-                        path: draftPath() || artifact.path,
-                        title: draftTitle() || artifact.title,
-                      }}
+                      artifact={selectedArtifactForBody() ?? artifact}
                       readLoading={artifactBodyReadLoading()}
                       readError={readQuery.error}
                       viewMode={

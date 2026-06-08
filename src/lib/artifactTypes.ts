@@ -120,16 +120,6 @@ export const isSvgArtifact = (
   )
 }
 
-export const isSvgContent = (content?: string) => {
-  const trimmed = content?.trimStart()
-  if (!trimmed) return false
-  return (
-    trimmed.startsWith("<svg") ||
-    /^<\?xml\b[\s\S]*?<svg\b/i.test(trimmed) ||
-    /^```svg\s/i.test(trimmed)
-  )
-}
-
 export const isPdfArtifact = (artifact: AgentArtifact) =>
   artifact.contentType.toLowerCase().includes("application/pdf") ||
   artifact.fileType.toLowerCase() === "pdf" ||
@@ -207,11 +197,7 @@ export const artifactDisplayKind = (
   // Display routing is ordered from most specific container semantics to the
   // generic URL fallback. Keep HTML wrappers before Markdown, and native PDFs
   // before accidental editable/source metadata.
-  if (
-    isSvgArtifact(artifact, options.attachment) ||
-    isSvgContent(options.content)
-  )
-    return "image"
+  if (isSvgArtifact(artifact, options.attachment)) return "image"
   if (isHtmlWrappedArtifact(artifact, options.content ?? "")) return "html"
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
@@ -231,11 +217,7 @@ export const artifactSourceKind = (
 ): ArtifactSourceKind => {
   // Source routing answers "what can be edited/exported as source?" A wrapped
   // HTML app is still a Markdown file, even though its display route is HTML.
-  if (
-    isSvgArtifact(artifact, options.attachment) ||
-    isSvgContent(options.content)
-  )
-    return "image"
+  if (isSvgArtifact(artifact, options.attachment)) return "image"
   if (isHtmlWrappedArtifact(artifact, options.content ?? "")) return "markdown"
   if (isGeneratedPdfArtifact(artifact)) return "html"
   if (isHtmlArtifact(artifact)) return "html"
