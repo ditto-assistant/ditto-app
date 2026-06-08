@@ -15,6 +15,9 @@ export const PassportVendorIDSchema = z.enum([
   "markdown",
   "obsidian",
   "joplin",
+  "perplexity",
+  "google_keep",
+  "apple_notes",
 ])
 export type PassportVendorID = z.infer<typeof PassportVendorIDSchema>
 

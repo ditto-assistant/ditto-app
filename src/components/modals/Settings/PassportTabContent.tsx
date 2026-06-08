@@ -1,6 +1,8 @@
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
   Loader2,
@@ -56,6 +58,17 @@ import { formatBytes, formatRelative } from "./passport/formatters"
 
 const POLL_INTERVAL_MS = 1200
 
+// Pre-made prompt users can send to any other LLM to have it export its
+// memory of them in the exact JSON shape the "paste" vendor expects, so they
+// don't have to write one from scratch.
+const PASTE_EXPORT_PROMPT = `Export everything you know and remember about me as JSON so I can import it into another assistant.
+
+Respond with ONLY a JSON object in exactly this shape, no extra commentary or code fences:
+
+{"vendor":"paste","memories":[{"prompt":"what I asked or the topic","response":"what you know or replied","timestamp":"ISO 8601 date if known, otherwise omit"}]}
+
+Include facts, preferences, ongoing projects, and context you've gathered about me across our conversations. One entry per distinct memory.`
+
 export default function PassportTabContent() {
   const { showConfirmationDialog } = useConfirmationDialog()
   const [vendorsResource] = createResource(async () => {
@@ -74,6 +87,20 @@ export default function PassportTabContent() {
   const [job, setJob] = createSignal<PassportJob | null>(null)
   const [errorMessage, setErrorMessage] = createSignal<string | null>(null)
   const [pasteJSON, setPasteJSON] = createSignal("")
+  const [promptCopied, setPromptCopied] = createSignal(false)
+  let promptCopiedTimeout: ReturnType<typeof setTimeout> | undefined
+
+  const copyExportPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(PASTE_EXPORT_PROMPT)
+      setPromptCopied(true)
+      clearTimeout(promptCopiedTimeout)
+      promptCopiedTimeout = setTimeout(() => setPromptCopied(false), 2000)
+    } catch {
+      toast.error("Couldn't copy the prompt — copy it manually instead.")
+    }
+  }
+  onCleanup(() => clearTimeout(promptCopiedTimeout))
   // Track in-flight poll requests so we don't pile up requests when the
   // server is slow — the previous setInterval implementation could stack
   // 3+ concurrent /jobs/:id reads if the backend ever took >1.2s.
@@ -292,6 +319,38 @@ export default function PassportTabContent() {
               when={selectedVendor() !== "paste"}
               fallback={
                 <div class="space-y-2">
+                  <div class="space-y-2 rounded-md border bg-muted/40 p-3">
+                    <div class="flex items-center justify-between gap-2">
+                      <p class="text-xs font-medium text-foreground">
+                        Don't have an export yet? Send this prompt to your other
+                        AI, then paste its reply below.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        class="shrink-0 gap-1.5"
+                        onClick={copyExportPrompt}
+                        aria-label="Copy export prompt"
+                      >
+                        <Show
+                          when={promptCopied()}
+                          fallback={
+                            <>
+                              <Copy class="size-3.5" />
+                              Copy prompt
+                            </>
+                          }
+                        >
+                          <Check class="size-3.5" />
+                          Copied
+                        </Show>
+                      </Button>
+                    </div>
+                    <pre class="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-background px-3 py-2 text-xs text-muted-foreground">
+                      {PASTE_EXPORT_PROMPT}
+                    </pre>
+                  </div>
                   <label
                     for="passport-paste-json"
                     class="text-xs font-medium text-muted-foreground"
@@ -306,10 +365,6 @@ export default function PassportTabContent() {
                     onInput={(e) => setPasteJSON(e.currentTarget.value)}
                     disabled={uploading()}
                   />
-                  <p class="text-xs text-muted-foreground">
-                    Tip: ask your other AI to export memories in this JSON
-                    shape, then paste it here.
-                  </p>
                 </div>
               }
             >

@@ -1,24 +1,20 @@
 import { describe, expect, it } from "vitest"
+import { PassportVendorIDSchema } from "@/api/passport"
 import { isVendorEnabled, VENDOR_DETAILS } from "./vendorDetails"
 
 describe("vendorDetails", () => {
-  it("ships with all declared adapters", () => {
-    expect(Object.keys(VENDOR_DETAILS).sort()).toEqual([
-      "chatgpt",
-      "claude",
-      "ditto",
-      "gemini",
-      "markdown",
-      "paste",
-    ])
+  // Derive from the schema so adding a vendor in one place forces the other to
+  // keep up — the dropdown indexes VENDOR_DETAILS[selectedVendor()] directly,
+  // so a server-advertised vendor missing an entry would crash the panel.
+  it("has a detail entry for every vendor in the schema", () => {
+    expect(Object.keys(VENDOR_DETAILS).sort()).toEqual(
+      [...PassportVendorIDSchema.options].sort()
+    )
   })
 
   it("enables every declared adapter", () => {
-    expect(isVendorEnabled("chatgpt")).toBe(true)
-    expect(isVendorEnabled("ditto")).toBe(true)
-    expect(isVendorEnabled("paste")).toBe(true)
-    expect(isVendorEnabled("claude")).toBe(true)
-    expect(isVendorEnabled("gemini")).toBe(true)
-    expect(isVendorEnabled("markdown")).toBe(true)
+    for (const id of PassportVendorIDSchema.options) {
+      expect(isVendorEnabled(id)).toBe(true)
+    }
   })
 })

@@ -92,6 +92,32 @@ export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
     enabled: true,
     supportsFolder: true,
   },
+  perplexity: {
+    hint: "Drop your Perplexity export (.json or .zip).",
+    accept:
+      ".json,application/json,.zip,application/zip,application/x-zip-compressed",
+    instructions:
+      "Export your Perplexity threads or library as JSON (or a .zip of them) and drop it here. Each thread's queries and answers become memories, with citations preserved.",
+    enabled: true,
+  },
+  google_keep: {
+    hint: "Drop your Google Takeout (Keep) ZIP, or pick your Keep folder.",
+    accept:
+      ".zip,application/zip,application/x-zip-compressed,.json,application/json",
+    instructions:
+      "Google Takeout → deselect all → select 'Keep', export, and drop the ZIP here — or pick an extracted Takeout/Keep folder of .json notes. Each note becomes a memory.",
+    enabled: true,
+    supportsFolder: true,
+  },
+  apple_notes: {
+    hint: "Pick your exported Apple Notes folder (or a .zip of it).",
+    accept:
+      ".zip,application/zip,application/x-zip-compressed,.md,text/markdown,.txt,text/plain",
+    instructions:
+      "Apple ships no structured export — share or save your notes as .txt/.md files into a folder, then pick it (Ditto zips it in your browser) or drop a .zip. Each note becomes a memory.",
+    enabled: true,
+    supportsFolder: true,
+  },
 }
 
 export function isVendorEnabled(id: PassportVendorID): boolean {
