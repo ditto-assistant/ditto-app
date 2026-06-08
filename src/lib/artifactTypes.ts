@@ -41,7 +41,7 @@ export type ArtifactActionCapabilities = {
 export type ArtifactCapabilities = ArtifactViewerCapabilities &
   ArtifactActionCapabilities
 
-const imageFileTypes = new Set(["png", "jpg", "jpeg", "webp", "gif"])
+const imageFileTypes = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg"])
 const audioFileTypes = new Set([
   "aac",
   "flac",
@@ -98,6 +98,27 @@ export const isImageArtifact = (
   imageFileTypes.has(artifact.fileType.toLowerCase()) ||
   imageFileTypes.has(artifactExtension(artifact)) ||
   isImageAttachment(attachment)
+
+export const isSvgArtifact = (
+  artifact: AgentArtifact,
+  attachment?: AgentArtifactAttachment | null
+) => {
+  const contentType = artifact.contentType.toLowerCase().split(";")[0]?.trim()
+  const fileType = artifact.fileType.toLowerCase()
+  const attachmentContentType = attachment?.contentType
+    .toLowerCase()
+    .split(";")[0]
+    ?.trim()
+  const attachmentFileType = attachment?.fileType.toLowerCase()
+  return (
+    contentType === "image/svg+xml" ||
+    fileType === "svg" ||
+    artifactExtension(artifact) === "svg" ||
+    attachmentContentType === "image/svg+xml" ||
+    attachmentFileType === "svg" ||
+    attachmentExtension(attachment) === "svg"
+  )
+}
 
 export const isPdfArtifact = (artifact: AgentArtifact) =>
   artifact.contentType.toLowerCase().includes("application/pdf") ||
@@ -225,7 +246,8 @@ export const artifactViewerCapabilities = (
   const textSource = markdownSource || sourceKind === "html"
   const documentSource = textSource && displayKind !== "pdf"
   const image = displayKind === "image"
-  const canReadContent = textSource
+  const canReadContent =
+    textSource || isSvgArtifact(artifact, options.attachment)
   const readBusy = !!options.readLoading
   const readUnavailable = !!options.readError || !!options.truncated
   const assistantBusy = !!options.saving || !!options.assistantApplying

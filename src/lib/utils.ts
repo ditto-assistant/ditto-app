@@ -22,6 +22,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   opus: "audio/opus",
   pdf: "application/pdf",
   png: "image/png",
+  svg: "image/svg+xml",
   tif: "image/tiff",
   tiff: "image/tiff",
   wav: "audio/wav",

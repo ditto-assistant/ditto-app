@@ -160,6 +160,7 @@ import {
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
+  isSvgArtifact,
 } from "@/lib/artifactTypes"
 import {
   type ArtifactEditHistory,
@@ -7936,6 +7937,24 @@ const ArtifactBody: Component<{
   )
   const previewURL = () =>
     getArtifactPreviewURL(props.artifact, props.attachment)
+  const [svgContentURL, setSvgContentURL] = createSignal("")
+  createEffect(() => {
+    if (
+      !isSvgArtifact(props.artifact, props.attachment) ||
+      previewURL() ||
+      !props.content.trim()
+    ) {
+      setSvgContentURL("")
+      return
+    }
+
+    const url = URL.createObjectURL(
+      new Blob([props.content], { type: "image/svg+xml" })
+    )
+    setSvgContentURL(url)
+    onCleanup(() => URL.revokeObjectURL(url))
+  })
+  const imageURL = () => previewURL() || svgContentURL()
   const openURL = () => getArtifactOpenURL(props.artifact, props.attachment)
   const filename = () =>
     props.artifact.originalFilename ||
@@ -8204,7 +8223,7 @@ const ArtifactBody: Component<{
           />
         </Show>
       </Match>
-      <Match when={displayKind() === "image" && previewURL()}>
+      <Match when={displayKind() === "image" && imageURL()}>
         <div class="flex h-full min-h-0 flex-col bg-background">
           <Show when={(props.imageVersions?.length ?? 0) > 1}>
             <div class="shrink-0 border-b border-border/60 bg-background px-3 py-2">
@@ -8256,11 +8275,11 @@ const ArtifactBody: Component<{
             <button
               type="button"
               class="mx-auto flex min-h-full w-full items-center justify-center bg-background p-0"
-              onClick={() => handleImageClick(openURL() || previewURL())}
+              onClick={() => handleImageClick(openURL() || imageURL())}
               aria-label="Open image viewer"
             >
               <img
-                src={previewURL()}
+                src={imageURL()}
                 alt={filename()}
                 class="max-h-[calc(100dvh-8.5rem)] w-auto max-w-full rounded object-contain md:max-h-[calc(100dvh-12rem)]"
                 loading="lazy"

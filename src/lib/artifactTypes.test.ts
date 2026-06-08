@@ -152,6 +152,41 @@ describe("artifactDisplayKind", () => {
     ).toBe("image")
   })
 
+  it("routes SVG artifacts to the image viewer", () => {
+    const svg = artifact("logo", {
+      path: "logo.svg",
+      artifactType: "attachment",
+      fileType: "svg",
+      contentType: "image/svg+xml",
+      editable: false,
+      downloadURL: "https://example.com/logo.svg",
+    })
+
+    expect(artifactDisplayKind(svg)).toBe("image")
+    expect(artifactViewerCapabilities(svg).canReadContent).toBe(true)
+  })
+
+  it("routes generic SVG attachments to the image viewer", () => {
+    expect(
+      artifactDisplayKind(
+        artifact("attachment", {
+          artifactType: "attachment",
+          fileType: "attachment",
+          contentType: "application/octet-stream",
+          editable: false,
+        }),
+        {
+          attachment: attachment({
+            contentType: "application/octet-stream",
+            fileType: "",
+            filename: "diagram.svg",
+            previewURL: "https://example.com/diagram.svg",
+          }),
+        }
+      )
+    ).toBe("image")
+  })
+
   it("falls back to external files when no specialized viewer applies", () => {
     expect(
       artifactDisplayKind(
