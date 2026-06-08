@@ -78,6 +78,10 @@ const EDGE_COOCCUR_STRONG = "rgba(45,212,191,0.95)"
 const EDGE_FADED = "rgba(148,163,184,0.06)"
 // Key subjects get a bright amber ring so they stand out against region colors.
 const KEY_BORDER_COLOR = "#f59e0b"
+// Subjects still ingesting (edges not built yet) get a sky-blue ring so they
+// read as "in progress" and visibly distinct from the amber key ring. This ring
+// wins over the key ring while pending, since it's the more transient state.
+const PENDING_BORDER_COLOR = "#38bdf8"
 // Cap on how many topic regions we color; matches the colorblind-safe palette so
 // colors never wrap into near-duplicates. The long tail renders neutral so named
 // regions read as foreground and the canvas stays calm.
@@ -218,8 +222,14 @@ const MemoryMapView: Component = () => {
         x: Math.cos(angle),
         y: Math.sin(angle),
         color: DEFAULT_NODE_COLOR,
-        // Key subjects render with the bordered program for a standout ring.
-        ...(n.isKey ? { type: "border", borderColor: KEY_BORDER_COLOR } : {}),
+        // Pending subjects (edges not built yet) ring sky-blue; otherwise key
+        // subjects ring amber. Both use the bordered node program.
+        ...(n.pending
+          ? { type: "border", borderColor: PENDING_BORDER_COLOR }
+          : n.isKey
+            ? { type: "border", borderColor: KEY_BORDER_COLOR }
+            : {}),
+        pending: n.pending ?? false,
       })
     })
 
@@ -743,6 +753,11 @@ const MemoryMapView: Component = () => {
     return payload.edges.filter((e) => !isWeakSemanticEdge(e)).length
   })
 
+  // Subjects present in the graph but still ingesting (edges not built yet).
+  const pendingNodeCount = createMemo(
+    () => data()?.nodes.filter((n) => n.pending).length ?? 0
+  )
+
   // Live search → refresh reducers.
   createEffect(() => {
     searchTerm = query().trim().toLowerCase()
@@ -876,8 +891,22 @@ const MemoryMapView: Component = () => {
         </div>
         <div class="flex-1" />
         <Show when={(data()?.nodes.length ?? 0) > 0}>
-          <span class="hidden whitespace-nowrap text-xs text-muted-foreground md:block">
-            {data()!.nodes.length} subjects · {renderedEdgeCount()} links
+          <span class="hidden items-center gap-2 whitespace-nowrap text-xs text-muted-foreground md:flex">
+            <span>
+              {data()!.nodes.length} subjects · {renderedEdgeCount()} links
+            </span>
+            <Show when={pendingNodeCount() > 0}>
+              <span
+                class="flex items-center gap-1 rounded-full bg-sky-500/10 px-1.5 py-0.5 font-medium text-sky-600 dark:text-sky-400"
+                title="Subjects whose connections are still being built into your atlas"
+              >
+                <span
+                  class="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500"
+                  aria-hidden="true"
+                />
+                {pendingNodeCount()} ingesting
+              </span>
+            </Show>
           </span>
         </Show>
       </div>

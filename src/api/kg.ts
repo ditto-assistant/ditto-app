@@ -20,6 +20,9 @@ export const GraphNodeSchema = z.object({
   isKey: z.boolean().default(false),
   // source -> linked-pair count (provenance mix); absent when empty
   sourceMix: z.record(z.string(), z.number()).optional(),
+  // True while the subject's edges are still being built — it renders with no
+  // (or stale) connections until the next graph build lands.
+  pending: z.boolean().optional(),
 })
 export type GraphNode = z.infer<typeof GraphNodeSchema>
 
@@ -63,6 +66,43 @@ export function getKGGraph({
     if (edgeType) params.set("edgeType", edgeType)
     return `/api/v4/users/${userId}/kg/graph?${params}`
   }, KGGraphResponseSchema)
+}
+
+// --- Atlas ingestion status (chat -> memory -> subject -> edge pipeline) ---
+export const PendingSubjectSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  type: z.string().optional(),
+  createdAt: z.string(),
+})
+export type PendingSubject = z.infer<typeof PendingSubjectSchema>
+
+export const AtlasStatusSchema = z.object({
+  // ISO timestamp of the last completed graph build; null when never built.
+  lastBuiltAt: z.string().nullable().default(null),
+  // The rendered atlas is behind the latest memories (pending subjects exist or
+  // the graph has never been built).
+  graphStale: z.boolean().default(false),
+  // Authoritative number of subjects awaiting edge ingestion.
+  pendingCount: z.number().default(0),
+  // Newest-first sample (capped server-side) of the pending subjects.
+  pendingSubjects: z.array(PendingSubjectSchema).default([]),
+  totalSubjects: z.number().default(0),
+  edgeCount: z.number().default(0),
+})
+export type AtlasStatus = z.infer<typeof AtlasStatusSchema>
+
+/**
+ * Fetch the ingestion status of the user's subject graph: how many subjects are
+ * still pending edge-building, when the graph was last built, and a sample of
+ * the pending subjects. Polled while pending to drive the pipeline indicator and
+ * to know when to refetch the atlas with newly-built edges.
+ */
+export function getAtlasStatus(): Promise<Result<AtlasStatus>> {
+  return fetchDittoAPI(
+    (userId) => `/api/v4/users/${userId}/kg/atlas/status`,
+    AtlasStatusSchema
+  )
 }
 
 const GetTopSubjectsResponseSchema = z.object({

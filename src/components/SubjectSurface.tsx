@@ -213,6 +213,18 @@ const SubjectList: Component = () => {
                         <span class="flex-1 min-w-0 truncate">
                           {subject.subjectText}
                         </span>
+                        <Show when={subject.pending}>
+                          <span
+                            class="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-medium text-amber-600 dark:text-amber-400"
+                            title="Building connections into your atlas"
+                          >
+                            <span
+                              class="h-1 w-1 animate-pulse rounded-full bg-amber-500"
+                              aria-hidden="true"
+                            />
+                            Ingesting
+                          </span>
+                        </Show>
                         <Show when={subject.pairCount != null}>
                           <span class="shrink-0 text-[10px] text-muted-foreground/70">
                             {subject.pairCount}
