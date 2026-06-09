@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { clearQueryCaches } from "@/lib/queryClient"
 import { cn } from "@/lib/utils"
 import {
@@ -94,10 +95,9 @@ export default function DevTabContent() {
     const url = shareURL()
     if (!url) return
 
-    try {
-      await navigator.clipboard.writeText(url)
+    if (await copyTextToClipboard(url)) {
       toast.success("Copied backend link")
-    } catch {
+    } else {
       toast.error("Unable to copy link")
     }
   }

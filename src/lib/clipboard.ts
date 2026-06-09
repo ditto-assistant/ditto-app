@@ -1,3 +1,6 @@
+import { Capacitor } from "@capacitor/core"
+import { Clipboard } from "@capacitor/clipboard"
+
 /**
  * Robust clipboard copy.
  *
@@ -9,16 +12,35 @@
  *  - when the document is not focused.
  *
  * Calling it directly (as our copy buttons used to) makes "Copy" silently fail
- * on phones. This helper tries the modern API first and falls back to a hidden
- * `<textarea>` + `document.execCommand("copy")`, which still works in mobile
- * WebViews and insecure contexts.
+ * on phones. This helper prefers the native `@capacitor/clipboard` plugin when
+ * running inside a Capacitor WebView (the durable fix for iOS/Android), then
+ * tries the modern web API, and finally falls back to a hidden `<textarea>` +
+ * `document.execCommand("copy")`, which still works in older WebViews and
+ * insecure contexts.
  *
- * @returns true if the text was copied, false if every strategy failed.
+ * Never throws — callers can rely on the boolean result alone.
+ *
+ * @returns true if the text was copied (or there was nothing to copy),
+ *          false if every strategy failed.
  */
 export async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (!text) return false
+  // Nothing to copy is a successful no-op, not a failure — callers surface
+  // `false` to the user as a copy error.
+  if (!text) return true
 
-  // Strategy 1: async Clipboard API (preferred where supported).
+  // Strategy 1: native Capacitor Clipboard plugin. On iOS/Android WebViews the
+  // async web Clipboard API is frequently missing or permission-gated, so the
+  // native bridge is the reliable path. Web/PWA skips straight to strategy 2.
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await Clipboard.write({ string: text })
+      return true
+    } catch {
+      // Fall through to the web strategies below.
+    }
+  }
+
+  // Strategy 2: async Clipboard API (preferred where supported).
   try {
     if (
       typeof navigator !== "undefined" &&
@@ -32,35 +54,49 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     // Fall through to the legacy path below — common on mobile WebViews.
   }
 
-  // Strategy 2: legacy execCommand fallback.
+  // Strategy 3: legacy execCommand fallback.
   return legacyCopy(text)
 }
 
 function legacyCopy(text: string): boolean {
-  if (typeof document === "undefined") return false
+  if (typeof document === "undefined" || !document.body) return false
 
-  const textarea = document.createElement("textarea")
-  textarea.value = text
-  textarea.setAttribute("readonly", "")
-  // Keep it visually hidden but still selectable on mobile.
-  textarea.style.position = "fixed"
-  textarea.style.top = "0"
-  textarea.style.left = "0"
-  textarea.style.width = "1px"
-  textarea.style.height = "1px"
-  textarea.style.padding = "0"
-  textarea.style.border = "none"
-  textarea.style.outline = "none"
-  textarea.style.boxShadow = "none"
-  textarea.style.background = "transparent"
-  textarea.style.opacity = "0"
-  // iOS WebViews need a contentEditable, selectable range to allow the copy.
-  textarea.contentEditable = "true"
-
-  document.body.appendChild(textarea)
+  let textarea: HTMLTextAreaElement | null = null
+  // The fallback has to select the hidden textarea, which clobbers whatever
+  // the user had selected or focused. Snapshot both and restore afterwards.
+  const previousActiveElement =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+  const selection = window.getSelection()
+  const previousRanges: Range[] = []
+  if (selection) {
+    for (let i = 0; i < selection.rangeCount; i++) {
+      previousRanges.push(selection.getRangeAt(i))
+    }
+  }
 
   try {
-    const selection = window.getSelection()
+    textarea = document.createElement("textarea")
+    textarea.value = text
+    // readonly prevents the iOS keyboard from flashing open on focus.
+    textarea.setAttribute("readonly", "")
+    // Keep it visually hidden but still selectable on mobile.
+    textarea.style.position = "fixed"
+    textarea.style.top = "0"
+    textarea.style.left = "0"
+    textarea.style.width = "1px"
+    textarea.style.height = "1px"
+    textarea.style.padding = "0"
+    textarea.style.border = "none"
+    textarea.style.outline = "none"
+    textarea.style.boxShadow = "none"
+    textarea.style.background = "transparent"
+    textarea.style.opacity = "0"
+
+    document.body.appendChild(textarea)
+
+    // iOS WebViews require a real selected range, not just .select().
     const range = document.createRange()
     range.selectNodeContents(textarea)
     selection?.removeAllRanges()
@@ -69,12 +105,21 @@ function legacyCopy(text: string): boolean {
     textarea.focus()
     textarea.select()
 
-    const ok = document.execCommand("copy")
-    selection?.removeAllRanges()
-    return ok
+    return document.execCommand("copy")
   } catch {
     return false
   } finally {
-    document.body.removeChild(textarea)
+    if (textarea?.parentNode) {
+      textarea.parentNode.removeChild(textarea)
+    }
+    try {
+      selection?.removeAllRanges()
+      for (const range of previousRanges) {
+        selection?.addRange(range)
+      }
+      previousActiveElement?.focus()
+    } catch {
+      // Restoring selection/focus is best-effort.
+    }
   }
 }
