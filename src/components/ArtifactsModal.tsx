@@ -3564,7 +3564,11 @@ export const ArtifactsWorkspace: Component<{
       case "projects":
         return true
       case "markdown":
-        return artifact.fileType === "markdown"
+        return (
+          artifact.fileType === "markdown" ||
+          artifact.fileType === "html" ||
+          artifact.fileType === "pdf"
+        )
       case "image_generation":
         return isImageArtifact(artifact)
       case "audio":
