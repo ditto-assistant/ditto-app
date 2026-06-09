@@ -18,6 +18,7 @@ import {
   requestMainAgent,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
+import { setWorkspacePanel, workspacePanel } from "@/hooks/useWorkspaceMode"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -28,6 +29,7 @@ interface ThreadSidebarContentProps {
   searchFilter?: string
   compact?: boolean
   persistent?: boolean
+  workspaceShell?: boolean
 }
 
 export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
@@ -45,7 +47,11 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const { showConfirmationDialog } = useConfirmationDialog()
   const modal = useModal()
   const navigationLocked = createMemo(() => !!streamingAssistant())
-  const chatSurfaceIsSelected = createMemo(() => mainSurface() === "chat")
+  const chatSurfaceIsSelected = createMemo(() =>
+    props.workspaceShell
+      ? workspacePanel() === "chat"
+      : mainSurface() === "chat"
+  )
   const newAgentTitle = () =>
     navigationLocked() ? "Wait for the current response to finish" : "New agent"
   const isSwitchDisabled = (sessionId: string | null) =>
@@ -93,6 +99,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     } else {
       requestMainAgent()
     }
+    if (props.workspaceShell) setWorkspacePanel("chat")
     setActiveThreadId(sessionId)
     if (!props.persistent) props.onClose?.()
   }

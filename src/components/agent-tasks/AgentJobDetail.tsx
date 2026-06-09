@@ -12,7 +12,6 @@ import {
 import { createSignal, Show } from "solid-js"
 import type { AgentJob } from "@/api/agentJobs"
 import { useAgentJobEvents } from "@/hooks/useAgentJobs"
-import { rightSidebarOpen, setRightPaneTab } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
@@ -147,8 +146,6 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
                   detail: { tab: "files" },
                 })
               )
-            } else if (rightSidebarOpen()) {
-              setRightPaneTab("files")
             } else {
               requestFiles()
             }

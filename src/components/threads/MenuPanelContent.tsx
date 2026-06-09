@@ -1,5 +1,6 @@
 import {
   Briefcase,
+  Code2,
   LucideIcon,
   MessageSquare,
   Moon,
@@ -29,6 +30,7 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
   requestAgentTasks,
+  requestCodeWorkspace,
   requestFiles,
   requestMemories,
   requestNewChat,
@@ -171,6 +173,15 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
+  const openCodeWorkspace = () => {
+    if (isSurfaceSwitchDisabled("code")) return
+    track("code-workspace", { action: "view", entry: "sidebar_nav" })
+    setActiveThreadId(null, { invalidateConversations: false })
+    setRightSidebarOpen(false)
+    requestCodeWorkspace()
+    if (!props.persistent) props.onClose()
+  }
+
   const primaryActions = (): SidebarAction[] => [
     {
       label: "Chats",
@@ -198,6 +209,14 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       disabled: isSurfaceSwitchDisabled("agent-tasks"),
       disabledReason: streamLockReason,
       badge: runningJobCount(),
+    },
+    {
+      label: "Code",
+      icon: Code2,
+      onClick: openCodeWorkspace,
+      selected: mainSurface() === "code",
+      disabled: isSurfaceSwitchDisabled("code"),
+      disabledReason: streamLockReason,
     },
     {
       label: "Memories",
@@ -501,15 +520,17 @@ function DefaultSidebarNav(props: {
                   />
                 </div>
               </div>
-              <button
-                onClick={toggleTheme}
-                class="p-2 rounded-lg hover:bg-sidebar-accent text-muted-foreground hover:text-foreground transition-colors focus:outline-none"
-                aria-label="Toggle theme"
-              >
-                <Show when={isDark()} fallback={<Moon class="w-4 h-4" />}>
-                  <Sun class="w-4 h-4" />
-                </Show>
-              </button>
+              <div class="flex items-center gap-1">
+                <button
+                  onClick={toggleTheme}
+                  class="p-2 rounded-lg hover:bg-sidebar-accent text-muted-foreground hover:text-foreground transition-colors focus:outline-none"
+                  aria-label="Toggle theme"
+                >
+                  <Show when={isDark()} fallback={<Moon class="w-4 h-4" />}>
+                    <Sun class="w-4 h-4" />
+                  </Show>
+                </button>
+              </div>
             </div>
           }
         >

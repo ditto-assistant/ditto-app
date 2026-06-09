@@ -39,10 +39,7 @@ import {
   requestSettings,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
-import {
-  requestArtifactWorkspaceMode,
-  setRightSidebarOpen,
-} from "@/hooks/useArtifactViewer"
+import { setWorkspacePanel } from "@/hooks/useWorkspaceMode"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
@@ -56,7 +53,6 @@ import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
@@ -430,8 +426,7 @@ const TopBar: Component = () => {
                     entry: "topbar_files_preview",
                   })
                   if (isWidescreen()) {
-                    requestArtifactWorkspaceMode("artifacts")
-                    withScrollPreservationSync(() => setRightSidebarOpen(true))
+                    setWorkspacePanel("files")
                   } else {
                     requestFiles()
                   }

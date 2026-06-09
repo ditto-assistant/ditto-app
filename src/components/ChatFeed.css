@@ -38,11 +38,6 @@
   position: relative;
 }
 
-/* Ensure messages-container can contain absolutely positioned follow button in widescreen */
-.widescreen-chat-content .messages-container {
-  position: relative;
-}
-
 /* Follow button style for custom ScrollToBottom */
 .follow-button {
   display: flex;
@@ -74,15 +69,6 @@
   transition:
     opacity 0.2s,
     transform 0.2s !important;
-}
-
-/* Position follow button relative to chat feed container in widescreen layout */
-.widescreen-chat-content .messages-container .follow-button {
-  position: absolute;
-  bottom: 140px;
-  left: 50%;
-  right: auto;
-  transform: translateX(-50%);
 }
 
 .follow-button:hover {
@@ -491,6 +477,10 @@ body.platform-native .settings-apps-content {
 }
 
 .main-surface-shell[data-main-surface="agent-tasks"] .main-surface-body {
+  overflow-y: auto;
+}
+
+.main-surface-shell[data-main-surface="code"] .main-surface-body {
   overflow-y: auto;
 }
 

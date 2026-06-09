@@ -7,6 +7,7 @@ export type MainSurface =
   | "settings"
   | "agent-tasks"
   | "memories"
+  | "code"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
@@ -27,6 +28,7 @@ const requestSettings = () => {
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const requestAgentTasks = () => setMainSurface("agent-tasks")
 const requestMemories = () => setMainSurface("memories")
+const requestCodeWorkspace = () => setMainSurface("code")
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
@@ -166,6 +168,7 @@ export {
   mainSurface,
   memoriesTab,
   requestAgentTasks,
+  requestCodeWorkspace,
   requestFiles,
   requestHome,
   requestMainAgent,

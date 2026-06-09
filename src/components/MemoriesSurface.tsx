@@ -1,4 +1,4 @@
-import { type Component, For, lazy, Match, Switch } from "solid-js"
+import { type Component, For, lazy, Match, Show, Switch } from "solid-js"
 import { ArrowLeft, Hash, Lightbulb, Network } from "lucide-solid"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import InsightsView from "@/components/memories/InsightsView"
@@ -27,7 +27,7 @@ const TABS: ReadonlyArray<{
   { id: "insights", label: "Insights", icon: Lightbulb },
 ]
 
-const MemoriesSurface: Component = () => {
+const MemoriesSurface: Component<{ embedded?: boolean }> = (props) => {
   const selectTab = (tab: MemoriesTab) => {
     if (memoriesTab() === tab) return
     setMemoriesTab(tab)
@@ -35,18 +35,26 @@ const MemoriesSurface: Component = () => {
   }
 
   return (
-    <div class="flex h-full min-h-0 flex-col bg-background">
+    <div
+      class={cn(
+        "flex h-full min-h-0 flex-col bg-background",
+        props.embedded && "memories-surface-embedded"
+      )}
+      data-embedded-surface={props.embedded ? "true" : undefined}
+    >
       <header class="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-        <button
-          type="button"
-          onClick={requestMainAgent}
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
-          aria-label="Back to chat"
-          title="Back to chat"
-        >
-          <ArrowLeft class="h-4 w-4" />
-        </button>
-        <h1 class="mr-1 text-sm font-semibold text-foreground">Memories</h1>
+        <Show when={!props.embedded}>
+          <button
+            type="button"
+            onClick={requestMainAgent}
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+            aria-label="Back to chat"
+            title="Back to chat"
+          >
+            <ArrowLeft class="h-4 w-4" />
+          </button>
+          <h1 class="mr-1 text-sm font-semibold text-foreground">Memories</h1>
+        </Show>
         <div
           role="tablist"
           aria-label="Memories views"
