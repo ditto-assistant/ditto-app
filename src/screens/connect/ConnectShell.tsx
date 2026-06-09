@@ -34,6 +34,7 @@ import {
 } from "@/hooks/useMCPKeys"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import { cn } from "@/lib/utils"
 
@@ -107,12 +108,9 @@ const CopyableCode: Component<{ value: string; ariaLabel: string }> = (
 ) => {
   const [copied, setCopied] = createSignal(false)
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(props.value)
+    if (await copyTextToClipboard(props.value)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // Silent fail; icon swap provides feedback
     }
   }
   return (
