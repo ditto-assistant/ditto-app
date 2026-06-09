@@ -1,5 +1,5 @@
-import { Bot, Home, LoaderCircle, Plus } from "lucide-solid"
-import { createMemo, For, Show } from "solid-js"
+import { Bot, Home, LoaderCircle, Plus, Search } from "lucide-solid"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Session } from "@/api/sessions"
 import { ThreadItem } from "./ThreadItem"
@@ -46,7 +46,13 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const { streamingAssistant } = useConversationHistory()
   const { showConfirmationDialog } = useConfirmationDialog()
   const modal = useModal()
+  const [workspaceSearchFilter, setWorkspaceSearchFilter] = createSignal("")
   const navigationLocked = createMemo(() => !!streamingAssistant())
+  const activeSearchFilter = createMemo(
+    () =>
+      props.searchFilter ??
+      (props.workspaceShell ? workspaceSearchFilter() : "")
+  )
   const chatSurfaceIsSelected = createMemo(() =>
     props.workspaceShell
       ? workspacePanel() === "chat"
@@ -58,7 +64,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     navigationLocked() && activeThreadId() !== sessionId
 
   const filteredSessions = createMemo(() => {
-    const filter = props.searchFilter?.toLowerCase().trim()
+    const filter = activeSearchFilter().toLowerCase().trim()
     if (!filter) return sessions()
     return sessions().filter((s) => s.title.toLowerCase().includes(filter))
   })
@@ -116,7 +122,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     if (isSwitchDisabled(session.id)) return
     props.onClose?.()
     showConfirmationDialog({
-      title: "Delete Agent",
+      title: "Delete agent",
       content: `Delete "${session.title || "Untitled Agent"}"? This cannot be undone.`,
       confirmLabel: "Delete",
       cancelLabel: "Cancel",
@@ -137,22 +143,65 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     <div class={cn("flex flex-col h-full", props.compact && "items-center")}>
       {/* Header */}
       <Show when={!props.compact}>
-        <div class="flex items-center justify-between px-3 py-2 border-b border-border">
-          <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-            Agents
-          </span>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-6 w-6"
-            onClick={handleNewThread}
-            disabled={navigationLocked()}
-            aria-label="New agent"
-            title={newAgentTitle()}
-          >
-            <Plus class="h-4 w-4" />
-          </Button>
-        </div>
+        <Show
+          when={props.workspaceShell}
+          fallback={
+            <div class="flex items-center justify-between px-3 py-2 border-b border-border">
+              <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                Agents
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-6 w-6"
+                onClick={handleNewThread}
+                disabled={navigationLocked()}
+                aria-label="New agent"
+                title={newAgentTitle()}
+              >
+                <Plus class="h-4 w-4" />
+              </Button>
+            </div>
+          }
+        >
+          <div class="border-b border-border px-3 py-3">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h2 class="truncate text-sm font-semibold leading-5 text-foreground">
+                  Chats
+                </h2>
+                <p class="truncate text-[11px] leading-4 text-muted-foreground">
+                  Agents and conversations
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                class="h-7 shrink-0 gap-1.5 rounded-md px-2 text-xs font-semibold"
+                onClick={handleNewThread}
+                disabled={navigationLocked()}
+                aria-label="New agent"
+                title={newAgentTitle()}
+              >
+                <Plus class="h-3.5 w-3.5" />
+                New
+              </Button>
+            </div>
+            <label class="mt-3 flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2 text-muted-foreground focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20">
+              <Search class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <input
+                type="search"
+                value={workspaceSearchFilter()}
+                onInput={(event) =>
+                  setWorkspaceSearchFilter(event.currentTarget.value)
+                }
+                class="min-w-0 flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
+                placeholder="Search agents..."
+                aria-label="Search agents"
+              />
+            </label>
+          </div>
+        </Show>
       </Show>
       <Show when={props.compact}>
         <div class="w-full shrink-0 border-b border-border py-1">
@@ -172,7 +221,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         )}
       >
         {/* Main Agent — hidden when searching */}
-        <Show when={!props.searchFilter?.trim()}>
+        <Show when={!activeSearchFilter().trim()}>
           <MainAgentItem
             compact={props.compact}
             selected={chatSurfaceIsSelected() && activeThreadId() === null}
@@ -220,7 +269,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         {/* No search results */}
         <Show
           when={
-            props.searchFilter?.trim() &&
+            activeSearchFilter().trim() &&
             filteredSessions().length === 0 &&
             sessions().length > 0
           }
@@ -362,13 +411,13 @@ function EmptyAgentsState(props: {
         <div class="space-y-1">
           <p class="text-sm text-muted-foreground">No agents yet</p>
           <p class="text-xs text-muted-foreground/70">
-            Create an agent to organize conversations by topic
+            Create an agent for a project, source, or repeat workflow
           </p>
         </div>
         <Button
           variant="outline"
           size="sm"
-          class="mt-1 text-construction-green border-construction-green/30 hover:bg-construction-green/10"
+          class="mt-1 border-primary/30 text-primary hover:bg-primary/10"
           onClick={props.onNewThread}
           disabled={props.disabled}
           title={newAgentTitle()}

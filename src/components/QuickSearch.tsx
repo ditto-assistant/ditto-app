@@ -15,6 +15,7 @@ import { useComposeContext } from "@/contexts/ComposeContext"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import { requestSubjectView, requestThreadView } from "@/hooks/useHomeScreen"
+import { setWorkspacePanel } from "@/hooks/useWorkspaceMode"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
@@ -230,6 +231,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const handleThreadClick = (thread: QuickSearchThreadResult) => {
     track("quick_search", { action: "thread_click" })
     props.onClose()
+    setWorkspacePanel("chat")
     requestThreadView()
     setActiveThreadId(thread.id)
     focusMainInput()

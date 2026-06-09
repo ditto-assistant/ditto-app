@@ -36,7 +36,6 @@ import {
   mainSurface,
   requestFiles,
   requestNewChat,
-  requestSettings,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { setWorkspacePanel } from "@/hooks/useWorkspaceMode"
@@ -103,6 +102,7 @@ const TopBar: Component = () => {
   createHotkey(
     "Mod+K",
     () => {
+      if (isWidescreen()) return
       setSearchOpen((open) => {
         if (open) return false
 
@@ -123,12 +123,9 @@ const TopBar: Component = () => {
   createHotkey(
     "Mod+,",
     () => {
+      if (isWidescreen()) return
       if (navigationLocked() && mainSurface() !== "settings") return
       track("settings", { action: "view", entry: "keyboard_shortcut" })
-      if (isWidescreen()) {
-        requestSettings()
-        return
-      }
       modal.createOpenHandler(ModalIdEnum.settings)()
     },
     { ignoreInputs: false }
@@ -136,6 +133,7 @@ const TopBar: Component = () => {
   createHotkey(
     "Alt+N",
     () => {
+      if (isWidescreen()) return
       if (navigationLocked() && mainSurface() !== "new-chat") return
       track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
       setEditingSession(null)

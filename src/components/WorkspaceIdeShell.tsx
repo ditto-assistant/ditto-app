@@ -4,12 +4,14 @@ import {
   LucideIcon,
   MessageSquare,
   Network,
+  Search,
   Settings as SettingsIcon,
   Terminal,
 } from "lucide-solid"
 import {
   createEffect,
   createMemo,
+  createSignal,
   For,
   type JSX,
   Match,
@@ -17,11 +19,15 @@ import {
   Switch,
   untrack,
 } from "solid-js"
+import { Portal } from "solid-js/web"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import { CodeWorkspaceSurface } from "@/components/code-workspace/CodeWorkspaceSurface"
 import { FilesSurface } from "@/components/files/FilesSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
+import QuickSearch from "@/components/QuickSearch"
+import { useTheme } from "@/components/theme-provider"
 import { ThreadSidebarContent } from "@/components/threads/ThreadSidebarContent"
 import {
   requestArtifactViewer,
@@ -29,9 +35,11 @@ import {
 } from "@/hooks/useArtifactViewer"
 import { useAgentArtifactCount } from "@/hooks/useAgentArtifacts"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
   mainSurface,
+  requestNewChat,
   requestSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
@@ -64,13 +72,20 @@ const badgeLabel = (value: number | undefined) => {
 }
 
 export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
-  const { activeThreadId, sessions } = useThreads()
+  const { activeThreadId, setActiveThreadId, setEditingSession, sessions } =
+    useThreads()
+  const { streamingAssistant } = useConversationHistory()
+  const theme = useTheme()
   const modal = useModal()
   const { count: runningJobCount } = useRunningJobCount()
   const artifactCount = useAgentArtifactCount(() =>
     sessions().map((session) => session.id)
   )
   const memoryCount = useMemoryCount()
+  const [searchOpen, setSearchOpen] = createSignal(false)
+  let searchButtonRef: HTMLButtonElement | undefined
+
+  const navigationLocked = createMemo(() => !!streamingAssistant())
 
   const panelItems = createMemo<IdePanelItem[]>(() => [
     {
@@ -112,9 +127,13 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   const menuItems = createMemo(() =>
     panelItems().filter((item) => item.id !== "chat")
   )
+  const wordmarkSrc = () =>
+    theme.effectiveTheme() === "dark"
+      ? "/assets/ditto-logo-text-sidebar.png"
+      : "/assets/ditto-logo-text.png"
 
   const selectPanel = (panel: WorkspacePanel) => {
-    track("workspace-ide", { action: "select_panel", context: panel })
+    track("desktop_workbench", { action: "select_panel", context: panel })
     setWorkspacePanel(panel)
     if (panel === "chat") {
       setMainSurface(activeThreadId() ? "chat" : "new-chat")
@@ -126,10 +145,40 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   }
 
   const openSettings = () => {
+    if (navigationLocked() && mainSurface() !== "settings") return
     track("settings", { action: "view", entry: "desktop_workbench" })
     setWorkspacePanel("chat")
     requestSettings()
   }
+
+  const openQuickSearch = (entry: "toolbar" | "keyboard_shortcut") => {
+    track("search", { action: "view", entry })
+    setSearchOpen(true)
+  }
+
+  const openNewChat = () => {
+    if (navigationLocked() && mainSurface() !== "new-chat") return
+    track("threads", { action: "new_chat", entry: "desktop_workbench" })
+    setEditingSession(null)
+    setActiveThreadId(null)
+    setWorkspacePanel("chat")
+    requestNewChat()
+  }
+
+  createHotkey(
+    "Mod+K",
+    () => {
+      if (searchOpen()) {
+        setSearchOpen(false)
+        return
+      }
+      openQuickSearch("keyboard_shortcut")
+    },
+    { ignoreInputs: false }
+  )
+
+  createHotkey("Mod+,", openSettings, { ignoreInputs: false })
+  createHotkey("Alt+N", openNewChat, { ignoreInputs: false })
 
   createEffect(() => {
     switch (mainSurface()) {
@@ -194,12 +243,11 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
       <header class="workspace-ide-menu-bar" aria-label="Ditto workbench menu">
         <div class="workspace-ide-brand">
           <img
-            src="/assets/ditto-smile.png"
+            src={wordmarkSrc()}
             alt="Ditto"
-            class="h-7 w-7"
+            class="workspace-ide-brand-wordmark"
             draggable={false}
           />
-          <span>Ditto</span>
         </div>
         <nav class="workspace-ide-menu-strip" aria-label="Ditto sections">
           <For each={menuItems()}>
@@ -212,21 +260,47 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
             )}
           </For>
         </nav>
-        <div class="workspace-ide-toolbar-title">
-          {(() => {
-            const Icon = activePanelItem().icon
-            return <Icon class="h-4 w-4 text-primary" />
-          })()}
-          <span>{activePanelItem().label}</span>
+
+        <div class="workspace-ide-right-cluster">
+          <div class="workspace-ide-toolbar-title" aria-live="polite">
+            {(() => {
+              const Icon = activePanelItem().icon
+              return <Icon class="h-4 w-4 text-primary" />
+            })()}
+            <span>{activePanelItem().label}</span>
+          </div>
+          <button
+            ref={(element) => {
+              searchButtonRef = element
+            }}
+            type="button"
+            class="workspace-ide-top-action workspace-ide-search-action"
+            onClick={() => openQuickSearch("toolbar")}
+            aria-label="Search agents and memories"
+            title="Search agents and memories"
+          >
+            <Search class="h-3.5 w-3.5" />
+            <span class="workspace-ide-action-label">Search</span>
+            <span class="workspace-ide-shortcut" aria-hidden="true">
+              Ctrl K
+            </span>
+          </button>
+          <button
+            type="button"
+            class="workspace-ide-top-action"
+            onClick={openSettings}
+            disabled={navigationLocked() && mainSurface() !== "settings"}
+            aria-label="Open settings"
+            title={
+              navigationLocked() && mainSurface() !== "settings"
+                ? "Wait for the current response to finish"
+                : "Open settings"
+            }
+          >
+            <SettingsIcon class="h-3.5 w-3.5" />
+            <span class="workspace-ide-action-label">Settings</span>
+          </button>
         </div>
-        <button
-          type="button"
-          class="workspace-ide-top-action"
-          onClick={openSettings}
-        >
-          <SettingsIcon class="h-3.5 w-3.5" />
-          <span class="workspace-ide-action-label">Settings</span>
-        </button>
       </header>
 
       <div class="workspace-ide-body">
@@ -270,6 +344,13 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
           </div>
         </section>
       </div>
+      <Portal mount={document.getElementById("modal-root") ?? document.body}>
+        <QuickSearch
+          isOpen={searchOpen()}
+          onClose={() => setSearchOpen(false)}
+          anchorRef={searchButtonRef}
+        />
+      </Portal>
     </div>
   )
 }
