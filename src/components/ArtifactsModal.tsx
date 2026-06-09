@@ -157,6 +157,7 @@ import {
   isBookmarkArtifact,
   isGeneratedPdfArtifact,
   isHtmlArtifact,
+  isHtmlWrappedArtifact,
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
@@ -381,6 +382,7 @@ interface ProjectGroup {
   fileCount: number
   created: string
   serviceUrl: string
+  hasBackend: boolean
   entrypointArtifact: AgentArtifact | undefined
 }
 
@@ -427,6 +429,10 @@ export function groupArtifactsByProject(
     let projectType = "app"
     let projectRepos: string[] = []
 
+    // Only treat folders as projects when the artifact has explicit project
+    // metadata set by the agent runner. Bare folders (e.g. "research/",
+    // "apps/") with no projectDir metadata are just artifact directories
+    // and should NOT appear in the Projects tab.
     if (meta?.projectDir) {
       dir = meta.projectDir as string
       projectName = (meta.project as string) || dir
@@ -436,23 +442,6 @@ export function groupArtifactsByProject(
       projectType = (meta.projectType as string) || "app"
       if (Array.isArray(meta.repos)) {
         projectRepos = meta.repos as string[]
-      }
-    } else {
-      // Fallback: detect from path — if path has a folder (e.g. "my-project/file.md")
-      // Exclude system folders that aren't real projects
-      const systemFolders = new Set([
-        "messages",
-        "bookmarks",
-        "notes",
-        "memories",
-        "docs",
-        "workspace",
-        "generated-images",
-      ])
-      const parts = artifact.path.split("/")
-      if (parts.length >= 2 && !systemFolders.has(parts[0].toLowerCase())) {
-        dir = parts[0]
-        projectName = dir
       }
     }
 
@@ -479,6 +468,7 @@ export function groupArtifactsByProject(
         fileCount: 0,
         created: projectCreated || artifact.createdAt || "",
         serviceUrl: "",
+        hasBackend: false,
         entrypointArtifact: undefined,
       }
       groups.set(groupKey, group)
@@ -486,6 +476,10 @@ export function groupArtifactsByProject(
     group.fileCount++
     if (!group.serviceUrl && meta?.serviceUrl) {
       group.serviceUrl = meta.serviceUrl as string
+    }
+    const fname = artifact.path.split("/").pop()?.toLowerCase() || ""
+    if (fname === "server.py" || fname === "server.py.md") {
+      group.hasBackend = true
     }
 
     // Match entrypoint artifact
@@ -565,6 +559,16 @@ const canDownloadMarkdownArtifact = (
 
 const canPublishArtifact = (artifact: AgentArtifact) =>
   artifactActionCapabilities(artifact).canPublish
+
+const isAppProjectArtifact = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  return meta?.projectType === "app"
+}
+
+const appProjectName = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  return (meta?.project as string) || (meta?.projectDir as string) || ""
+}
 
 type DeployableArtifactProjectTarget = {
   projectDir: string
@@ -3271,6 +3275,9 @@ export const ArtifactsWorkspace: Component<{
 
   const displayArtifactPath = () => {
     const artifact = selectedArtifact()
+    if (artifact && isAppProjectArtifact(artifact)) {
+      return appProjectName(artifact) || artifact?.title || "App"
+    }
     const raw = draftPath() || artifact?.path || artifact?.title || "Untitled"
     // Strip trailing .md wrapper from double extensions like .html.md
     if (/\.\w+\.md$/i.test(raw)) return raw.replace(/\.md$/i, "")
@@ -5732,16 +5739,29 @@ ${instruction}`
                               <Show
                                 when={editingArtifactPath()}
                                 fallback={
-                                  <button
-                                    type="button"
-                                    class="block min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                    onClick={() => setEditingArtifactPath(true)}
-                                    aria-label="Rename file"
+                                  <Show
+                                    when={
+                                      !isAppProjectArtifact(selectedArtifact()!)
+                                    }
+                                    fallback={
+                                      <span class="block min-h-9 max-w-full truncate px-2 py-1.5 font-mono text-sm font-semibold text-foreground">
+                                        {displayArtifactPath()}
+                                      </span>
+                                    }
                                   >
-                                    <span class="block truncate">
-                                      {displayArtifactPath()}
-                                    </span>
-                                  </button>
+                                    <button
+                                      type="button"
+                                      class="block min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      onClick={() =>
+                                        setEditingArtifactPath(true)
+                                      }
+                                      aria-label="Rename file"
+                                    >
+                                      <span class="block truncate">
+                                        {displayArtifactPath()}
+                                      </span>
+                                    </button>
+                                  </Show>
                                 }
                               >
                                 <Input
@@ -6312,9 +6332,14 @@ ${instruction}`
                         <Show
                           when={
                             (isGeneratedPdfArtifact(artifact) ||
-                              isHtmlArtifact(artifact)) &&
+                              isHtmlArtifact(artifact) ||
+                              isHtmlWrappedArtifact(
+                                artifact,
+                                draftContent()
+                              )) &&
                             artifact.editable &&
-                            !isReaderMode()
+                            !isReaderMode() &&
+                            !isAppProjectArtifact(artifact)
                           }
                         >
                           <ArtifactHeaderAction
@@ -6774,7 +6799,8 @@ ${instruction}`
                         artifact.editable &&
                         !isReaderMode() &&
                         !isGeneratedPdfArtifact(artifact) &&
-                        !isHtmlArtifact(artifact)
+                        !isHtmlArtifact(artifact) &&
+                        !isHtmlWrappedArtifact(artifact, draftContent())
                           ? "edit"
                           : viewMode()
                       }
@@ -7855,6 +7881,11 @@ const ArtifactBody: Component<{
                 <span class="text-[11px] font-medium text-muted-foreground">
                   {serviceUrl() ? "Live App" : "HTML Preview"}
                 </span>
+                <Show when={!serviceUrl() && meta()?.projectType === "app"}>
+                  <span class="flex items-center gap-1.5 rounded bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-400">
+                    Frontend only — publish to deploy the backend
+                  </span>
+                </Show>
                 <Show when={serviceUrl()}>
                   <div class="ml-auto">
                     <DropdownMenu>
@@ -7974,7 +8005,7 @@ const ArtifactBody: Component<{
                 </Show>
               </div>
               <iframe
-                sandbox="allow-scripts allow-same-origin allow-forms"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
                 class="flex-1 border-0 bg-white"
                 src={serviceUrl() || undefined}
                 srcdoc={
@@ -8283,18 +8314,22 @@ function ProjectCardList(props: {
               role="button"
               tabIndex={0}
               onClick={() => {
-                if (project.projectType === "code") {
-                  // Code projects: switch to Docs tab and expand the project folder
+                if (
+                  project.projectType !== "code" &&
+                  project.entrypointArtifact
+                ) {
+                  props.onSelectArtifact(project.entrypointArtifact)
+                } else {
+                  // Code projects or projects without an entrypoint:
+                  // switch to Docs tab and expand the project folder
                   window.dispatchEvent(
                     new CustomEvent("ditto:set-artifact-filter", {
                       detail: {
-                        filter: "docs",
+                        filter: "markdown",
                         expandFolder: project.folderKey,
                       },
                     })
                   )
-                } else if (project.entrypointArtifact) {
-                  props.onSelectArtifact(project.entrypointArtifact)
                 }
               }}
             >
@@ -8315,22 +8350,36 @@ function ProjectCardList(props: {
                   <Show when={project.created}>
                     <span>{project.created}</span>
                   </Show>
-                  <Show when={project.serviceUrl}>
+                  <Show
+                    when={project.serviceUrl}
+                    fallback={
+                      <Show when={project.projectType === "app"}>
+                        <span class="flex items-center gap-1 rounded bg-orange-500/10 px-1.5 py-0.5 text-orange-400">
+                          Not deployed
+                        </span>
+                      </Show>
+                    }
+                  >
                     <span class="flex items-center gap-1 rounded bg-green-500/10 px-1.5 py-0.5 text-green-400">
                       <Globe class="h-2.5 w-2.5" />
                       Live
                     </span>
                   </Show>
                   <Show
-                    when={
-                      project.projectType === "code" && project.repos.length > 0
-                    }
+                    when={project.repos.length > 0}
                     fallback={
                       <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
-                        {project.entrypoint}
+                        {project.projectType === "app"
+                          ? "app"
+                          : project.entrypoint}
                       </span>
                     }
                   >
+                    <Show when={project.projectType === "app"}>
+                      <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                        app
+                      </span>
+                    </Show>
                     <For each={project.repos}>
                       {(repo) => (
                         <a
@@ -8377,7 +8426,7 @@ function ProjectCardList(props: {
                             window.dispatchEvent(
                               new CustomEvent("ditto:set-artifact-filter", {
                                 detail: {
-                                  filter: "docs",
+                                  filter: "markdown",
                                   expandFolder: project.folderKey,
                                 },
                               })
@@ -8411,6 +8460,21 @@ function ProjectCardList(props: {
                       </>
                     }
                   >
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        window.dispatchEvent(
+                          new CustomEvent("ditto:set-artifact-filter", {
+                            detail: {
+                              filter: "markdown",
+                              expandFolder: project.folderKey,
+                            },
+                          })
+                        )
+                      }}
+                    >
+                      <FolderOpen class="h-4 w-4" />
+                      View project files
+                    </DropdownMenuItem>
                     <DropdownMenuItem
                       disabled={downloading() !== null}
                       onSelect={() => {
