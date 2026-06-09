@@ -1,13 +1,22 @@
 import { Check, Loader2, Terminal, X } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
-import { approveAgentJob } from "@/api/agentJobs"
+import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
 import { Button } from "@/components/ui/button"
+import { useAgentJobDetail } from "@/hooks/useAgentJobs"
 import { useAuth } from "@/hooks/useAuth"
-import {
-  getApprovalDecision,
-  setApprovalDecision,
-} from "@/lib/agentApprovalState"
+
+type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
+
+// statusToCardState maps the durable job status (from the persisted envelope or
+// a live fetch) onto the card's rendered state. The backend now writes the
+// approve/cancel decision back into the conversation envelope, so this is
+// server-authoritative and refresh/cross-device-proof — no localStorage.
+function statusToCardState(status: string | undefined): CardState {
+  if (!status || status === "awaiting_approval") return "pending"
+  if (status === "cancelled") return "cancelled"
+  return "applied" // pending/running/completed/failed → dispatched
+}
 
 /**
  * JobApprovalProposalSchema mirrors the JSON envelope the backend's
@@ -62,13 +71,32 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
 ) => {
   const { user } = useAuth()
 
-  // Restore a previously-made decision so an already approved/dismissed card
-  // doesn't revert to its actionable "pending" state on chat refresh or when a
-  // historical thread scrolls back into view.
-  const [local, setLocal] = createSignal<
-    "pending" | "applying" | "applied" | "cancelled" | "error"
-  >(getApprovalDecision(props.proposal.jobId) ?? "pending")
+  // Self-heal from live status when this card was left actionable: if the job
+  // was approved/cancelled elsewhere (jobs pane, another device) since this
+  // history loaded, reflect that instead of showing a stale Approve button.
+  const live = useAgentJobDetail(() =>
+    props.proposal.status === "awaiting_approval"
+      ? props.proposal.jobId
+      : undefined
+  )
+  // Optimistic override for the in-flight click; null = derive from server.
+  const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
+  const local = createMemo<CardState>(() => {
+    // Guard the .data read: an unguarded read while the query is enabled and
+    // first-fetching suspends ChatFeed up to the app-level skeleton. Falling
+    // back to the envelope status (what an awaiting card yields anyway) until
+    // the live fetch lands avoids that.
+    const liveStatus = live.isPending ? undefined : live.data?.status
+    const serverState = statusToCardState(liveStatus ?? props.proposal.status)
+    const o = override()
+    // Optimistic post-click states win for instant feedback; but a sticky
+    // "error" (e.g. approved on another device first) must yield once the server
+    // shows a decided status, so the card resolves to the truth instead of
+    // showing a raw error + Retry forever while the live poll already knows.
+    if (o && !(o === "error" && serverState !== "pending")) return o
+    return serverState
+  })
 
   const promptPreview = createMemo(() => {
     const p = props.proposal.prompt
@@ -80,24 +108,36 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     const uid = user()?.uid
     if (!uid) {
       setErrorMsg("Not signed in")
-      setLocal("error")
+      setOverride("error")
       return
     }
-    setLocal("applying")
+    setOverride("applying")
     setErrorMsg("")
     try {
       await approveAgentJob(uid, props.proposal.jobId)
-      setApprovalDecision(props.proposal.jobId, "applied")
-      setLocal("applied")
+      setOverride("applied")
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to approve job")
-      setLocal("error")
+      setOverride("error")
     }
   }
 
-  const onCancel = () => {
-    setApprovalDecision(props.proposal.jobId, "cancelled")
-    setLocal("cancelled")
+  const onCancel = async () => {
+    const uid = user()?.uid
+    if (!uid) {
+      setErrorMsg("Not signed in")
+      setOverride("error")
+      return
+    }
+    setOverride("applying")
+    setErrorMsg("")
+    try {
+      await cancelAgentJob(uid, props.proposal.jobId)
+      setOverride("cancelled")
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to cancel job")
+      setOverride("error")
+    }
   }
 
   return (
@@ -191,8 +231,18 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             <span class="text-sm text-red-600 dark:text-red-400">
               {errorMsg()}
             </span>
-            <Button size="sm" variant="outline" onClick={onApply}>
-              Retry
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                // Re-offer both Approve and Cancel rather than blindly retrying
+                // the failed action — retrying a failed *cancel* with onApply
+                // would dispatch the job the user was trying to dismiss.
+                setErrorMsg("")
+                setOverride(null)
+              }}
+            >
+              Try again
             </Button>
           </div>
         </Show>
