@@ -72,11 +72,11 @@ export function useAgentJobEvents(
   isRunning: () => boolean
 ) {
   return useDittoQuery({
-    queryKey: ["agent-job-events", jobId() ?? ""],
+    queryKey: () => ["agent-job-events", jobId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}/events`,
     schema: AgentJobEventsResponseSchema,
     enabled: () => !!jobId(),
-    refetchInterval: isRunning() ? 3_000 : false,
+    refetchInterval: () => (isRunning() ? 3_000 : false),
     staleTime: 1_000,
   })
 }
