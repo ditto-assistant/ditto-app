@@ -184,8 +184,13 @@ export function AgentJobsList() {
             cannot be undone.
           </div>
           <Show when={prompt}>
-            <div class="mt-2.5 line-clamp-2 rounded-md bg-black/20 px-2.5 py-1.5 text-[13px] leading-snug opacity-70">
-              {prompt}
+            {/* Padding lives on the wrapper: line-clamp's overflow:hidden clips
+                at the padding edge, so a padded clamped element lets the next
+                line bleed into the bottom padding. */}
+            <div class="mt-2.5 rounded-md bg-black/20 px-2.5 py-1.5">
+              <div class="line-clamp-2 text-[13px] leading-snug opacity-70">
+                {prompt}
+              </div>
             </div>
           </Show>
         </div>
