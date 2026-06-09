@@ -42,6 +42,7 @@ const mockGlobalFetch = vi.fn()
 
 import {
   uploadFile,
+  uploadDirectArtifactFile,
   uploadImage,
   deleteConversation,
   deleteUserAccount,
@@ -113,6 +114,70 @@ const validDeleteConversationResponse: DeleteConversationResponse = {
     orphanSubjectsCleaned: 0,
   },
 }
+
+const uploadSession = (overrides: Record<string, unknown> = {}) => ({
+  uploadSessionId: "upload-session-1",
+  batchId: "",
+  provider: "hippius",
+  bucket: "ditto-local-u-test",
+  storageKey: "files/2026/06/upload-session-1/clip.mp4",
+  artifactPath: "clip.mp4",
+  uploadId: "s3-upload-1",
+  partSizeBytes: 5,
+  partCount: 2,
+  expiresAt: "2026-06-09T12:00:00Z",
+  parts: [
+    {
+      partNumber: 1,
+      uploadURL: "https://s3.example.com/upload/part-1",
+      expiresAt: "2026-06-09T12:00:00Z",
+    },
+    {
+      partNumber: 2,
+      uploadURL: "https://s3.example.com/upload/part-2",
+      expiresAt: "2026-06-09T12:00:00Z",
+    },
+  ],
+  completedParts: [],
+  status: "created",
+  contentType: "video/mp4",
+  fileType: "mp4",
+  sizeBytes: 10,
+  artifactId: "",
+  ...overrides,
+})
+
+const artifactResponse = (overrides: Record<string, unknown> = {}) => ({
+  id: "artifact-1",
+  userId: "test-user-456",
+  agentId: "main",
+  path: "clip.mp4",
+  title: "clip.mp4",
+  artifactType: "attachment",
+  fileType: "mp4",
+  contentType: "video/mp4",
+  content: "",
+  downloadURL: "https://s3.example.com/file/clip.mp4",
+  fileURL: "https://s3.example.com/file/clip.mp4",
+  previewURL: "",
+  storageKey: "files/2026/06/upload-session-1/clip.mp4",
+  storageProvider: "hippius",
+  storageBucket: "ditto-local-u-test",
+  fileID: "file-1",
+  originalFilename: "clip.mp4",
+  sourcePairID: "",
+  sourceUserContentID: null,
+  messageRole: "",
+  contentIndex: null,
+  metadata: {},
+  revision: 1,
+  editable: false,
+  sizeBytes: 10,
+  totalLines: 0,
+  createdAt: "2026-06-09T12:00:00Z",
+  updatedAt: "2026-06-09T12:00:00Z",
+  ...overrides,
+})
 
 // ============================================================================
 // Tests: UploadFileResponseSchema
@@ -545,6 +610,171 @@ describe("uploadFile", () => {
 
     expect(result).toBeInstanceOf(Error)
     expect((result as Error).message).toContain("HTTP 500")
+  })
+})
+
+// ============================================================================
+// Tests: uploadDirectArtifactFile
+// ============================================================================
+
+describe("uploadDirectArtifactFile", () => {
+  const originalFetch = globalThis.fetch
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    globalThis.fetch = mockGlobalFetch as unknown as typeof fetch
+    window.localStorage.clear()
+    Object.defineProperty(auth, "currentUser", {
+      value: {
+        uid: "test-user-456",
+        email: "test@example.com",
+        getIdToken: vi.fn(),
+      },
+      writable: true,
+      configurable: true,
+    })
+  })
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+    window.localStorage.clear()
+    vi.restoreAllMocks()
+    Object.defineProperty(auth, "currentUser", {
+      value: null,
+      writable: true,
+      configurable: true,
+    })
+  })
+
+  it("uploads file parts directly and completes an artifact", async () => {
+    mockFetchDittoAPIOrThrow.mockImplementation(
+      async (url: unknown, _schema: unknown, options?: { body?: unknown }) => {
+        const resolvedURL =
+          typeof url === "function" ? url("test-user-456") : String(url)
+        if (resolvedURL === "/api/v5/agents/agent-1/files/uploads") {
+          return uploadSession({ artifactPath: "videos/clip.mp4" })
+        }
+        if (
+          resolvedURL ===
+          "/api/v5/agents/agent-1/files/uploads/upload-session-1/complete"
+        ) {
+          expect(options?.body).toEqual({
+            parts: [
+              { partNumber: 1, eTag: '"etag-1"' },
+              { partNumber: 2, eTag: '"etag-2"' },
+            ],
+          })
+          return artifactResponse({
+            agentId: "agent-1",
+            path: "videos/clip.mp4",
+          })
+        }
+        throw new Error(`unexpected API URL: ${resolvedURL}`)
+      }
+    )
+    mockGlobalFetch
+      .mockResolvedValueOnce(
+        createMockResponse("", {
+          status: 200,
+          headers: { ETag: '"etag-1"' },
+        })
+      )
+      .mockResolvedValueOnce(
+        createMockResponse("", {
+          status: 200,
+          headers: { ETag: '"etag-2"' },
+        })
+      )
+
+    const progress: string[] = []
+    const file = new File(["abcdefghij"], "clip.mp4", { type: "" })
+    const artifact = await uploadDirectArtifactFile(file, {
+      agentId: "agent-1",
+      targetPath: "videos/clip.mp4",
+      onProgress: (next) => progress.push(next.phase),
+    })
+
+    expect(artifact.path).toBe("videos/clip.mp4")
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(2)
+    const [, , initiateOptions] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(initiateOptions.body).toMatchObject({
+      filename: "clip.mp4",
+      contentType: "video/mp4",
+      sizeBytes: 10,
+      targetPath: "videos/clip.mp4",
+    })
+    expect(mockGlobalFetch).toHaveBeenCalledWith(
+      "https://s3.example.com/upload/part-1",
+      expect.objectContaining({
+        method: "PUT",
+        headers: { "Content-Type": "video/mp4" },
+      })
+    )
+    expect(mockGlobalFetch).toHaveBeenCalledWith(
+      "https://s3.example.com/upload/part-2",
+      expect.objectContaining({
+        method: "PUT",
+        headers: { "Content-Type": "video/mp4" },
+      })
+    )
+    expect(progress).toContain("starting")
+    expect(progress).toContain("completing")
+  })
+
+  it("resumes a failed multipart upload and skips completed parts", async () => {
+    mockFetchDittoAPIOrThrow
+      .mockResolvedValueOnce(uploadSession())
+      .mockResolvedValueOnce(uploadSession({ parts: [], status: "uploading" }))
+      .mockResolvedValueOnce({
+        parts: [{ partNumber: 1, eTag: '"etag-1"' }],
+      })
+      .mockResolvedValueOnce({
+        parts: [
+          {
+            partNumber: 2,
+            uploadURL: "https://s3.example.com/upload/part-2-resigned",
+            expiresAt: "2026-06-09T12:00:00Z",
+          },
+        ],
+      })
+      .mockResolvedValueOnce(artifactResponse())
+
+    mockGlobalFetch
+      .mockResolvedValueOnce(
+        createMockResponse("", {
+          status: 200,
+          headers: { ETag: '"etag-1"' },
+        })
+      )
+      .mockResolvedValueOnce(
+        createMockResponse("failed", {
+          status: 500,
+          statusText: "Internal Server Error",
+        })
+      )
+      .mockResolvedValueOnce(
+        createMockResponse("", {
+          status: 200,
+          headers: { ETag: '"etag-2"' },
+        })
+      )
+
+    const file = new File(["abcdefghij"], "clip.mp4", { type: "video/mp4" })
+    await expect(uploadDirectArtifactFile(file)).rejects.toThrow("HTTP 500")
+
+    const artifact = await uploadDirectArtifactFile(file)
+    expect(artifact.id).toBe("artifact-1")
+    expect(mockGlobalFetch).toHaveBeenCalledTimes(3)
+    expect(mockGlobalFetch.mock.calls[2][0]).toBe(
+      "https://s3.example.com/upload/part-2-resigned"
+    )
+    const completeCall = mockFetchDittoAPIOrThrow.mock.calls[4]
+    expect(completeCall[2].body).toEqual({
+      parts: [
+        { partNumber: 1, eTag: '"etag-1"' },
+        { partNumber: 2, eTag: '"etag-2"' },
+      ],
+    })
   })
 })
 

@@ -29,6 +29,8 @@ const artifact = (
   fileURL: "",
   previewURL: "",
   storageKey: "",
+  storageProvider: "",
+  storageBucket: "",
   fileID: "",
   originalFilename: "",
   sourcePairID: "",
@@ -164,6 +166,34 @@ describe("artifactDisplayKind", () => {
         })
       )
     ).toBe("external")
+  })
+
+  it("routes video artifacts to the video viewer before audio mp4 fallback", () => {
+    expect(
+      artifactDisplayKind(
+        artifact("video", {
+          path: "clip.mp4",
+          artifactType: "attachment",
+          fileType: "mp4",
+          contentType: "video/mp4",
+          editable: false,
+          downloadURL: "https://example.com/clip.mp4",
+        })
+      )
+    ).toBe("video")
+
+    expect(
+      artifactDisplayKind(
+        artifact("audio-mp4", {
+          path: "voice.m4a",
+          artifactType: "attachment",
+          fileType: "mp4",
+          contentType: "audio/mp4",
+          editable: false,
+          downloadURL: "https://example.com/voice.m4a",
+        })
+      )
+    ).toBe("audio")
   })
 })
 
