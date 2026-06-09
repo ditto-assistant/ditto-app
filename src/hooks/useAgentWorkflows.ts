@@ -3,6 +3,7 @@ import {
   AgentWorkflowListResponseSchema,
   AgentWorkflowSchema,
   type AgentWorkflowStatus,
+  approveAgentWorkflow,
   cancelAgentWorkflow,
 } from "@/api/agentWorkflows"
 import { useAuth } from "@/hooks/useAuth"
@@ -79,6 +80,14 @@ function invalidateAgentWorkflowQueries() {
 export function useAgentWorkflowActions() {
   const { user } = useAuth()
 
+  const doApprove = async (workflowId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    const result = await approveAgentWorkflow(uid, workflowId)
+    if (result.err) throw result.err
+    invalidateAgentWorkflowQueries()
+  }
+
   const doCancel = async (workflowId: string) => {
     const uid = user()?.uid
     if (!uid) return
@@ -87,7 +96,7 @@ export function useAgentWorkflowActions() {
     invalidateAgentWorkflowQueries()
   }
 
-  return { cancelWorkflow: doCancel }
+  return { approveWorkflow: doApprove, cancelWorkflow: doCancel }
 }
 
 /** Set of statuses that mean "the workflow is still in flight". */

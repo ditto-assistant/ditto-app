@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
   Clock,
   Coins,
   Cpu,
@@ -16,6 +17,7 @@ import { WorkflowStatusBadge } from "./AgentWorkflowCard"
 interface AgentWorkflowDetailProps {
   workflow: AgentWorkflow
   onBack: () => void
+  onApprove: (workflowId: string) => Promise<void>
   onCancel: (workflowId: string) => Promise<void>
   onSelectJob?: (jobId: string) => void
 }
@@ -42,8 +44,19 @@ function StatCard(props: { label: string; value: string; icon?: any }) {
 export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
   const [acting, setActing] = createSignal(false)
   const isRunning = () => isWorkflowRunning(props.workflow.status)
+  const isAwaitingApproval = () => props.workflow.status === "awaiting_approval"
   const plan = () => props.workflow.plan
   const subtasks = () => plan()?.subTasks ?? []
+
+  const handleApprove = async () => {
+    if (acting()) return
+    setActing(true)
+    try {
+      await props.onApprove(props.workflow.id)
+    } finally {
+      setActing(false)
+    }
+  }
 
   const handleCancel = async () => {
     if (acting()) return
@@ -73,17 +86,32 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
             Workflow
           </span>
         </div>
-        <Show when={isRunning()}>
-          <button
-            type="button"
-            onClick={handleCancel}
-            disabled={acting()}
-            class="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 disabled:opacity-50"
-          >
-            <StopCircle class="h-3.5 w-3.5" />
-            Cancel
-          </button>
-        </Show>
+        <div class="flex items-center gap-1.5">
+          {/* Durable, refresh-proof approve for a workflow stuck awaiting
+              approval — server-backed so it survives a lost chat card. */}
+          <Show when={isAwaitingApproval()}>
+            <button
+              type="button"
+              onClick={handleApprove}
+              disabled={acting()}
+              class="flex h-8 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-2.5 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 disabled:opacity-50"
+            >
+              <Check class="h-3.5 w-3.5" />
+              Approve &amp; run
+            </button>
+          </Show>
+          <Show when={isRunning() || isAwaitingApproval()}>
+            <button
+              type="button"
+              onClick={handleCancel}
+              disabled={acting()}
+              class="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 disabled:opacity-50"
+            >
+              <StopCircle class="h-3.5 w-3.5" />
+              Cancel
+            </button>
+          </Show>
+        </div>
       </div>
 
       {/* Goal */}

@@ -4,6 +4,7 @@ import {
   AgentJobListResponseSchema,
   AgentJobSchema,
   type AgentJobStatus,
+  approveAgentJob,
   cancelAgentJob,
   deleteAgentJob,
 } from "@/api/agentJobs"
@@ -74,9 +75,16 @@ function invalidateAgentJobQueries() {
   queryClient.invalidateQueries({ queryKey: ["agent-job"] })
 }
 
-/** Hook providing delete and cancel actions for agent jobs. */
+/** Hook providing approve, delete and cancel actions for agent jobs. */
 export function useAgentJobActions() {
   const { user } = useAuth()
+
+  const doApprove = async (jobId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    await approveAgentJob(uid, jobId)
+    invalidateAgentJobQueries()
+  }
 
   const doDelete = async (jobId: string) => {
     const uid = user()?.uid
@@ -92,5 +100,5 @@ export function useAgentJobActions() {
     invalidateAgentJobQueries()
   }
 
-  return { deleteJob: doDelete, cancelJob: doCancel }
+  return { approveJob: doApprove, deleteJob: doDelete, cancelJob: doCancel }
 }

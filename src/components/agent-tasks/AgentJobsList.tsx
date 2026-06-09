@@ -37,8 +37,8 @@ export function AgentJobsList() {
   >()
   const detailQuery = useAgentJobDetail(selectedJobId)
   const workflowDetailQuery = useAgentWorkflowDetail(selectedWorkflowId)
-  const { deleteJob, cancelJob } = useAgentJobActions()
-  const { cancelWorkflow } = useAgentWorkflowActions()
+  const { approveJob, deleteJob, cancelJob } = useAgentJobActions()
+  const { approveWorkflow, cancelWorkflow } = useAgentWorkflowActions()
   let containerRef: HTMLDivElement | undefined
 
   const scrollSidebarToTop = () => {
@@ -196,6 +196,7 @@ export function AgentJobsList() {
             <AgentJobDetail
               job={selectedJob()!}
               onBack={deselectJob}
+              onApprove={approveJob}
               onDelete={handleDelete}
               onCancel={cancelJob}
             />
@@ -204,6 +205,7 @@ export function AgentJobsList() {
           <AgentWorkflowDetail
             workflow={selectedWorkflow()!}
             onBack={deselectWorkflow}
+            onApprove={approveWorkflow}
             onCancel={cancelWorkflow}
             onSelectJob={openJobFromWorkflow}
           />

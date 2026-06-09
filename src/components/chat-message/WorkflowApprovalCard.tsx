@@ -1,13 +1,25 @@
 import { Check, Layers, Loader2, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
-import { approveAgentWorkflow, WorkflowPlanSchema } from "@/api/agentWorkflows"
-import { Button } from "@/components/ui/button"
-import { useAuth } from "@/hooks/useAuth"
 import {
-  getApprovalDecision,
-  setApprovalDecision,
-} from "@/lib/agentApprovalState"
+  approveAgentWorkflow,
+  cancelAgentWorkflow,
+  WorkflowPlanSchema,
+} from "@/api/agentWorkflows"
+import { Button } from "@/components/ui/button"
+import { useAgentWorkflowDetail } from "@/hooks/useAgentWorkflows"
+import { useAuth } from "@/hooks/useAuth"
+
+type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
+
+// statusToCardState maps the durable workflow status onto the card's rendered
+// state. Server-authoritative (the backend writes the decision back into the
+// conversation envelope), so no localStorage / refresh fragility.
+function statusToCardState(status: string | undefined): CardState {
+  if (!status || status === "awaiting_approval") return "pending"
+  if (status === "cancelled") return "cancelled"
+  return "applied" // fanning_out/running/synthesizing/completed/failed → launched
+}
 
 /**
  * WorkflowApprovalProposalSchema mirrors the JSON envelope the backend's
@@ -55,13 +67,20 @@ export const WorkflowApprovalCard: Component<{
 }> = (props) => {
   const { user } = useAuth()
 
-  // Restore a previously-made decision so an already approved/dismissed card
-  // doesn't revert to its actionable "pending" state on chat refresh or when a
-  // historical thread scrolls back into view.
-  const [local, setLocal] = createSignal<
-    "pending" | "applying" | "applied" | "cancelled" | "error"
-  >(getApprovalDecision(props.proposal.workflowId) ?? "pending")
+  // Self-heal from live status when this card was left actionable (approved or
+  // cancelled elsewhere since this history loaded). Server-authoritative.
+  const live = useAgentWorkflowDetail(() =>
+    props.proposal.status === "awaiting_approval"
+      ? props.proposal.workflowId
+      : undefined
+  )
+  const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
+  const local = createMemo<CardState>(
+    () =>
+      override() ??
+      statusToCardState(live.data?.status ?? props.proposal.status)
+  )
 
   const subtasks = createMemo(() => props.proposal.plan?.subTasks ?? [])
   const highCost = createMemo(
@@ -75,24 +94,36 @@ export const WorkflowApprovalCard: Component<{
     const uid = user()?.uid
     if (!uid) {
       setErrorMsg("Not signed in")
-      setLocal("error")
+      setOverride("error")
       return
     }
-    setLocal("applying")
+    setOverride("applying")
     setErrorMsg("")
     const result = await approveAgentWorkflow(uid, props.proposal.workflowId)
     if (result.err) {
       setErrorMsg(result.err.message)
-      setLocal("error")
+      setOverride("error")
       return
     }
-    setApprovalDecision(props.proposal.workflowId, "applied")
-    setLocal("applied")
+    setOverride("applied")
   }
 
-  const onCancel = () => {
-    setApprovalDecision(props.proposal.workflowId, "cancelled")
-    setLocal("cancelled")
+  const onCancel = async () => {
+    const uid = user()?.uid
+    if (!uid) {
+      setErrorMsg("Not signed in")
+      setOverride("error")
+      return
+    }
+    setOverride("applying")
+    setErrorMsg("")
+    const result = await cancelAgentWorkflow(uid, props.proposal.workflowId)
+    if (result.err) {
+      setErrorMsg(result.err.message)
+      setOverride("error")
+      return
+    }
+    setOverride("cancelled")
   }
 
   return (
