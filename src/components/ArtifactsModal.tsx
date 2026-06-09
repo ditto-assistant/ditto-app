@@ -429,6 +429,10 @@ export function groupArtifactsByProject(
     let projectType = "app"
     let projectRepos: string[] = []
 
+    // Only treat folders as projects when the artifact has explicit project
+    // metadata set by the agent runner. Bare folders (e.g. "research/",
+    // "apps/") with no projectDir metadata are just artifact directories
+    // and should NOT appear in the Projects tab.
     if (meta?.projectDir) {
       dir = meta.projectDir as string
       projectName = (meta.project as string) || dir
@@ -438,23 +442,6 @@ export function groupArtifactsByProject(
       projectType = (meta.projectType as string) || "app"
       if (Array.isArray(meta.repos)) {
         projectRepos = meta.repos as string[]
-      }
-    } else {
-      // Fallback: detect from path — if path has a folder (e.g. "my-project/file.md")
-      // Exclude system folders that aren't real projects
-      const systemFolders = new Set([
-        "messages",
-        "bookmarks",
-        "notes",
-        "memories",
-        "docs",
-        "workspace",
-        "generated-images",
-      ])
-      const parts = artifact.path.split("/")
-      if (parts.length >= 2 && !systemFolders.has(parts[0].toLowerCase())) {
-        dir = parts[0]
-        projectName = dir
       }
     }
 
