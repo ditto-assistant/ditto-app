@@ -51,6 +51,7 @@ interface RollbackData {
   images: Array<string | File>
   documents: File[]
   audios: File[]
+  storedFiles?: File[]
 }
 
 type InfiniteQueryResult = ReturnType<

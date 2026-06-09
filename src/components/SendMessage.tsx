@@ -32,7 +32,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
-import { AgentArtifactSchema } from "@/api/agentArtifacts"
+import { type AgentArtifact, AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   type ArtifactPresentedEventData,
   cancelPrompt,
@@ -42,7 +42,11 @@ import {
 } from "@/api/LLM"
 import { startTokenCheckout } from "@/api/buyTokens"
 import { getSubscriptionTiers } from "@/api/subscriptions"
-import { uploadFile, uploadImage } from "@/api/userContent"
+import {
+  uploadDirectArtifactFile,
+  uploadFile,
+  uploadImage,
+} from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
@@ -98,10 +102,14 @@ import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
   cn,
+  getEffectiveFileType,
   isAudioFile,
   isImageFile,
   isMarkdownFile,
   isPDFFile,
+  isVideoFile,
+  isZipFile,
+  MAX_FILE_SIZE_BYTES,
   validateFileSizeCallback,
 } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
@@ -124,7 +132,10 @@ import type { Model, Vendor } from "@/types/llm"
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
 }
 
 type UploadedDocument = {
@@ -137,6 +148,16 @@ type UploadedAudio = {
   url: string
   originalFilename: string
   contentType: string
+}
+
+type UploadedStoredFile = {
+  artifactId: string
+  artifactURI: string
+  path: string
+  originalFilename: string
+  contentType: string
+  fileType: string
+  sizeBytes: number
 }
 
 type UploadProgressState = {
@@ -168,6 +189,45 @@ function documentContentTypeFor(
     return "text/markdown"
   }
   return "application/pdf"
+}
+
+function shouldUploadAsStoredFile(file: File): boolean {
+  return isVideoFile(file) || isZipFile(file) || file.size > MAX_FILE_SIZE_BYTES
+}
+
+function storedFileFromArtifact(
+  artifact: AgentArtifact,
+  fallbackFile: File
+): UploadedStoredFile {
+  const agentId = artifact.agentId || "main"
+  const artifactId = artifact.id
+  return {
+    artifactId,
+    artifactURI: `ditto://artifact/${agentId}/${artifactId}`,
+    path: artifact.path || fallbackFile.name,
+    originalFilename:
+      artifact.originalFilename || artifact.title || fallbackFile.name,
+    contentType: artifact.contentType || getEffectiveFileType(fallbackFile),
+    fileType: artifact.fileType || "",
+    sizeBytes: artifact.sizeBytes || fallbackFile.size,
+  }
+}
+
+function storedFileReferenceText(files: UploadedStoredFile[]): string {
+  if (files.length === 0) return ""
+  const lines = files.map((file) => {
+    const details = [
+      file.contentType,
+      file.sizeBytes > 0 ? formatBytes(file.sizeBytes) : "",
+      file.fileType ? `.${file.fileType}` : "",
+    ].filter(Boolean)
+    return `- ${file.originalFilename}${details.length > 0 ? ` (${details.join(", ")})` : ""}: ${file.artifactURI} at ${file.path}`
+  })
+  return [
+    "Stored file artifact references:",
+    ...lines,
+    "These files are stored in Ditto Files. Use the artifact URI/path when referring to them; do not assume the file bytes are present in model context.",
+  ].join("\n")
 }
 
 function formatMarkdownPasteFilename(date = new Date()): string {
@@ -300,6 +360,7 @@ export default function SendMessage(props: SendMessageProps) {
   const [images, setImages] = createSignal<Array<string | File>>([])
   const [documents, setDocuments] = createSignal<File[]>([])
   const [audios, setAudios] = createSignal<File[]>([])
+  const [storedFiles, setStoredFiles] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
   // Store for upload progress - wrapped in { value: T | null } since stores can't be null at top level
   const [uploadProgressStore, setUploadProgressStore] = createStore<{
@@ -689,6 +750,7 @@ export default function SendMessage(props: SendMessageProps) {
         setImages(restoredData.images)
         setDocuments(restoredData.documents)
         setAudios(restoredData.audios)
+        setStoredFiles(restoredData.storedFiles ?? [])
         toast.info("Response stopped. Your message has been restored.")
       } else {
         toast.info("Response generation stopped")
@@ -705,20 +767,20 @@ export default function SendMessage(props: SendMessageProps) {
     images: Array<string | File>
     documents: File[]
     audios: File[]
+    storedFiles: File[]
+    agentId?: string | null
   }) => {
     const totalFiles =
       fileArrays.images.length +
       fileArrays.documents.length +
-      fileArrays.audios.length
+      fileArrays.audios.length +
+      fileArrays.storedFiles.length
     if (totalFiles === 0) {
       return {
         uploadedImageURIs: [] as string[],
         uploadedDocURIs: [] as UploadedDocument[],
-        uploadedAudioURIs: [] as {
-          url: string
-          originalFilename: string
-          contentType: string
-        }[],
+        uploadedAudioURIs: [] as UploadedAudio[],
+        uploadedStoredFiles: [] as UploadedStoredFile[],
       }
     }
 
@@ -740,6 +802,14 @@ export default function SendMessage(props: SendMessageProps) {
       }
       seen.add(audio.name)
     }
+    for (const file of fileArrays.storedFiles) {
+      if (seen.has(file.name)) {
+        throw new Error(
+          `File "${file.name}" appears multiple times in this upload`
+        )
+      }
+      seen.add(file.name)
+    }
 
     // Compute total bytes for all File entries (images stored as data-URL strings have no .size)
     const totalBytes =
@@ -748,7 +818,8 @@ export default function SendMessage(props: SendMessageProps) {
         0
       ) +
       fileArrays.documents.reduce((sum, doc) => sum + doc.size, 0) +
-      fileArrays.audios.reduce((sum, audio) => sum + audio.size, 0)
+      fileArrays.audios.reduce((sum, audio) => sum + audio.size, 0) +
+      fileArrays.storedFiles.reduce((sum, file) => sum + file.size, 0)
 
     let settledCount = 0
     setUploadProgressStore("value", {
@@ -815,13 +886,33 @@ export default function SendMessage(props: SendMessageProps) {
         })
       )
 
+      const storedFilePromises = fileArrays.storedFiles.map((file, index) =>
+        runTrackedUpload(file, `File ${index + 1}`, async () => {
+          const artifact = await uploadDirectArtifactFile(file, {
+            agentId: fileArrays.agentId ?? undefined,
+            onProgress: (progress) => {
+              const percent =
+                progress.totalBytes > 0
+                  ? Math.round(
+                      (progress.uploadedBytes / progress.totalBytes) * 100
+                    )
+                  : 0
+              updateUploadProgress(`${file.name} ${percent}%`)
+            },
+          })
+          return storedFileFromArtifact(artifact, file)
+        })
+      )
+
       // Use Promise.allSettled so partial failures don't discard
       // successfully uploaded files (#869)
-      const [imageResults, docResults, audioResults] = await Promise.all([
-        Promise.allSettled(imagePromises),
-        Promise.allSettled(docPromises),
-        Promise.allSettled(audioPromises),
-      ])
+      const [imageResults, docResults, audioResults, storedFileResults] =
+        await Promise.all([
+          Promise.allSettled(imagePromises),
+          Promise.allSettled(docPromises),
+          Promise.allSettled(audioPromises),
+          Promise.allSettled(storedFilePromises),
+        ])
 
       const imageSummary = summarizeSettledUploads(
         imageResults,
@@ -838,22 +929,30 @@ export default function SendMessage(props: SendMessageProps) {
         fileArrays.audios,
         "Audio"
       )
+      const storedFileSummary = summarizeSettledUploads<UploadedStoredFile>(
+        storedFileResults,
+        fileArrays.storedFiles,
+        "File"
+      )
 
       const failures = [
         ...imageSummary.failures,
         ...docSummary.failures,
         ...audioSummary.failures,
+        ...storedFileSummary.failures,
       ]
 
       const uploadedImageURIs = imageSummary.successes
       const uploadedDocURIs = docSummary.successes
       const uploadedAudioURIs = audioSummary.successes
+      const uploadedStoredFiles = storedFileSummary.successes
 
       // If ALL uploads failed, throw so handleSubmit can rollback
       const totalSucceeded =
         uploadedImageURIs.length +
         uploadedDocURIs.length +
-        uploadedAudioURIs.length
+        uploadedAudioURIs.length +
+        uploadedStoredFiles.length
       if (totalSucceeded === 0 && failures.length > 0) {
         throw new UploadFailureError(failures)
       }
@@ -864,7 +963,12 @@ export default function SendMessage(props: SendMessageProps) {
         console.warn("[SendMessage] Partial upload failures:", failures)
       }
 
-      return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
+      return {
+        uploadedImageURIs,
+        uploadedDocURIs,
+        uploadedAudioURIs,
+        uploadedStoredFiles,
+      }
     } finally {
       setIsUploading(false)
       setUploadProgressStore("value", null)
@@ -878,7 +982,8 @@ export default function SendMessage(props: SendMessageProps) {
       message() === "" &&
       images().length === 0 &&
       documents().length === 0 &&
-      audios().length === 0
+      audios().length === 0 &&
+      storedFiles().length === 0
     )
       return
     const userID = authUser()?.uid
@@ -929,6 +1034,7 @@ export default function SendMessage(props: SendMessageProps) {
           setImages(restoredData.images)
           setDocuments(restoredData.documents)
           setAudios(restoredData.audios)
+          setStoredFiles(restoredData.storedFiles ?? [])
           return "full"
         }
 
@@ -947,15 +1053,22 @@ export default function SendMessage(props: SendMessageProps) {
         images: [...images()],
         documents: [...documents()],
         audios: [...audios()],
+        storedFiles: [...storedFiles()],
       })
 
       try {
-        const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
-          await uploadFiles({
-            images: images(),
-            documents: documents(),
-            audios: audios(),
-          })
+        const {
+          uploadedImageURIs,
+          uploadedDocURIs,
+          uploadedAudioURIs,
+          uploadedStoredFiles,
+        } = await uploadFiles({
+          images: images(),
+          documents: documents(),
+          audios: audios(),
+          storedFiles: storedFiles(),
+          agentId: targetThreadId,
+        })
 
         if (submitCancelled) {
           setIsLocalStreamActive(false)
@@ -973,14 +1086,17 @@ export default function SendMessage(props: SendMessageProps) {
         setImages([])
         setDocuments([])
         setAudios([])
+        setStoredFiles([])
 
         // Construct complete input array for optimistic display
         const optimisticInput: PromptV2Content[] = []
         const hasAttachments =
           uploadedImageURIs.length > 0 ||
           uploadedDocURIs.length > 0 ||
-          uploadedAudioURIs.length > 0
+          uploadedAudioURIs.length > 0 ||
+          uploadedStoredFiles.length > 0
         const defaultText = "Please see the attached files in this message"
+        const storedReferences = storedFileReferenceText(uploadedStoredFiles)
 
         if (messageText.trim().length > 0) {
           optimisticInput.push({ type: "text", content: messageText })
@@ -1007,6 +1123,9 @@ export default function SendMessage(props: SendMessageProps) {
             })
           )
         )
+        if (storedReferences) {
+          optimisticInput.push({ type: "text", content: storedReferences })
+        }
 
         addOptimisticMessage(optimisticInput, targetThreadId)
 
@@ -1043,6 +1162,9 @@ export default function SendMessage(props: SendMessageProps) {
             })
           )
         )
+        if (storedReferences) {
+          input.push({ type: "text", content: storedReferences })
+        }
 
         const useAndroidSafetyFallback = shouldUseAndroidSafetyFallback()
         let androidBufferedResponse = ""
@@ -1348,12 +1470,7 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    // Validate file sizes before adding
-    const validFiles = Array.from(files).filter(validateFileSizeCallback)
-    if (validFiles.length > 0) {
-      track("compose", { action: "attach", context: "image" })
-      setImages((prev) => [...prev, ...validFiles])
-    }
+    addFilesToComposer(Array.from(files), "image")
   }
 
   const handleDocumentUpload = (
@@ -1362,12 +1479,7 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    // Validate file sizes before adding
-    const validFiles = Array.from(files).filter(validateFileSizeCallback)
-    if (validFiles.length > 0) {
-      track("compose", { action: "attach", context: "document" })
-      setDocuments((prev) => [...prev, ...validFiles])
-    }
+    addFilesToComposer(Array.from(files), "document")
   }
 
   const handleAudioUpload = (
@@ -1380,12 +1492,15 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    // Validate file sizes before adding
-    const validFiles = Array.from(files).filter(validateFileSizeCallback)
-    if (validFiles.length > 0) {
-      track("compose", { action: "attach", context: "audio" })
-      setAudios((prev) => [...prev, ...validFiles])
-    }
+    addFilesToComposer(Array.from(files), "audio")
+  }
+
+  const handleStoredFileUpload = (
+    event: Event & { currentTarget: HTMLInputElement }
+  ) => {
+    const files = event.currentTarget.files
+    if (!files || files.length === 0) return
+    addFilesToComposer(Array.from(files), "file")
   }
 
   // Helper to reset file input value (enables re-attaching the same file)
@@ -1407,6 +1522,85 @@ export default function SendMessage(props: SendMessageProps) {
     })
     // Reset input to allow re-attaching the same file
     resetFileInput("image-upload")
+  }
+
+  const resetStoredFileInputs = () => {
+    resetFileInput("file-upload")
+    resetFileInput("pdf-upload")
+    resetFileInput("audio-upload")
+    resetFileInput("image-upload")
+  }
+
+  const addFilesToComposer = (files: File[], context: string) => {
+    const trackContext = (kind: string) =>
+      context === kind
+        ? kind
+        : context === "drop"
+          ? `${kind}_drop`
+          : `${context}_${kind}`
+    const imageFiles: File[] = []
+    const documentFiles: File[] = []
+    const audioFiles: File[] = []
+    const storedFileUploads: File[] = []
+    const unsupportedFiles: File[] = []
+    let unsupportedImageCount = 0
+    let unsupportedAudioCount = 0
+
+    for (const file of files) {
+      if (shouldUploadAsStoredFile(file)) {
+        storedFileUploads.push(file)
+      } else if (isImageFile(file)) {
+        if (!validateFileSizeCallback(file)) continue
+        if (supportsImageInput()) {
+          imageFiles.push(file)
+        } else {
+          unsupportedImageCount += 1
+        }
+      } else if (isPDFFile(file) || isMarkdownFile(file)) {
+        if (validateFileSizeCallback(file)) documentFiles.push(file)
+      } else if (isAudioFile(file)) {
+        if (!validateFileSizeCallback(file)) continue
+        if (supportsAudioInput()) {
+          audioFiles.push(file)
+        } else {
+          unsupportedAudioCount += 1
+        }
+      } else {
+        unsupportedFiles.push(file)
+      }
+    }
+
+    if (imageFiles.length > 0) {
+      track("compose", { action: "attach", context: trackContext("image") })
+      setImages((prev) => [...prev, ...imageFiles])
+    }
+    if (documentFiles.length > 0) {
+      track("compose", { action: "attach", context: trackContext("document") })
+      setDocuments((prev) => [...prev, ...documentFiles])
+    }
+    if (audioFiles.length > 0) {
+      track("compose", { action: "attach", context: trackContext("audio") })
+      setAudios((prev) => [...prev, ...audioFiles])
+    }
+    if (storedFileUploads.length > 0) {
+      track("compose", {
+        action: "attach",
+        context: trackContext("stored_file"),
+      })
+      setStoredFiles((prev) => [...prev, ...storedFileUploads])
+    }
+
+    if (unsupportedImageCount > 0) {
+      toast.error(`${currentModelLabel()} does not support image input`)
+    }
+    if (unsupportedAudioCount > 0) {
+      toast.error(`${currentModelLabel()} does not support audio input`)
+    }
+    if (unsupportedFiles.length > 0) {
+      toast.error(
+        `${unsupportedFiles.length} file(s) not supported. Supported types: images, PDFs, Markdown files, audio files, videos, and ZIP files.`
+      )
+    }
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
@@ -1605,65 +1799,7 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.dataTransfer?.files
     if (!files || files.length === 0) return
 
-    // Categorize files by type
-    const imageFiles: File[] = []
-    const documentFiles: File[] = []
-    const audioFiles: File[] = []
-    const unsupportedFiles: File[] = []
-    let unsupportedImageCount = 0
-    let unsupportedAudioCount = 0
-
-    Array.from(files).forEach((file) => {
-      if (!validateFileSizeCallback(file)) {
-        return // Skip files that are too large
-      }
-
-      if (isImageFile(file)) {
-        if (supportsImageInput()) {
-          imageFiles.push(file)
-        } else {
-          unsupportedImageCount += 1
-        }
-      } else if (isPDFFile(file) || isMarkdownFile(file)) {
-        documentFiles.push(file)
-      } else if (isAudioFile(file)) {
-        if (supportsAudioInput()) {
-          audioFiles.push(file)
-        } else {
-          unsupportedAudioCount += 1
-        }
-      } else {
-        unsupportedFiles.push(file)
-      }
-    })
-
-    // Add valid files to their respective lists
-    if (imageFiles.length > 0) {
-      track("compose", { action: "attach", context: "image_drop" })
-      setImages((prev) => [...prev, ...imageFiles])
-    }
-    if (documentFiles.length > 0) {
-      track("compose", { action: "attach", context: "document_drop" })
-      setDocuments((prev) => [...prev, ...documentFiles])
-    }
-    if (audioFiles.length > 0) {
-      track("compose", { action: "attach", context: "audio_drop" })
-      setAudios((prev) => [...prev, ...audioFiles])
-    }
-
-    if (unsupportedImageCount > 0) {
-      toast.error(`${currentModelLabel()} does not support image input`)
-    }
-    if (unsupportedAudioCount > 0) {
-      toast.error(`${currentModelLabel()} does not support audio input`)
-    }
-
-    // Show toast for unsupported files
-    if (unsupportedFiles.length > 0) {
-      toast.error(
-        `${unsupportedFiles.length} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.`
-      )
-    }
+    addFilesToComposer(Array.from(files), "drop")
   }
 
   const handleGalleryClick = () => {
@@ -1675,6 +1811,11 @@ export default function SendMessage(props: SendMessageProps) {
   const handleDocumentClick = () => {
     if (isSimulator) return gate()
     document.getElementById("pdf-upload")?.click()
+  }
+
+  const handleFileClick = () => {
+    if (isSimulator) return gate()
+    document.getElementById("file-upload")?.click()
   }
 
   const handleAudioClick = () => {
@@ -2184,6 +2325,14 @@ export default function SendMessage(props: SendMessageProps) {
                           <span>Document</span>
                         </DropdownMenuItem>
                         <DropdownMenuItem
+                          onClick={handleFileClick}
+                          onPointerDown={vibrateLight}
+                          class="h-12"
+                        >
+                          <Paperclip class="mr-2 h-4 w-4" />
+                          <span>File</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
                           onClick={handleAudioClick}
                           disabled={!!audioInputDisabledReason()}
                           onPointerDown={vibrateLight}
@@ -2441,6 +2590,15 @@ export default function SendMessage(props: SendMessageProps) {
                 aria-label="Upload document"
               />
               <input
+                id="file-upload"
+                type="file"
+                multiple
+                accept="video/mp4,video/webm,application/zip,application/x-zip-compressed,.mp4,.webm,.zip"
+                style={{ display: "none" }}
+                onInput={handleStoredFileUpload}
+                aria-label="Upload file"
+              />
+              <input
                 id="audio-upload"
                 type="file"
                 multiple
@@ -2458,7 +2616,8 @@ export default function SendMessage(props: SendMessageProps) {
             when={
               images().length > 0 ||
               documents().length > 0 ||
-              audios().length > 0
+              audios().length > 0 ||
+              storedFiles().length > 0
             }
           >
             <div class="absolute bottom-full left-3 mb-3 flex gap-2 flex-wrap max-w-[calc(100vw-2rem)]">
@@ -2535,6 +2694,35 @@ export default function SendMessage(props: SendMessageProps) {
                         setAudios((prev) => prev.filter((_, i) => i !== idx()))
                         // Reset input to allow re-attaching the same file
                         resetFileInput("audio-upload")
+                      }}
+                    >
+                      <X class="h-3 w-3" />
+                    </Button>
+                  </div>
+                )}
+              </For>
+
+              {/* Stored file previews */}
+              <For each={storedFiles()}>
+                {(file, idx) => (
+                  <div
+                    class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12"
+                    title={file.name}
+                  >
+                    <Paperclip class="w-6 h-6 text-muted-foreground" />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      type="button"
+                      aria-label="Remove file"
+                      class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
+                      onClick={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setStoredFiles((prev) =>
+                          prev.filter((_, i) => i !== idx())
+                        )
+                        resetStoredFileInputs()
                       }}
                     >
                       <X class="h-3 w-3" />

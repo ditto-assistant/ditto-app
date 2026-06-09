@@ -55,6 +55,7 @@ const mockRollbackOptimisticMessage = vi.fn(
     images: Array<string | File>
     documents: File[]
     audios: File[]
+    storedFiles?: File[]
   } | null => null
 )
 const mockSetImagePartial = vi.fn()
@@ -156,6 +157,38 @@ const mockUploadFile = vi.fn(
     downloadURL: `https://example.com/${file.name}`,
     filename: file.name,
     contentType: file.type,
+  })
+)
+const mockUploadDirectArtifactFile = vi.fn(
+  async (file: File, _options?: unknown) => ({
+    id: `artifact-${file.name}`,
+    userId: "test-user-123",
+    agentId: "main",
+    path: file.name,
+    title: file.name,
+    artifactType: "attachment",
+    fileType: file.name.split(".").pop() ?? "",
+    contentType: file.type || "application/octet-stream",
+    content: "",
+    downloadURL: `https://files.example.com/${file.name}`,
+    fileURL: "",
+    previewURL: "",
+    storageKey: `files/${file.name}`,
+    storageProvider: "hippius",
+    storageBucket: "ditto-test-bucket",
+    fileID: "",
+    originalFilename: file.name,
+    sourcePairID: "",
+    sourceUserContentID: null,
+    messageRole: "",
+    contentIndex: null,
+    metadata: {},
+    revision: 1,
+    editable: false,
+    sizeBytes: file.size,
+    totalLines: 0,
+    createdAt: "2026-06-09T00:00:00Z",
+    updatedAt: "2026-06-09T00:00:00Z",
   })
 )
 
@@ -335,6 +368,9 @@ vi.mock("@/api/LLM", () => ({
 }))
 
 vi.mock("@/api/userContent", () => ({
+  uploadDirectArtifactFile: (
+    ...args: Parameters<typeof mockUploadDirectArtifactFile>
+  ) => mockUploadDirectArtifactFile(...args),
   uploadImage: (...args: Parameters<typeof mockUploadImage>) =>
     mockUploadImage(...args),
   uploadFile: (...args: Parameters<typeof mockUploadFile>) =>
@@ -365,6 +401,7 @@ vi.mock("@/lib/platform", () => ({
 vi.mock("@/lib/utils", () => ({
   cn: (...args: unknown[]) => args.filter(Boolean).join(" "),
   devLog: vi.fn(),
+  getEffectiveFileType: vi.fn((file: File) => file.type || ""),
   isAudioFile: vi.fn((file: File) => file.type.startsWith("audio/")),
   isImageFile: vi.fn((file: File) => file.type.startsWith("image/")),
   isMarkdownFile: vi.fn(
@@ -374,6 +411,12 @@ vi.mock("@/lib/utils", () => ({
       file.name.endsWith(".md")
   ),
   isPDFFile: vi.fn((file: File) => file.type === "application/pdf"),
+  isVideoFile: vi.fn((file: File) => file.type.startsWith("video/")),
+  isZipFile: vi.fn(
+    (file: File) =>
+      file.type === "application/zip" || file.name.endsWith(".zip")
+  ),
+  MAX_FILE_SIZE_BYTES: 25 * 1024 * 1024,
   validateFileSizeCallback: vi.fn((file: File) => {
     // Reject files > 25MB
     return file.size <= 25 * 1024 * 1024
@@ -733,6 +776,36 @@ beforeEach(() => {
     filename: file.name,
     contentType: file.type,
   }))
+  mockUploadDirectArtifactFile.mockImplementation(async (file: File) => ({
+    id: `artifact-${file.name}`,
+    userId: "test-user-123",
+    agentId: "main",
+    path: file.name,
+    title: file.name,
+    artifactType: "attachment",
+    fileType: file.name.split(".").pop() ?? "",
+    contentType: file.type || "application/octet-stream",
+    content: "",
+    downloadURL: `https://files.example.com/${file.name}`,
+    fileURL: "",
+    previewURL: "",
+    storageKey: `files/${file.name}`,
+    storageProvider: "hippius",
+    storageBucket: "ditto-test-bucket",
+    fileID: "",
+    originalFilename: file.name,
+    sourcePairID: "",
+    sourceUserContentID: null,
+    messageRole: "",
+    contentIndex: null,
+    metadata: {},
+    revision: 1,
+    editable: false,
+    sizeBytes: file.size,
+    totalLines: 0,
+    createdAt: "2026-06-09T00:00:00Z",
+    updatedAt: "2026-06-09T00:00:00Z",
+  }))
 
   // Reset user data
   Object.assign(mockUserData, {
@@ -1026,13 +1099,16 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Send message")).toBeEnabled()
     })
 
-    it("renders hidden file inputs for image, documents, and audio", () => {
+    it("renders hidden file inputs for image, documents, files, and audio", () => {
       const { container } = renderSendMessage()
       expect(
         container.querySelector('input[aria-label="Upload image"]')
       ).toBeInTheDocument()
       expect(
         container.querySelector('input[aria-label="Upload document"]')
+      ).toBeInTheDocument()
+      expect(
+        container.querySelector('input[aria-label="Upload file"]')
       ).toBeInTheDocument()
       expect(
         container.querySelector('input[aria-label="Upload audio"]')
@@ -2406,6 +2482,87 @@ describe("SendMessage", () => {
           originalFilename: "notes.md",
         },
       ])
+    })
+
+    it("uploads MP4 attachments as Files artifact references", async () => {
+      const { container } = renderSendMessage()
+      const fileInput = container.querySelector(
+        'input[aria-label="Upload file"]'
+      ) as HTMLInputElement
+      const videoFile = createTestFile("clip.mp4", "video/mp4", 1024 * 1024)
+
+      Object.defineProperty(fileInput, "files", {
+        value: createMockFileList([videoFile]),
+        writable: true,
+      })
+      fireEvent.input(fileInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      expect(mockUploadDirectArtifactFile).toHaveBeenCalledWith(
+        videoFile,
+        expect.objectContaining({
+          agentId: undefined,
+          onProgress: expect.any(Function),
+        })
+      )
+      expect(mockUploadFile).not.toHaveBeenCalled()
+
+      const promptCall = mockPrompt.mock.calls[0]![0] as {
+        input: Array<{ type: string; content: string }>
+      }
+      expect(promptCall.input).toHaveLength(2)
+      expect(promptCall.input[0]).toEqual({
+        type: "text",
+        content: "Please see the attached files in this message",
+      })
+      expect(promptCall.input[1]!.type).toBe("text")
+      expect(promptCall.input[1]!.content).toContain(
+        "Stored file artifact references:"
+      )
+      expect(promptCall.input[1]!.content).toContain(
+        "ditto://artifact/main/artifact-clip.mp4"
+      )
+      expect(promptCall.input[1]!.content).toContain("video/mp4")
+    })
+
+    it("routes oversized document attachments through direct Files upload", async () => {
+      const { container } = renderSendMessage()
+      const documentInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      const largePdf = createTestFile(
+        "huge.pdf",
+        "application/pdf",
+        30 * 1024 * 1024
+      )
+
+      Object.defineProperty(documentInput, "files", {
+        value: createMockFileList([largePdf]),
+        writable: true,
+      })
+      fireEvent.input(documentInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      expect(mockUploadDirectArtifactFile).toHaveBeenCalledWith(
+        largePdf,
+        expect.objectContaining({ onProgress: expect.any(Function) })
+      )
+      expect(mockUploadFile).not.toHaveBeenCalled()
+      expect(toast.error).not.toHaveBeenCalledWith(
+        expect.stringContaining("too large")
+      )
     })
 
     it("shows the active file name while uploads are in flight", async () => {
