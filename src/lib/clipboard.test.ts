@@ -114,6 +114,24 @@ describe("copyTextToClipboard", () => {
     expect(document.querySelector("textarea")).toBeNull()
   })
 
+  it("marks the fallback textarea readonly + contentEditable for iOS WebKit", async () => {
+    stubClipboard(undefined)
+    // The textarea is removed before copyTextToClipboard resolves, so inspect
+    // it at the moment execCommand runs.
+    let readonly: boolean | null = null
+    let contentEditable: string | null = null
+    stubExecCommand(() => {
+      const textarea = document.querySelector("textarea")
+      readonly = textarea?.hasAttribute("readonly") ?? null
+      contentEditable = textarea?.getAttribute("contenteditable") ?? null
+      return true
+    })
+
+    expect(await copyTextToClipboard("data")).toBe(true)
+    expect(readonly).toBe(true)
+    expect(contentEditable).toBe("true")
+  })
+
   it("falls back to execCommand when writeText rejects", async () => {
     const writeText = vi.fn().mockRejectedValue(new Error("blocked"))
     stubClipboard({ writeText })

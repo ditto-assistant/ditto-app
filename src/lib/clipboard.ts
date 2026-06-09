@@ -96,7 +96,10 @@ function legacyCopy(text: string): boolean {
 
     document.body.appendChild(textarea)
 
-    // iOS WebViews require a real selected range, not just .select().
+    // iOS WebKit requires a real selected range on a contentEditable element,
+    // not just .select() — combined with readonly this selects without
+    // opening the keyboard.
+    textarea.setAttribute("contenteditable", "true")
     const range = document.createRange()
     range.selectNodeContents(textarea)
     selection?.removeAllRanges()
@@ -117,7 +120,7 @@ function legacyCopy(text: string): boolean {
       for (const range of previousRanges) {
         selection?.addRange(range)
       }
-      previousActiveElement?.focus()
+      previousActiveElement?.focus({ preventScroll: true })
     } catch {
       // Restoring selection/focus is best-effort.
     }
