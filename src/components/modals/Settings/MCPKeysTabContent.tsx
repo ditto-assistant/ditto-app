@@ -31,6 +31,7 @@ import {
   useRevokeMCPKey,
 } from "@/hooks/useMCPKeys"
 import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   SiClaude,
   SiCursor,
@@ -168,12 +169,9 @@ const CodeBlock: Component<{
   const [copied, setCopied] = createSignal(false)
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(props.code)
+    if (await copyTextToClipboard(props.code)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // Silent fail - the icon animation provides feedback
     }
   }
 
@@ -219,12 +217,9 @@ const CopyField: Component<CopyFieldProps> = (props) => {
   const copyable = () => props.copyable !== false
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(props.value)
+    if (await copyTextToClipboard(props.value)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // Silent fail - the icon animation provides feedback
     }
   }
 

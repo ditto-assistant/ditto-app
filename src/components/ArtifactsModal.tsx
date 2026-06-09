@@ -143,6 +143,7 @@ import { track } from "@/lib/analytics"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
 import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   downloadBlob,
   filenameWithExtension,
@@ -3997,11 +3998,9 @@ export const ArtifactsWorkspace: Component<{
     messages: { success?: string; failure?: string } = {}
   ) => {
     if (!value) return
-    try {
-      await navigator.clipboard.writeText(value)
+    if (await copyTextToClipboard(value)) {
       toast.success(messages.success ?? `${label} copied`)
-    } catch (error) {
-      console.error("Failed to copy artifact value:", error)
+    } else {
       toast.error(messages.failure ?? `Failed to copy ${label.toLowerCase()}`)
     }
   }
@@ -5159,8 +5158,11 @@ ${instruction}`
     // For web apps with a live service URL, just copy the link
     const meta = artifact.metadata as Record<string, unknown> | undefined
     if (meta?.serviceUrl) {
-      await navigator.clipboard.writeText(meta.serviceUrl as string)
-      toast.success("App link copied to clipboard")
+      if (await copyTextToClipboard(meta.serviceUrl as string)) {
+        toast.success("App link copied to clipboard")
+      } else {
+        toast.error("Failed to copy app link")
+      }
       return
     }
     if (selectedShare()?.published) {
@@ -7897,9 +7899,12 @@ const ArtifactBody: Component<{
                       </DropdownMenuTrigger>
                       <DropdownMenuContent>
                         <DropdownMenuItem
-                          onClick={() => {
-                            navigator.clipboard.writeText(serviceUrl()!)
-                            toast.success("App link copied")
+                          onClick={async () => {
+                            if (await copyTextToClipboard(serviceUrl()!)) {
+                              toast.success("App link copied")
+                            } else {
+                              toast.error("Failed to copy app link")
+                            }
                           }}
                         >
                           <ExternalLink class="h-4 w-4" />
@@ -8486,9 +8491,12 @@ function ProjectCardList(props: {
                     </DropdownMenuItem>
                     <Show when={project.serviceUrl}>
                       <DropdownMenuItem
-                        onSelect={() => {
-                          navigator.clipboard.writeText(project.serviceUrl)
-                          toast.success("App URL copied")
+                        onSelect={async () => {
+                          if (await copyTextToClipboard(project.serviceUrl)) {
+                            toast.success("App URL copied")
+                          } else {
+                            toast.error("Failed to copy app URL")
+                          }
                         }}
                       >
                         <ExternalLink class="h-4 w-4" />
