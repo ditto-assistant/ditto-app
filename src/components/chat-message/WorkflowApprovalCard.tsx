@@ -76,11 +76,16 @@ export const WorkflowApprovalCard: Component<{
   )
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
-  const local = createMemo<CardState>(
-    () =>
-      override() ??
-      statusToCardState(live.data?.status ?? props.proposal.status)
-  )
+  const local = createMemo<CardState>(() => {
+    // Guard the .data read so an enabled+first-fetching query doesn't suspend
+    // ChatFeed to the app-level skeleton; fall back to the envelope status.
+    const liveStatus = live.isPending ? undefined : live.data?.status
+    const serverState = statusToCardState(liveStatus ?? props.proposal.status)
+    const o = override()
+    // Optimistic states win; a sticky "error" yields once the server is decided.
+    if (o && !(o === "error" && serverState !== "pending")) return o
+    return serverState
+  })
 
   const subtasks = createMemo(() => props.proposal.plan?.subTasks ?? [])
   const highCost = createMemo(
@@ -223,8 +228,17 @@ export const WorkflowApprovalCard: Component<{
             <span class="text-sm text-red-600 dark:text-red-400">
               {errorMsg()}
             </span>
-            <Button size="sm" variant="outline" onClick={onApply}>
-              Retry
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                // Re-offer both actions rather than blindly re-approving — a
+                // failed cancel retried via onApply would launch the workflow.
+                setErrorMsg("")
+                setOverride(null)
+              }}
+            >
+              Try again
             </Button>
           </div>
         </Show>

@@ -11,6 +11,7 @@ import {
   Trash2,
 } from "lucide-solid"
 import { createSignal, Show } from "solid-js"
+import { toast } from "sonner-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import { useAgentJobEvents } from "@/hooks/useAgentJobs"
 import { rightSidebarOpen, setRightPaneTab } from "@/hooks/useArtifactViewer"
@@ -66,6 +67,11 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     setActing(true)
     try {
       await props.onApprove(props.job.id)
+    } catch (err) {
+      // Approve has an expected failure mode: the backend only claims from
+      // awaiting_approval, so losing the race (chat card / another device)
+      // errors. Surface it; the hook invalidated queries so the pane re-resolves.
+      toast.error(err instanceof Error ? err.message : "Failed to approve job")
     } finally {
       setActing(false)
     }

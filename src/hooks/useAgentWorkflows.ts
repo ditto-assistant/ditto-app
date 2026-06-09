@@ -83,9 +83,15 @@ export function useAgentWorkflowActions() {
   const doApprove = async (workflowId: string) => {
     const uid = user()?.uid
     if (!uid) return
-    const result = await approveAgentWorkflow(uid, workflowId)
-    if (result.err) throw result.err
-    invalidateAgentWorkflowQueries()
+    // Invalidate regardless of outcome so the caller re-resolves to the real
+    // status instead of leaving a stale Approve button on an already-decided
+    // workflow.
+    try {
+      const result = await approveAgentWorkflow(uid, workflowId)
+      if (result.err) throw result.err
+    } finally {
+      invalidateAgentWorkflowQueries()
+    }
   }
 
   const doCancel = async (workflowId: string) => {

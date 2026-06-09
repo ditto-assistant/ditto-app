@@ -9,6 +9,7 @@ import {
   StopCircle,
 } from "lucide-solid"
 import { createSignal, For, Show } from "solid-js"
+import { toast } from "sonner-solid"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
 import { isWorkflowRunning } from "@/hooks/useAgentWorkflows"
 import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
@@ -53,6 +54,10 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
     setActing(true)
     try {
       await props.onApprove(props.workflow.id)
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to approve workflow"
+      )
     } finally {
       setActing(false)
     }

@@ -31,14 +31,22 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
   return query
 }
 
-/** Get a single agent job by ID, polling when running. */
+/** Get a single agent job by ID, polling until it reaches a terminal state. */
 export function useAgentJobDetail(jobId: () => string | undefined) {
   return useDittoQuery({
     queryKey: ["agent-job", jobId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}`,
     schema: AgentJobSchema,
     enabled: () => !!jobId(),
-    refetchInterval: 5_000,
+    // Poll while the job can still change, then stop — a
+    // completed/failed/cancelled job is immutable, so polling it forever (e.g.
+    // one poller per stale approval card in an open chat) is wasted refetches.
+    refetchInterval: (q) => {
+      const status = q.state.data?.status
+      const terminal =
+        status === "completed" || status === "failed" || status === "cancelled"
+      return terminal ? false : 5_000
+    },
     staleTime: 0,
   })
 }
@@ -82,8 +90,14 @@ export function useAgentJobActions() {
   const doApprove = async (jobId: string) => {
     const uid = user()?.uid
     if (!uid) return
-    await approveAgentJob(uid, jobId)
-    invalidateAgentJobQueries()
+    // Invalidate even on failure so the caller re-resolves to the real status
+    // (e.g. the job is already running because another device approved it)
+    // instead of leaving a stale Approve button.
+    try {
+      await approveAgentJob(uid, jobId)
+    } finally {
+      invalidateAgentJobQueries()
+    }
   }
 
   const doDelete = async (jobId: string) => {

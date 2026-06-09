@@ -82,11 +82,21 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   // Optimistic override for the in-flight click; null = derive from server.
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
-  const local = createMemo<CardState>(
-    () =>
-      override() ??
-      statusToCardState(live.data?.status ?? props.proposal.status)
-  )
+  const local = createMemo<CardState>(() => {
+    // Guard the .data read: an unguarded read while the query is enabled and
+    // first-fetching suspends ChatFeed up to the app-level skeleton. Falling
+    // back to the envelope status (what an awaiting card yields anyway) until
+    // the live fetch lands avoids that.
+    const liveStatus = live.isPending ? undefined : live.data?.status
+    const serverState = statusToCardState(liveStatus ?? props.proposal.status)
+    const o = override()
+    // Optimistic post-click states win for instant feedback; but a sticky
+    // "error" (e.g. approved on another device first) must yield once the server
+    // shows a decided status, so the card resolves to the truth instead of
+    // showing a raw error + Retry forever while the live poll already knows.
+    if (o && !(o === "error" && serverState !== "pending")) return o
+    return serverState
+  })
 
   const promptPreview = createMemo(() => {
     const p = props.proposal.prompt
@@ -221,8 +231,18 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             <span class="text-sm text-red-600 dark:text-red-400">
               {errorMsg()}
             </span>
-            <Button size="sm" variant="outline" onClick={onApply}>
-              Retry
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                // Re-offer both Approve and Cancel rather than blindly retrying
+                // the failed action — retrying a failed *cancel* with onApply
+                // would dispatch the job the user was trying to dismiss.
+                setErrorMsg("")
+                setOverride(null)
+              }}
+            >
+              Try again
             </Button>
           </div>
         </Show>
