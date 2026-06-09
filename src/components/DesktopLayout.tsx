@@ -91,19 +91,18 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       )
       return
     }
-    setRightPaneTab("agent-tasks")
-    if (!rightSidebarOpen()) {
-      const scrollEl = document.querySelector(
-        ".messages-scroll-view"
-      ) as HTMLElement | null
-      const savedScroll = scrollEl?.scrollTop ?? 0
-      setRightSidebarOpen(true)
-      if (scrollEl) {
-        requestAnimationFrame(() => {
-          scrollEl.scrollTop = savedScroll
-        })
+    // Opening the sidebar starts a 300ms CSS width transition and the tab
+    // switch swaps <Show> subtrees — both reflow the chat continuously, so a
+    // one-shot RAF restore isn't enough: the frame-guard in
+    // withScrollPreservationSync is what keeps the chat from jumping to top
+    // (this fires from a background poll, e.g. a job approved on another
+    // device, so the user is often mid-read when it triggers).
+    withScrollPreservationSync(() => {
+      setRightPaneTab("agent-tasks")
+      if (!rightSidebarOpen()) {
+        setRightSidebarOpen(true)
       }
-    }
+    })
   }
 
   // Auto-open agent tasks only when count transitions from 0 → positive.

@@ -98,7 +98,11 @@ export function AgentJobsList() {
           running.id !== lastAutoSelectedWorkflowId
         ) {
           lastAutoSelectedWorkflowId = running.id
-          setSelectedWorkflowId(running.id)
+          // Fires from a background poll (e.g. a workflow approved on another
+          // device), so the user may be mid-read in chat — the list→detail
+          // <Show> swap must not reset the chat scroll (same guard as the
+          // manual selectWorkflow path).
+          withScrollPreservationSync(() => setSelectedWorkflowId(running.id))
         }
       }
     )
@@ -126,7 +130,8 @@ export function AgentJobsList() {
           running.id !== lastAutoSelectedId
         ) {
           lastAutoSelectedId = running.id
-          setSelectedJobId(running.id)
+          // Same background-poll guard as the workflow auto-select above.
+          withScrollPreservationSync(() => setSelectedJobId(running.id))
         }
       }
     )
