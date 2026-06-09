@@ -2897,7 +2897,7 @@ export const ArtifactsWorkspace: Component<{
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
-        return { fileType: "markdown" }
+        return {}
       case "image_generation":
       case "audio":
         return {}
