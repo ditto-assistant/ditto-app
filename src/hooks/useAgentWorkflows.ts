@@ -41,7 +41,9 @@ export function useAgentWorkflowsList(
 /** Get a single agent workflow by ID, polling tightly while not terminal. */
 export function useAgentWorkflowDetail(workflowId: () => string | undefined) {
   const query = useDittoQuery({
-    queryKey: ["agent-workflow", workflowId() ?? ""],
+    // Reactive key (see useAgentJobDetail): tracks workflowId() so a card that
+    // transitions decided → actionable can't collide on a stale shared key.
+    queryKey: () => ["agent-workflow", workflowId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/agent/workflows/${workflowId()}`,
     schema: AgentWorkflowSchema,
     enabled: () => !!workflowId(),

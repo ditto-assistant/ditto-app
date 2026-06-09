@@ -34,7 +34,10 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
 /** Get a single agent job by ID, polling until it reaches a terminal state. */
 export function useAgentJobDetail(jobId: () => string | undefined) {
   return useDittoQuery({
-    queryKey: ["agent-job", jobId() ?? ""],
+    // Reactive key: jobId() flips from "" to the real id when an approval card
+    // transitions decided → actionable, so the key must track it or two cards
+    // would share the stale ["agent-job", ""] entry and bleed data.
+    queryKey: () => ["agent-job", jobId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}`,
     schema: AgentJobSchema,
     enabled: () => !!jobId(),
