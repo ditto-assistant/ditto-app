@@ -53,7 +53,7 @@
     "@capacitor/android": "^8.3.1",
     "@capacitor/clipboard": "^8.0.0",
     "@capacitor/core": "^8.3.4",
-    "@capacitor/ios": "^8.3.1",
+    "@capacitor/ios": "^8.4.0",
     "@codemirror/lang-html": "^6.4.11",
     "@codemirror/state": "^6.6.0",
     "@codemirror/view": "^6.43.0",
