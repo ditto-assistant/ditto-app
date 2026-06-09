@@ -24,6 +24,7 @@ interface AgentJobDetailProps {
   job: AgentJob
   onBack: () => void
   onApprove: (jobId: string) => Promise<void>
+  /** Opens a delete confirmation; deletion + closing this view happen on confirm. */
   onDelete: (jobId: string) => Promise<void>
   onCancel: (jobId: string) => Promise<void>
 }
@@ -91,8 +92,10 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     if (acting()) return
     setActing(true)
     try {
+      // Opens the confirmation dialog and returns; the parent deletes and
+      // closes this view only when the user confirms. Navigating here would
+      // kick the user back to the list even when they cancel the dialog.
       await props.onDelete(props.job.id)
-      props.onBack()
     } finally {
       setActing(false)
     }
