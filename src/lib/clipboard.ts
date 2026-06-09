@@ -1,3 +1,6 @@
+import { Capacitor } from "@capacitor/core"
+import { Clipboard } from "@capacitor/clipboard"
+
 /**
  * Robust clipboard copy.
  *
@@ -9,9 +12,11 @@
  *  - when the document is not focused.
  *
  * Calling it directly (as our copy buttons used to) makes "Copy" silently fail
- * on phones. This helper tries the modern API first and falls back to a hidden
- * `<textarea>` + `document.execCommand("copy")`, which still works in mobile
- * WebViews and insecure contexts.
+ * on phones. This helper prefers the native `@capacitor/clipboard` plugin when
+ * running inside a Capacitor WebView (the durable fix for iOS/Android), then
+ * tries the modern web API, and finally falls back to a hidden `<textarea>` +
+ * `document.execCommand("copy")`, which still works in older WebViews and
+ * insecure contexts.
  *
  * Never throws — callers can rely on the boolean result alone.
  *
@@ -23,7 +28,19 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   // `false` to the user as a copy error.
   if (!text) return true
 
-  // Strategy 1: async Clipboard API (preferred where supported).
+  // Strategy 1: native Capacitor Clipboard plugin. On iOS/Android WebViews the
+  // async web Clipboard API is frequently missing or permission-gated, so the
+  // native bridge is the reliable path. Web/PWA skips straight to strategy 2.
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await Clipboard.write({ string: text })
+      return true
+    } catch {
+      // Fall through to the web strategies below.
+    }
+  }
+
+  // Strategy 2: async Clipboard API (preferred where supported).
   try {
     if (
       typeof navigator !== "undefined" &&
@@ -37,7 +54,7 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
     // Fall through to the legacy path below — common on mobile WebViews.
   }
 
-  // Strategy 2: legacy execCommand fallback.
+  // Strategy 3: legacy execCommand fallback.
   return legacyCopy(text)
 }
 

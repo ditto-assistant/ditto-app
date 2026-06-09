@@ -1,5 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { copyTextToClipboard } from "./clipboard"
+import { Capacitor } from "@capacitor/core"
+import { Clipboard } from "@capacitor/clipboard"
+
+// Mock the Capacitor bridge so the native plugin path is exercisable without a
+// real WebView. Web/PWA tests force isNativePlatform() to false (the default).
+vi.mock("@capacitor/core", () => ({
+  Capacitor: { isNativePlatform: vi.fn(() => false) },
+}))
+vi.mock("@capacitor/clipboard", () => ({
+  Clipboard: { write: vi.fn().mockResolvedValue(undefined) },
+}))
+
+const mockedIsNativePlatform = vi.mocked(Capacitor.isNativePlatform)
+const mockedClipboardWrite = vi.mocked(Clipboard.write)
 
 // jsdom implements neither navigator.clipboard nor document.execCommand, so
 // both are stubbed per-test. Plain property assignment is NOT undone by
@@ -31,6 +45,12 @@ function stubExecCommand(impl: () => boolean) {
 describe("copyTextToClipboard", () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    // Module-factory mocks aren't reset by restoreAllMocks — reset them so a
+    // test that flips isNativePlatform() or makes write() reject can't leak.
+    mockedIsNativePlatform.mockReset()
+    mockedIsNativePlatform.mockReturnValue(false)
+    mockedClipboardWrite.mockReset()
+    mockedClipboardWrite.mockResolvedValue(undefined)
     stubClipboard(originalClipboard)
     if (hadExecCommand) {
       Object.defineProperty(document, "execCommand", {
@@ -51,6 +71,28 @@ describe("copyTextToClipboard", () => {
     expect(await copyTextToClipboard("")).toBe(true)
     expect(writeText).not.toHaveBeenCalled()
     expect(execCommand).not.toHaveBeenCalled()
+  })
+
+  it("uses the native Capacitor plugin on native platforms", async () => {
+    mockedIsNativePlatform.mockReturnValue(true)
+    // Web APIs would also succeed — assert the native bridge is preferred.
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    stubClipboard({ writeText })
+
+    expect(await copyTextToClipboard("native")).toBe(true)
+    expect(mockedClipboardWrite).toHaveBeenCalledWith({ string: "native" })
+    expect(writeText).not.toHaveBeenCalled()
+  })
+
+  it("falls back to the web path when the native plugin rejects", async () => {
+    mockedIsNativePlatform.mockReturnValue(true)
+    mockedClipboardWrite.mockRejectedValue(new Error("no bridge"))
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    stubClipboard({ writeText })
+
+    expect(await copyTextToClipboard("recover")).toBe(true)
+    expect(mockedClipboardWrite).toHaveBeenCalled()
+    expect(writeText).toHaveBeenCalledWith("recover")
   })
 
   it("uses the async Clipboard API when available", async () => {
