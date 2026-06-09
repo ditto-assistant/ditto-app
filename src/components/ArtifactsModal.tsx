@@ -93,10 +93,12 @@ import {
   type DirectArtifactUploadProgress,
   getHippiusStorageBucket,
   type HippiusStorageBucket,
+  type HippiusStorageSyncResult,
   type HippiusSubToken,
   listHippiusSubTokens,
   revokeHippiusSubToken,
   rotateHippiusSubToken,
+  syncHippiusStorageBucket,
   uploadDirectArtifactFile,
   uploadFile,
   uploadImage,
@@ -2950,6 +2952,9 @@ export const ArtifactsWorkspace: Component<{
   >([])
   const [nativeAccessSecret, setNativeAccessSecret] =
     createSignal<HippiusSubToken | null>(null)
+  const [nativeSyncLoading, setNativeSyncLoading] = createSignal(false)
+  const [nativeSyncResult, setNativeSyncResult] =
+    createSignal<HippiusStorageSyncResult | null>(null)
   const [selectedPathSuggestionIndex, setSelectedPathSuggestionIndex] =
     createSignal(0)
   const [editorFocusToken, setEditorFocusToken] = createSignal(0)
@@ -5253,7 +5258,7 @@ ${instruction}`
     }
 
     if (uploadedCount > 0) {
-      setFilter("all")
+      setFilter(defaultArtifactWorkspaceState().filter)
       invalidateAllArtifactQueries()
       if (lastArtifact) {
         setSelectedArtifactId(lastArtifact.id, lastArtifact.agentId)
@@ -5309,8 +5314,37 @@ ${instruction}`
 
   const openNativeAccessDialog = () => {
     setNativeAccessSecret(null)
+    setNativeSyncResult(null)
     setNativeAccessOpen(true)
     void refreshNativeAccess()
+  }
+
+  const nativeSyncSummary = (result: HippiusStorageSyncResult) => {
+    const parts = [
+      result.imported > 0 ? `${result.imported} imported` : "",
+      result.updated > 0 ? `${result.updated} updated` : "",
+      result.restored > 0 ? `${result.restored} restored` : "",
+      result.missingMarked > 0 ? `${result.missingMarked} missing` : "",
+      result.unsupported > 0 ? `${result.unsupported} unsupported` : "",
+      result.conflicts > 0 ? `${result.conflicts} conflicts` : "",
+    ].filter(Boolean)
+    return parts.length > 0 ? parts.join(" · ") : "No changes"
+  }
+
+  const syncNativeBucket = async () => {
+    if (nativeSyncLoading()) return
+    setNativeSyncLoading(true)
+    try {
+      const result = await syncHippiusStorageBucket({ agentId: agentId() })
+      setNativeSyncResult(result)
+      invalidateAllArtifactQueries()
+      toast.success(`Sync complete: ${nativeSyncSummary(result)}`)
+    } catch (error) {
+      console.error("Failed to sync Hippius native bucket:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setNativeSyncLoading(false)
+    }
   }
 
   const createNativeAccessToken = async () => {
@@ -7405,7 +7439,10 @@ ${instruction}`
         open={nativeAccessOpen()}
         onOpenChange={(open) => {
           setNativeAccessOpen(open)
-          if (!open) setNativeAccessSecret(null)
+          if (!open) {
+            setNativeAccessSecret(null)
+            setNativeSyncResult(null)
+          }
         }}
       >
         <DialogContent class="max-h-[90vh] max-w-2xl overflow-hidden">
@@ -7461,6 +7498,37 @@ ${instruction}`
                 </Show>
               </div>
             </Show>
+            <div class="rounded-md border border-border bg-background p-3">
+              <div class="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div class="min-w-0">
+                  <h3 class="text-sm font-semibold text-foreground">
+                    Bucket sync
+                  </h3>
+                  <Show when={nativeSyncResult()}>
+                    {(result) => (
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        {nativeSyncSummary(result())}
+                      </p>
+                    )}
+                  </Show>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="shrink-0"
+                  disabled={nativeAccessLoading() || nativeSyncLoading()}
+                  onClick={() => void syncNativeBucket()}
+                >
+                  <Show
+                    when={nativeSyncLoading()}
+                    fallback={<RefreshCw class="h-4 w-4" />}
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </Show>
+                  Sync files
+                </Button>
+              </div>
+            </div>
             <Show when={nativeAccessSecret()}>
               {(token) => (
                 <div class="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">

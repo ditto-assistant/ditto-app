@@ -44,6 +44,7 @@ import {
   uploadFile,
   uploadDirectArtifactFile,
   uploadImage,
+  syncHippiusStorageBucket,
   deleteConversation,
   deleteUserAccount,
   getConversationCount,
@@ -774,6 +775,57 @@ describe("uploadDirectArtifactFile", () => {
         { partNumber: 1, eTag: '"etag-1"' },
         { partNumber: 2, eTag: '"etag-2"' },
       ],
+    })
+  })
+})
+
+// ============================================================================
+// Tests: syncHippiusStorageBucket
+// ============================================================================
+
+describe("syncHippiusStorageBucket", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("posts agent sync request and parses import counters", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({
+      provider: "hippius",
+      bucket: "ditto-test-u-abc",
+      prefix: "",
+      limit: 1000,
+      scanned: 3,
+      imported: 1,
+      existing: 1,
+      skipped: 0,
+      unsupported: 1,
+      conflicts: 0,
+      updated: 0,
+      restored: 0,
+      missingMarked: 0,
+      objects: [
+        {
+          key: "files-visible/project/clip.mp4",
+          artifactId: "artifact-1",
+          artifactPath: "project/clip.mp4",
+          status: "imported",
+        },
+      ],
+    })
+
+    const result = await syncHippiusStorageBucket({ agentId: "agent-1" })
+
+    expect(result.imported).toBe(1)
+    expect(resolveUrlBuilder(mockFetchDittoAPIOrThrow)).toBe(
+      "/api/v5/storage/hippius/sync"
+    )
+    expect(mockFetchDittoAPIOrThrow.mock.calls[0][2]).toEqual({
+      method: "POST",
+      body: {
+        agentId: "agent-1",
+        prefix: "",
+        limit: 0,
+      },
     })
   })
 })

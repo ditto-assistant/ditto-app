@@ -135,6 +135,34 @@ const HippiusSubTokensResponseSchema = z.object({
   tokens: z.array(HippiusSubTokenSchema),
 })
 
+const HippiusStorageSyncObjectSchema = z.object({
+  key: z.string(),
+  artifactId: z.string().optional().default(""),
+  artifactPath: z.string().optional().default(""),
+  status: z.string(),
+  reason: z.string().optional().default(""),
+})
+
+export const HippiusStorageSyncResultSchema = z.object({
+  provider: z.string(),
+  bucket: z.string(),
+  prefix: z.string().optional().default(""),
+  limit: z.number(),
+  scanned: z.number(),
+  imported: z.number(),
+  existing: z.number(),
+  skipped: z.number(),
+  unsupported: z.number(),
+  conflicts: z.number(),
+  updated: z.number(),
+  restored: z.number(),
+  missingMarked: z.number(),
+  objects: z.array(HippiusStorageSyncObjectSchema).optional().default([]),
+})
+export type HippiusStorageSyncResult = z.infer<
+  typeof HippiusStorageSyncResultSchema
+>
+
 export type DirectArtifactUploadPhase =
   | "starting"
   | "resuming"
@@ -605,6 +633,25 @@ export function rotateHippiusSubToken(tokenId: string) {
       `/api/v5/storage/hippius/sub-tokens/${encodeURIComponent(tokenId)}/rotate`,
     HippiusSubTokenSchema,
     { method: "POST" }
+  )
+}
+
+export function syncHippiusStorageBucket(input: {
+  agentId?: string
+  prefix?: string
+  limit?: number
+}) {
+  return fetchDittoAPIOrThrow(
+    () => "/api/v5/storage/hippius/sync",
+    HippiusStorageSyncResultSchema,
+    {
+      method: "POST",
+      body: {
+        agentId: normalizeAgentId(input.agentId),
+        prefix: input.prefix ?? "",
+        limit: input.limit ?? 0,
+      },
+    }
   )
 }
 
