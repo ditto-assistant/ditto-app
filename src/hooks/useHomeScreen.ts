@@ -165,6 +165,7 @@ export {
   isHomeVisible,
   mainSurface,
   memoriesTab,
+  normalizeMemoriesTab,
   requestAgentTasks,
   requestFiles,
   requestHome,
