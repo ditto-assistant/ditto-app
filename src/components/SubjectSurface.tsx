@@ -18,6 +18,7 @@ import {
   getPairIdsBySubjectId,
   patchSubject,
 } from "@/api/kg"
+import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
@@ -25,7 +26,10 @@ import {
   type ActiveSubjectData,
   activeSubjectData,
   setActiveSubject,
+  setSubjectsFilter,
+  subjectsFilter,
 } from "@/hooks/useHomeScreen"
+import { Subject } from "@/types/common"
 import { cn } from "@/lib/utils"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
@@ -131,21 +135,50 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
 
 const SubjectList: Component = () => {
   const topSubjects = useTopSubjects()
+  const atlas = useAtlasStatus()
   const [filterText, setFilterText] = createSignal("")
   const selected = activeSubjectData
 
+  // The authoritative pending set comes from the atlas status endpoint (newest
+  // first, capped), since a freshly-created subject has a low pair count and may
+  // not be on a loaded page of the top-subjects list. Where the subject IS
+  // already loaded we reuse its richer object (description, pairCount); otherwise
+  // we synthesize a minimal row from the status payload.
+  const ingestingSubjects = createMemo<Subject[]>(() => {
+    const pending = atlas.status()?.pendingSubjects ?? []
+    const loadedById = new Map(topSubjects.subjects().map((s) => [s.id, s]))
+    return pending.map(
+      (p): Subject =>
+        loadedById.get(p.id) ?? {
+          id: p.id,
+          subjectText: p.title,
+          pending: true,
+        }
+    )
+  })
+
+  const isIngesting = () => subjectsFilter() === "ingesting"
+
+  const baseSubjects = createMemo(() =>
+    isIngesting() ? ingestingSubjects() : topSubjects.subjects()
+  )
+
   const filteredSubjects = createMemo(() => {
     const term = filterText().trim().toLowerCase()
-    if (!term) return topSubjects.subjects()
-    return topSubjects
-      .subjects()
-      .filter((s) => s.subjectText.toLowerCase().includes(term))
+    const base = baseSubjects()
+    if (!term) return base
+    return base.filter((s) => s.subjectText.toLowerCase().includes(term))
   })
+
+  // In "all" mode the initial top-subjects fetch gates the loader; in
+  // "ingesting" mode the (fast) status poll does.
+  const isListLoading = () =>
+    isIngesting() ? atlas.isLoading() : topSubjects.isLoading()
 
   return (
     <div class="flex h-full flex-col">
-      {/* Search filter */}
-      <div class="shrink-0 p-3">
+      {/* Search filter + view toggle */}
+      <div class="shrink-0 space-y-2 p-3">
         <div class="relative">
           <Search class="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -160,11 +193,52 @@ const SubjectList: Component = () => {
             aria-label="Filter subjects"
           />
         </div>
+        <div
+          role="group"
+          aria-label="Filter subjects by ingestion state"
+          class="flex items-center gap-1 rounded-lg bg-muted/60 p-1 text-xs"
+        >
+          <button
+            type="button"
+            aria-pressed={!isIngesting()}
+            onClick={() => setSubjectsFilter("all")}
+            class={cn(
+              "flex-1 rounded-md px-2 py-1 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+              !isIngesting()
+                ? "bg-background text-foreground shadow-sm ring-1 ring-border/70"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            All
+          </button>
+          <button
+            type="button"
+            aria-pressed={isIngesting()}
+            onClick={() => setSubjectsFilter("ingesting")}
+            class={cn(
+              "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+              isIngesting()
+                ? "bg-background text-amber-600 shadow-sm ring-1 ring-border/70 dark:text-amber-400"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Show when={atlas.pendingCount() > 0}>
+              <span
+                class="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500"
+                aria-hidden="true"
+              />
+            </Show>
+            Ingesting
+            <Show when={atlas.pendingCount() > 0}>
+              <span class="tabular-nums">({atlas.pendingCount()})</span>
+            </Show>
+          </button>
+        </div>
       </div>
 
       <div class="flex-1 min-h-0 overflow-y-auto px-3 pb-3">
         <Show
-          when={!topSubjects.isLoading()}
+          when={!isListLoading()}
           fallback={
             <div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
@@ -178,7 +252,9 @@ const SubjectList: Component = () => {
               <div class="py-12 text-center text-sm text-muted-foreground">
                 {filterText().trim()
                   ? "No subjects match your filter"
-                  : "No subjects yet. Start chatting to build your knowledge graph."}
+                  : isIngesting()
+                    ? "Nothing is ingesting right now — new subjects connect into your atlas after your next message."
+                    : "No subjects yet. Start chatting to build your knowledge graph."}
               </div>
             }
           >
@@ -216,7 +292,7 @@ const SubjectList: Component = () => {
                         <Show when={subject.pending}>
                           <span
                             class="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-medium text-amber-600 dark:text-amber-400"
-                            title="Building connections into your atlas"
+                            title="Waiting to connect into your atlas — finishes on your next message"
                           >
                             <span
                               class="h-1 w-1 animate-pulse rounded-full bg-amber-500"
@@ -237,7 +313,7 @@ const SubjectList: Component = () => {
               </For>
             </ul>
 
-            <Show when={topSubjects.hasNextPage()}>
+            <Show when={!isIngesting() && topSubjects.hasNextPage()}>
               <div class="flex justify-center pt-3">
                 <Button
                   variant="ghost"

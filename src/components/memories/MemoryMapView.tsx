@@ -43,6 +43,7 @@ import {
 } from "./map/colors"
 import {
   assignCommunities,
+  assignPendingCommunity,
   groupByCommunity,
   rankRegions,
 } from "./map/clustering"
@@ -272,6 +273,10 @@ const MemoryMapView: Component = () => {
     // rankRegions is called for its side effect: tagging each node with its
     // region rank + color, which drives the node fill below.
     assignCommunities(graph)
+    // Pending subjects (edges not built yet) have no links, so Louvain would
+    // scatter them into the unclustered blob; pull them into one dedicated
+    // holding cluster so the layout parks them apart from the topic regions.
+    assignPendingCommunity(graph)
     const groups = groupByCommunity(graph)
     rankRegions(graph, groups, MAX_REGIONS, (id) =>
       String(graph.getNodeAttribute(id, "label") ?? "")
