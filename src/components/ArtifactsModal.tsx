@@ -2889,9 +2889,6 @@ export const ArtifactsWorkspace: Component<{
   const [confirmDeleteFolder, setConfirmDeleteFolder] = createSignal<
     string | null
   >(null)
-  const [selectedProjectKey, setSelectedProjectKey] = createSignal<
-    string | null
-  >(null)
   const [handledInitialTarget, setHandledInitialTarget] = createSignal("")
   const [browserPaneCollapsed, setBrowserPaneCollapsed] = createSignal(false)
   const [draftSourceArtifactId, setDraftSourceArtifactId] = createSignal<
@@ -3713,38 +3710,6 @@ export const ArtifactsWorkspace: Component<{
         .length,
     }
   })
-  const selectedProject = createMemo(
-    () =>
-      projectGroups().find((project) => project.key === selectedProjectKey()) ??
-      null
-  )
-  const selectedProjectItems = createMemo<SavedItem[]>(() => {
-    const project = selectedProject()
-    if (!project) return []
-
-    return loadedArtifacts()
-      .filter((artifact) =>
-        artifactBelongsToProjectGroup(artifact, project, {
-          namespaceByAgent: isAllConversationsList(),
-        })
-      )
-      .map((artifact) => ({
-        id: artifact.id,
-        artifact,
-        timestamp: timestampValue(artifact.updatedAt || artifact.createdAt),
-      }))
-      .sort((a, b) => b.timestamp - a.timestamp)
-  })
-  const selectedProjectTree = createMemo(() =>
-    buildArtifactTree(
-      selectedProjectItems(),
-      selectedProject()?.projectDir ?? "",
-      {
-        namespaceByAgent: isAllConversationsList(),
-      }
-    )
-  )
-
   const listIsLoading = () =>
     filteredItems().length === 0 && artifactsQuery.isLoading
   const listHasError = () => artifactsQuery.error
@@ -3760,21 +3725,6 @@ export const ArtifactsWorkspace: Component<{
       [folderKey]: !current[folderKey],
     }))
   }
-  const openProjectFiles = (project: ProjectGroup) => {
-    setFilter("projects")
-    setSelectedProjectKey(project.key)
-    setWorkspaceScreen("browser")
-  }
-
-  createEffect(() => {
-    if (filter() !== "projects") {
-      setSelectedProjectKey(null)
-      return
-    }
-    if (selectedProjectKey() && !selectedProject()) {
-      setSelectedProjectKey(null)
-    }
-  })
   const fetchNextArtifactsPage = () => {
     if (!listHasNextPage() || artifactsQuery.isFetchingNextPage) return
     void artifactsQuery.fetchNextPage()
@@ -5505,43 +5455,26 @@ ${instruction}`
                 <Show
                   when={filter() !== "projects"}
                   fallback={
-                    <Show
-                      when={selectedProject()}
-                      fallback={
-                        <ProjectCardList
-                          artifacts={loadedArtifacts()}
-                          namespaceByAgent={isAllConversationsList()}
-                          onOpenProjectFiles={openProjectFiles}
-                          onSelectArtifact={(artifact) => {
-                            selectSavedItem({
-                              id: artifact.id,
-                              artifact,
-                              timestamp: timestampValue(
-                                artifact.updatedAt || artifact.createdAt
-                              ),
-                            })
-                          }}
-                          onDeleteProject={handleDeleteFolder}
-                          onRedeployProject={handleRedeployProject}
-                          onUnpublishProject={handleUnpublishProject}
-                        />
-                      }
-                    >
-                      {(project) => (
-                        <ProjectFilesPanel
-                          project={project()}
-                          nodes={selectedProjectTree()}
-                          selectedId={selectedArtifactId()}
-                          onBack={() => setSelectedProjectKey(null)}
-                          isExpanded={folderIsExpanded}
-                          onToggle={toggleFolder}
-                          onSelect={selectSavedItem}
-                          onDeleteFolder={handleDeleteFolder}
-                          confirmDeleteFolder={confirmDeleteFolder()}
-                          onConfirmDeleteFolder={setConfirmDeleteFolder}
-                        />
-                      )}
-                    </Show>
+                    <ProjectCardList
+                      artifacts={loadedArtifacts()}
+                      namespaceByAgent={isAllConversationsList()}
+                      selectedArtifactId={selectedArtifactId()}
+                      onSelectArtifact={(artifact) => {
+                        selectSavedItem({
+                          id: artifact.id,
+                          artifact,
+                          timestamp: timestampValue(
+                            artifact.updatedAt || artifact.createdAt
+                          ),
+                        })
+                      }}
+                      onDeleteProject={handleDeleteFolder}
+                      onDeleteFolder={handleDeleteFolder}
+                      confirmDeleteFolder={confirmDeleteFolder()}
+                      onConfirmDeleteFolder={setConfirmDeleteFolder}
+                      onRedeployProject={handleRedeployProject}
+                      onUnpublishProject={handleUnpublishProject}
+                    />
                   }
                 >
                   <Show
@@ -8448,111 +8381,123 @@ const ArtifactBody: Component<{
 
 // --- Project Cards ---
 
-const ProjectFilesPanel: Component<{
-  project: ProjectGroup
-  nodes: ArtifactTreeNode[]
-  selectedId: string | null
-  onBack: () => void
-  isExpanded: (path: string, fallbackPath?: string) => boolean
-  onToggle: (path: string) => void
-  onSelect: (item: SavedItem) => void
-  onDeleteFolder?: (target: ArtifactFolderTarget) => void
-  confirmDeleteFolder?: string | null
-  onConfirmDeleteFolder?: (folderPath: string | null) => void
-}> = (props) => (
-  <div class="space-y-3">
-    <div class="rounded-lg border border-border bg-muted/10 p-3">
-      <div class="flex min-w-0 items-start gap-3">
-        <button
-          type="button"
-          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={props.onBack}
-          aria-label="Back to projects"
-        >
-          <ArrowLeft class="h-4 w-4" />
-        </button>
-        <div class="min-w-0 flex-1">
-          <div class="flex min-w-0 items-center gap-2">
-            <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
-            <h3 class="min-w-0 truncate text-sm font-semibold text-foreground">
-              {props.project.name}
-            </h3>
-          </div>
-          <p class="mt-0.5 truncate text-[11px] text-muted-foreground">
-            {props.project.projectDir}
-          </p>
-          <div class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-            <span class="rounded bg-muted px-1.5 py-0.5">
-              {props.project.projectType === "code" ? "Code" : "App"}
-            </span>
-            <span>{props.project.fileCount} files</span>
-            <Show when={props.project.serviceUrl}>
-              <span class="flex items-center gap-1 rounded bg-green-500/10 px-1.5 py-0.5 text-green-400">
-                <Globe class="h-3 w-3" />
-                Live
-              </span>
-            </Show>
-          </div>
-        </div>
-      </div>
-    </div>
-    <Show
-      when={props.nodes.length > 0}
-      fallback={
-        <div class="flex flex-col items-center justify-center gap-2 py-12 text-center">
-          <FolderOpen class="h-8 w-8 text-muted-foreground/50" />
-          <p class="text-sm text-muted-foreground">
-            No files found in this project.
-          </p>
-        </div>
-      }
-    >
-      <ArtifactTreeList
-        nodes={props.nodes}
-        selectedId={props.selectedId}
-        isExpanded={props.isExpanded}
-        onToggle={props.onToggle}
-        onSelect={props.onSelect}
-        onDeleteFolder={props.onDeleteFolder}
-        confirmDeleteFolder={props.confirmDeleteFolder}
-        onConfirmDeleteFolder={props.onConfirmDeleteFolder}
-      />
-    </Show>
-  </div>
-)
-
 function ProjectCardList(props: {
   artifacts: AgentArtifact[]
   namespaceByAgent?: boolean
-  onOpenProjectFiles: (project: ProjectGroup) => void
+  selectedArtifactId?: string | null
   onSelectArtifact: (artifact: AgentArtifact) => void
   onDeleteProject?: (target: ArtifactFolderTarget) => void
+  onDeleteFolder?: (target: ArtifactFolderTarget) => void
+  confirmDeleteFolder?: string | null
+  onConfirmDeleteFolder?: (folderPath: string | null) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
 }) {
+  type ProjectDetailTab = "preview" | "files" | "activity" | "settings"
   const projects = createMemo(() =>
     groupArtifactsByProject(props.artifacts, {
       namespaceByAgent: props.namespaceByAgent,
     })
   )
+  const [selectedProjectKey, setSelectedProjectKey] = createSignal<
+    string | null
+  >(null)
+  const [projectDetailTab, setProjectDetailTab] =
+    createSignal<ProjectDetailTab>("preview")
+  const [projectExpandedFolders, setProjectExpandedFolders] = createSignal<
+    Record<string, boolean>
+  >({})
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
   const confirmDeleteProject = () =>
     projects().find((project) => project.key === confirmDelete()) ?? null
   const [redeploying, setRedeploying] = createSignal<string | null>(null)
   const [unpublishing, setUnpublishing] = createSignal<string | null>(null)
   const [downloading, setDownloading] = createSignal<string | null>(null)
+  const selectedProject = createMemo(() => {
+    const selectedKey = selectedProjectKey()
+    if (!selectedKey) return null
+    return projects().find((project) => project.key === selectedKey) ?? null
+  })
+
+  createEffect(() => {
+    const selectedKey = selectedProjectKey()
+    if (!selectedKey) return
+    if (!projects().some((project) => project.key === selectedKey)) {
+      setSelectedProjectKey(null)
+    }
+  })
+
+  const projectArtifacts = (project: ProjectGroup) =>
+    props.artifacts.filter((artifact) =>
+      artifactBelongsToProjectGroup(artifact, project, {
+        namespaceByAgent: props.namespaceByAgent,
+      })
+    )
+
+  const projectItems = (project: ProjectGroup): SavedItem[] =>
+    projectArtifacts(project)
+      .map((artifact) => ({
+        id: artifact.id,
+        artifact,
+        timestamp: timestampValue(artifact.updatedAt || artifact.createdAt),
+      }))
+      .sort((a, b) => b.timestamp - a.timestamp)
+
+  const projectUpdatedAt = (project: ProjectGroup) =>
+    projectArtifacts(project).reduce(
+      (latest, artifact) =>
+        Math.max(
+          latest,
+          timestampValue(artifact.updatedAt || artifact.createdAt)
+        ),
+      0
+    )
+
+  const openProject = (project: ProjectGroup, tab: ProjectDetailTab) => {
+    setSelectedProjectKey(project.key)
+    setProjectDetailTab(tab)
+  }
+
+  const projectFolderIsExpanded = (project: ProjectGroup, folderId: string) => {
+    const key = `${project.key}::${folderId}`
+    return projectExpandedFolders()[key] ?? true
+  }
+
+  const toggleProjectFolder = (project: ProjectGroup, folderId: string) => {
+    const key = `${project.key}::${folderId}`
+    setProjectExpandedFolders((current) => ({
+      ...current,
+      [key]: !(current[key] ?? true),
+    }))
+  }
+
+  const selectProjectEntrypoint = (project: ProjectGroup) => {
+    if (project.entrypointArtifact) {
+      props.onSelectArtifact(project.entrypointArtifact)
+      return
+    }
+    const firstArtifact = projectArtifacts(project)[0]
+    if (firstArtifact) props.onSelectArtifact(firstArtifact)
+  }
+
+  const copyProjectUrl = async (project: ProjectGroup) => {
+    if (!project.serviceUrl) return
+    if (await copyTextToClipboard(project.serviceUrl)) {
+      toast.success("App URL copied")
+    } else {
+      toast.error("Failed to copy app URL")
+    }
+  }
+
+  const deleteProject = (project: ProjectGroup) => {
+    props.onDeleteProject?.({
+      path: project.projectDir,
+      agentId: project.agentId,
+    })
+  }
 
   const handleDownloadZip = async (project: ProjectGroup) => {
-    const targetAgentId = project.agentId
-      ? normalizeArtifactAgentId(project.agentId)
-      : ""
-    const files = props.artifacts.filter((artifact) => {
-      if (!artifact.path.startsWith(project.projectDir + "/")) return false
-      return (
-        !targetAgentId ||
-        normalizeArtifactAgentId(artifact.agentId) === targetAgentId
-      )
-    })
+    const files = projectArtifacts(project)
     if (files.length === 0) {
       toast.error("No files found for this project")
       return
@@ -8580,6 +8525,405 @@ function ProjectCardList(props: {
     }
   }
 
+  const ProjectStatusBadge = (project: ProjectGroup) => (
+    <span
+      class={cn(
+        "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
+        project.serviceUrl
+          ? "bg-green-500/10 text-green-400"
+          : "bg-muted text-muted-foreground"
+      )}
+    >
+      <Show when={project.serviceUrl} fallback={<Pause class="h-2.5 w-2.5" />}>
+        <Globe class="h-2.5 w-2.5" />
+      </Show>
+      {project.serviceUrl ? "Live" : "Draft"}
+    </span>
+  )
+
+  const ProjectActionsMenu = (project: ProjectGroup) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        as="button"
+        class="z-10 flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+        onClick={(event: MouseEvent) => event.stopPropagation()}
+      >
+        <Show
+          when={
+            redeploying() === project.projectDir ||
+            unpublishing() === project.projectDir ||
+            downloading() === project.key
+          }
+          fallback={<MoreHorizontal class="h-3.5 w-3.5" />}
+        >
+          <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
+        </Show>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        onClick={(event: MouseEvent) => event.stopPropagation()}
+      >
+        <DropdownMenuItem onSelect={() => openProject(project, "files")}>
+          <FolderOpen class="h-4 w-4" />
+          View files
+        </DropdownMenuItem>
+        <Show when={project.entrypointArtifact}>
+          <DropdownMenuItem onSelect={() => selectProjectEntrypoint(project)}>
+            <ExternalLink class="h-4 w-4" />
+            Open preview
+          </DropdownMenuItem>
+        </Show>
+        <DropdownMenuItem
+          disabled={downloading() !== null}
+          onSelect={() => void handleDownloadZip(project)}
+        >
+          <Download class="h-4 w-4" />
+          Download ZIP
+        </DropdownMenuItem>
+        <Show when={project.serviceUrl}>
+          <DropdownMenuItem onSelect={() => void copyProjectUrl(project)}>
+            <Link2 class="h-4 w-4" />
+            Copy app URL
+          </DropdownMenuItem>
+        </Show>
+        <Show when={props.onRedeployProject && project.projectType !== "code"}>
+          <DropdownMenuItem
+            disabled={redeploying() !== null || unpublishing() !== null}
+            onSelect={async () => {
+              setRedeploying(project.projectDir)
+              try {
+                await props.onRedeployProject!(project.projectDir)
+              } finally {
+                setRedeploying(null)
+              }
+            }}
+          >
+            <Globe class="h-4 w-4" />
+            {project.serviceUrl ? "Publish changes" : "Publish"}
+          </DropdownMenuItem>
+        </Show>
+        <Show when={props.onUnpublishProject && project.serviceUrl}>
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={redeploying() !== null || unpublishing() !== null}
+            onSelect={async () => {
+              setUnpublishing(project.projectDir)
+              try {
+                await props.onUnpublishProject!(
+                  project.projectDir,
+                  project.serviceUrl
+                )
+              } finally {
+                setUnpublishing(null)
+              }
+            }}
+          >
+            <X class="h-4 w-4" />
+            Take offline
+          </DropdownMenuItem>
+        </Show>
+        <Show when={props.onDeleteProject}>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => setConfirmDelete(project.key)}
+          >
+            <Trash2 class="h-4 w-4" />
+            Delete project
+          </DropdownMenuItem>
+        </Show>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
+  const ProjectDetail = (project: ProjectGroup) => {
+    const files = createMemo(() => projectItems(project))
+    const fileTree = createMemo(() =>
+      buildArtifactTree(files(), project.projectDir, {
+        namespaceByAgent: props.namespaceByAgent,
+      })
+    )
+    const recentFiles = createMemo(() => files().slice(0, 8))
+    const updatedAt = () => projectUpdatedAt(project)
+    const tabs: Array<{ id: ProjectDetailTab; label: string }> = [
+      { id: "preview", label: "Preview" },
+      { id: "files", label: "Files" },
+      { id: "activity", label: "Activity" },
+      { id: "settings", label: "Settings" },
+    ]
+
+    return (
+      <div class="flex min-h-full flex-col">
+        <div class="mb-3 flex items-start gap-2">
+          <button
+            type="button"
+            class="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setSelectedProjectKey(null)}
+            aria-label="Back to projects"
+          >
+            <ArrowLeft class="h-4 w-4" />
+          </button>
+          <div class="min-w-0 flex-1">
+            <div class="flex min-w-0 items-center gap-2">
+              <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
+              <h3 class="min-w-0 truncate text-sm font-semibold text-foreground">
+                {project.name}
+              </h3>
+              {ProjectStatusBadge(project)}
+            </div>
+            <p class="mt-1 truncate text-xs text-muted-foreground">
+              {project.projectDir}
+            </p>
+          </div>
+          {ProjectActionsMenu(project)}
+        </div>
+
+        <div class="mb-3 grid grid-cols-3 gap-2">
+          <div class="rounded-md border border-border bg-muted/10 p-2">
+            <p class="text-[10px] uppercase text-muted-foreground">Type</p>
+            <p class="mt-1 truncate text-xs font-medium capitalize">
+              {project.projectType}
+            </p>
+          </div>
+          <div class="rounded-md border border-border bg-muted/10 p-2">
+            <p class="text-[10px] uppercase text-muted-foreground">Files</p>
+            <p class="mt-1 text-xs font-medium">{project.fileCount}</p>
+          </div>
+          <div class="rounded-md border border-border bg-muted/10 p-2">
+            <p class="text-[10px] uppercase text-muted-foreground">Updated</p>
+            <p class="mt-1 truncate text-xs font-medium">
+              {updatedAt() ? formatTimestamp(new Date(updatedAt())) : "Unknown"}
+            </p>
+          </div>
+        </div>
+
+        <div class="mb-3 flex gap-1 overflow-x-auto rounded-md border border-border bg-muted/10 p-1">
+          <For each={tabs}>
+            {(tab) => (
+              <button
+                type="button"
+                class={cn(
+                  "h-7 shrink-0 rounded px-2 text-xs font-medium transition-colors",
+                  projectDetailTab() === tab.id
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                )}
+                onClick={() => setProjectDetailTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            )}
+          </For>
+        </div>
+
+        <Switch>
+          <Match when={projectDetailTab() === "preview"}>
+            <div class="space-y-3">
+              <Show
+                when={project.entrypointArtifact}
+                fallback={
+                  <div class="rounded-md border border-border bg-muted/10 p-4 text-sm text-muted-foreground">
+                    This project does not have a preview entrypoint yet.
+                  </div>
+                }
+              >
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-3 rounded-md border border-border bg-muted/10 p-3 text-left transition-colors hover:bg-muted/40"
+                  onClick={() => selectProjectEntrypoint(project)}
+                >
+                  <FileText class="h-4 w-4 shrink-0 text-primary" />
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm font-medium">
+                      {project.entrypoint}
+                    </p>
+                    <p class="mt-0.5 text-xs text-muted-foreground">
+                      Open in the preview pane
+                    </p>
+                  </div>
+                  <ExternalLink class="h-4 w-4 shrink-0 text-muted-foreground" />
+                </button>
+              </Show>
+              <Show when={project.serviceUrl}>
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-3 rounded-md border border-green-500/30 bg-green-500/10 p-3 text-left text-green-400 transition-colors hover:bg-green-500/15"
+                  onClick={() =>
+                    window.open(
+                      project.serviceUrl,
+                      "_blank",
+                      "noopener,noreferrer"
+                    )
+                  }
+                >
+                  <Globe class="h-4 w-4 shrink-0" />
+                  <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm font-medium">Open live app</p>
+                    <p class="mt-0.5 truncate text-xs opacity-80">
+                      {project.serviceUrl}
+                    </p>
+                  </div>
+                </button>
+              </Show>
+            </div>
+          </Match>
+
+          <Match when={projectDetailTab() === "files"}>
+            <Show
+              when={files().length > 0}
+              fallback={
+                <div class="rounded-md border border-border bg-muted/10 p-4 text-sm text-muted-foreground">
+                  No project files found.
+                </div>
+              }
+            >
+              <ArtifactTreeList
+                nodes={fileTree()}
+                selectedId={props.selectedArtifactId ?? null}
+                isExpanded={(folderId) =>
+                  projectFolderIsExpanded(project, folderId)
+                }
+                onToggle={(folderId) => toggleProjectFolder(project, folderId)}
+                onSelect={(item) => props.onSelectArtifact(item.artifact)}
+                onDeleteFolder={props.onDeleteFolder}
+                confirmDeleteFolder={props.confirmDeleteFolder}
+                onConfirmDeleteFolder={props.onConfirmDeleteFolder}
+              />
+            </Show>
+          </Match>
+
+          <Match when={projectDetailTab() === "activity"}>
+            <div class="space-y-1">
+              <For each={recentFiles()}>
+                {(item) => (
+                  <button
+                    type="button"
+                    class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-muted/40"
+                    onClick={() => props.onSelectArtifact(item.artifact)}
+                  >
+                    {(() => {
+                      const Icon = getArtifactIcon(item.artifact)
+                      return (
+                        <Icon class="h-4 w-4 shrink-0 text-muted-foreground" />
+                      )
+                    })()}
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-xs font-medium">
+                        {titleFromPath(artifactDisplayPath(item.artifact))}
+                      </p>
+                      <p class="text-[10px] text-muted-foreground">
+                        {formatTimestamp(item.artifact.updatedAt)}
+                      </p>
+                    </div>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Match>
+
+          <Match when={projectDetailTab() === "settings"}>
+            <div class="space-y-3">
+              <div class="rounded-md border border-border bg-muted/10 p-3">
+                <p class="text-[10px] uppercase text-muted-foreground">
+                  Project path
+                </p>
+                <p class="mt-1 break-all text-xs font-medium">
+                  {project.projectDir}
+                </p>
+              </div>
+              <Show when={project.repos.length > 0}>
+                <div class="rounded-md border border-border bg-muted/10 p-3">
+                  <p class="text-[10px] uppercase text-muted-foreground">
+                    Repositories
+                  </p>
+                  <div class="mt-2 space-y-1">
+                    <For each={project.repos}>
+                      {(repo) => (
+                        <a
+                          href={`https://github.com/${repo}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="flex items-center gap-2 rounded px-1 py-1 text-xs text-primary hover:bg-muted/40"
+                          onClick={(event: MouseEvent) =>
+                            event.stopPropagation()
+                          }
+                        >
+                          <Github class="h-3.5 w-3.5" />
+                          {repo}
+                        </a>
+                      )}
+                    </For>
+                  </div>
+                </div>
+              </Show>
+              <div class="flex flex-wrap gap-2">
+                <Show when={project.serviceUrl}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void copyProjectUrl(project)}
+                  >
+                    <Link2 class="h-4 w-4" />
+                    Copy link
+                  </Button>
+                </Show>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={downloading() !== null}
+                  onClick={() => void handleDownloadZip(project)}
+                >
+                  <Download class="h-4 w-4" />
+                  Download ZIP
+                </Button>
+                <Show
+                  when={
+                    props.onRedeployProject && project.projectType !== "code"
+                  }
+                >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={redeploying() !== null || unpublishing() !== null}
+                    onClick={async () => {
+                      setRedeploying(project.projectDir)
+                      try {
+                        await props.onRedeployProject!(project.projectDir)
+                      } finally {
+                        setRedeploying(null)
+                      }
+                    }}
+                  >
+                    <Show
+                      when={redeploying() === project.projectDir}
+                      fallback={<Globe class="h-4 w-4" />}
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                    </Show>
+                    {project.serviceUrl ? "Publish changes" : "Publish"}
+                  </Button>
+                </Show>
+                <Show when={props.onDeleteProject}>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => setConfirmDelete(project.key)}
+                  >
+                    <Trash2 class="h-4 w-4" />
+                    Delete
+                  </Button>
+                </Show>
+              </div>
+            </div>
+          </Match>
+        </Switch>
+      </div>
+    )
+  }
+
   return (
     <Show
       when={projects().length > 0}
@@ -8593,259 +8937,77 @@ function ProjectCardList(props: {
         </div>
       }
     >
-      <div class="grid gap-3">
-        <For each={projects()}>
-          {(project) => (
-            <div
-              class="group relative flex min-h-28 cursor-pointer flex-col gap-3 rounded-lg border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30 md:min-h-32"
-              role="button"
-              tabIndex={0}
-              onClick={() => {
-                if (project.projectType === "code") {
-                  props.onOpenProjectFiles(project)
-                } else if (project.entrypointArtifact) {
-                  props.onSelectArtifact(project.entrypointArtifact)
-                } else {
-                  props.onOpenProjectFiles(project)
-                }
-              }}
-            >
-              <div class="flex min-w-0 flex-1 flex-col gap-3 pr-7 text-left">
-                <div class="min-w-0">
-                  <div class="flex min-w-0 items-center gap-2">
-                    <FolderOpen class="h-4 w-4 shrink-0 text-primary" />
-                    <span class="min-w-0 truncate text-sm font-semibold text-foreground md:text-base">
-                      {project.name}
-                    </span>
+      <Show
+        when={selectedProject()}
+        fallback={
+          <div class="grid gap-3">
+            <For each={projects()}>
+              {(project) => (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  class="group relative flex min-h-36 w-full cursor-pointer flex-col gap-3 rounded-md border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => openProject(project, "preview")}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" && event.key !== " ") return
+                    event.preventDefault()
+                    openProject(project, "preview")
+                  }}
+                >
+                  <div class="flex min-w-0 items-start gap-2">
+                    <FolderOpen class="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-sm font-semibold text-foreground">
+                        {project.name}
+                      </p>
+                      <p class="mt-0.5 truncate text-[11px] text-muted-foreground">
+                        {project.projectDir}
+                      </p>
+                    </div>
+                    {ProjectActionsMenu(project)}
                   </div>
-                  <p class="mt-0.5 truncate text-[11px] text-muted-foreground">
-                    {project.projectDir}
-                  </p>
-                </div>
-                <Show when={project.description}>
-                  <p class="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                    {project.description}
-                  </p>
-                </Show>
-                <div class="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                  <span class="rounded bg-muted px-1.5 py-0.5">
-                    {project.projectType === "code" ? "Code" : "App"}
-                  </span>
-                  <span>{project.fileCount} files</span>
-                  <Show when={project.created}>
-                    <span>{project.created}</span>
+                  <Show when={project.description}>
+                    <p class="line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
+                      {project.description}
+                    </p>
                   </Show>
-                  <Show
-                    when={project.serviceUrl}
-                    fallback={
-                      <Show when={project.projectType === "app"}>
-                        <span class="flex items-center gap-1 rounded bg-orange-500/10 px-1.5 py-0.5 text-orange-400">
-                          Not deployed
-                        </span>
-                      </Show>
-                    }
-                  >
-                    <span class="flex items-center gap-1 rounded bg-green-500/10 px-1.5 py-0.5 text-green-400">
-                      <Globe class="h-3 w-3" />
-                      Live
+                  <div class="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
+                    <span class="rounded bg-muted px-1.5 py-0.5 capitalize">
+                      {project.projectType}
                     </span>
-                  </Show>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      props.onOpenProjectFiles(project)
-                    }}
-                  >
-                    <FolderOpen class="h-4 w-4" />
-                    View files
-                  </button>
-                  <Show
-                    when={project.repos.length > 0}
-                    fallback={
-                      <span class="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary">
-                        {project.projectType === "app"
-                          ? "app"
-                          : project.entrypoint}
-                      </span>
-                    }
-                  >
-                    <Show when={project.projectType === "app"}>
-                      <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
-                        app
-                      </span>
-                    </Show>
-                    <For each={project.repos}>
-                      {(repo) => (
-                        <a
-                          href={`https://github.com/${repo}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="flex h-7 items-center gap-1 rounded bg-muted px-2 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-                          onClick={(e: MouseEvent) => e.stopPropagation()}
-                        >
-                          <Github class="h-3 w-3" />
-                          {repo.split("/").pop()}
-                        </a>
+                    <span>{project.fileCount} files</span>
+                    <Show when={projectUpdatedAt(project)}>
+                      {(updatedAt) => (
+                        <span>{formatTimestamp(new Date(updatedAt()))}</span>
                       )}
-                    </For>
-                  </Show>
-                </div>
-              </div>
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  as="button"
-                  class="absolute right-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground/40 transition-all hover:bg-muted hover:text-foreground"
-                  onClick={(e: MouseEvent) => e.stopPropagation()}
-                >
-                  <Show
-                    when={
-                      redeploying() === project.projectDir ||
-                      unpublishing() === project.projectDir ||
-                      downloading() === project.key
-                    }
-                    fallback={<MoreHorizontal class="h-3.5 w-3.5" />}
-                  >
-                    <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
-                  </Show>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  onClick={(e: MouseEvent) => e.stopPropagation()}
-                >
-                  <Show
-                    when={project.projectType !== "code"}
-                    fallback={
-                      <>
-                        <DropdownMenuItem
-                          onSelect={() => props.onOpenProjectFiles(project)}
-                        >
-                          <FolderOpen class="h-4 w-4" />
-                          View files
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          disabled={downloading() !== null}
-                          onSelect={() => {
-                            void handleDownloadZip(project)
-                          }}
-                        >
-                          <Download class="h-4 w-4" />
-                          Download ZIP
-                        </DropdownMenuItem>
-                        <Show when={props.onDeleteProject}>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            variant="destructive"
-                            onSelect={() => {
-                              setConfirmDelete(project.key)
-                            }}
-                          >
-                            <Trash2 class="h-4 w-4" />
-                            Delete project
-                          </DropdownMenuItem>
-                        </Show>
-                      </>
-                    }
-                  >
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        window.dispatchEvent(
-                          new CustomEvent("ditto:set-artifact-filter", {
-                            detail: {
-                              filter: "markdown",
-                              expandFolder: project.folderKey,
-                            },
-                          })
-                        )
-                      }}
-                    >
-                      <FolderOpen class="h-4 w-4" />
-                      View project files
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      disabled={downloading() !== null}
-                      onSelect={() => {
-                        void handleDownloadZip(project)
-                      }}
-                    >
-                      <Download class="h-4 w-4" />
-                      Download ZIP
-                    </DropdownMenuItem>
+                    </Show>
+                    {ProjectStatusBadge(project)}
+                  </div>
+                  <div class="flex gap-2 pt-1">
+                    <span class="inline-flex h-7 items-center gap-1.5 rounded-md bg-primary px-2 text-xs font-medium text-primary-foreground">
+                      <Show
+                        when={project.projectType === "code"}
+                        fallback={<ExternalLink class="h-3.5 w-3.5" />}
+                      >
+                        <FolderOpen class="h-3.5 w-3.5" />
+                      </Show>
+                      {project.projectType === "code" ? "View files" : "Open"}
+                    </span>
                     <Show when={project.serviceUrl}>
-                      <DropdownMenuItem
-                        onSelect={async () => {
-                          if (await copyTextToClipboard(project.serviceUrl)) {
-                            toast.success("App URL copied")
-                          } else {
-                            toast.error("Failed to copy app URL")
-                          }
-                        }}
-                      >
-                        <ExternalLink class="h-4 w-4" />
-                        Copy app URL
-                      </DropdownMenuItem>
+                      <span class="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground">
+                        <Globe class="h-3.5 w-3.5 text-green-400" />
+                        Live
+                      </span>
                     </Show>
-                    <Show when={props.onRedeployProject}>
-                      <DropdownMenuItem
-                        disabled={
-                          redeploying() !== null || unpublishing() !== null
-                        }
-                        onSelect={async () => {
-                          setRedeploying(project.projectDir)
-                          try {
-                            await props.onRedeployProject!(project.projectDir)
-                          } finally {
-                            setRedeploying(null)
-                          }
-                        }}
-                      >
-                        <Globe class="h-4 w-4" />
-                        {project.serviceUrl ? "Publish changes" : "Publish"}
-                      </DropdownMenuItem>
-                    </Show>
-                    <Show when={props.onUnpublishProject && project.serviceUrl}>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        disabled={
-                          redeploying() !== null || unpublishing() !== null
-                        }
-                        onSelect={async () => {
-                          setUnpublishing(project.projectDir)
-                          try {
-                            await props.onUnpublishProject!(
-                              project.projectDir,
-                              project.serviceUrl
-                            )
-                          } finally {
-                            setUnpublishing(null)
-                          }
-                        }}
-                      >
-                        <X class="h-4 w-4" />
-                        Take offline
-                      </DropdownMenuItem>
-                    </Show>
-                    <Show when={props.onDeleteProject}>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onSelect={() => {
-                          setConfirmDelete(project.key)
-                        }}
-                      >
-                        <Trash2 class="h-4 w-4" />
-                        Delete project
-                      </DropdownMenuItem>
-                    </Show>
-                  </Show>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          )}
-        </For>
-      </div>
+                  </div>
+                </div>
+              )}
+            </For>
+          </div>
+        }
+      >
+        {(project) => ProjectDetail(project())}
+      </Show>
       <Dialog
         open={confirmDelete() !== null}
         onOpenChange={(open) => {
@@ -8869,12 +9031,7 @@ function ProjectCardList(props: {
               variant="destructive"
               onClick={() => {
                 const project = confirmDeleteProject()
-                if (project) {
-                  props.onDeleteProject?.({
-                    path: project.projectDir,
-                    agentId: project.agentId,
-                  })
-                }
+                if (project) deleteProject(project)
                 setConfirmDelete(null)
               }}
             >
