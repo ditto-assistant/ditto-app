@@ -126,6 +126,18 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
       panelItems().find((item) => item.id === workspacePanel()) ??
       panelItems()[0]
   )
+  const activeToolbarItem = createMemo(() =>
+    mainSurface() === "settings"
+      ? {
+          id: "settings" as const,
+          label: "Settings",
+          icon: SettingsIcon,
+        }
+      : activePanelItem()
+  )
+  const chatStatusSelected = createMemo(
+    () => workspacePanel() === "chat" && mainSurface() !== "settings"
+  )
   const activeSession = createMemo(() => {
     const id = activeThreadId()
     if (!id) return null
@@ -283,10 +295,10 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
         <div class="workspace-ide-right-cluster">
           <div class="workspace-ide-toolbar-title" aria-live="polite">
             {(() => {
-              const Icon = activePanelItem().icon
+              const Icon = activeToolbarItem().icon
               return <Icon class="h-4 w-4 text-primary" />
             })()}
-            <span>{activePanelItem().label}</span>
+            <span>{activeToolbarItem().label}</span>
           </div>
           <button
             ref={(element) => {
@@ -306,9 +318,13 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
           </button>
           <button
             type="button"
-            class="workspace-ide-top-action"
+            class={cn(
+              "workspace-ide-top-action",
+              mainSurface() === "settings" && "workspace-ide-top-action-active"
+            )}
             onClick={openSettings}
             disabled={navigationLocked() && mainSurface() !== "settings"}
+            aria-pressed={mainSurface() === "settings"}
             aria-label="Open settings"
             title={
               navigationLocked() && mainSurface() !== "settings"
@@ -368,19 +384,25 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
           type="button"
           class={cn(
             "workspace-ide-status-item",
-            workspacePanel() === "chat" && "workspace-ide-status-item-active"
+            chatStatusSelected() && "workspace-ide-status-item-active"
           )}
           onClick={() => selectPanel("chat")}
         >
           <MessageSquare class="h-3.5 w-3.5" />
           <span>{activeAgentName()}</span>
         </button>
-        <span class="workspace-ide-status-item" aria-live="polite">
+        <span
+          class={cn(
+            "workspace-ide-status-item",
+            mainSurface() === "settings" && "workspace-ide-status-item-active"
+          )}
+          aria-live="polite"
+        >
           {(() => {
-            const Icon = activePanelItem().icon
+            const Icon = activeToolbarItem().icon
             return <Icon class="h-3.5 w-3.5" />
           })()}
-          <span>{activePanelItem().label}</span>
+          <span>{activeToolbarItem().label}</span>
         </span>
         <div class="workspace-ide-status-spacer" />
         <For each={statusItems()}>

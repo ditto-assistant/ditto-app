@@ -474,13 +474,14 @@ function MainAgentItem(props: {
   const renderItem = () => (
     <div
       class={cn(
+        "thread-sidebar-row",
         "group relative flex items-center cursor-pointer transition-colors rounded-md",
         "hover:bg-muted/60",
         props.compact
           ? "mx-auto h-10 w-10 justify-center px-0 py-0"
           : "mx-1 gap-2 px-3 py-2.5",
         props.selected
-          ? "bg-primary/10 text-primary paper-1"
+          ? "thread-sidebar-row-active bg-primary/10 text-primary paper-1"
           : "hover:bg-sidebar-accent text-muted-foreground",
         props.disabled &&
           "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
@@ -493,7 +494,10 @@ function MainAgentItem(props: {
       tabIndex={props.disabled ? -1 : 0}
       onKeyDown={(e) => {
         if (props.disabled) return
-        if (e.key === "Enter") props.onSwitch()
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
+          props.onSwitch()
+        }
       }}
       aria-current={props.selected ? "true" : undefined}
       aria-disabled={props.disabled ? "true" : undefined}

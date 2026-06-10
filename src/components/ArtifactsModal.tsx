@@ -5414,16 +5414,17 @@ ${instruction}`
                   {threadTitle()}
                 </p>
               </Show>
-              <div class="artifact-filter-controls flex max-w-full min-w-0 flex-1 justify-center gap-1 overflow-x-auto">
+              <div class="artifact-filter-controls flex max-w-full min-w-0 flex-1 justify-start gap-1 overflow-x-auto">
                 <For each={filterOptions}>
                   {(option) => (
                     <button
                       type="button"
                       onClick={() => setFilter(option.id)}
+                      aria-pressed={filter() === option.id}
                       class={cn(
-                        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors",
+                        "artifact-filter-button inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors",
                         filter() === option.id
-                          ? "border-blue-500 bg-muted/10 text-foreground shadow-sm"
+                          ? "artifact-filter-button-active border-[var(--brass)] bg-muted/10 text-foreground shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                       )}
                     >

@@ -16,7 +16,7 @@ const UpdateNotification = () => {
     createSignal<UpdateServiceState>(getUpdateState())
   const [visible, setVisible] = createSignal<boolean>(false)
   const { isPWA, safeAreaBottom } = getPlatformInfo()
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const isWidescreen = useMediaQuery("(min-width: 1024px)")
 
   createEffect(() => {
     // Listen for update events

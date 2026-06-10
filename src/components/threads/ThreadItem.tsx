@@ -40,13 +40,14 @@ export function ThreadItem(props: ThreadItemProps) {
   const renderItem = () => (
     <div
       class={cn(
+        "thread-sidebar-row",
         "group relative flex items-center cursor-pointer transition-colors rounded-md",
         "hover:bg-muted/60",
         props.compact
           ? "m-auto h-10 w-10 justify-center px-0 py-0"
           : "gap-2 px-3 py-2.5",
         props.isActive
-          ? "bg-primary/10 text-primary paper-1"
+          ? "thread-sidebar-row-active bg-primary/10 text-primary paper-1"
           : "hover:bg-sidebar-accent text-muted-foreground",
         props.disabled &&
           "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
@@ -59,7 +60,10 @@ export function ThreadItem(props: ThreadItemProps) {
       tabIndex={props.disabled ? -1 : 0}
       onKeyDown={(e) => {
         if (props.disabled) return
-        if (e.key === "Enter") props.onSwitch()
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
+          props.onSwitch()
+        }
       }}
       aria-current={props.isActive ? "true" : undefined}
       aria-disabled={props.disabled ? "true" : undefined}
@@ -100,12 +104,17 @@ export function ThreadItem(props: ThreadItemProps) {
           </div>
         </div>
       </Show>
-      <div class={cn("flex gap-0.5 shrink-0", props.compact && "hidden")}>
+      <div
+        class={cn(
+          "thread-sidebar-row-actions flex gap-0.5 shrink-0",
+          props.compact && "hidden"
+        )}
+      >
         <Show when={props.variant !== "external"}>
           <Button
             variant="ghost"
             size="icon"
-            class="h-6 w-6"
+            class="thread-sidebar-row-action h-6 w-6"
             disabled={props.disabled}
             onClick={(e) => {
               e.stopPropagation()
@@ -120,7 +129,7 @@ export function ThreadItem(props: ThreadItemProps) {
         <Button
           variant="ghost"
           size="icon"
-          class="h-6 w-6 text-destructive hover:text-destructive"
+          class="thread-sidebar-row-action thread-sidebar-row-action-danger h-6 w-6 text-destructive hover:text-destructive"
           disabled={props.disabled}
           onClick={(e) => {
             e.stopPropagation()

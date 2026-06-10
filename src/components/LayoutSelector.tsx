@@ -14,7 +14,7 @@ interface LayoutSelectorProps {
  * are only called when the desktop layout is actually rendered.
  */
 export default function LayoutSelector(props: LayoutSelectorProps) {
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const isWidescreen = useMediaQuery("(min-width: 1024px)")
 
   return (
     <Show

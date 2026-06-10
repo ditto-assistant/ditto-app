@@ -8,7 +8,7 @@ interface DesktopLayoutProps {
 }
 
 /**
- * Desktop workbench layout for screens >= 1280px.
+ * Desktop workbench layout for screens >= 1024px.
  */
 export default function DesktopLayout(props: DesktopLayoutProps) {
   return <WorkspaceIdeShell topBar={props.topBar} chatFeed={props.chatFeed} />

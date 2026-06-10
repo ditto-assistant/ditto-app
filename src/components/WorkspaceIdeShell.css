@@ -209,6 +209,12 @@
   opacity: 0.48;
 }
 
+.workspace-ide-top-action-active {
+  border-color: var(--workspace-selection-border);
+  background: var(--workspace-selection);
+  color: var(--foreground);
+}
+
 .workspace-ide-command-center {
   display: inline-flex;
   min-width: 0;
@@ -312,7 +318,7 @@
 }
 
 .workspace-ide-shell .files-surface-embedded {
-  --files-browser-pane-width: clamp(320px, 27vw, 420px);
+  --files-browser-pane-width: clamp(390px, 32vw, 500px);
 }
 
 .workspace-ide-shell .files-surface-embedded::after {
@@ -332,6 +338,48 @@
 .workspace-ide-shell .files-surface-embedded .files-surface-browser-pane {
   width: var(--files-browser-pane-width);
   flex-basis: var(--files-browser-pane-width);
+}
+
+.workspace-ide-shell .files-surface-embedded .artifact-filter-controls {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  row-gap: 4px;
+  overflow-x: hidden;
+  padding-bottom: 1px;
+  scrollbar-width: none;
+}
+
+.workspace-ide-shell
+  .files-surface-embedded
+  .artifact-filter-controls::-webkit-scrollbar {
+  display: none;
+}
+
+.workspace-ide-shell .files-surface-embedded .artifact-filter-button {
+  border-radius: 5px;
+  background: color-mix(in oklch, var(--foreground) 5%, transparent);
+  color: var(--muted-foreground);
+}
+
+.workspace-ide-shell .files-surface-embedded .artifact-filter-button:hover {
+  border-color: color-mix(in oklch, var(--brass) 24%, transparent);
+  background: color-mix(in oklch, var(--brass) 8%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-shell .files-surface-embedded .artifact-filter-button-active {
+  border-color: var(--workspace-selection-border);
+  background: var(--workspace-selection);
+  color: var(--foreground);
+  box-shadow: none;
+}
+
+.workspace-ide-shell
+  .files-surface-embedded
+  .artifact-filter-button-active
+  span:last-child {
+  background: color-mix(in oklch, var(--brass) 17%, transparent);
+  color: var(--foreground);
 }
 
 .workspace-ide-shell .files-surface-embedded .files-surface-viewer-pane {
@@ -506,6 +554,92 @@
 
 .workspace-ide-context-panel .thread-sidebar-workbench-search {
   background: color-mix(in oklch, var(--background) 86%, transparent);
+}
+
+.workspace-ide-context-panel .thread-sidebar-workbench .thread-sidebar-row {
+  min-height: 46px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+}
+
+.workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row:hover {
+  border-color: color-mix(in oklch, var(--foreground) 8%, transparent);
+  background: color-mix(in oklch, var(--foreground) 5%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row-active {
+  border-color: color-mix(in oklch, var(--brass) 18%, transparent);
+  background: color-mix(in oklch, var(--brass) 11%, transparent);
+  color: var(--foreground);
+  box-shadow: none;
+}
+
+.workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row-active:hover {
+  border-color: var(--workspace-selection-border);
+  background: var(--workspace-selection);
+}
+
+.workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row-actions {
+  opacity: 0;
+  transform: translateX(2px);
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease;
+}
+
+.workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row:hover
+  .thread-sidebar-row-actions,
+.workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row:focus-within
+  .thread-sidebar-row-actions {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row-action {
+  color: var(--muted-foreground);
+}
+
+.workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row-action:hover {
+  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row-action-danger {
+  color: var(--muted-foreground);
+}
+
+.workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row-action-danger:hover {
+  background: color-mix(in oklch, var(--destructive) 12%, transparent);
+  color: var(--destructive);
 }
 
 @media (max-width: 1440px) {
