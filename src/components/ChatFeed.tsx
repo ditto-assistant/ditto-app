@@ -25,7 +25,6 @@ import {
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import { CodeWorkspaceSurface } from "@/components/code-workspace/CodeWorkspaceSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import { LazyShow } from "@/lib/LazyShow"
@@ -251,9 +250,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
-  const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
-  const showCodeWorkspace = createMemo(() => mainSurface() === "code")
+  const showCodeWorkspace = createMemo(
+    () => mainSurface() === "code" || mainSurface() === "agent-tasks"
+  )
 
   // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
@@ -328,10 +328,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
         <Match when={showSettings()}>
           <SettingsSurface />
-        </Match>
-
-        <Match when={showAgentTasks()}>
-          <AgentTasksSurface />
         </Match>
 
         <Match when={showCodeWorkspace()}>

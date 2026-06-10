@@ -119,7 +119,6 @@ vi.mock("@/hooks/useConversationHistory", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.mainSurface,
-  requestAgentTasks: vi.fn(),
   requestFiles: mocks.requestFiles,
   requestNewChat: mocks.requestNewChat,
   requestSettings: mocks.requestSettings,

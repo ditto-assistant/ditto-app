@@ -11,7 +11,6 @@ import {
   Search,
   Settings as SettingsIcon,
   Sun,
-  Terminal,
   X,
 } from "lucide-solid"
 import {
@@ -28,7 +27,6 @@ import {
 import { Portal } from "solid-js/web"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 
-import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import { CodeWorkspaceSurface } from "@/components/code-workspace/CodeWorkspaceSurface"
 import { FilesSurface } from "@/components/files/FilesSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
@@ -128,15 +126,10 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
       badge: artifactCount.data,
     },
     {
-      id: "tasks",
-      label: "Tasks",
-      icon: Terminal,
-      badge: runningJobCount(),
-    },
-    {
       id: "code",
       label: "Code",
       icon: Code2,
+      badge: runningJobCount(),
     },
     {
       id: "memories",
@@ -296,7 +289,7 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
         resetMainSurfaceForWorkbench()
         return
       case "agent-tasks":
-        setWorkspacePanel("tasks")
+        setWorkspacePanel("code")
         resetMainSurfaceForWorkbench()
         return
       case "code":
@@ -330,7 +323,7 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
       count > 0 &&
       previousRunningJobCount === 0
     ) {
-      setWorkspacePanel("tasks")
+      setWorkspacePanel("code")
     }
     previousRunningJobCount = count
   })
@@ -532,9 +525,6 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
                   sessions={sessions()}
                   embedded
                 />
-              </Match>
-              <Match when={workspacePanel() === "tasks"}>
-                <AgentTasksSurface embedded />
               </Match>
               <Match when={workspacePanel() === "code"}>
                 <CodeWorkspaceSurface embedded />

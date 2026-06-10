@@ -10,7 +10,6 @@ import {
   Plus,
   Search,
   Sun,
-  Terminal,
   X,
 } from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
@@ -29,7 +28,6 @@ import {
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
-  requestAgentTasks,
   requestCodeWorkspace,
   requestFiles,
   requestMemories,
@@ -155,15 +153,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
-  const openAgentTasks = () => {
-    if (isSurfaceSwitchDisabled("agent-tasks")) return
-    track("agent-tasks", { action: "view", entry: "sidebar_nav" })
-    setActiveThreadId(null, { invalidateConversations: false })
-    setRightSidebarOpen(false)
-    requestAgentTasks()
-    if (!props.persistent) props.onClose()
-  }
-
   const openMemories = () => {
     if (isSurfaceSwitchDisabled("memories")) return
     track("memories", { action: "view", entry: "sidebar_nav" })
@@ -202,21 +191,13 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       badge: artifactCount.data,
     },
     {
-      label: "Tasks",
-      icon: Terminal,
-      onClick: openAgentTasks,
-      selected: mainSurface() === "agent-tasks",
-      disabled: isSurfaceSwitchDisabled("agent-tasks"),
-      disabledReason: streamLockReason,
-      badge: runningJobCount(),
-    },
-    {
       label: "Code",
       icon: Code2,
       onClick: openCodeWorkspace,
-      selected: mainSurface() === "code",
+      selected: mainSurface() === "code" || mainSurface() === "agent-tasks",
       disabled: isSurfaceSwitchDisabled("code"),
       disabledReason: streamLockReason,
+      badge: runningJobCount(),
     },
     {
       label: "Memories",

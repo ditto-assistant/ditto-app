@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js"
 
-export type WorkspacePanel = "chat" | "files" | "tasks" | "code" | "memories"
+export type WorkspacePanel = "chat" | "files" | "code" | "memories"
 
 const LEGACY_MODE_STORAGE_KEY = "ditto:workspace-mode"
 const PANEL_STORAGE_KEY = "ditto:workspace-panel"
@@ -8,10 +8,11 @@ const PANEL_STORAGE_KEY = "ditto:workspace-panel"
 const normalizePanel = (value: string | null | undefined): WorkspacePanel => {
   switch (value) {
     case "files":
-    case "tasks":
     case "code":
     case "memories":
       return value
+    case "tasks":
+      return "code"
     default:
       return "chat"
   }

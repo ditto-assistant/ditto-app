@@ -37,10 +37,6 @@ vi.mock("@tanstack/solid-hotkeys", () => ({
   createHotkey: vi.fn(),
 }))
 
-vi.mock("@/components/agent-tasks/AgentTasksSurface", () => ({
-  AgentTasksSurface: () => <div>Tasks surface</div>,
-}))
-
 vi.mock("@/components/code-workspace/CodeWorkspaceSurface", () => ({
   CodeWorkspaceSurface: () => <div>Code surface</div>,
 }))
@@ -181,10 +177,22 @@ describe("WorkspaceIdeShell settings navigation", () => {
       <WorkspaceIdeShell topBar={<div />} chatFeed={<div>Chat surface</div>} />
     ))
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Tasks" })[0])
+    fireEvent.click(screen.getAllByRole("button", { name: "Code" })[0])
 
     expect(mainSurface()).toBe("new-chat")
-    expect(workspacePanel()).toBe("tasks")
+    expect(workspacePanel()).toBe("code")
+  })
+
+  it("routes legacy agent task requests to the code workbench", () => {
+    setMainSurface("agent-tasks")
+
+    render(() => (
+      <WorkspaceIdeShell topBar={<div />} chatFeed={<div>Chat surface</div>} />
+    ))
+
+    expect(workspacePanel()).toBe("code")
+    expect(screen.queryByRole("button", { name: "Tasks" })).toBeNull()
+    expect(screen.getByText("Code surface")).toBeInTheDocument()
   })
 
   it("collapses the agents sidebar into a compact rail from the header", () => {

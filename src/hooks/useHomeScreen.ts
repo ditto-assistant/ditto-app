@@ -26,7 +26,7 @@ const requestSettings = () => {
   setMainSurface("settings")
 }
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
-const requestAgentTasks = () => setMainSurface("agent-tasks")
+const requestAgentTasks = () => setMainSurface("code")
 const requestMemories = () => setMainSurface("memories")
 const requestCodeWorkspace = () => setMainSurface("code")
 const requestHome = requestNewChat

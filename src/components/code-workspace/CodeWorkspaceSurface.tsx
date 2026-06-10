@@ -37,6 +37,7 @@ import { createStore } from "solid-js/store"
 
 import type { AgentJob } from "@/api/agentJobs"
 import type { GitHubRepo } from "@/api/github"
+import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
 import { StatusBadge } from "@/components/agent-tasks/StatusBadge"
 import {
   buildCodeWorkspaceTree,
@@ -46,11 +47,7 @@ import {
 import { extractCodeWorkspaceFileChanges } from "@/lib/codeWorkspaceJobFiles"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
-import {
-  requestAgentTasks,
-  requestFiles,
-  requestNewChat,
-} from "@/hooks/useHomeScreen"
+import { requestFiles, requestNewChat } from "@/hooks/useHomeScreen"
 import { setWorkspacePanel } from "@/hooks/useWorkspaceMode"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useAgentArtifactCount } from "@/hooks/useAgentArtifacts"
@@ -304,16 +301,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
     setRightSidebarOpen(false)
     requestFiles()
   }
-  const openTasks = () => {
-    track("code-workspace", { action: "open_tasks" })
-    if (props.embedded) {
-      setWorkspacePanel("tasks")
-      return
-    }
-    setActiveThreadId(null, { invalidateConversations: false })
-    setRightSidebarOpen(false)
-    requestAgentTasks()
-  }
   const startImplementationThread = () => {
     track("code-workspace", { action: "start_thread" })
     setActiveThreadId(null)
@@ -362,14 +349,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
             >
               <Play class="h-3.5 w-3.5" />
               New Agent Task
-            </button>
-            <button
-              type="button"
-              onClick={openTasks}
-              class="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
-            >
-              <Terminal class="h-3.5 w-3.5 text-primary" />
-              Tasks
             </button>
           </div>
         </div>
@@ -572,6 +551,24 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   onClick={openFiles}
                 />
               </div>
+            </section>
+
+            <section
+              class="code-workspace-agent-tasks-panel rounded-lg border border-border bg-card/50"
+              aria-label="Agent tasks"
+            >
+              <div class="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+                <div class="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <Terminal class="h-3.5 w-3.5 shrink-0 text-primary" />
+                  Agent Tasks
+                </div>
+                <Show when={runningJobCount() > 0}>
+                  <span class="rounded-md bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary">
+                    {runningJobCount()} live
+                  </span>
+                </Show>
+              </div>
+              <AgentJobsList />
             </section>
 
             <section class="rounded-lg border border-border bg-card/50">

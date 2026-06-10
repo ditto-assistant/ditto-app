@@ -476,10 +476,6 @@ body.platform-native .settings-apps-content {
   z-index: 1;
 }
 
-.main-surface-shell[data-main-surface="agent-tasks"] .main-surface-body {
-  overflow-y: auto;
-}
-
 .main-surface-shell[data-main-surface="code"] .main-surface-body {
   overflow-y: auto;
 }
