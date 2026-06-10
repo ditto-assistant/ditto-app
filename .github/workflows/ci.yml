@@ -149,7 +149,7 @@ jobs:
   simulator-scroll:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux]
 
     steps:
       - name: Checkout
@@ -168,7 +168,7 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Install Playwright Chromium
-        run: bunx playwright install --with-deps chromium
+        run: bunx playwright install chromium
 
       - name: Run ChatFeed simulator scroll regression harness
         run: bun run test:simulator-scroll:ci
