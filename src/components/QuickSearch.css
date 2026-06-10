@@ -1,0 +1,140 @@
+@import "../styles/variables.css";
+
+.quick-search-root {
+  color: var(--foreground);
+}
+
+.quick-search-backdrop {
+  background: color-mix(in oklch, var(--background) 58%, transparent);
+}
+
+.dark .quick-search-backdrop {
+  background: color-mix(in oklch, var(--background) 50%, transparent);
+}
+
+.quick-search-panel {
+  border: 1px solid color-mix(in oklch, var(--border) 82%, transparent);
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--popover) 94%, var(--background) 6%);
+  box-shadow:
+    0 18px 50px -34px color-mix(in oklch, var(--foreground) 52%, transparent),
+    0 8px 24px -18px color-mix(in oklch, var(--foreground) 26%, transparent);
+}
+
+.quick-search-input-row {
+  border-bottom: 1px solid color-mix(in oklch, var(--border) 82%, transparent);
+  background: color-mix(in oklch, var(--card) 70%, var(--background) 30%);
+}
+
+.quick-search-input {
+  min-width: 0;
+  border: 0;
+  outline: none;
+  color: var(--foreground);
+  box-shadow: none;
+}
+
+.quick-search-input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.quick-search-input::placeholder {
+  color: color-mix(in oklch, var(--muted-foreground) 72%, transparent);
+}
+
+.quick-search-input::selection {
+  background: color-mix(in oklch, var(--brass) 30%, transparent);
+  color: var(--foreground);
+}
+
+.quick-search-muted-icon,
+.quick-search-empty,
+.quick-search-section-label,
+.quick-search-result-subtitle {
+  color: var(--muted-foreground);
+}
+
+.quick-search-close {
+  color: var(--muted-foreground);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.quick-search-close:hover,
+.quick-search-close:focus-visible {
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+}
+
+.quick-search-results {
+  background: color-mix(in oklch, var(--background) 88%, var(--card) 12%);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb-color) transparent;
+}
+
+.quick-search-section-label {
+  font-size: 10px;
+  font-weight: 720;
+  letter-spacing: 0;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.quick-search-result {
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--foreground);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.quick-search-result:hover,
+.quick-search-result:focus-visible {
+  border-color: color-mix(in oklch, var(--brass) 24%, transparent);
+  background: color-mix(in oklch, var(--brass) 8%, transparent);
+  outline: none;
+}
+
+.quick-search-result-active {
+  border-color: color-mix(in oklch, var(--brass) 34%, var(--border));
+  background: color-mix(in oklch, var(--brass) 14%, transparent);
+}
+
+.quick-search-result-icon {
+  color: color-mix(in oklch, var(--brass-deep) 74%, var(--muted-foreground));
+}
+
+.dark .quick-search-result-icon {
+  color: color-mix(in oklch, var(--brass) 78%, var(--muted-foreground));
+}
+
+.quick-search-result-active .quick-search-result-icon {
+  color: var(--brass);
+}
+
+.quick-search-result-title {
+  color: var(--foreground);
+}
+
+.quick-search-result-subtitle {
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.quick-search-badge {
+  border-color: color-mix(in oklch, var(--brass) 26%, var(--border));
+  background: color-mix(in oklch, var(--brass) 10%, transparent);
+  color: var(--foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quick-search-result,
+  .quick-search-close {
+    transition: none;
+  }
+}

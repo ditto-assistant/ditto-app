@@ -7,6 +7,8 @@ import solidPlugin from "vite-plugin-solid"
 import { defineConfig } from "vitest/config"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
+const isVitest =
+  process.env.VITEST === "true" || process.env.NODE_ENV === "test"
 
 export default defineConfig({
   test: {
@@ -26,7 +28,7 @@ export default defineConfig({
   plugins: [
     tailwindcss(),
     ...(isSimulator ? [] : [solidGrab()]),
-    solidPlugin(),
+    solidPlugin({ hot: !isVitest }),
     // Disable PWA in simulator mode
     ...(isSimulator
       ? []
