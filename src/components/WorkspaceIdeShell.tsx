@@ -60,6 +60,7 @@ import {
 } from "@/hooks/useWorkspaceMode"
 import { track } from "@/lib/analytics"
 import { LazyShow } from "@/lib/LazyShow"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 import "./WorkspaceIdeShell.css"
 
@@ -183,7 +184,9 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   const toggleTheme = () => theme.setTheme(isDarkTheme() ? "light" : "dark")
   const toggleSidebarCollapsed = () => {
     const nextCollapsed = !sidebarCollapsed()
-    setSidebarCollapsed(nextCollapsed)
+    withScrollPreservationSync(() => setSidebarCollapsed(nextCollapsed), {
+      durationMs: 260,
+    })
     track("desktop_workbench", {
       action: nextCollapsed ? "collapse_sidebar" : "expand_sidebar",
       context: "agents_sidebar",
@@ -478,9 +481,12 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
           id="workspace-ide-context-panel"
           class="workspace-ide-context-panel"
           aria-label="Agents and chats"
-          hidden={sidebarCollapsed()}
         >
-          <ThreadSidebarContent persistent workspaceShell />
+          <ThreadSidebarContent
+            persistent
+            workspaceShell
+            compact={sidebarCollapsed()}
+          />
         </aside>
         <section class="workspace-ide-workbench" aria-label="Ditto workbench">
           <div

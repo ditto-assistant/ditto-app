@@ -69,7 +69,14 @@ vi.mock("@/components/theme-provider", () => ({
 }))
 
 vi.mock("@/components/threads/ThreadSidebarContent", () => ({
-  ThreadSidebarContent: () => <div>Thread sidebar</div>,
+  ThreadSidebarContent: (props: { compact?: boolean }) => (
+    <div
+      data-testid="thread-sidebar"
+      data-compact={props.compact ? "true" : "false"}
+    >
+      Thread sidebar
+    </div>
+  ),
 }))
 
 vi.mock("@/hooks/useAgentArtifacts", () => ({
@@ -180,7 +187,7 @@ describe("WorkspaceIdeShell settings navigation", () => {
     expect(workspacePanel()).toBe("tasks")
   })
 
-  it("collapses and expands the agents sidebar from the header", () => {
+  it("collapses the agents sidebar into a compact rail from the header", () => {
     render(() => (
       <WorkspaceIdeShell topBar={<div />} chatFeed={<div>Chat surface</div>} />
     ))
@@ -191,10 +198,18 @@ describe("WorkspaceIdeShell settings navigation", () => {
 
     const sidebar = screen.getByLabelText("Agents and chats")
     expect(sidebar).not.toHaveAttribute("hidden")
+    expect(screen.getByTestId("thread-sidebar")).toHaveAttribute(
+      "data-compact",
+      "false"
+    )
 
     fireEvent.click(collapseButton)
 
-    expect(sidebar).toHaveAttribute("hidden")
+    expect(sidebar).not.toHaveAttribute("hidden")
+    expect(screen.getByTestId("thread-sidebar")).toHaveAttribute(
+      "data-compact",
+      "true"
+    )
     expect(
       screen.getByRole("button", { name: "Expand agents sidebar" })
     ).toHaveAttribute("aria-expanded", "false")
@@ -204,5 +219,9 @@ describe("WorkspaceIdeShell settings navigation", () => {
     )
 
     expect(sidebar).not.toHaveAttribute("hidden")
+    expect(screen.getByTestId("thread-sidebar")).toHaveAttribute(
+      "data-compact",
+      "false"
+    )
   })
 })

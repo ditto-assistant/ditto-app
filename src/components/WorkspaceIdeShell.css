@@ -118,8 +118,13 @@
   min-width: 0;
 }
 
+.workspace-ide-shell.workspace-ide-shell-sidebar-collapsed {
+  --workspace-context-width: 64px;
+}
+
 .workspace-ide-shell-sidebar-collapsed .workspace-ide-context-panel {
-  display: none;
+  width: var(--workspace-context-width);
+  min-width: var(--workspace-context-width);
 }
 
 .workspace-ide-menu-strip {
@@ -592,6 +597,13 @@
   background: transparent;
 }
 
+.workspace-ide-shell-sidebar-collapsed
+  .workspace-ide-context-panel
+  .thread-sidebar-workbench {
+  align-items: center;
+  padding-top: 4px;
+}
+
 .workspace-ide-context-panel .thread-sidebar-workbench-header {
   border-bottom-color: var(--border);
   background: color-mix(in oklch, var(--card) 48%, transparent);
@@ -606,6 +618,14 @@
   border: 1px solid transparent;
   border-radius: 6px;
   color: var(--muted-foreground);
+}
+
+.workspace-ide-shell-sidebar-collapsed
+  .workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row {
+  min-height: 40px;
+  border-radius: 7px;
 }
 
 .workspace-ide-context-panel
