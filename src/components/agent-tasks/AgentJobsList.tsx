@@ -29,8 +29,11 @@ import { AgentJobCard } from "./AgentJobCard"
 import { AgentJobDetail } from "./AgentJobDetail"
 import { AgentWorkflowCard } from "./AgentWorkflowCard"
 import { AgentWorkflowDetail } from "./AgentWorkflowDetail"
+import { cn } from "@/lib/utils"
 
-export function AgentJobsList() {
+type AgentJobsDensity = "default" | "compact"
+
+export function AgentJobsList(props: { density?: AgentJobsDensity }) {
   const query = useAgentJobsList()
   const workflowsQuery = useAgentWorkflowsList()
   const [selectedJobId, setSelectedJobId] = createSignal<string | undefined>()
@@ -220,9 +223,15 @@ export function AgentJobsList() {
     setSelectedWorkflowId(undefined)
     setSelectedJobId(jobId)
   }
+  const isCompact = () => props.density === "compact"
 
   return (
-    <div ref={containerRef}>
+    <div
+      ref={containerRef}
+      class={cn(
+        isCompact() && "agent-jobs-list-compact h-full min-h-0 overflow-hidden"
+      )}
+    >
       <Show
         when={
           (selectedJobId() && selectedJob()) ||
@@ -240,29 +249,36 @@ export function AgentJobsList() {
             onCancelWorkflow={cancelWorkflow}
             selectedJobId={selectedJobId()}
             selectedWorkflowId={selectedWorkflowId()}
+            density={props.density ?? "default"}
           />
         }
       >
-        <Show
-          when={selectedWorkflowId() && selectedWorkflow()}
-          fallback={
-            <AgentJobDetail
-              job={selectedJob()!}
-              onBack={deselectJob}
-              onApprove={approveJob}
-              onDelete={handleDelete}
-              onCancel={cancelJob}
-            />
-          }
+        <div
+          class={cn(
+            isCompact() && "h-full min-h-0 overflow-y-auto overscroll-contain"
+          )}
         >
-          <AgentWorkflowDetail
-            workflow={selectedWorkflow()!}
-            onBack={deselectWorkflow}
-            onApprove={approveWorkflow}
-            onCancel={cancelWorkflow}
-            onSelectJob={openJobFromWorkflow}
-          />
-        </Show>
+          <Show
+            when={selectedWorkflowId() && selectedWorkflow()}
+            fallback={
+              <AgentJobDetail
+                job={selectedJob()!}
+                onBack={deselectJob}
+                onApprove={approveJob}
+                onDelete={handleDelete}
+                onCancel={cancelJob}
+              />
+            }
+          >
+            <AgentWorkflowDetail
+              workflow={selectedWorkflow()!}
+              onBack={deselectWorkflow}
+              onApprove={approveWorkflow}
+              onCancel={cancelWorkflow}
+              onSelectJob={openJobFromWorkflow}
+            />
+          </Show>
+        </div>
       </Show>
     </div>
   )
@@ -279,9 +295,11 @@ function CombinedListView(props: {
   onCancelWorkflow: (workflowId: string) => Promise<void>
   selectedJobId?: string
   selectedWorkflowId?: string
+  density: AgentJobsDensity
 }) {
   const modal = useModal()
   const openNewAgent = modal.createOpenHandler(ModalId.newAgent)
+  const isCompact = () => props.density === "compact"
   const workflows = () =>
     props.workflowsQuery.isPending
       ? []
@@ -301,7 +319,12 @@ function CombinedListView(props: {
   }
 
   return (
-    <div class="flex flex-col gap-3 p-4">
+    <div
+      class={cn(
+        "flex flex-col",
+        isCompact() ? "h-full min-h-0 gap-2 overflow-hidden p-2" : "gap-3 p-4"
+      )}
+    >
       {/* New Agent Task CTA — visible in every layout that mounts the list.
           Phrased "Agent Task" specifically to disambiguate from the chat
           "Agent" concept (threads / persistent companions) elsewhere in the
@@ -309,7 +332,12 @@ function CombinedListView(props: {
       <button
         type="button"
         onClick={openNewAgent}
-        class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
+        class={cn(
+          "flex w-full items-center justify-center gap-2 border border-primary/40 bg-primary/10 font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
+          isCompact()
+            ? "h-8 rounded-md px-2 text-xs"
+            : "rounded-xl px-3 py-2.5 text-sm"
+        )}
       >
         <Plus class="h-4 w-4" />
         New Agent Task
@@ -318,81 +346,108 @@ function CombinedListView(props: {
       {/* Task state. Ordered error → loading → empty → content: a failed fetch
           surfaces a retry affordance instead of silently falling through to the
           "no tasks yet" empty state. */}
-      <Switch
-        fallback={
-          <>
-            {/* Workflows section */}
-            <Show when={workflows().length > 0}>
-              <div class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                <Layers class="h-3 w-3" />
-                Workflows
-              </div>
-              <For each={workflows()}>
-                {(workflow) => (
-                  <AgentWorkflowCard
-                    workflow={workflow}
-                    selected={props.selectedWorkflowId === workflow.id}
-                    onClick={() => props.onSelectWorkflow(workflow.id)}
-                    onCancel={props.onCancelWorkflow}
-                  />
-                )}
-              </For>
-            </Show>
-
-            {/* Standalone jobs section */}
-            <Show when={props.standaloneJobs.length > 0}>
-              <div class="mt-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                <Terminal class="h-3 w-3" />
-                Jobs
-              </div>
-              <For each={props.standaloneJobs}>
-                {(job) => (
-                  <AgentJobCard
-                    job={job}
-                    selected={props.selectedJobId === job.id}
-                    onClick={() => props.onSelectJob(job.id)}
-                    onDelete={props.onDeleteJob}
-                    onCancel={props.onCancelJob}
-                  />
-                )}
-              </For>
-            </Show>
-          </>
-        }
+      <div
+        class={cn(
+          isCompact() && "min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        )}
       >
-        <Match when={listError()}>
-          <ErrorState
-            title="Couldn't load agent tasks"
-            message="Something went wrong fetching your tasks. Check your connection and try again."
-            onRetry={retry}
-          />
-        </Match>
+        <Switch
+          fallback={
+            <>
+              {/* Workflows section */}
+              <Show when={workflows().length > 0}>
+                <div class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  <Layers class="h-3 w-3" />
+                  Workflows
+                </div>
+                <For each={workflows()}>
+                  {(workflow) => (
+                    <AgentWorkflowCard
+                      workflow={workflow}
+                      selected={props.selectedWorkflowId === workflow.id}
+                      onClick={() => props.onSelectWorkflow(workflow.id)}
+                      onCancel={props.onCancelWorkflow}
+                      density={props.density}
+                    />
+                  )}
+                </For>
+              </Show>
 
-        {/* Loading skeleton (cover the slower of the two queries) */}
-        <Match when={listPending()}>
-          <div class="flex flex-col gap-3">
-            <For each={[1, 2, 3]}>
-              {() => (
-                <div class="h-24 animate-pulse rounded-xl border border-border/50 bg-muted/10" />
+              {/* Standalone jobs section */}
+              <Show when={props.standaloneJobs.length > 0}>
+                <div class="mt-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  <Terminal class="h-3 w-3" />
+                  Jobs
+                </div>
+                <For each={props.standaloneJobs}>
+                  {(job) => (
+                    <AgentJobCard
+                      job={job}
+                      selected={props.selectedJobId === job.id}
+                      onClick={() => props.onSelectJob(job.id)}
+                      onDelete={props.onDeleteJob}
+                      onCancel={props.onCancelJob}
+                      density={props.density}
+                    />
+                  )}
+                </For>
+              </Show>
+            </>
+          }
+        >
+          <Match when={listError()}>
+            <ErrorState
+              title="Couldn't load agent tasks"
+              message="Something went wrong fetching your tasks. Check your connection and try again."
+              onRetry={retry}
+            />
+          </Match>
+
+          {/* Loading skeleton (cover the slower of the two queries) */}
+          <Match when={listPending()}>
+            <div class={cn("flex flex-col", isCompact() ? "gap-2" : "gap-3")}>
+              <For each={[1, 2, 3]}>
+                {() => (
+                  <div
+                    class={cn(
+                      "animate-pulse border border-border/50 bg-muted/10",
+                      isCompact() ? "h-12 rounded-md" : "h-24 rounded-xl"
+                    )}
+                  />
+                )}
+              </For>
+            </div>
+          </Match>
+
+          {/* Empty state */}
+          <Match when={bothEmpty()}>
+            <div
+              class={cn(
+                "flex flex-col items-center justify-center gap-3 text-center",
+                isCompact() ? "py-5" : "py-12"
               )}
-            </For>
-          </div>
-        </Match>
-
-        {/* Empty state */}
-        <Match when={bothEmpty()}>
-          <div class="flex flex-col items-center justify-center gap-3 py-12 text-center">
-            <Terminal class="h-8 w-8 text-muted-foreground/50" />
-            <p class="text-sm text-muted-foreground">No agent tasks yet</p>
-            <p class="max-w-xs text-[12px] text-muted-foreground/70">
-              Click{" "}
-              <span class="font-medium text-foreground">+ New Agent Task</span>{" "}
-              above, or ask Ditto in chat to run a coding, research, or
-              multi-agent task.
-            </p>
-          </div>
-        </Match>
-      </Switch>
+            >
+              <Terminal
+                class={cn(
+                  "text-muted-foreground/50",
+                  isCompact() ? "h-5 w-5" : "h-8 w-8"
+                )}
+              />
+              <p class="text-sm text-muted-foreground">No agent tasks yet</p>
+              <Show when={!isCompact()}>
+                <p class="max-w-xs text-[12px] text-muted-foreground/70">
+                  Click{" "}
+                  <span class="font-medium text-foreground">
+                    + New Agent Task
+                  </span>{" "}
+                  above, or ask Ditto in chat to run a coding, research, or
+                  multi-agent task.
+                </p>
+              </Show>
+            </div>
+          </Match>
+        </Switch>
+      </div>
     </div>
   )
 }

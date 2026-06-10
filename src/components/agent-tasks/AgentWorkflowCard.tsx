@@ -9,6 +9,7 @@ interface AgentWorkflowCardProps {
   selected?: boolean
   onClick: () => void
   onCancel: (workflowId: string) => Promise<void>
+  density?: "default" | "compact"
 }
 
 const WORKFLOW_STATUS_STYLES: Record<
@@ -105,6 +106,7 @@ function formatCost(millicents: number): string {
 
 export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
   const [acting, setActing] = createSignal(false)
+  const isCompact = () => props.density === "compact"
   const subtaskCount = () => props.workflow.plan?.subTasks?.length ?? 0
   const isRunning = () => isWorkflowRunning(props.workflow.status)
 
@@ -132,7 +134,8 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
         }
       }}
       class={cn(
-        "group w-full cursor-pointer rounded-xl p-4 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+        "group w-full cursor-pointer text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+        isCompact() ? "rounded-md p-2" : "rounded-xl p-4",
         props.selected
           ? "bg-primary/5 border border-primary/20 ring-2 ring-primary/30 paper-3"
           : "bg-card border border-border hover:bg-muted paper-2"
@@ -160,27 +163,34 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
           </span>
         </div>
       </div>
-      <p class="mt-2 text-[13px] leading-snug text-foreground/85">
-        {truncate(props.workflow.goal)}
+      <p
+        class={cn(
+          "leading-snug text-foreground/85",
+          isCompact() ? "mt-1 line-clamp-1 text-[11px]" : "mt-2 text-[13px]"
+        )}
+      >
+        {truncate(props.workflow.goal, isCompact() ? 72 : 140)}
       </p>
-      <div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-        <span class="rounded-md bg-blue-400/10 px-1.5 py-0.5 font-medium text-blue-400">
-          Workflow
-        </span>
-        <Show when={subtaskCount() > 0}>
-          <span>
-            {subtaskCount()} sub-agent{subtaskCount() === 1 ? "" : "s"}
+      <Show when={!isCompact()}>
+        <div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <span class="rounded-md bg-blue-400/10 px-1.5 py-0.5 font-medium text-blue-400">
+            Workflow
           </span>
-        </Show>
-        <span>
-          <Show
-            when={props.workflow.actualMillicents > 0}
-            fallback={`est. ${formatCost(props.workflow.estimatedMillicents)}`}
-          >
-            {formatCost(props.workflow.actualMillicents)} spent
+          <Show when={subtaskCount() > 0}>
+            <span>
+              {subtaskCount()} sub-agent{subtaskCount() === 1 ? "" : "s"}
+            </span>
           </Show>
-        </span>
-      </div>
+          <span>
+            <Show
+              when={props.workflow.actualMillicents > 0}
+              fallback={`est. ${formatCost(props.workflow.estimatedMillicents)}`}
+            >
+              {formatCost(props.workflow.actualMillicents)} spent
+            </Show>
+          </span>
+        </div>
+      </Show>
     </div>
   )
 }

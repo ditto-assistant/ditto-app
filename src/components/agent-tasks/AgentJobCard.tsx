@@ -10,6 +10,7 @@ interface AgentJobCardProps {
   onClick: () => void
   onDelete: (jobId: string) => Promise<void>
   onCancel: (jobId: string) => Promise<void>
+  density?: "default" | "compact"
 }
 
 function relativeTime(dateStr: string): string {
@@ -31,6 +32,7 @@ function truncatePrompt(prompt: string, max = 120): string {
 
 export function AgentJobCard(props: AgentJobCardProps) {
   const [acting, setActing] = createSignal(false)
+  const isCompact = () => props.density === "compact"
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
 
@@ -56,7 +58,8 @@ export function AgentJobCard(props: AgentJobCardProps) {
       onClick={props.onClick}
       onKeyDown={(e) => e.key === "Enter" && props.onClick()}
       class={cn(
-        "group w-full cursor-pointer rounded-xl text-left transition-all p-4",
+        "group w-full cursor-pointer text-left transition-all",
+        isCompact() ? "rounded-md p-2" : "rounded-xl p-4",
         props.selected
           ? "bg-primary/5 border border-primary/20 ring-2 ring-primary/30 paper-3"
           : "bg-card border border-border hover:bg-muted paper-2"
@@ -90,14 +93,21 @@ export function AgentJobCard(props: AgentJobCardProps) {
           </span>
         </div>
       </div>
-      <p class="mt-2 text-[13px] leading-snug text-foreground/85">
-        {truncatePrompt(props.job.prompt)}
+      <p
+        class={cn(
+          "leading-snug text-foreground/85",
+          isCompact() ? "mt-1 line-clamp-1 text-[11px]" : "mt-2 text-[13px]"
+        )}
+      >
+        {truncatePrompt(props.job.prompt, isCompact() ? 72 : 120)}
       </p>
-      <div class="mt-2 flex items-center gap-2">
-        <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-          Ditto Code
-        </span>
-      </div>
+      <Show when={!isCompact()}>
+        <div class="mt-2 flex items-center gap-2">
+          <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            Ditto Code
+          </span>
+        </div>
+      </Show>
     </div>
   )
 }

@@ -356,8 +356,8 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
 
       <div
         class={cn(
-          "main-surface-body overflow-y-auto",
-          props.embedded && "code-workspace-embedded-body"
+          "main-surface-body",
+          props.embedded ? "code-workspace-embedded-body" : "overflow-y-auto"
         )}
       >
         <div
@@ -368,12 +368,13 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
         >
           <aside
             class={cn(
-              "min-h-0 space-y-4",
-              props.embedded &&
-                "code-workspace-embedded-pane code-workspace-embedded-pane-left"
+              "min-h-0",
+              props.embedded
+                ? "code-workspace-embedded-pane code-workspace-embedded-pane-left"
+                : "space-y-4"
             )}
           >
-            <section class="rounded-lg border border-border bg-card/50">
+            <section class="code-workspace-repo-panel rounded-lg border border-border bg-card/50">
               <div class="flex h-12 items-center justify-between border-b border-border px-3">
                 <div class="flex min-w-0 items-center gap-2">
                   <GitBranch class="h-4 w-4 shrink-0 text-primary" />
@@ -400,7 +401,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                 <Metric label="Docs" value={artifactCount.data ?? 0} />
               </div>
 
-              <div class="space-y-3 p-3">
+              <div class="code-workspace-runs-panel-body space-y-3 p-3">
                 <div class="flex items-center justify-between">
                   <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <History class="h-3.5 w-3.5" />
@@ -434,13 +435,14 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     />
                   </Match>
                   <Match when={true}>
-                    <div class="space-y-1.5">
+                    <div class="code-workspace-runs-list space-y-1.5">
                       <For each={jobs().slice(0, 8)}>
                         {(job) => (
                           <RunButton
                             job={job}
                             selected={selectedJob()?.id === job.id}
                             onSelect={() => setSelectedJobId(job.id)}
+                            compact={props.embedded}
                           />
                         )}
                       </For>
@@ -450,7 +452,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
               </div>
             </section>
 
-            <section class="rounded-lg border border-border bg-card/50">
+            <section class="code-workspace-files-panel rounded-lg border border-border bg-card/50">
               <div class="flex items-center justify-between border-b border-border px-3 py-3">
                 <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <PanelRight class="h-3.5 w-3.5" />
@@ -465,7 +467,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                 </Show>
               </div>
 
-              <div class="p-3">
+              <div class="code-workspace-files-tree p-3">
                 <Show
                   when={treeNodes().length > 0}
                   fallback={
@@ -497,13 +499,14 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
 
           <main
             class={cn(
-              "min-w-0 space-y-4",
-              props.embedded &&
-                "code-workspace-embedded-pane code-workspace-embedded-pane-main"
+              "min-w-0",
+              props.embedded
+                ? "code-workspace-embedded-pane code-workspace-embedded-pane-main"
+                : "space-y-4"
             )}
           >
-            <section class="rounded-lg border border-border bg-card/50">
-              <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+            <section class="code-workspace-review-panel rounded-lg border border-border bg-card/50">
+              <div class="code-workspace-review-header flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
                 <div class="min-w-0">
                   <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <PanelRight class="h-3.5 w-3.5" />
@@ -529,27 +532,26 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     />
                   )}
                 </Show>
-              </div>
-
-              <div class="grid gap-3 p-4 md:grid-cols-3">
-                <WorkspaceAction
-                  icon={MessageSquarePlus}
-                  label="Start Thread"
-                  description="Open a Ditto chat while preserving the code workspace state."
-                  onClick={startImplementationThread}
-                />
-                <WorkspaceAction
-                  icon={Play}
-                  label="New Agent Task"
-                  description="Dispatch Ditto Code against a repo using the existing task flow."
-                  onClick={openAgentTaskModal}
-                />
-                <WorkspaceAction
-                  icon={Folder}
-                  label="Open Files"
-                  description="Review generated projects, docs, and published artifacts."
-                  onClick={openFiles}
-                />
+                <div class="code-workspace-review-actions flex flex-wrap items-center gap-2">
+                  <WorkspaceAction
+                    icon={MessageSquarePlus}
+                    label="Start Thread"
+                    description="Open a Ditto chat while preserving the code workspace state."
+                    onClick={startImplementationThread}
+                  />
+                  <WorkspaceAction
+                    icon={Play}
+                    label="New Agent Task"
+                    description="Dispatch Ditto Code against a repo using the existing task flow."
+                    onClick={openAgentTaskModal}
+                  />
+                  <WorkspaceAction
+                    icon={Folder}
+                    label="Open Files"
+                    description="Review generated projects, docs, and published artifacts."
+                    onClick={openFiles}
+                  />
+                </div>
               </div>
             </section>
 
@@ -568,10 +570,14 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   </span>
                 </Show>
               </div>
-              <AgentJobsList />
+              <div class="code-workspace-agent-tasks-body">
+                <AgentJobsList
+                  density={props.embedded ? "compact" : "default"}
+                />
+              </div>
             </section>
 
-            <section class="rounded-lg border border-border bg-card/50">
+            <section class="code-workspace-plan-panel rounded-lg border border-border bg-card/50">
               <div class="flex items-center justify-between border-b border-border px-4 py-3">
                 <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <ListChecks class="h-3.5 w-3.5" />
@@ -588,12 +594,12 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                 </Show>
               </div>
 
-              <div class="space-y-1 p-3">
+              <div class="code-workspace-plan-list space-y-1 p-3">
                 <For each={planSteps()}>
                   {(step) => (
                     <div
                       class={cn(
-                        "flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors",
+                        "code-workspace-plan-step flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors",
                         step.status === "inProgress" && "bg-primary/10",
                         step.status === "completed" && "bg-muted/60"
                       )}
@@ -615,12 +621,12 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
               </div>
             </section>
 
-            <section class="rounded-lg border border-border bg-card/50">
+            <section class="code-workspace-output-panel rounded-lg border border-border bg-card/50">
               <div class="flex items-center gap-2 border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <Terminal class="h-3.5 w-3.5" />
                 Agent Output
               </div>
-              <div class="p-4">
+              <div class="code-workspace-output-body p-4">
                 <Show
                   when={selectedJob()}
                   fallback={
@@ -632,12 +638,23 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   }
                 >
                   {(job) => (
-                    <div class="space-y-4">
+                    <div
+                      class={cn(
+                        props.embedded
+                          ? "code-workspace-output-content"
+                          : "space-y-4"
+                      )}
+                    >
                       <div class="rounded-md border border-border bg-background p-3">
                         <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                           Task
                         </div>
-                        <p class="mt-1 text-sm leading-relaxed text-foreground">
+                        <p
+                          class={cn(
+                            "mt-1 text-sm leading-relaxed text-foreground",
+                            props.embedded && "line-clamp-2"
+                          )}
+                        >
                           {job().prompt}
                         </p>
                       </div>
@@ -647,7 +664,12 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                           <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                             Output
                           </div>
-                          <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                          <p
+                            class={cn(
+                              "mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground",
+                              props.embedded && "line-clamp-3"
+                            )}
+                          >
                             {job().output}
                           </p>
                         </div>
@@ -690,17 +712,18 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
 
           <aside
             class={cn(
-              "min-h-0 space-y-4",
-              props.embedded &&
-                "code-workspace-embedded-pane code-workspace-embedded-pane-right"
+              "min-h-0",
+              props.embedded
+                ? "code-workspace-embedded-pane code-workspace-embedded-pane-right"
+                : "space-y-4"
             )}
           >
-            <section class="rounded-lg border border-border bg-card/50">
+            <section class="code-workspace-github-panel rounded-lg border border-border bg-card/50">
               <div class="flex items-center gap-2 border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <Github class="h-3.5 w-3.5" />
                 GitHub Context
               </div>
-              <div class="space-y-3 p-4">
+              <div class="code-workspace-github-body space-y-3 p-4">
                 <ContextRow
                   label="Status"
                   value={
@@ -747,24 +770,26 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
               </div>
             </section>
 
-            <section class="rounded-lg border border-border bg-card/50">
+            <section class="code-workspace-repos-panel rounded-lg border border-border bg-card/50">
               <div class="flex items-center gap-2 border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <Link2 class="h-3.5 w-3.5" />
                 Repositories
               </div>
-              <div class="space-y-3 p-4">
+              <div class="code-workspace-repos-body space-y-3 p-4">
                 <RepoList
                   title="Recent"
-                  repos={recentRepos().map((repo) => ({
-                    label: repo.fullName,
-                    url: repo.url,
-                    meta: repo.private ? "Private" : "Recent",
-                  }))}
+                  repos={recentRepos()
+                    .slice(0, props.embedded ? 3 : recentRepos().length)
+                    .map((repo) => ({
+                      label: repo.fullName,
+                      url: repo.url,
+                      meta: repo.private ? "Private" : "Recent",
+                    }))}
                 />
                 <RepoList
                   title="GitHub"
                   repos={repos()
-                    .slice(0, 5)
+                    .slice(0, props.embedded ? 3 : 5)
                     .map((repo) => ({
                       label: repo.fullName,
                       url: repo.htmlUrl,
@@ -774,12 +799,12 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
               </div>
             </section>
 
-            <section class="rounded-lg border border-border bg-card/50">
+            <section class="code-workspace-events-panel rounded-lg border border-border bg-card/50">
               <div class="flex items-center gap-2 border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <Terminal class="h-3.5 w-3.5" />
                 Event Stream
               </div>
-              <div class="space-y-1 p-4 font-mono text-[11px] text-muted-foreground">
+              <div class="code-workspace-events-body space-y-1 p-4 font-mono text-[11px] text-muted-foreground">
                 <Show
                   when={events().length > 0}
                   fallback={
@@ -818,11 +843,11 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
 
 function Metric(props: { label: string; value: number }) {
   return (
-    <div class="border-r border-border px-3 py-3 last:border-r-0">
-      <div class="text-lg font-semibold tabular-nums text-foreground">
+    <div class="code-workspace-metric border-r border-border px-3 py-3 last:border-r-0">
+      <div class="code-workspace-metric-value text-lg font-semibold tabular-nums text-foreground">
         {props.value}
       </div>
-      <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+      <div class="code-workspace-metric-label text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         {props.label}
       </div>
     </div>
@@ -853,13 +878,15 @@ function RunButton(props: {
   job: AgentJob
   selected: boolean
   onSelect: () => void
+  compact?: boolean
 }) {
   return (
     <button
       type="button"
       onClick={props.onSelect}
       class={cn(
-        "w-full rounded-md border p-3 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+        "w-full rounded-md border text-left transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+        props.compact ? "p-2" : "p-3",
         props.selected
           ? "border-primary/35 bg-primary/10"
           : "border-border bg-background hover:bg-muted"
@@ -871,11 +898,21 @@ function RunButton(props: {
           {formatTimeAgo(props.job.updatedAt)}
         </span>
       </div>
-      <p class="mt-2 line-clamp-2 text-xs leading-snug text-foreground">
+      <p
+        class={cn(
+          "line-clamp-2 leading-snug text-foreground",
+          props.compact ? "mt-1 text-[11px]" : "mt-2 text-xs"
+        )}
+      >
         {props.job.prompt}
       </p>
       <Show when={props.job.repoUrl}>
-        <div class="mt-2 truncate font-mono text-[10px] text-muted-foreground">
+        <div
+          class={cn(
+            "truncate font-mono text-[10px] text-muted-foreground",
+            props.compact ? "mt-1" : "mt-2"
+          )}
+        >
           {deriveRepoFullName(props.job.repoUrl!)}
         </div>
       </Show>
@@ -1015,15 +1052,14 @@ function WorkspaceAction(props: {
     <button
       type="button"
       onClick={props.onClick}
-      class="flex min-h-28 flex-col items-start gap-3 rounded-lg border border-border bg-background p-4 text-left transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+      title={props.description}
+      aria-label={`${props.label}: ${props.description}`}
+      class="code-workspace-action inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-left text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
     >
-      <span class="flex h-9 w-9 items-center justify-center rounded-md bg-primary/10 text-primary">
-        <props.icon class="h-4 w-4" />
+      <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-primary/10 text-primary">
+        <props.icon class="h-3.5 w-3.5" />
       </span>
-      <span class="text-sm font-semibold text-foreground">{props.label}</span>
-      <span class="text-xs leading-relaxed text-muted-foreground">
-        {props.description}
-      </span>
+      <span class="truncate">{props.label}</span>
     </button>
   )
 }
@@ -1115,7 +1151,7 @@ function RepoList(props: {
 
 function EmptyPanel(props: { icon: LucideIcon; title: string; body: string }) {
   return (
-    <div class="flex flex-col items-center justify-center rounded-md border border-dashed border-border bg-background/70 px-4 py-8 text-center">
+    <div class="code-workspace-empty-panel flex flex-col items-center justify-center rounded-md border border-dashed border-border bg-background/70 px-4 py-8 text-center">
       <props.icon class="h-6 w-6 text-muted-foreground/60" />
       <div class="mt-3 text-sm font-semibold text-foreground">
         {props.title}

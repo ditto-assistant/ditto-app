@@ -443,6 +443,8 @@
 }
 
 .workspace-ide-shell .code-workspace-embedded-body {
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -459,15 +461,30 @@
 .workspace-ide-shell .code-workspace-embedded-pane {
   height: 100%;
   min-height: 0;
-  overflow-y: auto;
-  padding: 12px;
+  overflow: hidden;
+  padding: 10px;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb-color) transparent;
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane-left,
+.workspace-ide-shell .code-workspace-embedded-pane-main,
+.workspace-ide-shell .code-workspace-embedded-pane-right {
+  display: grid;
+  gap: 10px;
+}
+
+.workspace-ide-shell .code-workspace-embedded-pane-left,
 .workspace-ide-shell .code-workspace-embedded-pane-right {
   background: var(--workspace-panel);
+}
+
+.workspace-ide-shell .code-workspace-embedded-pane-left {
+  grid-template-rows: minmax(190px, 0.92fr) minmax(180px, 1.08fr);
+}
+
+.workspace-ide-shell .code-workspace-embedded-pane-right {
+  grid-template-rows: auto minmax(0, 1fr) minmax(126px, 0.42fr);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane-left,
@@ -477,16 +494,158 @@
 
 .workspace-ide-shell .code-workspace-embedded-pane-main {
   background: var(--workspace-surface);
+  grid-template-columns: minmax(0, 1.28fr) minmax(268px, 0.72fr);
+  grid-template-rows: auto minmax(0, 1fr) minmax(142px, 0.38fr);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane > section {
   border-radius: 6px;
   background: color-mix(in oklch, var(--card) 62%, var(--background) 38%);
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+  flex-direction: column;
   box-shadow: none;
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane > section > div:first-child {
-  min-height: 38px;
+  min-height: 34px;
+}
+
+.workspace-ide-shell .code-workspace-review-panel {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+.workspace-ide-shell .code-workspace-agent-tasks-panel {
+  grid-column: 1;
+  grid-row: 2 / 4;
+}
+
+.workspace-ide-shell .code-workspace-plan-panel {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.workspace-ide-shell .code-workspace-output-panel {
+  grid-column: 2;
+  grid-row: 3;
+}
+
+.workspace-ide-shell .code-workspace-review-header {
+  min-height: 48px;
+  padding: 8px 10px;
+}
+
+.workspace-ide-shell .code-workspace-review-actions {
+  margin-left: auto;
+}
+
+.workspace-ide-shell .code-workspace-action {
+  max-width: 142px;
+}
+
+.workspace-ide-shell .code-workspace-runs-panel-body,
+.workspace-ide-shell .code-workspace-agent-tasks-body,
+.workspace-ide-shell .code-workspace-output-body,
+.workspace-ide-shell .code-workspace-repos-body,
+.workspace-ide-shell .code-workspace-events-body,
+.workspace-ide-shell .code-workspace-files-tree {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb-color) transparent;
+}
+
+.workspace-ide-shell .code-workspace-runs-panel-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 8px;
+}
+
+.workspace-ide-shell .code-workspace-runs-list {
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.workspace-ide-shell .code-workspace-files-tree,
+.workspace-ide-shell .code-workspace-agent-tasks-body,
+.workspace-ide-shell .code-workspace-output-body,
+.workspace-ide-shell .code-workspace-repos-body,
+.workspace-ide-shell .code-workspace-events-body {
+  flex: 1;
+  padding: 8px;
+}
+
+.workspace-ide-shell .code-workspace-github-body {
+  padding: 10px;
+}
+
+.workspace-ide-shell .code-workspace-plan-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.workspace-ide-shell .code-workspace-plan-step {
+  gap: 8px;
+  padding: 7px 8px;
+}
+
+.workspace-ide-shell .code-workspace-plan-step p {
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.workspace-ide-shell .code-workspace-output-content {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.workspace-ide-shell .code-workspace-output-content > .grid {
+  gap: 6px;
+}
+
+.workspace-ide-shell .code-workspace-output-content > .rounded-md,
+.workspace-ide-shell .code-workspace-output-content .rounded-md {
+  padding: 8px;
+}
+
+.workspace-ide-shell .code-workspace-metric {
+  padding: 7px 8px;
+}
+
+.workspace-ide-shell .code-workspace-metric-value {
+  font-size: 13px;
+  line-height: 1.1;
+}
+
+.workspace-ide-shell .code-workspace-metric-label {
+  font-size: 9px;
+}
+
+.workspace-ide-shell .code-workspace-empty-panel {
+  padding: 16px 10px;
+}
+
+.workspace-ide-shell .code-workspace-empty-panel svg {
+  height: 18px;
+  width: 18px;
+}
+
+.workspace-ide-shell .agent-jobs-list-compact {
+  font-size: 12px;
+}
+
+.workspace-ide-shell .agent-jobs-list-compact [class*="paper-"] {
+  box-shadow: none;
 }
 
 .workspace-ide-shell .memories-surface-embedded header {
