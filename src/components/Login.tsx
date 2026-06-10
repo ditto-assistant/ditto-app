@@ -576,8 +576,8 @@ const Login = () => {
   }
   const twitterOption = {
     icon: SiTwitter,
-    label: "X",
-    ariaLabel: "Continue with X",
+    label: "Twitter",
+    ariaLabel: "Continue with X (Twitter)",
     onClick: handleTwitterSignIn,
   }
   const githubOption = {
