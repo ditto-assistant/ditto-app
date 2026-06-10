@@ -1,6 +1,7 @@
 import {
   Briefcase,
   Code2,
+  Command,
   LucideIcon,
   MessageSquare,
   Network,
@@ -77,7 +78,8 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   const { streamingAssistant } = useConversationHistory()
   const theme = useTheme()
   const modal = useModal()
-  const { count: runningJobCount } = useRunningJobCount()
+  const { count: runningJobCount, isLoading: runningJobsLoading } =
+    useRunningJobCount()
   const artifactCount = useAgentArtifactCount(() =>
     sessions().map((session) => session.id)
   )
@@ -124,7 +126,17 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
       panelItems().find((item) => item.id === workspacePanel()) ??
       panelItems()[0]
   )
+  const activeSession = createMemo(() => {
+    const id = activeThreadId()
+    if (!id) return null
+    return sessions().find((session) => session.id === id) ?? null
+  })
+  const activeAgentName = () =>
+    activeThreadId() ? activeSession()?.title || "Agent" : "Main Agent"
   const menuItems = createMemo(() =>
+    panelItems().filter((item) => item.id !== "chat")
+  )
+  const statusItems = createMemo(() =>
     panelItems().filter((item) => item.id !== "chat")
   )
   const wordmarkSrc = () =>
@@ -207,8 +219,15 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   })
 
   let previousRunningJobCount = 0
+  let hasLoadedRunningJobCount = false
   createEffect(() => {
     const count = runningJobCount()
+    if (runningJobsLoading()) return
+    if (!hasLoadedRunningJobCount) {
+      previousRunningJobCount = count
+      hasLoadedRunningJobCount = true
+      return
+    }
     if (
       mainSurface() !== "settings" &&
       count > 0 &&
@@ -274,15 +293,15 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
               searchButtonRef = element
             }}
             type="button"
-            class="workspace-ide-top-action workspace-ide-search-action"
+            class="workspace-ide-command-center"
             onClick={() => openQuickSearch("toolbar")}
             aria-label="Search agents and memories"
             title="Search agents and memories"
           >
             <Search class="h-3.5 w-3.5" />
-            <span class="workspace-ide-action-label">Search</span>
-            <span class="workspace-ide-shortcut" aria-hidden="true">
-              Ctrl K
+            <span>Search agents and memories</span>
+            <span class="workspace-ide-command-scope" aria-hidden="true">
+              {activeAgentName()}
             </span>
           </button>
           <button
@@ -344,6 +363,57 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
           </div>
         </section>
       </div>
+      <footer class="workspace-ide-status-bar" aria-label="Workbench status">
+        <button
+          type="button"
+          class={cn(
+            "workspace-ide-status-item",
+            workspacePanel() === "chat" && "workspace-ide-status-item-active"
+          )}
+          onClick={() => selectPanel("chat")}
+        >
+          <MessageSquare class="h-3.5 w-3.5" />
+          <span>{activeAgentName()}</span>
+        </button>
+        <span class="workspace-ide-status-item" aria-live="polite">
+          {(() => {
+            const Icon = activePanelItem().icon
+            return <Icon class="h-3.5 w-3.5" />
+          })()}
+          <span>{activePanelItem().label}</span>
+        </span>
+        <div class="workspace-ide-status-spacer" />
+        <For each={statusItems()}>
+          {(item) => (
+            <button
+              type="button"
+              class={cn(
+                "workspace-ide-status-item workspace-ide-status-button",
+                workspacePanel() === item.id &&
+                  "workspace-ide-status-item-active"
+              )}
+              onClick={() => selectPanel(item.id)}
+            >
+              <item.icon class="h-3.5 w-3.5" />
+              <span>{item.label}</span>
+              <Show when={badgeLabel(item.badge)}>
+                {(value) => (
+                  <span class="workspace-ide-status-count">{value()}</span>
+                )}
+              </Show>
+            </button>
+          )}
+        </For>
+        <span
+          class={cn(
+            "workspace-ide-live-status",
+            navigationLocked() && "workspace-ide-live-status-active"
+          )}
+        >
+          <Command class="h-3.5 w-3.5" />
+          <span>{navigationLocked() ? "Responding" : "Ready"}</span>
+        </span>
+      </footer>
       <Portal mount={document.getElementById("modal-root") ?? document.body}>
         <QuickSearch
           isOpen={searchOpen()}

@@ -140,7 +140,13 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   }
 
   return (
-    <div class={cn("flex flex-col h-full", props.compact && "items-center")}>
+    <div
+      class={cn(
+        "flex flex-col h-full",
+        props.compact && "items-center",
+        props.workspaceShell && "thread-sidebar-workbench"
+      )}
+    >
       {/* Header */}
       <Show when={!props.compact}>
         <Show
@@ -164,14 +170,14 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             </div>
           }
         >
-          <div class="border-b border-border px-3 py-3">
+          <div class="thread-sidebar-workbench-header border-b border-border px-3 py-3">
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
                 <h2 class="truncate text-sm font-semibold leading-5 text-foreground">
-                  Chats
+                  Agents
                 </h2>
                 <p class="truncate text-[11px] leading-4 text-muted-foreground">
-                  Agents and conversations
+                  Chats and sources
                 </p>
               </div>
               <Button
@@ -184,10 +190,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                 title={newAgentTitle()}
               >
                 <Plus class="h-3.5 w-3.5" />
-                New
+                New agent
               </Button>
             </div>
-            <label class="mt-3 flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2 text-muted-foreground focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20">
+            <label class="thread-sidebar-workbench-search mt-3 flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2 text-muted-foreground focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20">
               <Search class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <input
                 type="search"

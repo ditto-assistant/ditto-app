@@ -1,8 +1,35 @@
 @import "../styles/variables.css";
 
 .workspace-ide-shell {
-  --workspace-context-width: 292px;
-  --workspace-header-height: 46px;
+  --workspace-context-width: 304px;
+  --workspace-header-height: 44px;
+  --workspace-status-height: 28px;
+  --primary: var(--brass);
+  --primary-hover: var(--brass-deep);
+  --primary-foreground: var(--ink);
+  --ring: var(--brass);
+  --workspace-surface: color-mix(
+    in oklch,
+    var(--background) 94%,
+    var(--foreground) 3%
+  );
+  --workspace-panel: color-mix(in oklch, var(--background) 96%, var(--card) 4%);
+  --workspace-chrome: color-mix(
+    in oklch,
+    var(--background) 90%,
+    var(--foreground) 5%
+  );
+  --workspace-command: color-mix(
+    in oklch,
+    var(--card) 82%,
+    var(--background) 18%
+  );
+  --workspace-selection: color-mix(in oklch, var(--brass) 15%, transparent);
+  --workspace-selection-border: color-mix(
+    in oklch,
+    var(--brass) 34%,
+    var(--border)
+  );
 
   position: fixed;
   inset: 0;
@@ -11,7 +38,7 @@
   height: 100svh;
   width: 100vw;
   overflow: hidden;
-  background: var(--background);
+  background: var(--workspace-surface);
   color: var(--foreground);
 }
 
@@ -22,14 +49,14 @@
   align-items: center;
   gap: 8px;
   border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--background) 98%, var(--card));
+  background: var(--workspace-chrome);
   padding: 0 10px 0 12px;
 }
 
 .workspace-ide-brand {
   display: flex;
-  width: calc(var(--workspace-context-width) - 22px);
-  min-width: calc(var(--workspace-context-width) - 22px);
+  width: calc(var(--workspace-context-width) - 20px);
+  min-width: calc(var(--workspace-context-width) - 20px);
   align-items: center;
   gap: 8px;
   color: var(--foreground);
@@ -55,6 +82,10 @@
   min-width: 0;
   align-items: center;
   gap: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: color-mix(in oklch, var(--background) 88%, transparent);
+  padding: 2px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -68,23 +99,24 @@
   min-height: 0;
   flex: 1;
   overflow: hidden;
+  background: var(--workspace-surface);
 }
 
 .workspace-ide-menu-item,
 .workspace-ide-top-action {
   position: relative;
   display: inline-flex;
-  height: 30px;
+  height: 28px;
   align-items: center;
   justify-content: center;
   gap: 6px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: var(--muted-foreground);
   font-size: 12px;
   font-weight: 650;
-  padding: 0 9px;
+  padding: 0 8px;
   white-space: nowrap;
   transition:
     background-color 160ms ease,
@@ -94,7 +126,7 @@
 
 .workspace-ide-menu-item:hover,
 .workspace-ide-top-action:hover {
-  background: var(--muted);
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
   color: var(--foreground);
 }
 
@@ -105,10 +137,9 @@
 }
 
 .workspace-ide-menu-item-active {
-  border-color: var(--border);
-  background: color-mix(in srgb, var(--primary) 8%, var(--background));
+  border-color: var(--workspace-selection-border);
+  background: var(--workspace-selection);
   color: var(--foreground);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 
 .workspace-ide-menu-badge {
@@ -127,8 +158,8 @@
 }
 
 .workspace-ide-menu-item-active .workspace-ide-menu-badge {
-  background: color-mix(in srgb, var(--primary) 18%, transparent);
-  color: var(--primary);
+  background: color-mix(in oklch, var(--brass) 18%, transparent);
+  color: var(--foreground);
 }
 
 .workspace-ide-context-panel {
@@ -137,7 +168,7 @@
   min-width: var(--workspace-context-width);
   flex-direction: column;
   border-right: 1px solid var(--border);
-  background: color-mix(in srgb, var(--background) 98%, var(--card));
+  background: var(--workspace-panel);
   overflow: hidden;
 }
 
@@ -146,7 +177,7 @@
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  background: var(--background);
+  background: var(--workspace-surface);
 }
 
 .workspace-ide-toolbar-title {
@@ -161,7 +192,7 @@
 
 .workspace-ide-right-cluster {
   display: flex;
-  min-width: max-content;
+  min-width: min(44vw, 540px);
   align-items: center;
   gap: 6px;
   margin-left: auto;
@@ -169,7 +200,7 @@
 
 .workspace-ide-top-action {
   border-color: var(--border);
-  background: color-mix(in srgb, var(--background) 96%, var(--card));
+  background: color-mix(in oklch, var(--card) 72%, transparent);
   color: var(--foreground);
 }
 
@@ -178,22 +209,58 @@
   opacity: 0.48;
 }
 
-.workspace-ide-search-action {
-  min-width: 118px;
+.workspace-ide-command-center {
+  display: inline-flex;
+  min-width: 0;
+  flex: 1;
+  height: 30px;
+  align-items: center;
   justify-content: flex-start;
+  gap: 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--workspace-command);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 620;
+  padding: 0 8px;
+  text-align: left;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
 
-.workspace-ide-shortcut {
-  display: inline-flex;
-  height: 18px;
-  align-items: center;
+.workspace-ide-command-center:hover {
+  border-color: var(--border-strong);
+  background: color-mix(in oklch, var(--card) 88%, var(--foreground) 4%);
+}
+
+.workspace-ide-command-center:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.workspace-ide-command-center > span:first-of-type {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-ide-command-scope {
+  margin-left: auto;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   border-radius: 4px;
-  border: 1px solid var(--border);
+  background: color-mix(in oklch, var(--foreground) 7%, transparent);
   color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 650;
   line-height: 1;
-  padding: 0 5px;
+  padding: 4px 6px;
 }
 
 .workspace-ide-content {
@@ -201,11 +268,11 @@
   min-height: 0;
   flex: 1;
   overflow: hidden;
-  background: var(--background);
+  background: var(--workspace-surface);
 }
 
 .workspace-ide-content-chat {
-  background: var(--background-primary);
+  background: var(--workspace-surface);
 }
 
 .workspace-ide-chat-surface {
@@ -215,11 +282,17 @@
   flex: 1;
   flex-direction: column;
   overflow: hidden;
-  background: var(--background-primary);
+  background: var(--workspace-surface);
 }
 
 .workspace-ide-chat-surface .top-bar {
   display: none;
+}
+
+.workspace-ide-chat-surface .messages-scroll-view {
+  box-sizing: border-box;
+  padding-top: 18px;
+  scroll-padding-top: 18px;
 }
 
 .workspace-ide-shell .main-surface-shell {
@@ -270,9 +343,122 @@
   min-height: 48px;
 }
 
+.workspace-ide-shell .memories-surface-embedded {
+  width: 100%;
+  min-width: 0;
+  flex: 1;
+}
+
+.workspace-ide-shell .memories-surface-embedded > [role="tabpanel"] {
+  min-width: 0;
+}
+
+.workspace-ide-status-bar {
+  display: flex;
+  height: var(--workspace-status-height);
+  min-height: var(--workspace-status-height);
+  align-items: center;
+  gap: 4px;
+  border-top: 1px solid var(--border);
+  background: var(--workspace-chrome);
+  padding: 0 8px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 620;
+}
+
+.workspace-ide-status-item,
+.workspace-ide-live-status {
+  display: inline-flex;
+  min-width: 0;
+  height: 22px;
+  align-items: center;
+  gap: 5px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  color: var(--muted-foreground);
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+.workspace-ide-status-item > span:first-of-type,
+.workspace-ide-live-status > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.workspace-ide-status-button,
+.workspace-ide-status-bar button {
+  background: transparent;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    border-color 160ms ease;
+}
+
+.workspace-ide-status-bar button:hover {
+  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-status-item-active {
+  border-color: var(--workspace-selection-border);
+  background: var(--workspace-selection);
+  color: var(--foreground);
+}
+
+.workspace-ide-status-count {
+  display: inline-flex;
+  min-width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+  color: var(--muted-foreground);
+  font-size: 9px;
+  font-weight: 760;
+  line-height: 1;
+  padding: 0 4px;
+}
+
+.workspace-ide-status-spacer {
+  flex: 1;
+}
+
+.workspace-ide-status-bar > .workspace-ide-status-item:first-child {
+  max-width: min(280px, 28vw);
+}
+
+.workspace-ide-live-status {
+  margin-left: 2px;
+}
+
+.workspace-ide-live-status-active {
+  color: var(--foreground);
+}
+
+.workspace-ide-live-status-active svg {
+  color: var(--brass);
+}
+
+.workspace-ide-context-panel .thread-sidebar-workbench {
+  background: transparent;
+}
+
+.workspace-ide-context-panel .thread-sidebar-workbench-header {
+  border-bottom-color: var(--border);
+  background: color-mix(in oklch, var(--card) 48%, transparent);
+}
+
+.workspace-ide-context-panel .thread-sidebar-workbench-search {
+  background: color-mix(in oklch, var(--background) 86%, transparent);
+}
+
 @media (max-width: 1360px) {
   .workspace-ide-shell {
-    --workspace-context-width: 260px;
+    --workspace-context-width: 272px;
   }
 
   .workspace-ide-context-panel {
@@ -295,11 +481,11 @@
     display: none;
   }
 
-  .workspace-ide-search-action {
-    min-width: 32px;
+  .workspace-ide-right-cluster {
+    min-width: 260px;
   }
 
-  .workspace-ide-shortcut {
+  .workspace-ide-command-scope {
     display: none;
   }
 }
@@ -311,6 +497,23 @@
   }
 
   .workspace-ide-toolbar-title {
+    display: none;
+  }
+
+  .workspace-ide-right-cluster {
+    min-width: 190px;
+  }
+
+  .workspace-ide-command-center > span:first-of-type {
+    display: none;
+  }
+
+  .workspace-ide-status-bar {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .workspace-ide-status-bar::-webkit-scrollbar {
     display: none;
   }
 }
