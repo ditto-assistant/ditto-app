@@ -375,9 +375,25 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
         </div>
       </Show>
 
-      <div class="main-surface-body overflow-y-auto">
-        <div class="mx-auto grid w-full max-w-7xl gap-4 p-4 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)_minmax(280px,340px)] lg:p-6">
-          <aside class="min-h-0 space-y-4">
+      <div
+        class={cn(
+          "main-surface-body overflow-y-auto",
+          props.embedded && "code-workspace-embedded-body"
+        )}
+      >
+        <div
+          class={cn(
+            "mx-auto grid w-full max-w-7xl gap-4 p-4 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)_minmax(280px,340px)] lg:p-6",
+            props.embedded && "code-workspace-embedded-grid"
+          )}
+        >
+          <aside
+            class={cn(
+              "min-h-0 space-y-4",
+              props.embedded &&
+                "code-workspace-embedded-pane code-workspace-embedded-pane-left"
+            )}
+          >
             <section class="rounded-lg border border-border bg-card/50">
               <div class="flex h-12 items-center justify-between border-b border-border px-3">
                 <div class="flex min-w-0 items-center gap-2">
@@ -500,7 +516,13 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
             </section>
           </aside>
 
-          <main class="min-w-0 space-y-4">
+          <main
+            class={cn(
+              "min-w-0 space-y-4",
+              props.embedded &&
+                "code-workspace-embedded-pane code-workspace-embedded-pane-main"
+            )}
+          >
             <section class="rounded-lg border border-border bg-card/50">
               <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
                 <div class="min-w-0">
@@ -669,7 +691,13 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
             </section>
           </main>
 
-          <aside class="min-h-0 space-y-4">
+          <aside
+            class={cn(
+              "min-h-0 space-y-4",
+              props.embedded &&
+                "code-workspace-embedded-pane code-workspace-embedded-pane-right"
+            )}
+          >
             <section class="rounded-lg border border-border bg-card/50">
               <div class="flex items-center gap-2 border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <Github class="h-3.5 w-3.5" />
