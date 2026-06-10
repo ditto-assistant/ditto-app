@@ -5,30 +5,10 @@ import { createOAuthAuthorize } from "@/api/oauth"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
+import { scopeLabels } from "@/lib/oauthScopes"
 import { getErrorMessage } from "@/types/errors"
 
 type ConsentState = "idle" | "authorizing" | "error"
-
-/**
- * Human-readable labels for the fine-grained Ditto MCP OAuth scopes (backend
- * pkg/oauth/scopes.go). Showing the requested scopes lets the user see exactly
- * what they're granting, and supports incremental consent — when a client
- * re-authorizes with an added scope (e.g. memory:delete), it shows up here.
- */
-const SCOPE_LABELS: Record<string, string> = {
-  "memory:read": "Read your memories",
-  "memory:write": "Save new memories",
-  "memory:delete": "Delete your memories",
-  "memory:publish": "Publish memories to your public profile",
-  // Legacy coarse scopes (imply the fine-grained ones above).
-  "mcp:read": "Read your memories",
-  "mcp:write": "Save, edit, and delete your memories",
-  offline_access: "Stay connected when you're away (refresh access)",
-}
-
-function scopeLabel(scope: string): string {
-  return SCOPE_LABELS[scope] ?? scope
-}
 
 export default function OAuthConsent() {
   const navigate = useNavigate()
@@ -66,19 +46,7 @@ export default function OAuthConsent() {
   const codeChallengeMethod = () => searchParams.code_challenge_method ?? ""
   const responseType = () => searchParams.response_type ?? ""
   const scope = () => searchParams.scope ?? ""
-  // De-duplicate by label so legacy + fine-grained scopes that mean the same
-  // thing aren't shown twice.
-  const scopeItems = () => {
-    const seen = new Set<string>()
-    const items: string[] = []
-    for (const s of scope().split(/\s+/).filter(Boolean)) {
-      const label = scopeLabel(s)
-      if (seen.has(label)) continue
-      seen.add(label)
-      items.push(label)
-    }
-    return items
-  }
+  const scopeItems = () => scopeLabels(scope())
 
   const hasValidParams = () =>
     clientId() &&
