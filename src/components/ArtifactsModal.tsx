@@ -81,6 +81,11 @@ import {
 } from "@/api/LLM"
 import MessagePartsRenderer from "@/components/chat-message/MessagePartsRenderer"
 import { uploadFile, uploadImage } from "@/api/userContent"
+import type {
+  AgentArtifactShareState,
+  ShareVisibility,
+} from "@/api/artifactShares"
+import ShareVisibilityControl from "@/components/artifacts/ShareVisibilityControl"
 import { DittoHandleForm } from "@/components/DittoHandleForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
@@ -2897,6 +2902,11 @@ export const ArtifactsWorkspace: Component<{
   const [handlePromptArtifactId, setHandlePromptArtifactId] = createSignal<
     string | null
   >(null)
+  // Visibility chosen before the handle prompt interrupted the publish flow,
+  // so claiming a handle resumes the publish with the same visibility.
+  const [pendingPublishVisibility, setPendingPublishVisibility] = createSignal<
+    ShareVisibility | undefined
+  >(undefined)
   const [artifactAssistantBusy, setArtifactAssistantBusy] = createSignal(false)
   const [artifactAssistantStreamingParts, setArtifactAssistantStreamingParts] =
     createSignal<ContentV2[]>([])
@@ -5142,24 +5152,32 @@ ${instruction}`
 
   const publishArtifact = async (
     artifact: AgentArtifact,
-    options: { skipHandleCheck?: boolean } = {}
-  ) => {
+    options: { skipHandleCheck?: boolean; visibility?: ShareVisibility } = {}
+  ): Promise<AgentArtifactShareState | null> => {
     if (!canPublishArtifact(artifact)) {
       toast.error("Public publishing for this file type is not ready yet")
-      return
+      return null
     }
+    const visibility = options.visibility
     if (!options.skipHandleCheck && !currentHandle()) {
+      setPendingPublishVisibility(visibility)
       setHandlePromptArtifactId(artifact.id)
-      return
+      return null
     }
 
     try {
       const share = await publishShare.mutateAsync({
         agentId: artifact.agentId || agentId(),
         artifactId: artifact.id,
+        ...(visibility ? { visibility } : {}),
       })
       setHandlePromptArtifactId(null)
-      if (share.publicUrl) {
+      setPendingPublishVisibility(undefined)
+      if (visibility === "friends") {
+        toast.success("Shared with all friends")
+      } else if (visibility === "shared") {
+        toast.success("Published — choose friends to share with")
+      } else if (share.publicUrl) {
         await handleCopy(share.publicUrl, "Public link", {
           success: "File published and link copied",
           failure: "File published, but link could not be copied",
@@ -5171,13 +5189,16 @@ ${instruction}`
         action: "publish",
         type: artifact.artifactType,
       })
+      return share
     } catch (error) {
       if (hasErrorStatus(error, 403)) {
+        setPendingPublishVisibility(visibility)
         setHandlePromptArtifactId(artifact.id)
-        return
+        return null
       }
       console.error("Failed to publish artifact:", error)
       toast.error(getErrorMessage(error))
+      return null
     }
   }
 
@@ -5199,7 +5220,10 @@ ${instruction}`
     }
   }
 
-  const toggleArtifactShare = async (artifact: AgentArtifact) => {
+  const publishArtifactAs = async (
+    artifact: AgentArtifact,
+    visibility: ShareVisibility
+  ): Promise<AgentArtifactShareState | null> => {
     // For web apps with a live service URL, just copy the link
     const meta = artifact.metadata as Record<string, unknown> | undefined
     if (meta?.serviceUrl) {
@@ -5208,13 +5232,9 @@ ${instruction}`
       } else {
         toast.error("Failed to copy app link")
       }
-      return
+      return null
     }
-    if (selectedShare()?.published) {
-      await unpublishArtifact(artifact)
-      return
-    }
-    await publishArtifact(artifact)
+    return await publishArtifact(artifact, { visibility })
   }
 
   const handlePromptPopover = (artifact: AgentArtifact) => (
@@ -5230,7 +5250,10 @@ ${instruction}`
           initialHandle={currentHandle()}
           submitLabel="Claim and publish"
           onSaved={async () => {
-            await publishArtifact(artifact, { skipHandleCheck: true })
+            await publishArtifact(artifact, {
+              skipHandleCheck: true,
+              visibility: pendingPublishVisibility(),
+            })
           }}
         />
       </div>
@@ -5942,53 +5965,27 @@ ${instruction}`
                               when={target()}
                               fallback={
                                 <Show when={canPublishArtifact(artifact)}>
-                                  <Button
-                                    size="sm"
-                                    variant={
-                                      selectedShare()?.published
-                                        ? "outline"
-                                        : "ghost"
+                                  <ShareVisibilityControl
+                                    canPublish={true}
+                                    busy={shareIsBusy()}
+                                    published={!!selectedShare()?.published}
+                                    visibility={
+                                      selectedShare()?.visibility ?? ""
                                     }
-                                    class={cn(
-                                      "h-7 min-w-0 px-1 text-xs md:shrink-0 md:px-2",
-                                      "h-8 md:h-7",
-                                      selectedShare()?.published &&
-                                        "border-primary/40 bg-primary/10 text-primary"
-                                    )}
-                                    onClick={() => {
-                                      const url = selectedPublicUrl()
-                                      if (
-                                        usesMobilePublishedCopyAction() &&
-                                        url
-                                      ) {
-                                        void handleCopy(url, "Public link")
-                                        return
-                                      }
-                                      void toggleArtifactShare(artifact)
-                                    }}
-                                    disabled={shareIsBusy()}
-                                  >
-                                    <Show
-                                      when={shareIsBusy()}
-                                      fallback={
-                                        <Globe
-                                          class={cn(
-                                            "h-4 w-4",
-                                            selectedShare()?.published
-                                              ? "text-emerald-500"
-                                              : "text-primary"
-                                          )}
-                                        />
-                                      }
-                                    >
-                                      <Loader2 class="h-4 w-4 animate-spin" />
-                                    </Show>
-                                    <span class="hidden md:inline">
-                                      {selectedShare()?.published
-                                        ? "Unpublish"
-                                        : "Publish"}
-                                    </span>
-                                  </Button>
+                                    publicUrl={selectedPublicUrl()}
+                                    shareId={selectedShare()?.shareId ?? ""}
+                                    copyOnTrigger={usesMobilePublishedCopyAction()}
+                                    class="h-8 min-w-0 px-1 text-xs md:h-7 md:shrink-0 md:px-2"
+                                    onPublish={(visibility) =>
+                                      publishArtifactAs(artifact, visibility)
+                                    }
+                                    onUnpublish={() =>
+                                      unpublishArtifact(artifact)
+                                    }
+                                    onCopyLink={(url) =>
+                                      void handleCopy(url, "Public link")
+                                    }
+                                  />
                                 </Show>
                               }
                             >
@@ -6432,57 +6429,29 @@ ${instruction}`
                             when={target()}
                             fallback={
                               <>
-                                <Button
-                                  size="sm"
-                                  variant={
-                                    selectedShare()?.published
-                                      ? "outline"
-                                      : "ghost"
-                                  }
+                                <ShareVisibilityControl
+                                  canPublish={canPublishArtifact(artifact)}
+                                  busy={shareIsBusy()}
+                                  published={!!selectedShare()?.published}
+                                  visibility={selectedShare()?.visibility ?? ""}
+                                  publicUrl={selectedPublicUrl()}
+                                  shareId={selectedShare()?.shareId ?? ""}
+                                  copyOnTrigger={usesMobilePublishedCopyAction()}
                                   class={cn(
                                     "h-8 min-w-0 shrink-0 px-1.5 text-xs md:h-7 md:px-2",
                                     !canPublishArtifact(artifact) &&
-                                      "opacity-45",
-                                    selectedShare()?.published &&
-                                      "border-primary/40 bg-primary/10 text-primary"
+                                      "opacity-45"
                                   )}
-                                  onClick={() => {
-                                    const url = selectedPublicUrl()
-                                    if (
-                                      usesMobilePublishedCopyAction() &&
-                                      url
-                                    ) {
-                                      void handleCopy(url, "Public link")
-                                      return
-                                    }
-                                    void toggleArtifactShare(artifact)
-                                  }}
-                                  disabled={
-                                    !canPublishArtifact(artifact) ||
-                                    shareIsBusy()
+                                  onPublish={(visibility) =>
+                                    publishArtifactAs(artifact, visibility)
                                   }
-                                >
-                                  <Show
-                                    when={shareIsBusy()}
-                                    fallback={
-                                      <Globe
-                                        class={cn(
-                                          "h-4 w-4",
-                                          selectedShare()?.published
-                                            ? "text-emerald-500"
-                                            : "text-primary"
-                                        )}
-                                      />
-                                    }
-                                  >
-                                    <Loader2 class="h-4 w-4 animate-spin" />
-                                  </Show>
-                                  <span class="hidden md:inline">
-                                    {selectedShare()?.published
-                                      ? "Unpublish"
-                                      : "Publish"}
-                                  </span>
-                                </Button>
+                                  onUnpublish={() =>
+                                    unpublishArtifact(artifact)
+                                  }
+                                  onCopyLink={(url) =>
+                                    void handleCopy(url, "Public link")
+                                  }
+                                />
                                 <Show when={selectedPublicUrl()}>
                                   {(url) => (
                                     <Button

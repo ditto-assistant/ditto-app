@@ -59,6 +59,7 @@ export { activeSubjectData }
 export type SettingsSurfaceTab =
   | "general"
   | "preferences"
+  | "friends"
   | "usage"
   | "apps"
   | "agents"
@@ -76,6 +77,7 @@ export const normalizeSettingsSurfaceTab = (
   switch (value) {
     case "general":
     case "preferences":
+    case "friends":
     case "usage":
     case "apps":
     case "agents":

@@ -9,6 +9,7 @@ import {
   Skull,
   SlidersHorizontal,
   UserCircle,
+  Users,
   Volume2,
 } from "lucide-solid"
 import { JSX } from "solid-js"
@@ -34,6 +35,11 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "preferences",
     label: "Preferences",
     icon: <Palette size={16} />,
+  },
+  {
+    id: "friends",
+    label: "Friends",
+    icon: <Users size={16} />,
   },
   {
     id: "usage",

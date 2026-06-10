@@ -16,6 +16,7 @@ import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
+import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
@@ -143,6 +144,8 @@ function useSettingsContent() {
         return generalTabContent
       case "preferences":
         return <PreferencesTabContent />
+      case "friends":
+        return <FriendsTabContent />
       case "usage":
         return <UsageTabContent />
       case "apps":
@@ -259,6 +262,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "preferences"}>
               {content.tabContent("preferences")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "friends"}>
+              {content.tabContent("friends")}
             </Match>
             <Match when={settingsSurfaceTab() === "usage"}>
               {content.tabContent("usage")}
