@@ -79,7 +79,10 @@ export async function zipFilesToFile(
       else resolve(data)
     })
   })
-  return new File([zipped], outName, { type: "application/zip" })
+  // .slice() copies into a fresh ArrayBuffer-backed view so the value satisfies
+  // BlobPart (fflate types its output as Uint8Array<ArrayBufferLike>); mirrors
+  // the same handling in projectZip.ts.
+  return new File([zipped.slice()], outName, { type: "application/zip" })
 }
 
 /**
