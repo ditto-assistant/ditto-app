@@ -4,9 +4,11 @@ import {
   Command,
   LucideIcon,
   MessageSquare,
+  Moon,
   Network,
   Search,
   Settings as SettingsIcon,
+  Sun,
   Terminal,
 } from "lucide-solid"
 import {
@@ -27,6 +29,7 @@ import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import { CodeWorkspaceSurface } from "@/components/code-workspace/CodeWorkspaceSurface"
 import { FilesSurface } from "@/components/files/FilesSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
+import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import QuickSearch from "@/components/QuickSearch"
 import { useTheme } from "@/components/theme-provider"
 import { ThreadSidebarContent } from "@/components/threads/ThreadSidebarContent"
@@ -52,6 +55,7 @@ import {
   workspacePanel,
 } from "@/hooks/useWorkspaceMode"
 import { track } from "@/lib/analytics"
+import { LazyShow } from "@/lib/LazyShow"
 import { cn } from "@/lib/utils"
 import "./WorkspaceIdeShell.css"
 
@@ -155,6 +159,8 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
     theme.effectiveTheme() === "dark"
       ? "/assets/ditto-logo-text-sidebar.png"
       : "/assets/ditto-logo-text.png"
+  const isDarkTheme = () => theme.effectiveTheme() === "dark"
+  const toggleTheme = () => theme.setTheme(isDarkTheme() ? "light" : "dark")
 
   const selectPanel = (panel: WorkspacePanel) => {
     track("desktop_workbench", { action: "select_panel", context: panel })
@@ -279,6 +285,17 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
             class="workspace-ide-brand-wordmark"
             draggable={false}
           />
+          <button
+            type="button"
+            class="workspace-ide-theme-toggle"
+            onClick={toggleTheme}
+            aria-label="Toggle theme"
+            title="Toggle theme"
+          >
+            <Show when={isDarkTheme()} fallback={<Moon class="h-4 w-4" />}>
+              <Sun class="h-4 w-4" />
+            </Show>
+          </button>
         </div>
         <nav class="workspace-ide-menu-strip" aria-label="Ditto sections">
           <For each={menuItems()}>
@@ -353,6 +370,30 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
             )}
           >
             <Switch>
+              <Match when={mainSurface() === "settings"}>
+                <section
+                  class="main-surface-shell"
+                  aria-label="Settings"
+                  data-main-surface="settings"
+                  data-embedded-surface="true"
+                >
+                  <div class="main-surface-body">
+                    <LazyShow
+                      load={() =>
+                        import("@/components/modals/Settings").then((mod) => ({
+                          default: mod.SettingsSurfaceContent,
+                        }))
+                      }
+                      cacheKey="settings-surface"
+                      fallback={<SettingsSkeleton />}
+                    >
+                      {(SettingsSurfaceContent) => (
+                        <SettingsSurfaceContent showDesktopSidebar />
+                      )}
+                    </LazyShow>
+                  </div>
+                </section>
+              </Match>
               <Match when={workspacePanel() === "chat"}>
                 <div class="workspace-ide-chat-surface">
                   {props.topBar}

@@ -60,10 +60,10 @@
   --card-foreground: #1a1a1a;
   --popover: #ffffff;
   --popover-foreground: #1a1a1a;
-  --primary: var(--brass);
-  --primary-rgb: 179, 121, 3;
-  --primary-hover: color-mix(in oklch, var(--brass) 88%, var(--ink));
-  --primary-foreground: var(--ink);
+  --primary: #3b82f6;
+  --primary-rgb: 59, 130, 246;
+  --primary-hover: #2563eb;
+  --primary-foreground: #ffffff;
   --secondary: #f8f8f5;
   --secondary-foreground: #1a1a1a;
   --muted: #e8e8e0;
@@ -77,7 +77,7 @@
   --border-strong: rgba(0, 0, 0, 0.15);
   --border-dark: rgba(0, 0, 0, 0.3);
   --input: rgba(0, 0, 0, 0.04);
-  --ring: var(--brass);
+  --ring: #3b82f6;
 
   /* Status colors */
   --status-positive: #10b981;
@@ -90,8 +90,8 @@
   /* Sidebar and app chrome */
   --sidebar: #fafaf8;
   --sidebar-foreground: #1a1a1a;
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-primary: #3b82f6;
+  --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #f0f0ed;
   --sidebar-accent-foreground: #1a1a1a;
   --sidebar-border: rgba(0, 0, 0, 0.08);
@@ -229,10 +229,10 @@
   --card-foreground: #e8e8e8;
   --popover: #1e1e1e;
   --popover-foreground: #e8e8e8;
-  --primary: var(--brass);
-  --primary-rgb: 179, 121, 3;
-  --primary-hover: color-mix(in oklch, var(--brass) 86%, var(--bone));
-  --primary-foreground: var(--ink);
+  --primary: #60a5fa;
+  --primary-rgb: 96, 165, 250;
+  --primary-hover: #93c5fd;
+  --primary-foreground: #0a0a0a;
   --secondary: #252525;
   --secondary-foreground: #e8e8e8;
   --muted: #2a2a2a;
@@ -246,7 +246,7 @@
   --border-strong: rgba(255, 255, 255, 0.15);
   --border-dark: rgba(255, 255, 255, 0.3);
   --input: rgba(255, 255, 255, 0.04);
-  --ring: var(--brass);
+  --ring: #60a5fa;
 
   --status-positive: #34d399;
   --status-positive-foreground: #0a0a0a;
@@ -257,8 +257,8 @@
 
   --sidebar: #181818;
   --sidebar-foreground: #e8e8e8;
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-primary: #60a5fa;
+  --sidebar-primary-foreground: #0a0a0a;
   --sidebar-accent: #252525;
   --sidebar-accent-foreground: #e8e8e8;
   --sidebar-border: rgba(255, 255, 255, 0.08);
