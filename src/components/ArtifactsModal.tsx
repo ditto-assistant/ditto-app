@@ -62,6 +62,7 @@ import {
   type AgentArtifact,
   type AgentArtifactAttachment,
   type AgentArtifactListResult,
+  type AgentArtifactReadResult,
   AgentArtifactSchema,
   deleteAgentArtifact,
   readAgentArtifact,
@@ -591,6 +592,64 @@ export const deployableArtifactProjectTarget = (
     projectDir: fromMeta,
     serviceUrl: typeof meta?.serviceUrl === "string" ? meta.serviceUrl : "",
   }
+}
+
+const updateArtifactProjectServiceUrl = (
+  artifact: AgentArtifact,
+  projectDir: string,
+  serviceUrl: string | null
+): AgentArtifact => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  if (!meta || meta.projectDir !== projectDir) return artifact
+
+  if (serviceUrl) {
+    return {
+      ...artifact,
+      metadata: {
+        ...meta,
+        serviceUrl,
+      },
+    }
+  }
+
+  const { serviceUrl: _removed, ...rest } = meta
+  return { ...artifact, metadata: rest }
+}
+
+const updateProjectServiceUrlInArtifactCaches = (
+  projectDir: string,
+  serviceUrl: string | null
+) => {
+  queryClient.setQueriesData<
+    AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
+  >({ queryKey: ["agent-artifacts"], exact: false }, (current) => {
+    if (!current) return current
+
+    const updatePage = (page: AgentArtifactListResult) => ({
+      ...page,
+      items: page.items.map((artifact) =>
+        updateArtifactProjectServiceUrl(artifact, projectDir, serviceUrl)
+      ),
+    })
+
+    if ("pages" in current) {
+      return { ...current, pages: current.pages.map(updatePage) }
+    }
+    return updatePage(current)
+  })
+
+  queryClient.setQueriesData<AgentArtifactReadResult>(
+    { queryKey: ["agent-artifact"], exact: false },
+    (current) => {
+      if (!current) return current
+      const artifact = updateArtifactProjectServiceUrl(
+        current.artifact,
+        projectDir,
+        serviceUrl
+      )
+      return artifact === current.artifact ? current : { ...current, artifact }
+    }
+  )
 }
 
 const getArtifactIcon = (artifact: AgentArtifact) => {
@@ -5027,6 +5086,7 @@ ${instruction}`
     if (!uid) return
     try {
       const result = await redeployAgentApp(uid, projectDir)
+      updateProjectServiceUrlInArtifactCaches(projectDir, result.serviceUrl)
       toast.success(`Published! ${result.serviceUrl}`)
       invalidateAllArtifactQueries()
     } catch (err) {
@@ -5051,26 +5111,7 @@ ${instruction}`
     try {
       await deleteAgentApp(uid, match[1])
       toast.success("App taken offline")
-      // Clear serviceUrl from cached artifact metadata so Live badge disappears
-      queryClient.setQueriesData<
-        AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
-      >({ queryKey: ["agent-artifacts"], exact: false }, (current) => {
-        if (!current) return current
-        const clearServiceUrl = (page: AgentArtifactListResult) => ({
-          ...page,
-          items: page.items.map((a) => {
-            const m = a.metadata as Record<string, unknown> | undefined
-            if (m?.projectDir !== projectDir) return a
-            const { serviceUrl: _removed, ...rest } = m
-            return { ...a, metadata: rest }
-          }),
-        })
-        if ("pages" in current) {
-          return { ...current, pages: current.pages.map(clearServiceUrl) }
-        }
-        return clearServiceUrl(current)
-      })
-      // Also invalidate detail queries so current view refreshes
+      updateProjectServiceUrlInArtifactCaches(projectDir, null)
       invalidateAllArtifactQueries()
     } catch (err) {
       console.error("Unpublish failed:", err)
@@ -5969,6 +6010,10 @@ ${instruction}`
                                                 uid,
                                                 project().projectDir
                                               )
+                                            updateProjectServiceUrlInArtifactCaches(
+                                              project().projectDir,
+                                              result.serviceUrl
+                                            )
                                             toast.success(
                                               `Published! ${result.serviceUrl}`
                                             )
@@ -6029,6 +6074,10 @@ ${instruction}`
                                                       uid,
                                                       project().projectDir
                                                     )
+                                                  updateProjectServiceUrlInArtifactCaches(
+                                                    project().projectDir,
+                                                    result.serviceUrl
+                                                  )
                                                   toast.success(
                                                     `Re-published! ${result.serviceUrl}`
                                                   )
@@ -6469,6 +6518,10 @@ ${instruction}`
                                             uid,
                                             project().projectDir
                                           )
+                                          updateProjectServiceUrlInArtifactCaches(
+                                            project().projectDir,
+                                            result.serviceUrl
+                                          )
                                           toast.success(
                                             `Published! ${result.serviceUrl}`
                                           )
@@ -6529,6 +6582,10 @@ ${instruction}`
                                                     uid,
                                                     project().projectDir
                                                   )
+                                                updateProjectServiceUrlInArtifactCaches(
+                                                  project().projectDir,
+                                                  result.serviceUrl
+                                                )
                                                 toast.success(
                                                   `Re-published! ${result.serviceUrl}`
                                                 )
@@ -7926,6 +7983,10 @@ const ArtifactBody: Component<{
                                 uid,
                                 projectDir
                               )
+                              updateProjectServiceUrlInArtifactCaches(
+                                projectDir,
+                                result.serviceUrl
+                              )
                               toast.success(`Published! ${result.serviceUrl}`)
                               queryClient.invalidateQueries({
                                 queryKey: ["agent-artifacts"],
@@ -7959,45 +8020,12 @@ const ArtifactBody: Component<{
                             try {
                               await deleteAgentApp(uid, match[1])
                               toast.success("App taken offline")
-                              // Clear serviceUrl from cache
-                              queryClient.setQueriesData<
-                                | AgentArtifactListResult
-                                | InfiniteData<AgentArtifactListResult>
-                              >(
-                                {
-                                  queryKey: ["agent-artifacts"],
-                                  exact: false,
-                                },
-                                (current) => {
-                                  if (!current) return current
-                                  const clear = (
-                                    page: AgentArtifactListResult
-                                  ) => ({
-                                    ...page,
-                                    items: page.items.map((a) => {
-                                      const m = a.metadata as
-                                        | Record<string, unknown>
-                                        | undefined
-                                      if (pDir && m?.projectDir !== pDir)
-                                        return a
-                                      if (!m?.serviceUrl) return a
-                                      const { serviceUrl: _removed, ...rest } =
-                                        m
-                                      return { ...a, metadata: rest }
-                                    }),
-                                  })
-                                  if ("pages" in current) {
-                                    return {
-                                      ...current,
-                                      pages: current.pages.map(clear),
-                                    }
-                                  }
-                                  return clear(current)
-                                }
-                              )
-                              queryClient.invalidateQueries({
-                                queryKey: ["agent-artifact"],
-                              })
+                              if (pDir) {
+                                updateProjectServiceUrlInArtifactCaches(
+                                  pDir,
+                                  null
+                                )
+                              }
                             } catch (err) {
                               toast.error(
                                 `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
