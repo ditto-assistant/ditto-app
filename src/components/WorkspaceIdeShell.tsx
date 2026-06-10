@@ -10,6 +10,7 @@ import {
   Settings as SettingsIcon,
   Sun,
   Terminal,
+  X,
 } from "lucide-solid"
 import {
   createEffect,
@@ -45,6 +46,7 @@ import {
   mainSurface,
   requestNewChat,
   requestSettings,
+  returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -89,6 +91,8 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   )
   const memoryCount = useMemoryCount()
   const [searchOpen, setSearchOpen] = createSignal(false)
+  const [settingsReturnPanel, setSettingsReturnPanel] =
+    createSignal<WorkspacePanel>("chat")
   let searchButtonRef: HTMLButtonElement | undefined
 
   const navigationLocked = createMemo(() => !!streamingAssistant())
@@ -165,7 +169,7 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   const selectPanel = (panel: WorkspacePanel) => {
     track("desktop_workbench", { action: "select_panel", context: panel })
     setWorkspacePanel(panel)
-    if (panel === "chat") {
+    if (mainSurface() === "settings" || panel === "chat") {
       setMainSurface(activeThreadId() ? "chat" : "new-chat")
     }
   }
@@ -174,10 +178,26 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
     setMainSurface(untrack(() => (activeThreadId() ? "chat" : "new-chat")))
   }
 
-  const openSettings = () => {
-    if (navigationLocked() && mainSurface() !== "settings") return
+  const closeSettings = (entry: string) => {
+    if (mainSurface() !== "settings") return
+    const returnPanel = settingsReturnPanel()
+    track("settings", {
+      action: "close",
+      context: "desktop_workbench",
+      entry,
+    })
+    returnFromSettings()
+    setWorkspacePanel(returnPanel)
+  }
+
+  const toggleSettings = () => {
+    if (mainSurface() === "settings") {
+      closeSettings("toolbar")
+      return
+    }
+    if (navigationLocked()) return
+    setSettingsReturnPanel(workspacePanel())
     track("settings", { action: "view", entry: "desktop_workbench" })
-    setWorkspacePanel("chat")
     requestSettings()
   }
 
@@ -207,8 +227,28 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
     { ignoreInputs: false }
   )
 
-  createHotkey("Mod+,", openSettings, { ignoreInputs: false })
+  createHotkey("Mod+,", toggleSettings, { ignoreInputs: false })
   createHotkey("Alt+N", openNewChat, { ignoreInputs: false })
+  createHotkey(
+    "Escape",
+    (event) => {
+      if (mainSurface() !== "settings" || event.defaultPrevented) return
+      if (Object.values(ModalId).some((id) => modal.getModalState(id))) return
+      event.preventDefault()
+      closeSettings("keyboard_escape")
+    },
+    {
+      ignoreInputs: false,
+      preventDefault: false,
+      stopPropagation: false,
+    }
+  )
+
+  createEffect(() => {
+    if (mainSurface() !== "settings") {
+      setSettingsReturnPanel(workspacePanel())
+    }
+  })
 
   createEffect(() => {
     switch (mainSurface()) {
@@ -339,18 +379,29 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
               "workspace-ide-top-action",
               mainSurface() === "settings" && "workspace-ide-top-action-active"
             )}
-            onClick={openSettings}
+            onClick={toggleSettings}
             disabled={navigationLocked() && mainSurface() !== "settings"}
             aria-pressed={mainSurface() === "settings"}
-            aria-label="Open settings"
+            aria-label={
+              mainSurface() === "settings" ? "Close settings" : "Open settings"
+            }
             title={
-              navigationLocked() && mainSurface() !== "settings"
-                ? "Wait for the current response to finish"
-                : "Open settings"
+              mainSurface() === "settings"
+                ? "Close settings"
+                : navigationLocked()
+                  ? "Wait for the current response to finish"
+                  : "Open settings"
             }
           >
-            <SettingsIcon class="h-3.5 w-3.5" />
-            <span class="workspace-ide-action-label">Settings</span>
+            <Show
+              when={mainSurface() === "settings"}
+              fallback={<SettingsIcon class="h-3.5 w-3.5" />}
+            >
+              <X class="h-3.5 w-3.5" />
+            </Show>
+            <span class="workspace-ide-action-label">
+              {mainSurface() === "settings" ? "Close" : "Settings"}
+            </span>
           </button>
         </div>
       </header>
