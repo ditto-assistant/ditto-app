@@ -1,9 +1,19 @@
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js"
 import type { AgentJobEvent } from "@/api/agentJobs"
 
 interface AgentEventLogProps {
   events: AgentJobEvent[]
   isRunning: boolean
+  /** ISO timestamp of when the job was created — drives startup phase text. */
+  jobCreatedAt?: string
 }
 
 type StepKind = "tool" | "code" | "output" | "status" | "thinking" | "iteration"
@@ -383,6 +393,74 @@ function EventCard(props: {
   )
 }
 
+// ---------------------------------------------------------------------------
+// Startup progress phases — shown while the job is running but no agent
+// events have arrived yet. Times are rough Cloud Run cold-start milestones.
+// ---------------------------------------------------------------------------
+
+interface StartupPhase {
+  /** Minimum elapsed seconds before this phase shows. */
+  after: number
+  label: string
+}
+
+const STARTUP_PHASES: StartupPhase[] = [
+  { after: 0, label: "Preparing workspace…" },
+  { after: 30, label: "Starting agent…" },
+  { after: 75, label: "Agent is loading…" },
+]
+
+function StartupProgress(props: { createdAt: string }) {
+  const createdTime = new Date(props.createdAt).getTime()
+  if (isNaN(createdTime)) {
+    console.error("Invalid createdAt date:", props.createdAt)
+    return null
+  }
+
+  const [elapsed, setElapsed] = createSignal(
+    Math.max(0, (Date.now() - createdTime) / 1000)
+  )
+
+  const interval = setInterval(() => {
+    setElapsed(Math.max(0, (Date.now() - createdTime) / 1000))
+  }, 1000)
+
+  onCleanup(() => clearInterval(interval))
+
+  const phase = createMemo(() => {
+    const s = elapsed()
+    let current = STARTUP_PHASES[0]
+    for (const p of STARTUP_PHASES) {
+      if (s >= p.after) current = p
+    }
+    return current
+  })
+
+  return (
+    <div class="flex flex-col items-center justify-center gap-3 py-8">
+      {/* pulsing dots animation */}
+      <div class="flex items-center gap-1">
+        <span
+          class="inline-block h-1.5 w-1.5 rounded-full bg-primary animate-pulse"
+          style={{ "animation-delay": "0ms" }}
+        />
+        <span
+          class="inline-block h-1.5 w-1.5 rounded-full bg-primary animate-pulse"
+          style={{ "animation-delay": "300ms" }}
+        />
+        <span
+          class="inline-block h-1.5 w-1.5 rounded-full bg-primary animate-pulse"
+          style={{ "animation-delay": "600ms" }}
+        />
+      </div>
+      <span class="text-sm text-muted-foreground">{phase().label}</span>
+      <span class="text-[10px] tabular-nums text-muted-foreground/50">
+        {Math.floor(elapsed())}s
+      </span>
+    </div>
+  )
+}
+
 export function AgentEventLog(props: AgentEventLogProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
@@ -515,10 +593,17 @@ export function AgentEventLog(props: AgentEventLogProps) {
                   when={props.isRunning}
                   fallback={<span class="text-sm">No events yet</span>}
                 >
-                  <div class="flex items-center gap-2">
-                    <div class="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
-                    <span class="text-sm">Waiting for agent output...</span>
-                  </div>
+                  <Show
+                    when={props.jobCreatedAt}
+                    fallback={
+                      <div class="flex items-center gap-2">
+                        <div class="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
+                        <span class="text-sm">Waiting for agent output...</span>
+                      </div>
+                    }
+                  >
+                    {(createdAt) => <StartupProgress createdAt={createdAt()} />}
+                  </Show>
                 </Show>
               </div>
             }
