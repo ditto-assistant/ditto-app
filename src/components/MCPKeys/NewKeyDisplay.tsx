@@ -3,6 +3,7 @@ import { Component, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
 
 const NewKeyDisplay: Component<{
   apiKey: string
@@ -11,13 +12,12 @@ const NewKeyDisplay: Component<{
   const [copied, setCopied] = createSignal(false)
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(props.apiKey)
+    if (await copyTextToClipboard(props.apiKey)) {
       track("mcp_keys", { action: "copy" })
       setCopied(true)
       toast.success("API key copied to clipboard")
       setTimeout(() => setCopied(false), 2000)
-    } catch {
+    } else {
       toast.error("Failed to copy to clipboard")
     }
   }

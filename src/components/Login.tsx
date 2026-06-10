@@ -31,6 +31,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { auth } from "@/lib/firebase"
 import { getPlatformInfo } from "@/lib/platform"
 
@@ -49,11 +50,9 @@ type AuthErrorDetails = {
 }
 
 const copyToClipboard = async (value: string) => {
-  if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+  if (!(await copyTextToClipboard(value))) {
     throw new Error("Clipboard is not available on this device")
   }
-
-  await navigator.clipboard.writeText(value)
 }
 
 const credentialFromProviderError = (error: FirebaseError, method: string) => {
