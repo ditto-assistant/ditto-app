@@ -36,7 +36,7 @@
 .token.atrule,
 .token.attr-value,
 .token.keyword {
-  color: #2563eb;
+  color: var(--plum);
 }
 
 .token.function,
@@ -81,7 +81,7 @@
 .dark .token.atrule,
 .dark .token.attr-value,
 .dark .token.keyword {
-  color: #93c5fd;
+  color: color-mix(in oklch, var(--primary) 88%, var(--bone));
 }
 
 .dark .token.function,
@@ -480,10 +480,10 @@ code {
   color: #fafafa !important;
 }
 .dark .user-chat-bubble-content a {
-  color: #93c5fd !important;
+  color: var(--primary) !important;
 }
 .dark .user-chat-bubble-content a:hover {
-  color: #bfdbfe !important;
+  color: color-mix(in srgb, var(--primary) 84%, var(--foreground)) !important;
 }
 .dark .user-chat-bubble-content code {
   color: #f4f4f5 !important;
