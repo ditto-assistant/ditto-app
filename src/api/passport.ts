@@ -326,23 +326,6 @@ export async function downloadPassportExport(
 }
 
 /**
- * Convenience orchestration: start an export, poll until done, then download.
- * Components that want to surface progress should instead call
- * {@link startPassportExport}, poll with {@link pollPassportJob}, and finish
- * with {@link downloadPassportExport}.
- */
-export async function exportPassportZip(): Promise<Result<void>> {
-  const started = await startPassportExport()
-  if (started.err) return { err: started.err }
-  const polled = await pollPassportJob(started.ok.id)
-  if (polled.err) return { err: polled.err }
-  if (polled.ok.status !== "done") {
-    return { err: new Error(polled.ok.error || "passport export failed") }
-  }
-  return downloadPassportExport(started.ok.id)
-}
-
-/**
  * Looks up a passport signing public key by KID. No auth required — the
  * verifier page at heyditto.ai/passport/verify uses this without a token.
  * Uses the typed error parser so a 404 looks the same as any other 4xx in

@@ -18,6 +18,7 @@ import {
   createSignal,
   For,
   Match,
+  on,
   onCleanup,
   Show,
   Switch,
@@ -54,9 +55,16 @@ import {
   type ZipProgress,
 } from "@/lib/zipFolder"
 import { isVendorEnabled, VENDOR_DETAILS } from "./passport/vendorDetails"
+import { fileMatchesAccept } from "./passport/accept"
 import { formatBytes, formatRelative } from "./passport/formatters"
 
 const POLL_INTERVAL_MS = 1200
+
+// Mirrors the backend's MaxUploadBytes (200 MiB). Enforced client-side so an
+// oversized upload is rejected before the multipart round-trip — and, for the
+// folder/zip path, before zipFilesToFile reads every file into memory (which
+// could OOM the tab on a multi-GB vault).
+const MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
 // Pre-made prompt users can send to any other LLM to have it export its
 // memory of them in the exact JSON shape the "paste" vendor expects, so they
@@ -106,51 +114,68 @@ export default function PassportTabContent() {
   // 3+ concurrent /jobs/:id reads if the backend ever took >1.2s.
   let pollInFlight = false
 
-  /**
-   * Polling effect — drives both preview (parsing → preview_ready) and commit
-   * (committing → done) lifecycles. The interval clears whenever the job is
-   * cleared or terminates. Polling errors are surfaced as a toast so a flaky
-   * network connection doesn't leave the UI silently stuck on "Parsing…".
-   */
+  // The id of the job we should actively poll: null when there is no job or it
+  // has reached a terminal state. Keying the polling effect on THIS (not the
+  // whole job object) means an in-interval setJob — which changes counts but
+  // not the id — does not tear down and recreate the interval, so the failure
+  // streak counter and the fixed cadence survive across polls.
+  const activePollId = createMemo(() => {
+    const current = job()
+    if (!current) return null
+    if (current.status === "done" || current.status === "error") return null
+    return current.id
+  })
+
+  // One-shot completion toast, guarded by job id so a late/duplicate setJob for
+  // an already-finished job cannot re-fire it.
+  let toastedJobId: string | null = null
   createEffect(() => {
     const current = job()
-    if (!current) return
-    if (current.status === "done" || current.status === "error") {
-      // Terminal — emit a one-shot completion toast.
-      if (current.status === "done") {
-        const skippedSuffix = current.skipped
-          ? ` (${current.skipped} already present)`
-          : ""
-        toast.success(`Imported ${current.imported} memories${skippedSuffix}.`)
-      }
-      return
-    }
-    const id = current.id
-    let consecutiveFailures = 0
-    const handle = window.setInterval(async () => {
-      if (pollInFlight) return
-      pollInFlight = true
-      try {
-        const result = await getPassportJob(id)
-        if (result.err) {
-          consecutiveFailures++
-          if (consecutiveFailures === 3) {
-            // Surface only once per streak so we don't spam.
-            toast.error(
-              "Lost connection to passport job — still trying. " +
-                result.err.message
-            )
-          }
-          return
-        }
-        consecutiveFailures = 0
-        setJob(result.ok)
-      } finally {
-        pollInFlight = false
-      }
-    }, POLL_INTERVAL_MS)
-    onCleanup(() => window.clearInterval(handle))
+    if (!current || current.status !== "done") return
+    if (toastedJobId === current.id) return
+    toastedJobId = current.id
+    const skippedSuffix = current.skipped
+      ? ` (${current.skipped} already present)`
+      : ""
+    toast.success(`Imported ${current.imported} memories${skippedSuffix}.`)
   })
+
+  /**
+   * Polling effect — drives both preview (parsing → preview_ready) and commit
+   * (committing → done) lifecycles. The interval starts when a non-terminal job
+   * appears and clears when it terminates or is cleared. Polling errors are
+   * surfaced as a toast so a flaky connection doesn't leave the UI silently
+   * stuck on "Parsing…".
+   */
+  createEffect(
+    on(activePollId, (id) => {
+      if (!id) return
+      let consecutiveFailures = 0
+      const handle = window.setInterval(async () => {
+        if (pollInFlight) return
+        pollInFlight = true
+        try {
+          const result = await getPassportJob(id)
+          if (result.err) {
+            consecutiveFailures++
+            if (consecutiveFailures === 3) {
+              // Surface only once per streak so we don't spam.
+              toast.error(
+                "Lost connection to passport job — still trying. " +
+                  result.err.message
+              )
+            }
+            return
+          }
+          consecutiveFailures = 0
+          setJob(result.ok)
+        } finally {
+          pollInFlight = false
+        }
+      }, POLL_INTERVAL_MS)
+      onCleanup(() => window.clearInterval(handle))
+    })
+  )
 
   const vendorOptions = createMemo<PassportVendor[]>(() => {
     const fromServer = vendorsResource()
@@ -182,6 +207,12 @@ export default function PassportTabContent() {
       file = new File([text], "paste.json", { type: "application/json" })
     }
     if (!file) return
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast.error(
+        `That file is ${formatBytes(file.size)} — the limit is ${formatBytes(MAX_UPLOAD_BYTES)}. Split the export and try again.`
+      )
+      return
+    }
     setUploading(true)
     setErrorMessage(null)
     track("passport", {
@@ -664,6 +695,15 @@ function FileDropzone(props: {
       toast.error("No .md or .txt notes found in that folder.")
       return
     }
+    // Guard before zipFilesToFile reads every note into memory: a vault whose
+    // raw notes already exceed the upload cap can only OOM the tab and then 413.
+    const totalBytes = notes.reduce((sum, f) => sum + f.size, 0)
+    if (totalBytes > MAX_UPLOAD_BYTES) {
+      toast.error(
+        `That folder is ${formatBytes(totalBytes)} of notes — the limit is ${formatBytes(MAX_UPLOAD_BYTES)}. Import a subset of the vault.`
+      )
+      return
+    }
     setZipping(true)
     setZipProgress({ filesRead: 0, totalFiles: notes.length })
     try {
@@ -697,7 +737,14 @@ function FileDropzone(props: {
         if (files.length === 0) return
         const isFolder = files.some((f) => relPath(f).includes("/"))
         if (files.length === 1 && !isFolder) {
-          props.onSelect(files[0]) // a single .zip/.jex — upload as-is
+          const single = files[0]
+          if (!fileMatchesAccept(single, props.accept)) {
+            toast.error(
+              `That file isn't a supported type. Drop a folder of notes or a ${props.accept} file.`
+            )
+            return
+          }
+          props.onSelect(single) // a single accepted archive — upload as-is
         } else {
           void zipFolder(files)
         }

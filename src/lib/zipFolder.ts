@@ -9,8 +9,8 @@ import { zip, type Zippable } from "fflate"
  * uploads the resulting ZIP through the existing single-file path — the backend
  * adapters already unzip.
  *
- * Compression runs off the main thread via fflate's worker pool; only the
- * (async, non-blocking) File reads happen on the main thread.
+ * File reads are async, but fflate's callback `zip()` deflates on the main
+ * thread, so very large vaults are guarded by a size cap before zipping.
  */
 
 export interface ZipProgress {
@@ -72,8 +72,9 @@ export async function zipFilesToFile(
     onProgress?.({ filesRead, totalFiles: files.length })
   }
   const zipped = await new Promise<Uint8Array>((resolve, reject) => {
-    // level 6: a good balance for text notes; fflate offloads the deflate work
-    // to its internal worker pool so the main thread stays responsive.
+    // level 6: a good balance of ratio and speed for text notes. Note the
+    // callback form of zip() deflates on the main thread (only zipAsync/worker
+    // APIs offload), so callers cap total input size before zipping.
     zip(dict, { level: 6 }, (err, data) => {
       if (err) reject(err)
       else resolve(data)
