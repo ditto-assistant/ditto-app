@@ -6,6 +6,8 @@ import {
   MessageSquare,
   Moon,
   Network,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings as SettingsIcon,
   Sun,
@@ -73,9 +75,20 @@ interface IdePanelItem {
   badge?: number
 }
 
+const SIDEBAR_COLLAPSED_STORAGE_KEY = "workspace-ide-sidebar-collapsed"
+
 const badgeLabel = (value: number | undefined) => {
   if (!value || value <= 0) return undefined
   return value > 999 ? "999+" : String(value)
+}
+
+const readInitialSidebarCollapsed = () => {
+  if (typeof window === "undefined") return false
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true"
+  } catch {
+    return false
+  }
 }
 
 export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
@@ -91,6 +104,9 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   )
   const memoryCount = useMemoryCount()
   const [searchOpen, setSearchOpen] = createSignal(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = createSignal(
+    readInitialSidebarCollapsed()
+  )
   const [settingsReturnPanel, setSettingsReturnPanel] =
     createSignal<WorkspacePanel>("chat")
   let searchButtonRef: HTMLButtonElement | undefined
@@ -165,6 +181,14 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
       : "/assets/ditto-logo-text.png"
   const isDarkTheme = () => theme.effectiveTheme() === "dark"
   const toggleTheme = () => theme.setTheme(isDarkTheme() ? "light" : "dark")
+  const toggleSidebarCollapsed = () => {
+    const nextCollapsed = !sidebarCollapsed()
+    setSidebarCollapsed(nextCollapsed)
+    track("desktop_workbench", {
+      action: nextCollapsed ? "collapse_sidebar" : "expand_sidebar",
+      context: "agents_sidebar",
+    })
+  }
 
   const selectPanel = (panel: WorkspacePanel) => {
     track("desktop_workbench", { action: "select_panel", context: panel })
@@ -245,6 +269,18 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   )
 
   createEffect(() => {
+    if (typeof window === "undefined") return
+    try {
+      window.localStorage.setItem(
+        SIDEBAR_COLLAPSED_STORAGE_KEY,
+        sidebarCollapsed() ? "true" : "false"
+      )
+    } catch {
+      return
+    }
+  })
+
+  createEffect(() => {
     if (mainSurface() !== "settings") {
       setSettingsReturnPanel(workspacePanel())
     }
@@ -316,7 +352,12 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   })
 
   return (
-    <div class="workspace-ide-shell">
+    <div
+      class={cn(
+        "workspace-ide-shell",
+        sidebarCollapsed() && "workspace-ide-shell-sidebar-collapsed"
+      )}
+    >
       <header class="workspace-ide-menu-bar" aria-label="Ditto workbench menu">
         <div class="workspace-ide-brand">
           <img
@@ -325,17 +366,43 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
             class="workspace-ide-brand-wordmark"
             draggable={false}
           />
-          <button
-            type="button"
-            class="workspace-ide-theme-toggle"
-            onClick={toggleTheme}
-            aria-label="Toggle theme"
-            title="Toggle theme"
-          >
-            <Show when={isDarkTheme()} fallback={<Moon class="h-4 w-4" />}>
-              <Sun class="h-4 w-4" />
-            </Show>
-          </button>
+          <div class="workspace-ide-brand-actions">
+            <button
+              type="button"
+              class="workspace-ide-sidebar-toggle"
+              onClick={toggleSidebarCollapsed}
+              aria-controls="workspace-ide-context-panel"
+              aria-expanded={!sidebarCollapsed()}
+              aria-label={
+                sidebarCollapsed()
+                  ? "Expand agents sidebar"
+                  : "Collapse agents sidebar"
+              }
+              title={
+                sidebarCollapsed()
+                  ? "Expand agents sidebar"
+                  : "Collapse agents sidebar"
+              }
+            >
+              <Show
+                when={sidebarCollapsed()}
+                fallback={<PanelLeftClose class="h-4 w-4" />}
+              >
+                <PanelLeftOpen class="h-4 w-4" />
+              </Show>
+            </button>
+            <button
+              type="button"
+              class="workspace-ide-theme-toggle"
+              onClick={toggleTheme}
+              aria-label="Toggle theme"
+              title="Toggle theme"
+            >
+              <Show when={isDarkTheme()} fallback={<Moon class="h-4 w-4" />}>
+                <Sun class="h-4 w-4" />
+              </Show>
+            </button>
+          </div>
         </div>
         <nav class="workspace-ide-menu-strip" aria-label="Ditto sections">
           <For each={menuItems()}>
@@ -408,8 +475,10 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
 
       <div class="workspace-ide-body">
         <aside
+          id="workspace-ide-context-panel"
           class="workspace-ide-context-panel"
           aria-label="Agents and chats"
+          hidden={sidebarCollapsed()}
         >
           <ThreadSidebarContent persistent workspaceShell />
         </aside>

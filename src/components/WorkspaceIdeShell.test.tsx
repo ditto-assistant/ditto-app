@@ -23,6 +23,8 @@ vi.mock("lucide-solid", () => {
     MessageSquare: Icon,
     Moon: Icon,
     Network: Icon,
+    PanelLeftClose: Icon,
+    PanelLeftOpen: Icon,
     Search: Icon,
     Settings: Icon,
     Sun: Icon,
@@ -141,6 +143,7 @@ describe("WorkspaceIdeShell settings navigation", () => {
     mocks.activeThreadId = null
     mocks.sessions = []
     mocks.streamingAssistant = null
+    localStorage.removeItem("workspace-ide-sidebar-collapsed")
     setMainSurface("new-chat")
     setWorkspacePanel("chat")
   })
@@ -175,5 +178,31 @@ describe("WorkspaceIdeShell settings navigation", () => {
 
     expect(mainSurface()).toBe("new-chat")
     expect(workspacePanel()).toBe("tasks")
+  })
+
+  it("collapses and expands the agents sidebar from the header", () => {
+    render(() => (
+      <WorkspaceIdeShell topBar={<div />} chatFeed={<div>Chat surface</div>} />
+    ))
+
+    const collapseButton = screen.getByRole("button", {
+      name: "Collapse agents sidebar",
+    })
+
+    const sidebar = screen.getByLabelText("Agents and chats")
+    expect(sidebar).not.toHaveAttribute("hidden")
+
+    fireEvent.click(collapseButton)
+
+    expect(sidebar).toHaveAttribute("hidden")
+    expect(
+      screen.getByRole("button", { name: "Expand agents sidebar" })
+    ).toHaveAttribute("aria-expanded", "false")
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand agents sidebar" })
+    )
+
+    expect(sidebar).not.toHaveAttribute("hidden")
   })
 })
