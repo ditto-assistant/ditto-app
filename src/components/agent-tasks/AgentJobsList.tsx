@@ -8,6 +8,7 @@ import {
   Switch,
 } from "solid-js"
 import { Layers, Plus, Terminal } from "lucide-solid"
+import { toast } from "sonner-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
 import {
@@ -15,6 +16,7 @@ import {
   useAgentJobDetail,
   useAgentJobsList,
 } from "@/hooks/useAgentJobs"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import {
   useAgentWorkflowActions,
@@ -37,8 +39,9 @@ export function AgentJobsList() {
   >()
   const detailQuery = useAgentJobDetail(selectedJobId)
   const workflowDetailQuery = useAgentWorkflowDetail(selectedWorkflowId)
-  const { deleteJob, cancelJob } = useAgentJobActions()
-  const { cancelWorkflow } = useAgentWorkflowActions()
+  const { approveJob, deleteJob, cancelJob } = useAgentJobActions()
+  const { approveWorkflow, cancelWorkflow } = useAgentWorkflowActions()
+  const { showConfirmationDialog } = useConfirmationDialog()
   let containerRef: HTMLDivElement | undefined
 
   const scrollSidebarToTop = () => {
@@ -95,7 +98,11 @@ export function AgentJobsList() {
           running.id !== lastAutoSelectedWorkflowId
         ) {
           lastAutoSelectedWorkflowId = running.id
-          setSelectedWorkflowId(running.id)
+          // Fires from a background poll (e.g. a workflow approved on another
+          // device), so the user may be mid-read in chat — the list→detail
+          // <Show> swap must not reset the chat scroll (same guard as the
+          // manual selectWorkflow path).
+          withScrollPreservationSync(() => setSelectedWorkflowId(running.id))
         }
       }
     )
@@ -123,7 +130,8 @@ export function AgentJobsList() {
           running.id !== lastAutoSelectedId
         ) {
           lastAutoSelectedId = running.id
-          setSelectedJobId(running.id)
+          // Same background-poll guard as the workflow auto-select above.
+          withScrollPreservationSync(() => setSelectedJobId(running.id))
         }
       }
     )
@@ -155,9 +163,54 @@ export function AgentJobsList() {
     return (query.data?.jobs ?? []).filter((j) => !exclude.has(j.id))
   }
 
-  const handleDelete = async (jobId: string) => {
-    await deleteJob(jobId)
-    if (selectedJobId() === jobId) setSelectedJobId(undefined)
+  // Deletion is irreversible, so gate it behind the app-wide confirmation
+  // dialog — a misclick on the hover trash icon would otherwise nuke the task
+  // instantly. The promise resolves once the dialog is SHOWN (not decided):
+  // the dialog can also be dismissed via Esc/overlay-click, which fires
+  // neither callback, so a promise held open for the decision would leak the
+  // caller's acting state. The actual delete (and closing the detail view)
+  // happens inside onConfirm.
+  const handleDelete = async (jobId: string): Promise<void> => {
+    const prompt =
+      (query.isPending ? undefined : query.data?.jobs)?.find(
+        (j) => j.id === jobId
+      )?.prompt ?? (selectedJobId() === jobId ? selectedJob()?.prompt : "")
+    showConfirmationDialog({
+      title: "Delete agent task?",
+      content: (
+        <div>
+          <div>
+            This permanently removes the task and its run history. This action
+            cannot be undone.
+          </div>
+          <Show when={prompt}>
+            {/* Padding lives on the wrapper: line-clamp's overflow:hidden clips
+                at the padding edge, so a padded clamped element lets the next
+                line bleed into the bottom padding. */}
+            <div class="mt-2.5 rounded-md bg-black/20 px-2.5 py-1.5">
+              <div class="line-clamp-2 text-[13px] leading-snug opacity-70">
+                {prompt}
+              </div>
+            </div>
+          </Show>
+        </div>
+      ),
+      confirmLabel: "Delete",
+      variant: "destructive",
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await deleteJob(jobId)
+            // Close the detail view if the deleted job was open in it.
+            if (selectedJobId() === jobId) deselectJob()
+          } catch (err) {
+            toast.error(
+              err instanceof Error ? err.message : "Failed to delete task"
+            )
+          }
+        })()
+      },
+    })
   }
 
   // When a workflow's sub-agent row is clicked, jump to that job's detail view.
@@ -196,6 +249,7 @@ export function AgentJobsList() {
             <AgentJobDetail
               job={selectedJob()!}
               onBack={deselectJob}
+              onApprove={approveJob}
               onDelete={handleDelete}
               onCancel={cancelJob}
             />
@@ -204,6 +258,7 @@ export function AgentJobsList() {
           <AgentWorkflowDetail
             workflow={selectedWorkflow()!}
             onBack={deselectWorkflow}
+            onApprove={approveWorkflow}
             onCancel={cancelWorkflow}
             onSelectJob={openJobFromWorkflow}
           />

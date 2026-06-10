@@ -143,6 +143,7 @@ import { track } from "@/lib/analytics"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
 import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   downloadBlob,
   filenameWithExtension,
@@ -157,6 +158,7 @@ import {
   isBookmarkArtifact,
   isGeneratedPdfArtifact,
   isHtmlArtifact,
+  isHtmlWrappedArtifact,
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
@@ -387,6 +389,7 @@ interface ProjectGroup {
   created: string
   updated: number
   serviceUrl: string
+  hasBackend: boolean
   entrypointArtifact: AgentArtifact | undefined
 }
 
@@ -415,33 +418,11 @@ const scopedArtifactGroupKey = (agentId: string | undefined, value: string) =>
 const artifactFolderId = (path: string, agentId?: string) =>
   `folder:${agentId ? scopedArtifactGroupKey(agentId, path) : path}`
 
-const nonProjectRootSegments = new Set([
-  "messages",
-  "bookmarks",
-  "notes",
-  "memories",
-  "reports",
-  "docs",
-  "workspace",
-  "generated-images",
-])
-
 const projectDirForArtifact = (artifact: AgentArtifact) => {
   const meta = artifact.metadata as Record<string, unknown> | undefined
   const metadataProjectDir =
     typeof meta?.projectDir === "string" ? meta.projectDir.trim() : ""
-  if (metadataProjectDir) return metadataProjectDir
-
-  const parts = artifact.path.split("/")
-  const rootSegment = parts[0]?.trim()
-  if (
-    parts.length >= 2 &&
-    rootSegment &&
-    !nonProjectRootSegments.has(rootSegment.toLowerCase())
-  ) {
-    return rootSegment
-  }
-  return undefined
+  return metadataProjectDir || undefined
 }
 
 export const belongsToProject = (artifact: AgentArtifact) =>
@@ -478,7 +459,7 @@ export function groupArtifactsByProject(
   for (const artifact of artifacts) {
     const meta = artifact.metadata as Record<string, unknown> | undefined
 
-    // Detect project dir from metadata OR from path hierarchy
+    // Only explicit agent project metadata should create Projects entries.
     const dir = projectDirForArtifact(artifact)
     let projectName: string | undefined
     let projectDesc = ""
@@ -488,6 +469,10 @@ export function groupArtifactsByProject(
     let projectType = "app"
     let projectRepos: string[] = []
 
+    // Only treat folders as projects when the artifact has explicit project
+    // metadata set by the agent runner. Bare folders (e.g. "research/",
+    // "apps/") with no projectDir metadata are just artifact directories
+    // and should NOT appear in the Projects tab.
     if (meta?.projectDir) {
       projectName = (meta.project as string) || dir || ""
       projectDesc = (meta.projectDescription as string) || ""
@@ -497,8 +482,6 @@ export function groupArtifactsByProject(
       if (Array.isArray(meta.repos)) {
         projectRepos = meta.repos as string[]
       }
-    } else if (dir) {
-      projectName = dir
     }
 
     if (!dir) continue
@@ -525,6 +508,7 @@ export function groupArtifactsByProject(
         created: projectCreated || artifact.createdAt || "",
         updated: 0,
         serviceUrl: "",
+        hasBackend: false,
         entrypointArtifact: undefined,
       }
       groups.set(groupKey, group)
@@ -536,6 +520,10 @@ export function groupArtifactsByProject(
     )
     if (!group.serviceUrl && meta?.serviceUrl) {
       group.serviceUrl = meta.serviceUrl as string
+    }
+    const fname = artifact.path.split("/").pop()?.toLowerCase() || ""
+    if (fname === "server.py" || fname === "server.py.md") {
+      group.hasBackend = true
     }
 
     // Match entrypoint artifact
@@ -632,6 +620,16 @@ const canDownloadMarkdownArtifact = (
 
 const canPublishArtifact = (artifact: AgentArtifact) =>
   artifactActionCapabilities(artifact).canPublish
+
+const isAppProjectArtifact = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  return meta?.projectType === "app"
+}
+
+const appProjectName = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  return (meta?.project as string) || (meta?.projectDir as string) || ""
+}
 
 type DeployableArtifactProjectTarget = {
   projectDir: string
@@ -3352,6 +3350,9 @@ export const ArtifactsWorkspace: Component<{
 
   const displayArtifactPath = () => {
     const artifact = selectedArtifact()
+    if (artifact && isAppProjectArtifact(artifact)) {
+      return appProjectName(artifact) || artifact?.title || "App"
+    }
     const raw = draftPath() || artifact?.path || artifact?.title || "Untitled"
     // Strip trailing .md wrapper from double extensions like .html.md
     if (/\.\w+\.md$/i.test(raw)) return raw.replace(/\.md$/i, "")
@@ -4136,11 +4137,9 @@ export const ArtifactsWorkspace: Component<{
     messages: { success?: string; failure?: string } = {}
   ) => {
     if (!value) return
-    try {
-      await navigator.clipboard.writeText(value)
+    if (await copyTextToClipboard(value)) {
       toast.success(messages.success ?? `${label} copied`)
-    } catch (error) {
-      console.error("Failed to copy artifact value:", error)
+    } else {
       toast.error(messages.failure ?? `Failed to copy ${label.toLowerCase()}`)
     }
   }
@@ -5298,8 +5297,11 @@ ${instruction}`
     // For web apps with a live service URL, just copy the link
     const meta = artifact.metadata as Record<string, unknown> | undefined
     if (meta?.serviceUrl) {
-      await navigator.clipboard.writeText(meta.serviceUrl as string)
-      toast.success("App link copied to clipboard")
+      if (await copyTextToClipboard(meta.serviceUrl as string)) {
+        toast.success("App link copied to clipboard")
+      } else {
+        toast.error("Failed to copy app link")
+      }
       return
     }
     if (selectedShare()?.published) {
@@ -5912,16 +5914,29 @@ ${instruction}`
                               <Show
                                 when={editingArtifactPath()}
                                 fallback={
-                                  <button
-                                    type="button"
-                                    class="block min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                    onClick={() => setEditingArtifactPath(true)}
-                                    aria-label="Rename file"
+                                  <Show
+                                    when={
+                                      !isAppProjectArtifact(selectedArtifact()!)
+                                    }
+                                    fallback={
+                                      <span class="block min-h-9 max-w-full truncate px-2 py-1.5 font-mono text-sm font-semibold text-foreground">
+                                        {displayArtifactPath()}
+                                      </span>
+                                    }
                                   >
-                                    <span class="block truncate">
-                                      {displayArtifactPath()}
-                                    </span>
-                                  </button>
+                                    <button
+                                      type="button"
+                                      class="block min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      onClick={() =>
+                                        setEditingArtifactPath(true)
+                                      }
+                                      aria-label="Rename file"
+                                    >
+                                      <span class="block truncate">
+                                        {displayArtifactPath()}
+                                      </span>
+                                    </button>
+                                  </Show>
                                 }
                               >
                                 <Input
@@ -6492,9 +6507,14 @@ ${instruction}`
                         <Show
                           when={
                             (isGeneratedPdfArtifact(artifact) ||
-                              isHtmlArtifact(artifact)) &&
+                              isHtmlArtifact(artifact) ||
+                              isHtmlWrappedArtifact(
+                                artifact,
+                                draftContent()
+                              )) &&
                             artifact.editable &&
-                            !isReaderMode()
+                            !isReaderMode() &&
+                            !isAppProjectArtifact(artifact)
                           }
                         >
                           <ArtifactHeaderAction
@@ -6954,7 +6974,8 @@ ${instruction}`
                         artifact.editable &&
                         !isReaderMode() &&
                         !isGeneratedPdfArtifact(artifact) &&
-                        !isHtmlArtifact(artifact)
+                        !isHtmlArtifact(artifact) &&
+                        !isHtmlWrappedArtifact(artifact, draftContent())
                           ? "edit"
                           : viewMode()
                       }
@@ -8053,6 +8074,11 @@ const ArtifactBody: Component<{
                 <span class="text-[11px] font-medium text-muted-foreground">
                   {serviceUrl() ? "Live App" : "HTML Preview"}
                 </span>
+                <Show when={!serviceUrl() && meta()?.projectType === "app"}>
+                  <span class="flex items-center gap-1.5 rounded bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-400">
+                    Frontend only — publish to deploy the backend
+                  </span>
+                </Show>
                 <Show when={serviceUrl()}>
                   <div class="ml-auto">
                     <DropdownMenu>
@@ -8064,9 +8090,12 @@ const ArtifactBody: Component<{
                       </DropdownMenuTrigger>
                       <DropdownMenuContent>
                         <DropdownMenuItem
-                          onClick={() => {
-                            navigator.clipboard.writeText(serviceUrl()!)
-                            toast.success("App link copied")
+                          onClick={async () => {
+                            if (await copyTextToClipboard(serviceUrl()!)) {
+                              toast.success("App link copied")
+                            } else {
+                              toast.error("Failed to copy app link")
+                            }
                           }}
                         >
                           <ExternalLink class="h-4 w-4" />
@@ -8172,7 +8201,7 @@ const ArtifactBody: Component<{
                 </Show>
               </div>
               <iframe
-                sandbox="allow-scripts allow-same-origin allow-forms"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
                 class="flex-1 border-0 bg-white"
                 src={serviceUrl() || undefined}
                 srcdoc={
@@ -8576,6 +8605,8 @@ function ProjectCardList(props: {
                   props.onOpenProjectFiles(project)
                 } else if (project.entrypointArtifact) {
                   props.onSelectArtifact(project.entrypointArtifact)
+                } else {
+                  props.onOpenProjectFiles(project)
                 }
               }}
             >
@@ -8604,7 +8635,16 @@ function ProjectCardList(props: {
                   <Show when={project.created}>
                     <span>{project.created}</span>
                   </Show>
-                  <Show when={project.serviceUrl}>
+                  <Show
+                    when={project.serviceUrl}
+                    fallback={
+                      <Show when={project.projectType === "app"}>
+                        <span class="flex items-center gap-1 rounded bg-orange-500/10 px-1.5 py-0.5 text-orange-400">
+                          Not deployed
+                        </span>
+                      </Show>
+                    }
+                  >
                     <span class="flex items-center gap-1 rounded bg-green-500/10 px-1.5 py-0.5 text-green-400">
                       <Globe class="h-3 w-3" />
                       Live
@@ -8624,15 +8664,20 @@ function ProjectCardList(props: {
                     View files
                   </button>
                   <Show
-                    when={
-                      project.projectType === "code" && project.repos.length > 0
-                    }
+                    when={project.repos.length > 0}
                     fallback={
                       <span class="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary">
-                        {project.entrypoint}
+                        {project.projectType === "app"
+                          ? "app"
+                          : project.entrypoint}
                       </span>
                     }
                   >
+                    <Show when={project.projectType === "app"}>
+                      <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                        app
+                      </span>
+                    </Show>
                     <For each={project.repos}>
                       {(repo) => (
                         <a
@@ -8705,6 +8750,21 @@ function ProjectCardList(props: {
                     }
                   >
                     <DropdownMenuItem
+                      onSelect={() => {
+                        window.dispatchEvent(
+                          new CustomEvent("ditto:set-artifact-filter", {
+                            detail: {
+                              filter: "markdown",
+                              expandFolder: project.folderKey,
+                            },
+                          })
+                        )
+                      }}
+                    >
+                      <FolderOpen class="h-4 w-4" />
+                      View project files
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
                       disabled={downloading() !== null}
                       onSelect={() => {
                         void handleDownloadZip(project)
@@ -8715,9 +8775,12 @@ function ProjectCardList(props: {
                     </DropdownMenuItem>
                     <Show when={project.serviceUrl}>
                       <DropdownMenuItem
-                        onSelect={() => {
-                          navigator.clipboard.writeText(project.serviceUrl)
-                          toast.success("App URL copied")
+                        onSelect={async () => {
+                          if (await copyTextToClipboard(project.serviceUrl)) {
+                            toast.success("App URL copied")
+                          } else {
+                            toast.error("Failed to copy app URL")
+                          }
                         }}
                       >
                         <ExternalLink class="h-4 w-4" />

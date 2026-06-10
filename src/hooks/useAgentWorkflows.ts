@@ -3,6 +3,7 @@ import {
   AgentWorkflowListResponseSchema,
   AgentWorkflowSchema,
   type AgentWorkflowStatus,
+  approveAgentWorkflow,
   cancelAgentWorkflow,
 } from "@/api/agentWorkflows"
 import { useAuth } from "@/hooks/useAuth"
@@ -40,7 +41,9 @@ export function useAgentWorkflowsList(
 /** Get a single agent workflow by ID, polling tightly while not terminal. */
 export function useAgentWorkflowDetail(workflowId: () => string | undefined) {
   const query = useDittoQuery({
-    queryKey: ["agent-workflow", workflowId() ?? ""],
+    // Reactive key (see useAgentJobDetail): tracks workflowId() so a card that
+    // transitions decided → actionable can't collide on a stale shared key.
+    queryKey: () => ["agent-workflow", workflowId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/agent/workflows/${workflowId()}`,
     schema: AgentWorkflowSchema,
     enabled: () => !!workflowId(),
@@ -79,6 +82,20 @@ function invalidateAgentWorkflowQueries() {
 export function useAgentWorkflowActions() {
   const { user } = useAuth()
 
+  const doApprove = async (workflowId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    // Invalidate regardless of outcome so the caller re-resolves to the real
+    // status instead of leaving a stale Approve button on an already-decided
+    // workflow.
+    try {
+      const result = await approveAgentWorkflow(uid, workflowId)
+      if (result.err) throw result.err
+    } finally {
+      invalidateAgentWorkflowQueries()
+    }
+  }
+
   const doCancel = async (workflowId: string) => {
     const uid = user()?.uid
     if (!uid) return
@@ -87,7 +104,7 @@ export function useAgentWorkflowActions() {
     invalidateAgentWorkflowQueries()
   }
 
-  return { cancelWorkflow: doCancel }
+  return { approveWorkflow: doApprove, cancelWorkflow: doCancel }
 }
 
 /** Set of statuses that mean "the workflow is still in flight". */
