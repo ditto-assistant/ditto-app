@@ -411,10 +411,9 @@ const STARTUP_PHASES: StartupPhase[] = [
 ]
 
 function StartupProgress(props: { createdAt: string }) {
-
   const createdTime = new Date(props.createdAt).getTime()
   if (isNaN(createdTime)) {
-    console.error('Invalid createdAt date:', props.createdAt)
+    console.error("Invalid createdAt date:", props.createdAt)
     return null
   }
 
@@ -423,9 +422,7 @@ function StartupProgress(props: { createdAt: string }) {
   )
 
   const interval = setInterval(() => {
-    setElapsed(
-      Math.max(0, (Date.now() - createdTime) / 1000)
-    )
+    setElapsed(Math.max(0, (Date.now() - createdTime) / 1000))
   }, 1000)
 
   onCleanup(() => clearInterval(interval))
