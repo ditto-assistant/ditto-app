@@ -248,6 +248,49 @@
   margin-left: auto;
 }
 
+.workspace-ide-signal-strip {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.workspace-ide-signal-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.workspace-ide-signal {
+  display: inline-flex;
+  height: 28px;
+  min-width: 0;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: color-mix(in oklch, var(--card) 72%, transparent);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 650;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+
+.workspace-ide-signal svg {
+  color: var(--primary);
+}
+
+.workspace-ide-signal-label {
+  color: var(--muted-foreground);
+}
+
+.workspace-ide-signal-value {
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+}
+
 .workspace-ide-top-action {
   border-color: var(--border);
   background: color-mix(in oklch, var(--card) 72%, transparent);
@@ -953,6 +996,10 @@
 
   .workspace-ide-right-cluster {
     min-width: 260px;
+  }
+
+  .workspace-ide-signal-strip {
+    display: none;
   }
 
   .workspace-ide-command-scope {

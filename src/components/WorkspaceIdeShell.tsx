@@ -10,7 +10,9 @@ import {
   PanelLeftOpen,
   Search,
   Settings as SettingsIcon,
+  ShieldCheck,
   Sun,
+  Timer,
   X,
 } from "lucide-solid"
 import {
@@ -72,6 +74,12 @@ interface IdePanelItem {
   label: string
   icon: LucideIcon
   badge?: number
+}
+
+interface WorkbenchSignalItem {
+  label: string
+  value: string
+  icon: LucideIcon
 }
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "workspace-ide-sidebar-collapsed"
@@ -169,6 +177,28 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   const statusItems = createMemo(() =>
     panelItems().filter((item) => item.id !== "chat")
   )
+  const codeSignalItems = createMemo<WorkbenchSignalItem[]>(() => [
+    {
+      label: "Runs",
+      value: badgeLabel(runningJobCount()) ?? "0",
+      icon: Timer,
+    },
+    {
+      label: "Artifacts",
+      value: badgeLabel(artifactCount.data) ?? "0",
+      icon: Briefcase,
+    },
+    {
+      label: "Memory",
+      value: badgeLabel(memoryCount.count) ?? "0",
+      icon: Network,
+    },
+    {
+      label: "Scope",
+      value: "Private",
+      icon: ShieldCheck,
+    },
+  ])
   const wordmarkSrc = () =>
     theme.effectiveTheme() === "dark"
       ? "/assets/ditto-logo-text-sidebar.png"
@@ -420,6 +450,18 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
             })()}
             <span>{activeToolbarItem().label}</span>
           </div>
+          <Show
+            when={workspacePanel() === "code" && mainSurface() !== "settings"}
+          >
+            <div
+              class="workspace-ide-signal-strip"
+              aria-label="Code workspace scope"
+            >
+              <For each={codeSignalItems()}>
+                {(item) => <WorkbenchSignal item={item} />}
+              </For>
+            </div>
+          </Show>
           <button
             ref={(element) => {
               searchButtonRef = element
@@ -601,6 +643,16 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
         />
       </Portal>
     </div>
+  )
+}
+
+function WorkbenchSignal(props: { item: WorkbenchSignalItem }) {
+  return (
+    <span class="workspace-ide-signal">
+      <props.item.icon class="h-3.5 w-3.5" />
+      <span class="workspace-ide-signal-label">{props.item.label}</span>
+      <span class="workspace-ide-signal-value">{props.item.value}</span>
+    </span>
   )
 }
 
