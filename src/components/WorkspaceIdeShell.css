@@ -547,7 +547,9 @@
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane-left {
-  grid-template-rows: minmax(0, 1fr);
+  align-content: start;
+  grid-template-rows: auto;
+  overflow-y: auto;
 }
 
 .workspace-ide-shell
@@ -637,7 +639,6 @@
 
 .workspace-ide-shell .code-workspace-runs-panel-body {
   display: flex;
-  flex: 1;
   flex-direction: column;
   overflow: hidden;
   padding: 8px;
@@ -650,16 +651,23 @@
 }
 
 .workspace-ide-shell
+  .code-workspace-embedded-grid:not(.code-workspace-navigator-collapsed)
+  .code-workspace-runs-list,
+.workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-details-collapsed:not(
     .code-workspace-navigator-collapsed
   )
   .code-workspace-runs-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 320px));
   gap: 8px;
   align-content: start;
 }
 
+.workspace-ide-shell
+  .code-workspace-embedded-grid:not(.code-workspace-navigator-collapsed)
+  .code-workspace-runs-list
+  > *,
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-details-collapsed:not(
     .code-workspace-navigator-collapsed
