@@ -452,8 +452,8 @@
   height: 100%;
   max-width: none;
   grid-template-columns:
-    minmax(286px, 22vw) minmax(420px, 1fr)
-    minmax(280px, 21vw);
+    minmax(260px, 300px) minmax(520px, 1fr)
+    minmax(238px, 280px);
   gap: 0;
   padding: 0;
 }
@@ -484,7 +484,7 @@
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane-right {
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane-left,
@@ -494,8 +494,8 @@
 
 .workspace-ide-shell .code-workspace-embedded-pane-main {
   background: var(--workspace-surface);
-  grid-template-columns: minmax(0, 1.28fr) minmax(268px, 0.72fr);
-  grid-template-rows: auto minmax(0, 1fr) minmax(142px, 0.38fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane > section {
@@ -512,33 +512,18 @@
   min-height: 34px;
 }
 
-.workspace-ide-shell .code-workspace-collapsible-panel-collapsed {
-  align-self: start;
-}
-
 .workspace-ide-shell .code-workspace-review-panel {
-  grid-column: 1 / -1;
+  grid-column: 1;
   grid-row: 1;
 }
 
-.workspace-ide-shell .code-workspace-agent-tasks-panel {
-  grid-column: 1;
-  grid-row: 2 / 4;
-}
-
-.workspace-ide-shell
-  .code-workspace-agent-tasks-panel.code-workspace-collapsible-panel-collapsed {
-  grid-row: 2;
-}
-
-.workspace-ide-shell .code-workspace-plan-panel {
-  grid-column: 2;
-  grid-row: 2;
-}
-
 .workspace-ide-shell .code-workspace-output-panel {
-  grid-column: 2;
-  grid-row: 3;
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.workspace-ide-shell .code-workspace-details-panel {
+  grid-row: 1;
 }
 
 .workspace-ide-shell .code-workspace-review-header {
@@ -557,7 +542,7 @@
 .workspace-ide-shell .code-workspace-runs-panel-body,
 .workspace-ide-shell .code-workspace-agent-tasks-body,
 .workspace-ide-shell .code-workspace-output-body,
-.workspace-ide-shell .code-workspace-memory-context-body,
+.workspace-ide-shell .code-workspace-details-body,
 .workspace-ide-shell .code-workspace-repos-body,
 .workspace-ide-shell .code-workspace-events-body,
 .workspace-ide-shell .code-workspace-files-tree {
@@ -585,14 +570,20 @@
 .workspace-ide-shell .code-workspace-files-tree,
 .workspace-ide-shell .code-workspace-agent-tasks-body,
 .workspace-ide-shell .code-workspace-output-body,
-.workspace-ide-shell .code-workspace-memory-context-body,
+.workspace-ide-shell .code-workspace-details-body,
 .workspace-ide-shell .code-workspace-repos-body,
 .workspace-ide-shell .code-workspace-events-body {
   flex: 1;
   padding: 8px;
 }
 
-.workspace-ide-shell .code-workspace-memory-context-body > div {
+.workspace-ide-shell .code-workspace-details-panel {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.workspace-ide-shell .code-workspace-details-body {
   padding: 0;
 }
 

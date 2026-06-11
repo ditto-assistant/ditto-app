@@ -35,7 +35,6 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import type { JSX } from "solid-js"
 import { createStore } from "solid-js/store"
 
 import type { AgentJob } from "@/api/agentJobs"
@@ -81,28 +80,17 @@ import {
 } from "@/lib/recentRepos"
 
 type PlanStatus = "completed" | "inProgress" | "queued"
-type CollapsiblePanelId =
-  | "agentTasks"
-  | "runPlan"
-  | "agentOutput"
+type DetailPanelId =
+  | "context"
+  | "tasks"
   | "github"
-  | "memory"
-  | "repositories"
+  | "repos"
   | "events"
+  | "plan"
 
 interface PlanStep {
   status: PlanStatus
   label: string
-}
-
-const DEFAULT_PANEL_VISIBILITY: Record<CollapsiblePanelId, boolean> = {
-  agentTasks: false,
-  runPlan: false,
-  agentOutput: true,
-  github: false,
-  memory: true,
-  repositories: false,
-  events: false,
 }
 
 const isRunnableStatus = (job: AgentJob | undefined) =>
@@ -254,12 +242,11 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   const [recentRepos, setRecentRepos] = createSignal<RecentRepo[]>([])
   const [selectedJobId, setSelectedJobId] = createSignal<string | undefined>()
   const [selectedPath, setSelectedPath] = createSignal<string | undefined>()
+  const [activeDetailPanel, setActiveDetailPanel] =
+    createSignal<DetailPanelId>("context")
   const [expandedDirectories, setExpandedDirectories] = createStore<
     Record<string, boolean>
   >({})
-  const [panelVisibility, setPanelVisibility] = createStore<
-    Record<CollapsiblePanelId, boolean>
-  >(DEFAULT_PANEL_VISIBILITY)
 
   onMount(() => setRecentRepos(getRecentRepos()))
 
@@ -409,9 +396,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   const toggleDirectory = (path: string) => {
     setExpandedDirectories(path, !(expandedDirectories[path] ?? true))
   }
-  const togglePanel = (panel: CollapsiblePanelId) => {
-    setPanelVisibility(panel, (expanded) => !expanded)
-  }
   const openRepo = () => {
     const url = repoUrlToHtmlUrl(repoUrl())
     if (!url) return
@@ -460,7 +444,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
       >
         <div
           class={cn(
-            "mx-auto grid w-full max-w-7xl gap-4 p-4 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)_minmax(280px,340px)] lg:p-6",
+            "mx-auto grid w-full max-w-7xl gap-4 p-4 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)_minmax(240px,300px)] lg:p-6",
             props.embedded && "code-workspace-embedded-grid"
           )}
         >
@@ -655,79 +639,12 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
               </div>
             </section>
 
-            <CollapsiblePanel
-              class="code-workspace-agent-tasks-panel rounded-lg border border-border bg-card/50"
-              title="Agent Tasks"
-              icon={Terminal}
-              expanded={panelVisibility.agentTasks}
-              onToggle={() => togglePanel("agentTasks")}
-              bodyClass="code-workspace-agent-tasks-body"
-              badge={
-                runningJobCount() > 0 ? `${runningJobCount()} live` : undefined
-              }
-            >
-              <>
-                <AgentJobsList
-                  density={props.embedded ? "compact" : "default"}
-                />
-              </>
-            </CollapsiblePanel>
-
-            <CollapsiblePanel
-              class="code-workspace-plan-panel rounded-lg border border-border bg-card/50"
-              title="Run Plan"
-              icon={ListChecks}
-              expanded={panelVisibility.runPlan}
-              onToggle={() => togglePanel("runPlan")}
-              bodyClass="code-workspace-plan-list space-y-1 p-3"
-              action={
-                <Show when={isRunnableStatus(selectedJob())}>
-                  <button
-                    type="button"
-                    onClick={() => void stopSelectedJob()}
-                    class="inline-flex h-7 items-center gap-1.5 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 text-[11px] font-semibold text-destructive transition-colors hover:bg-destructive/15 focus:outline-none focus:ring-2 focus:ring-destructive/30"
-                  >
-                    Stop
-                  </button>
-                </Show>
-              }
-            >
-              <>
-                <For each={planSteps()}>
-                  {(step) => (
-                    <div
-                      class={cn(
-                        "code-workspace-plan-step flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors",
-                        step.status === "inProgress" && "bg-primary/10",
-                        step.status === "completed" && "bg-muted/60"
-                      )}
-                    >
-                      <PlanStatusIcon status={step.status} />
-                      <p
-                        class={cn(
-                          "text-sm leading-snug",
-                          step.status === "completed"
-                            ? "text-muted-foreground line-through decoration-muted-foreground/25"
-                            : "text-foreground"
-                        )}
-                      >
-                        {step.label}
-                      </p>
-                    </div>
-                  )}
-                </For>
-              </>
-            </CollapsiblePanel>
-
-            <CollapsiblePanel
-              class="code-workspace-output-panel rounded-lg border border-border bg-card/50"
-              title="Agent Output"
-              icon={Terminal}
-              expanded={panelVisibility.agentOutput}
-              onToggle={() => togglePanel("agentOutput")}
-              bodyClass="code-workspace-output-body p-4"
-            >
-              <>
+            <section class="code-workspace-output-panel rounded-lg border border-border bg-card/50">
+              <div class="flex items-center gap-2 border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <Terminal class="h-3.5 w-3.5" />
+                Agent Output
+              </div>
+              <div class="code-workspace-output-body p-4">
                 <Show
                   when={selectedJob()}
                   fallback={
@@ -807,8 +724,8 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     </div>
                   )}
                 </Show>
-              </>
-            </CollapsiblePanel>
+              </div>
+            </section>
           </main>
 
           <aside
@@ -819,161 +736,190 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                 : "space-y-4"
             )}
           >
-            <CollapsiblePanel
-              class="code-workspace-github-panel rounded-lg border border-border bg-card/50"
-              title="GitHub Context"
-              icon={Github}
-              expanded={panelVisibility.github}
-              onToggle={() => togglePanel("github")}
-              bodyClass="code-workspace-github-body space-y-3 p-4"
-              badge={
-                githubStatus.isLoading
-                  ? "Checking"
-                  : githubConnected()
-                    ? "Connected"
-                    : "Disconnected"
-              }
-            >
-              <>
-                <ContextRow
-                  label="Status"
-                  value={
-                    githubStatus.isLoading
-                      ? "Checking"
-                      : githubConnected()
-                        ? (githubStatus.data?.connection?.githubLogin ??
-                          "Connected")
-                        : "Not connected"
-                  }
-                />
-                <ContextRow label="Repository" value={repoLabel()} />
-                <Show when={matchingRepo()?.language}>
-                  <ContextRow
-                    label="Language"
-                    value={matchingRepo()?.language ?? ""}
-                  />
-                </Show>
-                <div class="flex gap-2 pt-1">
-                  <Show
-                    when={githubConnected()}
-                    fallback={
-                      <button
-                        type="button"
-                        onClick={() => void githubOAuth.connect()}
-                        class="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
-                      >
-                        <Github class="h-3.5 w-3.5 text-primary" />
-                        Connect
-                      </button>
-                    }
-                  >
-                    <button
-                      type="button"
-                      onClick={openRepo}
-                      disabled={!repoUrlToHtmlUrl(repoUrl())}
-                      class="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35 disabled:opacity-50"
-                    >
-                      <ExternalLink class="h-3.5 w-3.5 text-primary" />
-                      Open Repo
-                    </button>
+            <section class="code-workspace-details-panel rounded-lg border border-border bg-card/50">
+              <div class="border-b border-border px-3 py-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <PanelRight class="h-3.5 w-3.5 shrink-0 text-primary" />
+                    Details
+                  </div>
+                  <Show when={runningJobCount() > 0}>
+                    <span class="rounded-md bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary">
+                      {runningJobCount()} live
+                    </span>
                   </Show>
                 </div>
-              </>
-            </CollapsiblePanel>
+                <div class="mt-3 grid grid-cols-3 gap-1.5">
+                  <DetailTab
+                    icon={Network}
+                    label="Context"
+                    selected={activeDetailPanel() === "context"}
+                    onClick={() => setActiveDetailPanel("context")}
+                  />
+                  <DetailTab
+                    icon={Terminal}
+                    label="Tasks"
+                    selected={activeDetailPanel() === "tasks"}
+                    onClick={() => setActiveDetailPanel("tasks")}
+                  />
+                  <DetailTab
+                    icon={Github}
+                    label="GitHub"
+                    selected={activeDetailPanel() === "github"}
+                    onClick={() => setActiveDetailPanel("github")}
+                  />
+                  <DetailTab
+                    icon={Link2}
+                    label="Repos"
+                    selected={activeDetailPanel() === "repos"}
+                    onClick={() => setActiveDetailPanel("repos")}
+                  />
+                  <DetailTab
+                    icon={Terminal}
+                    label="Events"
+                    selected={activeDetailPanel() === "events"}
+                    onClick={() => setActiveDetailPanel("events")}
+                  />
+                  <DetailTab
+                    icon={ListChecks}
+                    label="Plan"
+                    selected={activeDetailPanel() === "plan"}
+                    onClick={() => setActiveDetailPanel("plan")}
+                  />
+                </div>
+              </div>
 
-            <CollapsiblePanel
-              class="code-workspace-memory-context-panel rounded-lg border border-border bg-card/50"
-              title="Workspace Context"
-              icon={Network}
-              expanded={panelVisibility.memory}
-              onToggle={() => togglePanel("memory")}
-              bodyClass="code-workspace-memory-context-body"
-              badge={
-                topSubjects.isPending()
-                  ? "Syncing"
-                  : `${memoryContextSubjects().length} visible`
-              }
-            >
-              <MemoryContextPanel
-                subjects={memoryContextSubjects()}
-                isLoading={topSubjects.isPending()}
-                totalCount={topSubjects.totalCount()}
-                onSelectSubject={openMemoryContextSubject}
-              />
-            </CollapsiblePanel>
-
-            <CollapsiblePanel
-              class="code-workspace-repos-panel rounded-lg border border-border bg-card/50"
-              title="Repositories"
-              icon={Link2}
-              expanded={panelVisibility.repositories}
-              onToggle={() => togglePanel("repositories")}
-              bodyClass="code-workspace-repos-body space-y-3 p-4"
-              badge={`${recentRepos().length + repos().length} linked`}
-            >
-              <>
-                <RepoList
-                  title="Recent"
-                  repos={recentRepos()
-                    .slice(0, props.embedded ? 3 : recentRepos().length)
-                    .map((repo) => ({
-                      label: repo.fullName,
-                      url: repo.url,
-                      meta: repo.private ? "Private" : "Recent",
-                    }))}
-                />
-                <RepoList
-                  title="GitHub"
-                  repos={repos()
-                    .slice(0, props.embedded ? 3 : 5)
-                    .map((repo) => ({
-                      label: repo.fullName,
-                      url: repo.htmlUrl,
-                      meta: repo.language || repo.defaultBranch,
-                    }))}
-                />
-              </>
-            </CollapsiblePanel>
-
-            <CollapsiblePanel
-              class="code-workspace-events-panel rounded-lg border border-border bg-card/50"
-              title="Event Stream"
-              icon={Terminal}
-              expanded={panelVisibility.events}
-              onToggle={() => togglePanel("events")}
-              bodyClass="code-workspace-events-body space-y-1 p-4 font-mono text-[11px] text-muted-foreground"
-              badge={`${events().length} events`}
-            >
-              <>
-                <Show
-                  when={events().length > 0}
-                  fallback={
-                    <div class="rounded-md bg-background px-2.5 py-2">
-                      Select a run with agent activity.
+              <div class="code-workspace-details-body">
+                <Switch>
+                  <Match when={activeDetailPanel() === "context"}>
+                    <MemoryContextPanel
+                      subjects={memoryContextSubjects()}
+                      isLoading={topSubjects.isPending()}
+                      totalCount={topSubjects.totalCount()}
+                      onSelectSubject={openMemoryContextSubject}
+                    />
+                  </Match>
+                  <Match when={activeDetailPanel() === "tasks"}>
+                    <div class="code-workspace-agent-tasks-body">
+                      <AgentJobsList
+                        density={props.embedded ? "compact" : "default"}
+                      />
                     </div>
-                  }
-                >
-                  <For each={events().slice(-5)}>
-                    {(event) => {
-                      const summary = eventSummary(
-                        event.payload as Record<string, unknown>
-                      )
-                      return (
-                        <div class="rounded-md bg-background px-2.5 py-2">
-                          <span class="text-primary">{event.eventType}</span>
-                          <Show when={summary}>
-                            <span class="text-muted-foreground">
-                              {" "}
-                              {summary}
-                            </span>
-                          </Show>
-                        </div>
-                      )
-                    }}
-                  </For>
-                </Show>
-              </>
-            </CollapsiblePanel>
+                  </Match>
+                  <Match when={activeDetailPanel() === "github"}>
+                    <div class="code-workspace-github-body space-y-3 p-4">
+                      <ContextRow
+                        label="Status"
+                        value={
+                          githubStatus.isLoading
+                            ? "Checking"
+                            : githubConnected()
+                              ? (githubStatus.data?.connection?.githubLogin ??
+                                "Connected")
+                              : "Not connected"
+                        }
+                      />
+                      <ContextRow label="Repository" value={repoLabel()} />
+                      <Show when={matchingRepo()?.language}>
+                        <ContextRow
+                          label="Language"
+                          value={matchingRepo()?.language ?? ""}
+                        />
+                      </Show>
+                      <div class="flex gap-2 pt-1">
+                        <Show
+                          when={githubConnected()}
+                          fallback={
+                            <button
+                              type="button"
+                              onClick={() => void githubOAuth.connect()}
+                              class="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+                            >
+                              <Github class="h-3.5 w-3.5 text-primary" />
+                              Connect
+                            </button>
+                          }
+                        >
+                          <button
+                            type="button"
+                            onClick={openRepo}
+                            disabled={!repoUrlToHtmlUrl(repoUrl())}
+                            class="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35 disabled:opacity-50"
+                          >
+                            <ExternalLink class="h-3.5 w-3.5 text-primary" />
+                            Open Repo
+                          </button>
+                        </Show>
+                      </div>
+                    </div>
+                  </Match>
+                  <Match when={activeDetailPanel() === "repos"}>
+                    <div class="code-workspace-repos-body space-y-3 p-4">
+                      <RepoList
+                        title="Recent"
+                        repos={recentRepos()
+                          .slice(0, props.embedded ? 3 : recentRepos().length)
+                          .map((repo) => ({
+                            label: repo.fullName,
+                            url: repo.url,
+                            meta: repo.private ? "Private" : "Recent",
+                          }))}
+                      />
+                      <RepoList
+                        title="GitHub"
+                        repos={repos()
+                          .slice(0, props.embedded ? 3 : 5)
+                          .map((repo) => ({
+                            label: repo.fullName,
+                            url: repo.htmlUrl,
+                            meta: repo.language || repo.defaultBranch,
+                          }))}
+                      />
+                    </div>
+                  </Match>
+                  <Match when={activeDetailPanel() === "events"}>
+                    <div class="code-workspace-events-body space-y-1 p-4 font-mono text-[11px] text-muted-foreground">
+                      <Show
+                        when={events().length > 0}
+                        fallback={
+                          <div class="rounded-md bg-background px-2.5 py-2">
+                            Select a run with agent activity.
+                          </div>
+                        }
+                      >
+                        <For each={events().slice(-5)}>
+                          {(event) => {
+                            const summary = eventSummary(
+                              event.payload as Record<string, unknown>
+                            )
+                            return (
+                              <div class="rounded-md bg-background px-2.5 py-2">
+                                <span class="text-primary">
+                                  {event.eventType}
+                                </span>
+                                <Show when={summary}>
+                                  <span class="text-muted-foreground">
+                                    {" "}
+                                    {summary}
+                                  </span>
+                                </Show>
+                              </div>
+                            )
+                          }}
+                        </For>
+                      </Show>
+                    </div>
+                  </Match>
+                  <Match when={activeDetailPanel() === "plan"}>
+                    <RunPlanPanel
+                      steps={planSteps()}
+                      canStop={isRunnableStatus(selectedJob())}
+                      onStop={() => void stopSelectedJob()}
+                    />
+                  </Match>
+                </Switch>
+              </div>
+            </section>
           </aside>
         </div>
       </div>
@@ -1144,56 +1090,70 @@ function Metric(props: { label: string; value: number }) {
   )
 }
 
-function CollapsiblePanel(props: {
-  class: string
-  title: string
+function DetailTab(props: {
   icon: LucideIcon
-  expanded: boolean
-  onToggle: () => void
-  badge?: string
-  action?: JSX.Element
-  bodyClass?: string
-  children: JSX.Element
+  label: string
+  selected: boolean
+  onClick: () => void
 }) {
   return (
-    <section
+    <button
+      type="button"
+      onClick={props.onClick}
       class={cn(
-        props.class,
-        "code-workspace-collapsible-panel",
-        !props.expanded && "code-workspace-collapsible-panel-collapsed"
+        "flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+        props.selected
+          ? "border-primary/35 bg-primary/10 text-primary"
+          : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
       )}
+      aria-pressed={props.selected}
     >
-      <div class="flex min-h-10 items-center gap-2 border-b border-border px-3 py-2">
+      <props.icon class="h-3.5 w-3.5 shrink-0" />
+      <span class="truncate">{props.label}</span>
+    </button>
+  )
+}
+
+function RunPlanPanel(props: {
+  steps: PlanStep[]
+  canStop: boolean
+  onStop: () => void
+}) {
+  return (
+    <div class="code-workspace-plan-list space-y-1 p-3">
+      <Show when={props.canStop}>
         <button
           type="button"
-          class="group flex min-w-0 flex-1 items-center gap-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
-          aria-expanded={props.expanded}
-          onClick={props.onToggle}
+          onClick={props.onStop}
+          class="mb-2 inline-flex h-7 items-center gap-1.5 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 text-[11px] font-semibold text-destructive transition-colors hover:bg-destructive/15 focus:outline-none focus:ring-2 focus:ring-destructive/30"
         >
-          <ChevronRight
-            class={cn(
-              "h-3.5 w-3.5 shrink-0 transition-transform",
-              props.expanded && "rotate-90"
-            )}
-          />
-          <props.icon class="h-3.5 w-3.5 shrink-0 text-primary" />
-          <span class="truncate">{props.title}</span>
-          <Show when={props.badge}>
-            {(badge) => (
-              <span class="ml-auto shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-muted-foreground">
-                {badge()}
-              </span>
-            )}
-          </Show>
+          Stop run
         </button>
-        <Show when={props.action}>
-          {(action) => <div class="shrink-0">{action()}</div>}
-        </Show>
-      </div>
-      <Show when={props.expanded}>
-        <div class={props.bodyClass ?? "min-h-0"}>{props.children}</div>
       </Show>
-    </section>
+      <For each={props.steps}>
+        {(step) => (
+          <div
+            class={cn(
+              "code-workspace-plan-step flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors",
+              step.status === "inProgress" && "bg-primary/10",
+              step.status === "completed" && "bg-muted/60"
+            )}
+          >
+            <PlanStatusIcon status={step.status} />
+            <p
+              class={cn(
+                "text-sm leading-snug",
+                step.status === "completed"
+                  ? "text-muted-foreground line-through decoration-muted-foreground/25"
+                  : "text-foreground"
+              )}
+            >
+              {step.label}
+            </p>
+          </div>
+        )}
+      </For>
+    </div>
   )
 }
 
