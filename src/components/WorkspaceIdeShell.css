@@ -625,7 +625,9 @@
 .workspace-ide-shell .code-workspace-output-body,
 .workspace-ide-shell .code-workspace-details-body,
 .workspace-ide-shell .code-workspace-repos-body,
+.workspace-ide-shell .code-workspace-repository-body,
 .workspace-ide-shell .code-workspace-events-body,
+.workspace-ide-shell .code-workspace-activity-body,
 .workspace-ide-shell .code-workspace-files-tree,
 .workspace-ide-shell .code-workspace-review-files {
   min-height: 0;
@@ -655,7 +657,13 @@
 .workspace-ide-shell .code-workspace-output-body,
 .workspace-ide-shell .code-workspace-details-body,
 .workspace-ide-shell .code-workspace-repos-body,
+.workspace-ide-shell .code-workspace-repository-body,
 .workspace-ide-shell .code-workspace-events-body {
+  flex: 1;
+  padding: 8px;
+}
+
+.workspace-ide-shell .code-workspace-activity-body {
   flex: 1;
   padding: 8px;
 }
