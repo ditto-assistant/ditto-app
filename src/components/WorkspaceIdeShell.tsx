@@ -184,7 +184,7 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
       icon: Timer,
     },
     {
-      label: "Artifacts",
+      label: "Files",
       value: badgeLabel(artifactCount.data) ?? "0",
       icon: Briefcase,
     },
