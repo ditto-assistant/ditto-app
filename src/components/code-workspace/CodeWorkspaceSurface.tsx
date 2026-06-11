@@ -629,6 +629,91 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   </Show>
                 </div>
               </div>
+              <div class="code-workspace-review-body">
+                <Show
+                  when={selectedJob()}
+                  fallback={
+                    <EmptyPanel
+                      icon={PanelRight}
+                      title="No run selected"
+                      body="Pick a run from the navigator to review its touched files and output."
+                    />
+                  }
+                >
+                  {(job) => (
+                    <div class="grid h-full min-h-0 gap-3 lg:grid-cols-[minmax(0,1fr)_240px]">
+                      <div class="min-w-0 rounded-md border border-border bg-background p-3">
+                        <div class="flex min-w-0 items-start justify-between gap-3">
+                          <div class="min-w-0">
+                            <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              Active Review Target
+                            </div>
+                            <div class="mt-1 truncate font-mono text-sm font-semibold text-foreground">
+                              <Show
+                                when={selectedChange()}
+                                fallback={repoLabel()}
+                              >
+                                {(change) => change().path}
+                              </Show>
+                            </div>
+                          </div>
+                          <Show when={selectedChange()}>
+                            {(change) => (
+                              <DiffStatLabel
+                                additions={change().additions ?? 0}
+                                deletions={change().deletions ?? 0}
+                                showParentheses
+                              />
+                            )}
+                          </Show>
+                        </div>
+                        <p class="mt-3 line-clamp-3 text-sm leading-relaxed text-foreground">
+                          {job().prompt}
+                        </p>
+                        <Show when={job().output}>
+                          <p class="mt-3 line-clamp-4 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
+                            {job().output}
+                          </p>
+                        </Show>
+                      </div>
+
+                      <div class="grid min-w-0 gap-3 sm:grid-cols-3 lg:grid-cols-1">
+                        <div class="rounded-md border border-border bg-background p-3">
+                          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            Files
+                          </div>
+                          <div class="mt-1 flex items-center justify-between gap-2">
+                            <span class="text-xl font-semibold tabular-nums text-foreground">
+                              {fileChanges().length}
+                            </span>
+                            <DiffStatLabel
+                              additions={totalStat().additions}
+                              deletions={totalStat().deletions}
+                              showParentheses
+                            />
+                          </div>
+                        </div>
+                        <div class="rounded-md border border-border bg-background p-3">
+                          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            Status
+                          </div>
+                          <div class="mt-2">
+                            <StatusBadge status={job().status} />
+                          </div>
+                        </div>
+                        <div class="rounded-md border border-border bg-background p-3">
+                          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            Runtime
+                          </div>
+                          <div class="mt-1 text-sm font-semibold text-foreground">
+                            {formatRuntime(job().runtimeSeconds)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </Show>
+              </div>
               <Show when={reviewFilesOpen()}>
                 <div
                   id="code-workspace-review-files"

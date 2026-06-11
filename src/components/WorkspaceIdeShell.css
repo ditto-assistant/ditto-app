@@ -495,25 +495,25 @@
   height: 100%;
   max-width: none;
   grid-template-columns:
-    minmax(500px, 34vw) minmax(360px, 1fr)
-    minmax(360px, 440px);
+    minmax(300px, 360px) minmax(720px, 1fr)
+    minmax(340px, 400px);
   gap: 0;
   padding: 0;
 }
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-navigator-collapsed {
-  grid-template-columns: 48px minmax(420px, 1fr) minmax(360px, 440px);
+  grid-template-columns: 48px minmax(720px, 1fr) minmax(340px, 400px);
 }
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-details-collapsed {
-  grid-template-columns: minmax(760px, 1fr) 320px 48px;
+  grid-template-columns: minmax(300px, 360px) minmax(820px, 1fr) 48px;
 }
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-navigator-collapsed.code-workspace-details-collapsed {
-  grid-template-columns: 48px minmax(420px, 1fr) 48px;
+  grid-template-columns: 48px minmax(820px, 1fr) 48px;
 }
 
 .workspace-ide-shell
@@ -570,7 +570,7 @@
 .workspace-ide-shell .code-workspace-embedded-pane-main {
   background: var(--workspace-surface);
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(260px, 0.9fr) minmax(220px, 0.7fr);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane > section {
@@ -610,6 +610,12 @@
 .workspace-ide-shell .code-workspace-review-header {
   min-height: 48px;
   padding: 8px 10px;
+}
+
+.workspace-ide-shell .code-workspace-review-body {
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
 }
 
 .workspace-ide-shell .code-workspace-review-actions {
@@ -679,6 +685,7 @@
 
 .workspace-ide-shell .code-workspace-files-tree,
 .workspace-ide-shell .code-workspace-review-files,
+.workspace-ide-shell .code-workspace-review-body,
 .workspace-ide-shell .code-workspace-agent-tasks-body,
 .workspace-ide-shell .code-workspace-output-body,
 .workspace-ide-shell .code-workspace-details-body,
@@ -996,14 +1003,14 @@
 
 @media (max-width: 1440px) {
   .workspace-ide-shell .code-workspace-embedded-grid {
-    grid-template-columns: minmax(520px, 1fr) minmax(320px, 420px);
+    grid-template-columns: minmax(300px, 340px) minmax(0, 1fr);
   }
 
   .workspace-ide-shell
     .code-workspace-embedded-grid.code-workspace-details-collapsed:not(
       .code-workspace-navigator-collapsed
     ) {
-    grid-template-columns: minmax(760px, 1fr) minmax(260px, 320px);
+    grid-template-columns: minmax(300px, 340px) minmax(0, 1fr);
   }
 
   .workspace-ide-shell
