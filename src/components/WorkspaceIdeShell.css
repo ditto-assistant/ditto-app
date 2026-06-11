@@ -495,15 +495,15 @@
   height: 100%;
   max-width: none;
   grid-template-columns:
-    minmax(260px, 300px) minmax(420px, 1fr)
-    minmax(390px, 480px);
+    minmax(500px, 34vw) minmax(360px, 1fr)
+    minmax(360px, 440px);
   gap: 0;
   padding: 0;
 }
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-navigator-collapsed {
-  grid-template-columns: 48px minmax(420px, 1fr) minmax(390px, 480px);
+  grid-template-columns: 48px minmax(420px, 1fr) minmax(360px, 440px);
 }
 
 .workspace-ide-shell
@@ -988,65 +988,19 @@
 
 @media (max-width: 1440px) {
   .workspace-ide-shell .code-workspace-embedded-grid {
-    grid-template-columns: minmax(360px, 520px) minmax(0, 1fr);
+    grid-template-columns: minmax(520px, 1fr) minmax(320px, 420px);
   }
 
   .workspace-ide-shell
     .code-workspace-embedded-grid.code-workspace-details-collapsed:not(
       .code-workspace-navigator-collapsed
     ) {
-    grid-template-columns: minmax(760px, 1fr) 48px;
+    grid-template-columns: minmax(760px, 1fr) minmax(260px, 320px);
   }
 
   .workspace-ide-shell
     .code-workspace-embedded-grid.code-workspace-navigator-collapsed {
     grid-template-columns: 48px minmax(0, 1fr);
-  }
-
-  .workspace-ide-shell
-    .code-workspace-embedded-grid.code-workspace-details-collapsed:not(
-      .code-workspace-navigator-collapsed
-    )
-    .code-workspace-embedded-pane-main {
-    padding: 8px 4px;
-  }
-
-  .workspace-ide-shell
-    .code-workspace-embedded-grid.code-workspace-details-collapsed:not(
-      .code-workspace-navigator-collapsed
-    )
-    .code-workspace-embedded-pane-main
-    > section {
-    display: none;
-  }
-
-  .workspace-ide-shell
-    .code-workspace-embedded-grid.code-workspace-details-collapsed:not(
-      .code-workspace-navigator-collapsed
-    )
-    .code-workspace-embedded-pane-main::before {
-    content: "</>";
-    display: flex;
-    height: 100%;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: color-mix(in oklch, var(--card) 62%, var(--background) 38%);
-    color: var(--primary);
-    font-family: var(
-      --font-mono,
-      ui-monospace,
-      SFMono-Regular,
-      Menlo,
-      Monaco,
-      Consolas,
-      "Liberation Mono",
-      "Courier New",
-      monospace
-    );
-    font-size: 12px;
-    font-weight: 700;
   }
 
   .workspace-ide-shell .code-workspace-embedded-pane-right {
