@@ -649,6 +649,26 @@
   padding-right: 2px;
 }
 
+.workspace-ide-shell
+  .code-workspace-embedded-grid.code-workspace-details-collapsed:not(
+    .code-workspace-navigator-collapsed
+  )
+  .code-workspace-runs-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+  align-content: start;
+}
+
+.workspace-ide-shell
+  .code-workspace-embedded-grid.code-workspace-details-collapsed:not(
+    .code-workspace-navigator-collapsed
+  )
+  .code-workspace-runs-list
+  > * {
+  margin-top: 0;
+}
+
 .workspace-ide-shell .code-workspace-files-tree,
 .workspace-ide-shell .code-workspace-review-files,
 .workspace-ide-shell .code-workspace-agent-tasks-body,
