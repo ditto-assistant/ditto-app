@@ -493,19 +493,33 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   </div>
 
                   <div class="code-workspace-runs-panel-body space-y-3 p-3">
-                    <div class="flex items-center justify-between">
+                    <div class="flex items-center justify-between gap-2">
                       <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         <History class="h-3.5 w-3.5" />
                         Runs
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void jobsQuery.refetch()}
-                        class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                        aria-label="Refresh code runs"
-                      >
-                        <RefreshCw class="h-3.5 w-3.5" />
-                      </button>
+                      <div class="flex items-center gap-1.5">
+                        <Show when={props.embedded}>
+                          <button
+                            type="button"
+                            onClick={openAgentTaskModal}
+                            title="Dispatch Ditto Code against a repo using the existing task flow."
+                            aria-label="New Agent Task: Dispatch Ditto Code against a repo using the existing task flow."
+                            class="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+                          >
+                            <Play class="h-3.5 w-3.5 text-primary" />
+                            <span>New Task</span>
+                          </button>
+                        </Show>
+                        <button
+                          type="button"
+                          onClick={() => void jobsQuery.refetch()}
+                          class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          aria-label="Refresh code runs"
+                        >
+                          <RefreshCw class="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
 
                     <Switch>
@@ -612,20 +626,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       )}
                     />
                   </button>
-                  <Show when={props.embedded}>
-                    <button
-                      type="button"
-                      onClick={openAgentTaskModal}
-                      title="Dispatch Ditto Code against a repo using the existing task flow."
-                      aria-label="New Agent Task: Dispatch Ditto Code against a repo using the existing task flow."
-                      class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
-                    >
-                      <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-primary/10 text-primary">
-                        <Play class="h-3.5 w-3.5" />
-                      </span>
-                      <span>New Task</span>
-                    </button>
-                  </Show>
                 </div>
               </div>
               <div class="code-workspace-review-body">
