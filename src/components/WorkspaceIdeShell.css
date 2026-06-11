@@ -509,7 +509,7 @@
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-details-collapsed {
   grid-template-columns:
-    minmax(360px, 1fr) minmax(420px, 980px)
+    minmax(clamp(520px, 48vw, 760px), 1fr) minmax(280px, 680px)
     48px;
 }
 
