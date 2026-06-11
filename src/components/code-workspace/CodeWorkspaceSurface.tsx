@@ -465,31 +465,33 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
             >
               <>
                 <section class="code-workspace-repo-panel rounded-lg border border-border bg-card/50">
-                  <div class="flex h-12 items-center justify-between border-b border-border px-3">
-                    <div class="flex min-w-0 items-center gap-2">
+                  <div class="flex min-h-16 items-center border-b border-border px-3 py-2">
+                    <div class="flex min-w-0 flex-1 items-start gap-2">
                       <button
                         type="button"
-                        class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+                        class="mt-1 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                         aria-label="Collapse navigator"
                         onClick={() => setNavigatorCollapsed(true)}
                       >
                         <ChevronRight class="h-3.5 w-3.5 rotate-180" />
                       </button>
-                      <GitBranch class="h-4 w-4 shrink-0 text-primary" />
-                      <div class="min-w-0">
+                      <GitBranch class="mt-1 h-4 w-4 shrink-0 text-primary" />
+                      <div class="min-w-0 flex-1">
                         <div class="truncate text-sm font-semibold text-foreground">
                           {repoLabel()}
                         </div>
-                        <div class="truncate text-[11px] text-muted-foreground">
-                          {matchingRepo()?.defaultBranch
-                            ? `default ${matchingRepo()?.defaultBranch}`
-                            : "Ditto Code run context"}
+                        <div class="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5">
+                          <span class="min-w-0 truncate text-[11px] text-muted-foreground">
+                            {matchingRepo()?.defaultBranch
+                              ? `default ${matchingRepo()?.defaultBranch}`
+                              : "Ditto Code run context"}
+                          </span>
+                          <Show when={selectedJob()}>
+                            {(job) => <StatusBadge status={job().status} />}
+                          </Show>
                         </div>
                       </div>
                     </div>
-                    <Show when={selectedJob()}>
-                      {(job) => <StatusBadge status={job().status} />}
-                    </Show>
                   </div>
 
                   <div class="grid grid-cols-4 border-b border-border">
