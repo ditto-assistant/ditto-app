@@ -512,6 +512,10 @@
   min-height: 34px;
 }
 
+.workspace-ide-shell .code-workspace-collapsible-panel-collapsed {
+  align-self: start;
+}
+
 .workspace-ide-shell .code-workspace-review-panel {
   grid-column: 1 / -1;
   grid-row: 1;
@@ -520,6 +524,11 @@
 .workspace-ide-shell .code-workspace-agent-tasks-panel {
   grid-column: 1;
   grid-row: 2 / 4;
+}
+
+.workspace-ide-shell
+  .code-workspace-agent-tasks-panel.code-workspace-collapsible-panel-collapsed {
+  grid-row: 2;
 }
 
 .workspace-ide-shell .code-workspace-plan-panel {

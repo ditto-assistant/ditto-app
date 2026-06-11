@@ -82,6 +82,7 @@ import {
 
 type PlanStatus = "completed" | "inProgress" | "queued"
 type CollapsiblePanelId =
+  | "agentTasks"
   | "runPlan"
   | "agentOutput"
   | "github"
@@ -95,6 +96,7 @@ interface PlanStep {
 }
 
 const DEFAULT_PANEL_VISIBILITY: Record<CollapsiblePanelId, boolean> = {
+  agentTasks: false,
   runPlan: false,
   agentOutput: true,
   github: false,
@@ -635,12 +637,14 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     description="Open a Ditto chat while preserving the code workspace state."
                     onClick={startImplementationThread}
                   />
-                  <WorkspaceAction
-                    icon={Play}
-                    label="New Agent Task"
-                    description="Dispatch Ditto Code against a repo using the existing task flow."
-                    onClick={openAgentTaskModal}
-                  />
+                  <Show when={props.embedded}>
+                    <WorkspaceAction
+                      icon={Play}
+                      label="New Agent Task"
+                      description="Dispatch Ditto Code against a repo using the existing task flow."
+                      onClick={openAgentTaskModal}
+                    />
+                  </Show>
                   <WorkspaceAction
                     icon={Folder}
                     label="Open Files"
@@ -651,27 +655,23 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
               </div>
             </section>
 
-            <section
+            <CollapsiblePanel
               class="code-workspace-agent-tasks-panel rounded-lg border border-border bg-card/50"
-              aria-label="Agent tasks"
+              title="Agent Tasks"
+              icon={Terminal}
+              expanded={panelVisibility.agentTasks}
+              onToggle={() => togglePanel("agentTasks")}
+              bodyClass="code-workspace-agent-tasks-body"
+              badge={
+                runningJobCount() > 0 ? `${runningJobCount()} live` : undefined
+              }
             >
-              <div class="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-                <div class="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <Terminal class="h-3.5 w-3.5 shrink-0 text-primary" />
-                  Agent Tasks
-                </div>
-                <Show when={runningJobCount() > 0}>
-                  <span class="rounded-md bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary">
-                    {runningJobCount()} live
-                  </span>
-                </Show>
-              </div>
-              <div class="code-workspace-agent-tasks-body">
+              <>
                 <AgentJobsList
                   density={props.embedded ? "compact" : "default"}
                 />
-              </div>
-            </section>
+              </>
+            </CollapsiblePanel>
 
             <CollapsiblePanel
               class="code-workspace-plan-panel rounded-lg border border-border bg-card/50"
