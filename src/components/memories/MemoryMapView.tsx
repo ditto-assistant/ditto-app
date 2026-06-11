@@ -59,11 +59,12 @@ const EDGE_FILTERS: { id: EdgeFilter; label: string }[] = [
 ]
 
 const DEFAULT_NODE_COLOR = "#6366f1"
-// Resting edges are a single low-opacity neutral so they recede behind the
+// Resting edges are a single very-low-opacity neutral so they recede behind the
 // region-colored nodes (blue/purple edges used to disappear into same-hue nodes
-// and read as a tangle). Edge *type* is only colored for the focused node's own
-// connections, where the distinction actually matters.
-const EDGE_RESTING = "rgba(148,163,184,0.10)"
+// and read as a tangle). Kept faint and thin so that even zoomed in on a large
+// map the links read as a quiet backdrop, not a wall of crossings. Edge *type* is
+// only colored for the focused node's own connections, where it actually matters.
+const EDGE_RESTING = "rgba(148,163,184,0.05)"
 // Typed edge hues, revealed only for the active node's connections. Two clearly
 // separated hues — indigo (similar meaning) vs teal (shared memories) — so the
 // two link kinds are easy to tell apart (the old indigo-vs-slate pair was nearly
@@ -89,7 +90,9 @@ const PENDING_BORDER_COLOR = "#38bdf8"
 const MAX_REGIONS = REGION_PALETTE_SIZE
 // At rest we draw only each subject's strongest few links (a readable skeleton),
 // revealing the full set on hover/focus or when a single edge type is selected —
-// so the default view isn't a wall of crossings.
+// so the default view isn't a wall of crossings. On larger maps we thin this down
+// further (see `restingEdgesPerNode` below) to cut both visual clutter and the
+// number of edges Sigma has to draw each frame when zoomed in.
 const RESTING_EDGES_PER_NODE = 3
 // Extra layout attraction applied to edges that stay inside one community, so
 // Louvain communities settle into spatially separated regions (color then marks
@@ -238,7 +241,8 @@ const MemoryMapView: Component = () => {
       if (!graph.hasNode(e.src) || !graph.hasNode(e.dst)) continue
       if (isWeakSemanticEdge(e)) continue
       graph.addUndirectedEdge(e.src, e.dst, {
-        size: 0.3 + e.weight * 0.9,
+        // Thin at rest; hover/selection scale these up against their own floors.
+        size: 0.15 + e.weight * 0.5,
         color: EDGE_RESTING,
         edgeType: e.type,
         weight: 1 + e.weight,
@@ -318,7 +322,10 @@ const MemoryMapView: Component = () => {
     })
 
     // Resting skeleton: keep each subject's strongest few links visible at rest,
-    // hide the rest until hover/focus/single-type filter reveals them.
+    // hide the rest until hover/focus/single-type filter reveals them. Thin the
+    // skeleton on bigger maps so zooming in doesn't surface a wall of edges (and
+    // so Sigma draws far fewer lines per frame).
+    const restingEdgesPerNode = huge ? 1 : dense ? 2 : RESTING_EDGES_PER_NODE
     graph.forEachNode((node) => {
       graph
         .edges(node)
@@ -327,7 +334,7 @@ const MemoryMapView: Component = () => {
           w: (graph.getEdgeAttribute(e, "clusterWeight") as number) ?? 0,
         }))
         .sort((a, b) => b.w - a.w)
-        .slice(0, RESTING_EDGES_PER_NODE)
+        .slice(0, restingEdgesPerNode)
         .forEach(({ e }) => graph.setEdgeAttribute(e, "restingVisible", true))
     })
 
@@ -492,7 +499,10 @@ const MemoryMapView: Component = () => {
       labelColor: { color: labelColor },
       labelWeight: "600",
       defaultNodeColor: DEFAULT_NODE_COLOR,
-      minEdgeThickness: 0.5,
+      minEdgeThickness: 0.4,
+      // Skip drawing edges during pan/zoom so interaction stays smooth on large
+      // maps (1000+ subjects) — they snap back as soon as the camera settles.
+      hideEdgesOnMove: true,
       minCameraRatio: 0.08,
       maxCameraRatio: 4,
       defaultDrawNodeLabel: (context, d, settings) => {
