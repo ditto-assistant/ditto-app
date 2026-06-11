@@ -455,6 +455,11 @@ async function main() {
       const nextPage = await browser.newPage({
         viewport: { width: viewport.width, height: viewport.height },
       })
+      const throttle = Number(process.env.SCROLL_HARNESS_CPU_THROTTLE ?? "0")
+      if (throttle > 1) {
+        const cdp = await nextPage.context().newCDPSession(nextPage)
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle })
+      }
       nextPage.on("console", (message) => {
         if (message.type() === "error") {
           console.error(`[${viewport.id}] ${message.text()}`)

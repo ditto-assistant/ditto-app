@@ -74,6 +74,10 @@ import {
   scrollChatFeedToBottom,
   shouldPreserveChatScroll,
 } from "@/lib/chat-scroll"
+import {
+  installScrollResetGuard,
+  type ScrollResetGuard,
+} from "@/lib/scroll-reset-guard"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -858,6 +862,11 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
   let streamGuardResetTimer: ReturnType<typeof setTimeout> | undefined
   let collapseCleanup: (() => void) | undefined
+  // Frame-level guard against programmatic scrollTop resets while streaming
+  // (and briefly after): the finalize swap of refetched conversations can
+  // clamp scrollTop to 0 without firing a scroll event, leaving mid-history
+  // readers at the top for a few frames before the anchor restore lands.
+  let streamResetGuard: ScrollResetGuard | undefined
   let streamReaderSnapshot: ChatScrollSnapshot | null = null
   let userScrollDuringStream = false
   let streamScrollGuardActive = false
@@ -998,6 +1007,14 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           userScrollDuringStream = false
           streamScrollGuardActive = true
           expandGestureBuffer(containerRef)
+          streamResetGuard?.dispose()
+          streamResetGuard = undefined
+          const scrollContainer = getStreamScrollContainer()
+          if (scrollContainer) {
+            streamResetGuard = installScrollResetGuard(scrollContainer, {
+              restoreFrames: 0,
+            })
+          }
         } else if (wasStreaming) {
           clearCollapseTimer()
           collapseTimer = setTimeout(() => {
@@ -1014,6 +1031,8 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             streamGuardResetTimer = setTimeout(() => {
               streamScrollGuardActive = false
               streamGuardResetTimer = undefined
+              streamResetGuard?.dispose()
+              streamResetGuard = undefined
             }, 1000)
           }, 600)
         }
@@ -1029,6 +1048,12 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       ],
       () => {
         if (!shouldTrackStreamReaderScroll()) return
+        // The list swap (e.g. refetched conversations replacing the optimistic
+        // streaming message at finalize) clamps scrollTop to 0 without firing
+        // a scroll event. This effect runs after that DOM mutation, so restore
+        // immediately to avoid showing a top-of-feed frame, then reinforce two
+        // frames later once layout fully settles.
+        restoreStreamReaderSnapshotAfterLayout(0)
         restoreStreamReaderSnapshotAfterLayout(2)
       },
       { defer: true }
@@ -1039,6 +1064,8 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     clearCollapseTimer()
     clearStreamGuardResetTimer()
     runCollapseCleanup()
+    streamResetGuard?.dispose()
+    streamResetGuard = undefined
   })
 
   return (
