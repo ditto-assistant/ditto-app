@@ -495,27 +495,27 @@
   height: 100%;
   max-width: none;
   grid-template-columns:
-    minmax(260px, 300px) minmax(520px, 1fr)
-    minmax(238px, 280px);
+    minmax(260px, 300px) minmax(420px, 1fr)
+    minmax(390px, 480px);
   gap: 0;
   padding: 0;
 }
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-navigator-collapsed {
-  grid-template-columns: 48px minmax(520px, 1fr) minmax(238px, 280px);
+  grid-template-columns: 48px minmax(420px, 1fr) minmax(390px, 480px);
 }
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-details-collapsed {
   grid-template-columns:
-    minmax(260px, 300px) minmax(520px, 1fr)
+    minmax(260px, 300px) minmax(420px, 1fr)
     48px;
 }
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-navigator-collapsed.code-workspace-details-collapsed {
-  grid-template-columns: 48px minmax(520px, 1fr) 48px;
+  grid-template-columns: 48px minmax(420px, 1fr) 48px;
 }
 
 .workspace-ide-shell
