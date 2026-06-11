@@ -988,7 +988,12 @@
 
 @media (max-width: 1440px) {
   .workspace-ide-shell .code-workspace-embedded-grid {
-    grid-template-columns: minmax(258px, 300px) minmax(0, 1fr);
+    grid-template-columns: minmax(640px, 1fr) 320px;
+  }
+
+  .workspace-ide-shell
+    .code-workspace-embedded-grid.code-workspace-navigator-collapsed {
+    grid-template-columns: 48px minmax(0, 1fr);
   }
 
   .workspace-ide-shell .code-workspace-embedded-pane-right {
