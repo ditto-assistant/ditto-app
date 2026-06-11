@@ -935,10 +935,7 @@ function MemoryContextPanel(props: {
     )
   )
   const maxPairCount = createMemo(() =>
-    Math.max(
-      1,
-      ...visibleSubjects().map((subject) => subject.pairCount ?? 0)
-    )
+    Math.max(1, ...visibleSubjects().map((subject) => subject.pairCount ?? 0))
   )
   const subjectCountLabel = createMemo(() => {
     if (props.isLoading) return "Syncing"
