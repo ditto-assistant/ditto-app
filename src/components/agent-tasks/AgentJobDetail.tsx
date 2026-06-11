@@ -10,12 +10,13 @@ import {
   StopCircle,
   Trash2,
 } from "lucide-solid"
-import { createSignal, Show } from "solid-js"
+import { createEffect, createSignal, on, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import { useAgentJobEvents } from "@/hooks/useAgentJobs"
 import { rightSidebarOpen, setRightPaneTab } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
+import { queryClient } from "@/lib/queryClient"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
 import { AgentEventLog } from "./AgentEventLog"
@@ -62,6 +63,23 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const isAwaitingApproval = () => props.job.status === "awaiting_approval"
 
   const eventsQuery = useAgentJobEvents(() => props.job.id, isRunning)
+
+  createEffect(
+    on(
+      () => props.job.status,
+      (status, prevStatus) => {
+        if (
+          prevStatus &&
+          prevStatus !== status &&
+          (status === "completed" ||
+            status === "failed" ||
+            status === "cancelled")
+        ) {
+          queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+        }
+      }
+    )
+  )
 
   const handleApprove = async () => {
     if (acting()) return
@@ -172,6 +190,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         <button
           type="button"
           onClick={() => {
+            queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
             // Open files view first, then set filter after it mounts
             const filesInCenter = document.querySelector(
               '[data-main-surface="files"]'

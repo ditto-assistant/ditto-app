@@ -2969,7 +2969,9 @@ export const ArtifactsWorkspace: Component<{
     }
   }
   const artifactPageSize = () =>
-    filter() === "image_generation" || filter() === "audio"
+    filter() === "image_generation" ||
+    filter() === "audio" ||
+    filter() === "projects"
       ? 100
       : usesTreeView()
         ? 100
@@ -3732,7 +3734,7 @@ export const ArtifactsWorkspace: Component<{
   )
 
   createEffect(() => {
-    if (usesTreeView()) {
+    if (usesTreeView() || filter() === "projects") {
       fetchNextArtifactsPage()
       return
     }
