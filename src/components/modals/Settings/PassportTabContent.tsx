@@ -485,24 +485,19 @@ export default function PassportTabContent() {
         </CardHeader>
         <CardContent class="space-y-2 text-sm text-muted-foreground">
           <p>
-            Ditto pairs each user→assistant turn into a memory, runs it through
-            the same embedding + KG sync as your live chats, and tags every
-            imported row with its source ({" "}
-            <code class="rounded bg-muted px-1.5 py-0.5 text-xs">
-              import:chatgpt:conversation
-            </code>{" "}
-            or{" "}
-            <code class="rounded bg-muted px-1.5 py-0.5 text-xs">
-              import:chatgpt:bio
-            </code>
-            ) so you can audit exactly what landed. Re-importing the same export
-            is safe: each memory carries a stable vendor id and duplicates are
-            skipped, not duplicated.
+            Ditto turns each back-and-forth exchange into a memory and processes
+            it exactly like your live chats, so imported conversations work the
+            same as everything else. Every memory is labeled with where it came
+            from, so you can always see what was added.
           </p>
           <p>
-            Imports run as a background job: keep using Ditto, and your graph
-            fills in. Subjects are regenerated automatically by the knowledge
-            graph sync once memories are in.
+            Importing the same file twice is safe — Ditto recognizes memories it
+            already has and skips them, so nothing gets duplicated.
+          </p>
+          <p>
+            Imports run in the background, so you can keep using Ditto while
+            they finish. Ditto organizes the new memories on its own once
+            they're in.
           </p>
         </CardContent>
       </Card>

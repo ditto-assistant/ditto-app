@@ -67,7 +67,11 @@ export async function zipFilesToFile(
   const dict: Zippable = {}
   let filesRead = 0
   for (const file of files) {
-    dict[relativePath(file)] = new Uint8Array(await file.arrayBuffer())
+    const path = relativePath(file)
+    if (dict[path]) {
+      throw new Error(`Duplicate file path detected: ${path}`)
+    }
+    dict[path] = new Uint8Array(await file.arrayBuffer())
     filesRead++
     onProgress?.({ filesRead, totalFiles: files.length })
   }
