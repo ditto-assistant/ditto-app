@@ -27,8 +27,10 @@ vi.mock("lucide-solid", () => {
     PanelLeftOpen: Icon,
     Search: Icon,
     Settings: Icon,
+    ShieldCheck: Icon,
     Sun: Icon,
     Terminal: Icon,
+    Timer: Icon,
     X: Icon,
   }
 })
