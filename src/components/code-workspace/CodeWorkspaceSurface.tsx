@@ -17,9 +17,11 @@ import {
   Loader2,
   LucideIcon,
   MessageSquarePlus,
+  Network,
   PanelRight,
   Play,
   RefreshCw,
+  ShieldCheck,
   Terminal,
   Timer,
 } from "lucide-solid"
@@ -39,6 +41,7 @@ import type { AgentJob } from "@/api/agentJobs"
 import type { GitHubRepo } from "@/api/github"
 import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
 import { StatusBadge } from "@/components/agent-tasks/StatusBadge"
+import type { Subject } from "@/types/common"
 import {
   buildCodeWorkspaceTree,
   type CodeWorkspaceTreeNode,
@@ -47,7 +50,12 @@ import {
 import { extractCodeWorkspaceFileChanges } from "@/lib/codeWorkspaceJobFiles"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
-import { requestFiles, requestNewChat } from "@/hooks/useHomeScreen"
+import {
+  requestFiles,
+  requestMemories,
+  requestNewChat,
+  requestSubjectView,
+} from "@/hooks/useHomeScreen"
 import { setWorkspacePanel } from "@/hooks/useWorkspaceMode"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useAgentArtifactCount } from "@/hooks/useAgentArtifacts"
@@ -63,6 +71,7 @@ import {
   useGitHubStatus,
 } from "@/hooks/useGitHub"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useThreads } from "@/hooks/useThreads"
 import {
   deriveRepoFullName,
@@ -143,6 +152,80 @@ const repoUrlToHtmlUrl = (url: string | undefined | null): string | null => {
   return `https://github.com/${match[1]}/${match[2]}`
 }
 
+const MEMORY_CONTEXT_NODE_POSITIONS = [
+  {
+    x: "10%",
+    y: "48%",
+    size: "2.25rem",
+    tone: "oklch(67% 0.075 65)",
+  },
+  {
+    x: "33%",
+    y: "14%",
+    size: "2.1rem",
+    tone: "oklch(68% 0.08 255)",
+  },
+  {
+    x: "62%",
+    y: "60%",
+    size: "2.25rem",
+    tone: "oklch(70% 0.075 95)",
+  },
+  {
+    x: "76%",
+    y: "20%",
+    size: "2.1rem",
+    tone: "oklch(63% 0.07 178)",
+  },
+] as const
+
+const FALLBACK_SUBJECTS: Subject[] = [
+  {
+    id: "memory-context-fallback-1",
+    subjectText: "Requirements",
+    description: "Acceptance criteria and project constraints",
+    pairCount: 18,
+  },
+  {
+    id: "memory-context-fallback-2",
+    subjectText: "Customer context",
+    description: "Account notes and stakeholder preferences",
+    pairCount: 12,
+  },
+  {
+    id: "memory-context-fallback-3",
+    subjectText: "Implementation decisions",
+    description: "Architecture notes and tradeoffs",
+    pairCount: 9,
+  },
+  {
+    id: "memory-context-fallback-4",
+    subjectText: "Open follow-ups",
+    description: "Unresolved tasks and review notes",
+    pairCount: 7,
+  },
+  {
+    id: "memory-context-fallback-5",
+    subjectText: "Policy context",
+    description: "Compliance, billing, and account rules",
+    pairCount: 5,
+  },
+  {
+    id: "memory-context-fallback-6",
+    subjectText: "Security constraints",
+    description: "Auth, access, and deployment boundaries",
+    pairCount: 4,
+  },
+]
+
+const initialsForSubject = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("") || "D"
+
 const eventSummary = (payload: Record<string, unknown>) => {
   const path =
     typeof payload.path === "string"
@@ -173,6 +256,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   const githubStatus = useGitHubStatus()
   const githubRepos = useGitHubRepos()
   const githubOAuth = useGitHubOAuth()
+  const topSubjects = useTopSubjects()
   const modal = useModal()
   const openNewAgent = modal.createOpenHandler(ModalId.newAgent)
   const [recentRepos, setRecentRepos] = createSignal<RecentRepo[]>([])
@@ -237,6 +321,22 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   const githubConnected = createMemo(
     () => !githubStatus.isLoading && !!githubStatus.data?.connected
   )
+  const memoryContextSubjects = createMemo(() => {
+    const subjects = topSubjects.topSubjects()
+    return subjects.length > 0 ? subjects.slice(0, 6) : FALLBACK_SUBJECTS
+  })
+  const openMemoryContextSubject = (subject: Subject) => {
+    if (subject.id.startsWith("memory-context-fallback-")) {
+      requestMemories()
+      return
+    }
+    requestSubjectView({
+      id: subject.id,
+      name: subject.subjectText,
+      description: subject.description,
+      pairCount: subject.pairCount,
+    })
+  }
   const planSteps = createMemo<PlanStep[]>(() => {
     const job = selectedJob()
     return [
@@ -770,6 +870,13 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
               </div>
             </section>
 
+            <MemoryContextPanel
+              subjects={memoryContextSubjects()}
+              isLoading={topSubjects.isPending()}
+              totalCount={topSubjects.totalCount()}
+              onSelectSubject={openMemoryContextSubject}
+            />
+
             <section class="code-workspace-repos-panel rounded-lg border border-border bg-card/50">
               <div class="flex items-center gap-2 border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <Link2 class="h-3.5 w-3.5" />
@@ -836,6 +943,155 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
             </section>
           </aside>
         </div>
+      </div>
+    </section>
+  )
+}
+
+function MemoryContextPanel(props: {
+  subjects: Subject[]
+  isLoading: boolean
+  totalCount: number
+  onSelectSubject: (subject: Subject) => void
+}) {
+  const visibleSubjects = createMemo(() => props.subjects.slice(0, 6))
+  const subjectCountLabel = createMemo(() => {
+    if (props.isLoading) return "Syncing"
+    if (props.totalCount > 0) return `${props.totalCount} subjects`
+    return "No subjects"
+  })
+
+  return (
+    <section class="code-workspace-memory-context-panel rounded-lg border border-border bg-card/50">
+      <div class="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <div class="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <Network class="h-3.5 w-3.5 shrink-0 text-primary" />
+          Memory Context
+        </div>
+        <span class="shrink-0 rounded-md bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary">
+          {subjectCountLabel()}
+        </span>
+      </div>
+
+      <div class="space-y-3 p-4">
+        <div class="flex items-start gap-2 rounded-md border border-border bg-background px-2.5 py-2">
+          <ShieldCheck class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-foreground">
+              Private memory scope
+            </div>
+            <div class="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+              Subjects are pulled from the current workspace memory and stay
+              scoped to this authenticated session.
+            </div>
+          </div>
+        </div>
+
+        <div class="relative h-28 overflow-hidden rounded-md border border-border bg-background">
+          <div
+            class="absolute inset-0 opacity-55"
+            aria-hidden="true"
+            style={{
+              background:
+                "linear-gradient(90deg, var(--border) 1px, transparent 1px), linear-gradient(180deg, var(--border) 1px, transparent 1px)",
+              "background-size": "28px 28px",
+            }}
+          />
+          <svg
+            class="pointer-events-none absolute inset-0 h-full w-full text-border"
+            viewBox="0 0 260 112"
+            fill="none"
+            aria-hidden="true"
+            preserveAspectRatio="none"
+          >
+            <path d="M130 56L36 58" stroke="currentColor" />
+            <path d="M130 56L92 28" stroke="currentColor" />
+            <path d="M130 56L174 73" stroke="currentColor" />
+            <path d="M130 56L212 36" stroke="currentColor" />
+          </svg>
+
+          <div class="absolute left-1/2 top-1/2 flex h-12 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md border border-primary/35 bg-card text-center shadow-sm">
+            <div>
+              <div class="text-[10px] font-semibold uppercase tracking-wide text-primary">
+                Run
+              </div>
+              <div class="mt-0.5 text-[10px] text-muted-foreground">
+                context
+              </div>
+            </div>
+          </div>
+
+          <For each={visibleSubjects().slice(0, 4)}>
+            {(subject, index) => {
+              const position = MEMORY_CONTEXT_NODE_POSITIONS[index()]
+              return (
+                <button
+                  type="button"
+                  class="group absolute z-10 flex items-center justify-center rounded-md border border-border bg-card shadow-sm transition-colors hover:border-primary/40 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+                  style={{
+                    left: position.x,
+                    top: position.y,
+                    width: position.size,
+                    height: position.size,
+                  }}
+                  aria-label={`Open subject ${subject.subjectText}`}
+                  title={subject.subjectText}
+                  onClick={() => props.onSelectSubject(subject)}
+                >
+                  <span
+                    class="flex h-7 w-7 items-center justify-center rounded text-[10px] font-semibold text-foreground"
+                    style={{ background: position.tone }}
+                  >
+                    {initialsForSubject(subject.subjectText)}
+                  </span>
+                </button>
+              )
+            }}
+          </For>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Top subjects
+          </div>
+          <For each={visibleSubjects().slice(0, 5)}>
+            {(subject) => (
+              <button
+                type="button"
+                class="flex w-full min-w-0 items-center gap-2 rounded-md border border-border bg-background px-2.5 py-2 text-left transition-colors hover:border-primary/35 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+                onClick={() => props.onSelectSubject(subject)}
+              >
+                <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-muted text-[10px] font-semibold text-foreground">
+                  {initialsForSubject(subject.subjectText)}
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-xs font-medium text-foreground">
+                    {subject.subjectText}
+                  </span>
+                  <Show when={subject.description}>
+                    <span class="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                      {subject.description}
+                    </span>
+                  </Show>
+                </span>
+                <Show when={subject.pairCount}>
+                  <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
+                    {subject.pairCount}
+                  </span>
+                </Show>
+              </button>
+            )}
+          </For>
+        </div>
+
+        <button
+          type="button"
+          class="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+          onClick={requestMemories}
+        >
+          <Network class="h-3.5 w-3.5 text-primary" />
+          Open Memory Map
+        </button>
       </div>
     </section>
   )
