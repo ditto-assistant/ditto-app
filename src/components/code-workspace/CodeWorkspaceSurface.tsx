@@ -152,33 +152,6 @@ const repoUrlToHtmlUrl = (url: string | undefined | null): string | null => {
   return `https://github.com/${match[1]}/${match[2]}`
 }
 
-const MEMORY_CONTEXT_NODE_POSITIONS = [
-  {
-    x: "10%",
-    y: "48%",
-    size: "2.25rem",
-    tone: "oklch(67% 0.075 65)",
-  },
-  {
-    x: "33%",
-    y: "14%",
-    size: "2.1rem",
-    tone: "oklch(68% 0.08 255)",
-  },
-  {
-    x: "62%",
-    y: "60%",
-    size: "2.25rem",
-    tone: "oklch(70% 0.075 95)",
-  },
-  {
-    x: "76%",
-    y: "20%",
-    size: "2.1rem",
-    tone: "oklch(63% 0.07 178)",
-  },
-] as const
-
 const FALLBACK_SUBJECTS: Subject[] = [
   {
     id: "memory-context-fallback-1",
@@ -955,6 +928,18 @@ function MemoryContextPanel(props: {
   onSelectSubject: (subject: Subject) => void
 }) {
   const visibleSubjects = createMemo(() => props.subjects.slice(0, 6))
+  const totalPairs = createMemo(() =>
+    visibleSubjects().reduce(
+      (count, subject) => count + (subject.pairCount ?? 0),
+      0
+    )
+  )
+  const maxPairCount = createMemo(() =>
+    Math.max(
+      1,
+      ...visibleSubjects().map((subject) => subject.pairCount ?? 0)
+    )
+  )
   const subjectCountLabel = createMemo(() => {
     if (props.isLoading) return "Syncing"
     if (props.totalCount > 0) return `${props.totalCount} subjects`
@@ -966,7 +951,7 @@ function MemoryContextPanel(props: {
       <div class="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
         <div class="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           <Network class="h-3.5 w-3.5 shrink-0 text-primary" />
-          Memory Context
+          Workspace Context
         </div>
         <span class="shrink-0 rounded-md bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary">
           {subjectCountLabel()}
@@ -974,85 +959,71 @@ function MemoryContextPanel(props: {
       </div>
 
       <div class="space-y-3 p-4">
-        <div class="flex items-start gap-2 rounded-md border border-border bg-background px-2.5 py-2">
-          <ShieldCheck class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-          <div class="min-w-0">
-            <div class="text-xs font-semibold text-foreground">
-              Private memory scope
+        <div class="rounded-md border border-border bg-background">
+          <div class="flex items-start gap-2 border-b border-border px-3 py-2.5">
+            <ShieldCheck class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-foreground">
+                Private memory scope
+              </div>
+              <div class="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                Memory subjects stay scoped to this authenticated workspace and
+                are used as review context, not as public project metadata.
+              </div>
             </div>
-            <div class="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-              Subjects are pulled from the current workspace memory and stay
-              scoped to this authenticated session.
-            </div>
+          </div>
+          <div class="grid grid-cols-3 divide-x divide-border">
+            <ContextMetric label="Subjects" value={visibleSubjects().length} />
+            <ContextMetric label="Records" value={totalPairs()} />
+            <ContextMetric label="Scope" value="Private" />
           </div>
         </div>
 
-        <div class="relative h-28 overflow-hidden rounded-md border border-border bg-background">
-          <div
-            class="absolute inset-0 opacity-55"
-            aria-hidden="true"
-            style={{
-              background:
-                "linear-gradient(90deg, var(--border) 1px, transparent 1px), linear-gradient(180deg, var(--border) 1px, transparent 1px)",
-              "background-size": "28px 28px",
-            }}
-          />
-          <svg
-            class="pointer-events-none absolute inset-0 h-full w-full text-border"
-            viewBox="0 0 260 112"
-            fill="none"
-            aria-hidden="true"
-            preserveAspectRatio="none"
-          >
-            <path d="M130 56L36 58" stroke="currentColor" />
-            <path d="M130 56L92 28" stroke="currentColor" />
-            <path d="M130 56L174 73" stroke="currentColor" />
-            <path d="M130 56L212 36" stroke="currentColor" />
-          </svg>
-
-          <div class="absolute left-1/2 top-1/2 flex h-12 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md border border-primary/35 bg-card text-center shadow-sm">
-            <div>
-              <div class="text-[10px] font-semibold uppercase tracking-wide text-primary">
-                Run
-              </div>
-              <div class="mt-0.5 text-[10px] text-muted-foreground">
-                context
-              </div>
+        <div class="rounded-md border border-border bg-background">
+          <div class="flex items-center justify-between border-b border-border px-3 py-2">
+            <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Context index
+            </div>
+            <div class="text-[10px] font-medium text-muted-foreground">
+              review evidence
             </div>
           </div>
-
-          <For each={visibleSubjects().slice(0, 4)}>
-            {(subject, index) => {
-              const position = MEMORY_CONTEXT_NODE_POSITIONS[index()]
-              return (
+          <div class="space-y-2 px-3 py-2.5">
+            <For each={visibleSubjects().slice(0, 4)}>
+              {(subject) => (
                 <button
                   type="button"
-                  class="group absolute z-10 flex items-center justify-center rounded-md border border-border bg-card shadow-sm transition-colors hover:border-primary/40 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
-                  style={{
-                    left: position.x,
-                    top: position.y,
-                    width: position.size,
-                    height: position.size,
-                  }}
-                  aria-label={`Open subject ${subject.subjectText}`}
-                  title={subject.subjectText}
+                  class="group w-full rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
                   onClick={() => props.onSelectSubject(subject)}
                 >
-                  <span
-                    class="flex h-7 w-7 items-center justify-center rounded text-[10px] font-semibold text-foreground"
-                    style={{ background: position.tone }}
-                  >
-                    {initialsForSubject(subject.subjectText)}
-                  </span>
+                  <div class="flex min-w-0 items-center justify-between gap-2">
+                    <span class="truncate text-xs font-medium text-foreground">
+                      {subject.subjectText}
+                    </span>
+                    <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
+                      {subject.pairCount ?? 0}
+                    </span>
+                  </div>
+                  <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
+                    <div
+                      class="h-full rounded-full bg-primary/60"
+                      style={{
+                        width: `${Math.max(
+                          10,
+                          ((subject.pairCount ?? 0) / maxPairCount()) * 100
+                        )}%`,
+                      }}
+                    />
+                  </div>
                 </button>
-              )
-            }}
-          </For>
+              )}
+            </For>
+          </div>
         </div>
 
         <div class="space-y-1.5">
           <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Top subjects
+            Governed subjects
           </div>
           <For each={visibleSubjects().slice(0, 5)}>
             {(subject) => (
@@ -1075,7 +1046,7 @@ function MemoryContextPanel(props: {
                   </Show>
                 </span>
                 <Show when={subject.pairCount}>
-                  <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
+                  <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
                     {subject.pairCount}
                   </span>
                 </Show>
@@ -1090,10 +1061,23 @@ function MemoryContextPanel(props: {
           onClick={requestMemories}
         >
           <Network class="h-3.5 w-3.5 text-primary" />
-          Open Memory Map
+          Inspect Memory
         </button>
       </div>
     </section>
+  )
+}
+
+function ContextMetric(props: { label: string; value: string | number }) {
+  return (
+    <div class="px-2.5 py-2">
+      <div class="truncate text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {props.label}
+      </div>
+      <div class="mt-0.5 truncate text-xs font-semibold tabular-nums text-foreground">
+        {props.value}
+      </div>
+    </div>
   )
 }
 
