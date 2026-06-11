@@ -43,7 +43,6 @@ import { StatusBadge } from "@/components/agent-tasks/StatusBadge"
 import type { Subject } from "@/types/common"
 import {
   buildCodeWorkspaceTree,
-  type CodeWorkspaceFileChange,
   type CodeWorkspaceTreeNode,
   summarizeCodeWorkspaceDiffStats,
 } from "@/lib/codeWorkspaceTree"
@@ -144,14 +143,6 @@ const formatTimeAgo = (date: string): string => {
 
 const truncate = (value: string, max = 150) =>
   value.length <= max ? value : `${value.slice(0, max - 3)}...`
-
-const fileNameFromPath = (path: string): string =>
-  path.split("/").filter(Boolean).at(-1) ?? path
-
-const directoryFromPath = (path: string): string => {
-  const segments = path.split("/").filter(Boolean)
-  return segments.length > 1 ? segments.slice(0, -1).join("/") : "root"
-}
 
 const repoUrlToHtmlUrl = (url: string | undefined | null): string | null => {
   if (!url) return null
@@ -663,12 +654,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   </Show>
                 </div>
               </div>
-              <ReviewFocusSummary
-                job={selectedJob()}
-                selectedChange={selectedChange()}
-                repoLabel={repoLabel()}
-                embedded={props.embedded}
-              />
             </section>
 
             <section class="code-workspace-output-panel rounded-lg border border-border bg-card/50">
@@ -1031,59 +1016,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
         </div>
       </div>
     </section>
-  )
-}
-
-function ReviewFocusSummary(props: {
-  job?: AgentJob
-  selectedChange?: CodeWorkspaceFileChange
-  repoLabel: string
-  embedded?: boolean
-}) {
-  return (
-    <div class="code-workspace-review-body p-3">
-      <Show
-        when={props.job}
-        fallback={
-          <EmptyPanel
-            icon={Terminal}
-            title="No run selected"
-            body="Start or select an Agent Task to review its status, files, and output."
-          />
-        }
-      >
-        {(job) => (
-          <div class="min-w-0 rounded-md border border-border bg-background p-3">
-            <div class="flex flex-wrap items-center gap-2">
-              <StatusBadge status={job().status} />
-              <span class="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                {formatTimeAgo(job().updatedAt)}
-              </span>
-            </div>
-            <div class="mt-2 min-w-0">
-              <div class="truncate font-mono text-sm font-semibold text-foreground">
-                <Show when={props.selectedChange} fallback={props.repoLabel}>
-                  {(change) => fileNameFromPath(change().path)}
-                </Show>
-              </div>
-              <div class="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-                <Show when={props.selectedChange} fallback={props.repoLabel}>
-                  {(change) => directoryFromPath(change().path)}
-                </Show>
-              </div>
-            </div>
-            <p
-              class={cn(
-                "mt-3 text-xs leading-relaxed text-muted-foreground",
-                props.embedded && "line-clamp-2"
-              )}
-            >
-              {job().prompt}
-            </p>
-          </div>
-        )}
-      </Show>
-    </div>
   )
 }
 
