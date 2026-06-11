@@ -143,45 +143,6 @@ const repoUrlToHtmlUrl = (url: string | undefined | null): string | null => {
   return `https://github.com/${match[1]}/${match[2]}`
 }
 
-const FALLBACK_SUBJECTS: Subject[] = [
-  {
-    id: "memory-context-fallback-1",
-    subjectText: "Requirements",
-    description: "Acceptance criteria and project constraints",
-    pairCount: 18,
-  },
-  {
-    id: "memory-context-fallback-2",
-    subjectText: "Customer context",
-    description: "Account notes and stakeholder preferences",
-    pairCount: 12,
-  },
-  {
-    id: "memory-context-fallback-3",
-    subjectText: "Implementation decisions",
-    description: "Architecture notes and tradeoffs",
-    pairCount: 9,
-  },
-  {
-    id: "memory-context-fallback-4",
-    subjectText: "Open follow-ups",
-    description: "Unresolved tasks and review notes",
-    pairCount: 7,
-  },
-  {
-    id: "memory-context-fallback-5",
-    subjectText: "Policy context",
-    description: "Compliance, billing, and account rules",
-    pairCount: 5,
-  },
-  {
-    id: "memory-context-fallback-6",
-    subjectText: "Security constraints",
-    description: "Auth, access, and deployment boundaries",
-    pairCount: 4,
-  },
-]
-
 const eventSummary = (payload: Record<string, unknown>) => {
   const path =
     typeof payload.path === "string"
@@ -284,13 +245,9 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   )
   const memoryContextSubjects = createMemo(() => {
     const subjects = topSubjects.topSubjects()
-    return subjects.length > 0 ? subjects.slice(0, 6) : FALLBACK_SUBJECTS
+    return subjects.slice(0, 6)
   })
   const openMemoryContextSubject = (subject: Subject) => {
-    if (subject.id.startsWith("memory-context-fallback-")) {
-      requestMemories()
-      return
-    }
     requestSubjectView({
       id: subject.id,
       name: subject.subjectText,
@@ -1017,7 +974,7 @@ function MemoryContextPanel(props: {
               Private memory context
             </div>
             <div class="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-              Scoped review evidence from this authenticated workspace.
+              Real memory subjects from this authenticated workspace.
             </div>
           </div>
         </div>
@@ -1030,7 +987,7 @@ function MemoryContextPanel(props: {
       <div class="rounded-md border border-border bg-background">
         <div class="flex items-center justify-between border-b border-border px-3 py-2">
           <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Review evidence
+            Memory subjects
           </div>
           <Show when={props.isLoading}>
             <Loader2 class="h-3.5 w-3.5 animate-spin text-muted-foreground" />
@@ -1041,7 +998,7 @@ function MemoryContextPanel(props: {
             when={visibleSubjects().length > 0}
             fallback={
               <div class="rounded-md bg-muted/45 px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">
-                No memory subjects are available for this review yet.
+                No memory subjects are available yet.
               </div>
             }
           >
