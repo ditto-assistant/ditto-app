@@ -43,6 +43,7 @@ import {
 } from "./map/colors"
 import {
   assignCommunities,
+  assignPendingCommunity,
   groupByCommunity,
   rankRegions,
 } from "./map/clustering"
@@ -58,11 +59,12 @@ const EDGE_FILTERS: { id: EdgeFilter; label: string }[] = [
 ]
 
 const DEFAULT_NODE_COLOR = "#6366f1"
-// Resting edges are a single low-opacity neutral so they recede behind the
+// Resting edges are a single very-low-opacity neutral so they recede behind the
 // region-colored nodes (blue/purple edges used to disappear into same-hue nodes
-// and read as a tangle). Edge *type* is only colored for the focused node's own
-// connections, where the distinction actually matters.
-const EDGE_RESTING = "rgba(148,163,184,0.10)"
+// and read as a tangle). Kept faint and thin so that even zoomed in on a large
+// map the links read as a quiet backdrop, not a wall of crossings. Edge *type* is
+// only colored for the focused node's own connections, where it actually matters.
+const EDGE_RESTING = "rgba(148,163,184,0.05)"
 // Typed edge hues, revealed only for the active node's connections. Two clearly
 // separated hues — indigo (similar meaning) vs teal (shared memories) — so the
 // two link kinds are easy to tell apart (the old indigo-vs-slate pair was nearly
@@ -78,13 +80,19 @@ const EDGE_COOCCUR_STRONG = "rgba(45,212,191,0.95)"
 const EDGE_FADED = "rgba(148,163,184,0.06)"
 // Key subjects get a bright amber ring so they stand out against region colors.
 const KEY_BORDER_COLOR = "#f59e0b"
+// Subjects still ingesting (edges not built yet) get a sky-blue ring so they
+// read as "in progress" and visibly distinct from the amber key ring. This ring
+// wins over the key ring while pending, since it's the more transient state.
+const PENDING_BORDER_COLOR = "#38bdf8"
 // Cap on how many topic regions we color; matches the colorblind-safe palette so
 // colors never wrap into near-duplicates. The long tail renders neutral so named
 // regions read as foreground and the canvas stays calm.
 const MAX_REGIONS = REGION_PALETTE_SIZE
 // At rest we draw only each subject's strongest few links (a readable skeleton),
 // revealing the full set on hover/focus or when a single edge type is selected —
-// so the default view isn't a wall of crossings.
+// so the default view isn't a wall of crossings. On larger maps we thin this down
+// further (see `restingEdgesPerNode` below) to cut both visual clutter and the
+// number of edges Sigma has to draw each frame when zoomed in.
 const RESTING_EDGES_PER_NODE = 3
 // Extra layout attraction applied to edges that stay inside one community, so
 // Louvain communities settle into spatially separated regions (color then marks
@@ -218,8 +226,14 @@ const MemoryMapView: Component = () => {
         x: Math.cos(angle),
         y: Math.sin(angle),
         color: DEFAULT_NODE_COLOR,
-        // Key subjects render with the bordered program for a standout ring.
-        ...(n.isKey ? { type: "border", borderColor: KEY_BORDER_COLOR } : {}),
+        // Pending subjects (edges not built yet) ring sky-blue; otherwise key
+        // subjects ring amber. Both use the bordered node program.
+        ...(n.pending
+          ? { type: "border", borderColor: PENDING_BORDER_COLOR }
+          : n.isKey
+            ? { type: "border", borderColor: KEY_BORDER_COLOR }
+            : {}),
+        pending: n.pending ?? false,
       })
     })
 
@@ -227,7 +241,8 @@ const MemoryMapView: Component = () => {
       if (!graph.hasNode(e.src) || !graph.hasNode(e.dst)) continue
       if (isWeakSemanticEdge(e)) continue
       graph.addUndirectedEdge(e.src, e.dst, {
-        size: 0.3 + e.weight * 0.9,
+        // Thin at rest; hover/selection scale these up against their own floors.
+        size: 0.15 + e.weight * 0.5,
         color: EDGE_RESTING,
         edgeType: e.type,
         weight: 1 + e.weight,
@@ -262,6 +277,10 @@ const MemoryMapView: Component = () => {
     // rankRegions is called for its side effect: tagging each node with its
     // region rank + color, which drives the node fill below.
     assignCommunities(graph)
+    // Pending subjects (edges not built yet) have no links, so Louvain would
+    // scatter them into the unclustered blob; pull them into one dedicated
+    // holding cluster so the layout parks them apart from the topic regions.
+    assignPendingCommunity(graph)
     const groups = groupByCommunity(graph)
     rankRegions(graph, groups, MAX_REGIONS, (id) =>
       String(graph.getNodeAttribute(id, "label") ?? "")
@@ -303,7 +322,10 @@ const MemoryMapView: Component = () => {
     })
 
     // Resting skeleton: keep each subject's strongest few links visible at rest,
-    // hide the rest until hover/focus/single-type filter reveals them.
+    // hide the rest until hover/focus/single-type filter reveals them. Thin the
+    // skeleton on bigger maps so zooming in doesn't surface a wall of edges (and
+    // so Sigma draws far fewer lines per frame).
+    const restingEdgesPerNode = huge ? 1 : dense ? 2 : RESTING_EDGES_PER_NODE
     graph.forEachNode((node) => {
       graph
         .edges(node)
@@ -312,7 +334,7 @@ const MemoryMapView: Component = () => {
           w: (graph.getEdgeAttribute(e, "clusterWeight") as number) ?? 0,
         }))
         .sort((a, b) => b.w - a.w)
-        .slice(0, RESTING_EDGES_PER_NODE)
+        .slice(0, restingEdgesPerNode)
         .forEach(({ e }) => graph.setEdgeAttribute(e, "restingVisible", true))
     })
 
@@ -477,7 +499,10 @@ const MemoryMapView: Component = () => {
       labelColor: { color: labelColor },
       labelWeight: "600",
       defaultNodeColor: DEFAULT_NODE_COLOR,
-      minEdgeThickness: 0.5,
+      minEdgeThickness: 0.4,
+      // Skip drawing edges during pan/zoom so interaction stays smooth on large
+      // maps (1000+ subjects) — they snap back as soon as the camera settles.
+      hideEdgesOnMove: true,
       minCameraRatio: 0.08,
       maxCameraRatio: 4,
       defaultDrawNodeLabel: (context, d, settings) => {
@@ -743,6 +768,11 @@ const MemoryMapView: Component = () => {
     return payload.edges.filter((e) => !isWeakSemanticEdge(e)).length
   })
 
+  // Subjects present in the graph but still ingesting (edges not built yet).
+  const pendingNodeCount = createMemo(
+    () => data()?.nodes.filter((n) => n.pending).length ?? 0
+  )
+
   // Live search → refresh reducers.
   createEffect(() => {
     searchTerm = query().trim().toLowerCase()
@@ -876,8 +906,22 @@ const MemoryMapView: Component = () => {
         </div>
         <div class="flex-1" />
         <Show when={(data()?.nodes.length ?? 0) > 0}>
-          <span class="hidden whitespace-nowrap text-xs text-muted-foreground md:block">
-            {data()!.nodes.length} subjects · {renderedEdgeCount()} links
+          <span class="hidden items-center gap-2 whitespace-nowrap text-xs text-muted-foreground md:flex">
+            <span>
+              {data()!.nodes.length} subjects · {renderedEdgeCount()} links
+            </span>
+            <Show when={pendingNodeCount() > 0}>
+              <span
+                class="flex items-center gap-1 rounded-full bg-sky-500/10 px-1.5 py-0.5 font-medium text-sky-600 dark:text-sky-400"
+                title="Subjects whose connections are still being built into your atlas"
+              >
+                <span
+                  class="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500"
+                  aria-hidden="true"
+                />
+                {pendingNodeCount()} ingesting
+              </span>
+            </Show>
           </span>
         </Show>
       </div>
