@@ -570,7 +570,7 @@
 .workspace-ide-shell .code-workspace-embedded-pane-main {
   background: var(--workspace-surface);
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(220px, auto) minmax(0, 1fr);
+  grid-template-rows: minmax(150px, auto) minmax(0, 1fr);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane > section {
