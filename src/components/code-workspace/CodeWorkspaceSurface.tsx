@@ -16,7 +16,6 @@ import {
   ListChecks,
   Loader2,
   LucideIcon,
-  MessageSquarePlus,
   Network,
   PanelRight,
   Play,
@@ -50,14 +49,7 @@ import {
 import { extractCodeWorkspaceFileChanges } from "@/lib/codeWorkspaceJobFiles"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
-import {
-  requestFiles,
-  requestMemories,
-  requestNewChat,
-  requestSubjectView,
-} from "@/hooks/useHomeScreen"
-import { setWorkspacePanel } from "@/hooks/useWorkspaceMode"
-import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
+import { requestMemories, requestSubjectView } from "@/hooks/useHomeScreen"
 import { useAgentArtifactCount } from "@/hooks/useAgentArtifacts"
 import {
   useAgentJobActions,
@@ -226,7 +218,7 @@ const eventSummary = (payload: Record<string, unknown>) => {
 }
 
 export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
-  const { sessions, setActiveThreadId } = useThreads()
+  const { sessions } = useThreads()
   const { count: runningJobCount } = useRunningJobCount()
   const jobsQuery = useAgentJobsList()
   const { cancelJob } = useAgentJobActions()
@@ -244,6 +236,8 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   const [selectedPath, setSelectedPath] = createSignal<string | undefined>()
   const [activeDetailPanel, setActiveDetailPanel] =
     createSignal<DetailPanelId>("context")
+  const [navigatorCollapsed, setNavigatorCollapsed] = createSignal(false)
+  const [detailsCollapsed, setDetailsCollapsed] = createSignal(false)
   const [expandedDirectories, setExpandedDirectories] = createStore<
     Record<string, boolean>
   >({})
@@ -373,22 +367,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
     setSelectedPath(changes[0]?.path)
   })
 
-  const openFiles = () => {
-    track("code-workspace", { action: "open_files" })
-    if (props.embedded) {
-      setWorkspacePanel("files")
-      return
-    }
-    setActiveThreadId(null, { invalidateConversations: false })
-    setRightSidebarOpen(false)
-    requestFiles()
-  }
-  const startImplementationThread = () => {
-    track("code-workspace", { action: "start_thread" })
-    setActiveThreadId(null)
-    if (props.embedded) setWorkspacePanel("chat")
-    requestNewChat()
-  }
   const openAgentTaskModal = () => {
     track("code-workspace", { action: "new_agent_task" })
     openNewAgent()
@@ -444,8 +422,26 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
       >
         <div
           class={cn(
-            "mx-auto grid w-full max-w-7xl gap-4 p-4 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)_minmax(240px,300px)] lg:p-6",
-            props.embedded && "code-workspace-embedded-grid"
+            "mx-auto grid w-full max-w-7xl gap-4 p-4 lg:p-6",
+            props.embedded && "code-workspace-embedded-grid",
+            !props.embedded &&
+              !navigatorCollapsed() &&
+              !detailsCollapsed() &&
+              "lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)_minmax(240px,300px)]",
+            !props.embedded &&
+              navigatorCollapsed() &&
+              !detailsCollapsed() &&
+              "lg:grid-cols-[3rem_minmax(0,1fr)_minmax(240px,300px)]",
+            !props.embedded &&
+              !navigatorCollapsed() &&
+              detailsCollapsed() &&
+              "lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)_3rem]",
+            !props.embedded &&
+              navigatorCollapsed() &&
+              detailsCollapsed() &&
+              "lg:grid-cols-[3rem_minmax(0,1fr)_3rem]",
+            navigatorCollapsed() && "code-workspace-navigator-collapsed",
+            detailsCollapsed() && "code-workspace-details-collapsed"
           )}
         >
           <aside
@@ -456,127 +452,160 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                 : "space-y-4"
             )}
           >
-            <section class="code-workspace-repo-panel rounded-lg border border-border bg-card/50">
-              <div class="flex h-12 items-center justify-between border-b border-border px-3">
-                <div class="flex min-w-0 items-center gap-2">
-                  <GitBranch class="h-4 w-4 shrink-0 text-primary" />
-                  <div class="min-w-0">
-                    <div class="truncate text-sm font-semibold text-foreground">
-                      {repoLabel()}
-                    </div>
-                    <div class="truncate text-[11px] text-muted-foreground">
-                      {matchingRepo()?.defaultBranch
-                        ? `default ${matchingRepo()?.defaultBranch}`
-                        : "Ditto Code run context"}
-                    </div>
-                  </div>
-                </div>
-                <Show when={selectedJob()}>
-                  {(job) => <StatusBadge status={job().status} />}
-                </Show>
-              </div>
-
-              <div class="grid grid-cols-4 border-b border-border">
-                <Metric label="Runs" value={jobs().length} />
-                <Metric label="Live" value={runningJobCount()} />
-                <Metric label="Files" value={fileChanges().length} />
-                <Metric label="Docs" value={artifactCount.data ?? 0} />
-              </div>
-
-              <div class="code-workspace-runs-panel-body space-y-3 p-3">
-                <div class="flex items-center justify-between">
-                  <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <History class="h-3.5 w-3.5" />
-                    Runs
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void jobsQuery.refetch()}
-                    class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    aria-label="Refresh code runs"
-                  >
-                    <RefreshCw class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <Switch>
-                  <Match when={jobsQuery.isPending}>
-                    <div class="space-y-2">
-                      <For each={[1, 2, 3]}>
-                        {() => (
-                          <div class="h-16 animate-pulse rounded-md bg-muted/45" />
-                        )}
-                      </For>
-                    </div>
-                  </Match>
-                  <Match when={jobs().length === 0}>
-                    <EmptyPanel
-                      icon={Terminal}
-                      title="No Ditto Code runs yet"
-                      body="Start an Agent Task and its repo, status, events, and touched files will collect here."
-                    />
-                  </Match>
-                  <Match when={true}>
-                    <div class="code-workspace-runs-list space-y-1.5">
-                      <For each={jobs().slice(0, 8)}>
-                        {(job) => (
-                          <RunButton
-                            job={job}
-                            selected={selectedJob()?.id === job.id}
-                            onSelect={() => setSelectedJobId(job.id)}
-                            compact={props.embedded}
-                          />
-                        )}
-                      </For>
-                    </div>
-                  </Match>
-                </Switch>
-              </div>
-            </section>
-
-            <section class="code-workspace-files-panel rounded-lg border border-border bg-card/50">
-              <div class="flex items-center justify-between border-b border-border px-3 py-3">
-                <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <PanelRight class="h-3.5 w-3.5" />
-                  Touched Files
-                </div>
-                <Show when={fileChanges().length > 0}>
-                  <DiffStatLabel
-                    additions={totalStat().additions}
-                    deletions={totalStat().deletions}
-                    showParentheses
+            <Show
+              when={!navigatorCollapsed()}
+              fallback={
+                <section class="code-workspace-navigator-rail flex h-full flex-col items-center gap-1.5 rounded-lg border border-border bg-card/50 p-1.5">
+                  <RailButton
+                    icon={ChevronRight}
+                    label="Expand navigator"
+                    onClick={() => setNavigatorCollapsed(false)}
                   />
-                </Show>
-              </div>
-
-              <div class="code-workspace-files-tree p-3">
-                <Show
-                  when={treeNodes().length > 0}
-                  fallback={
-                    <EmptyPanel
-                      icon={FileCode2}
-                      title="No file paths yet"
-                      body="Ditto will populate this from write/read events and output summaries."
-                    />
-                  }
-                >
-                  <div class="space-y-0.5">
-                    <For each={treeNodes()}>
-                      {(node) => (
-                        <TreeNode
-                          node={node}
-                          depth={0}
-                          selectedPath={selectedPath()}
-                          expandedDirectories={expandedDirectories}
-                          onToggleDirectory={toggleDirectory}
-                          onSelectFile={setSelectedPath}
-                        />
-                      )}
-                    </For>
+                  <RailButton
+                    icon={History}
+                    label={`${jobs().length} runs`}
+                    onClick={() => setNavigatorCollapsed(false)}
+                  />
+                  <RailButton
+                    icon={FileCode2}
+                    label={`${fileChanges().length} files`}
+                    onClick={() => setNavigatorCollapsed(false)}
+                  />
+                </section>
+              }
+            >
+              <>
+                <section class="code-workspace-repo-panel rounded-lg border border-border bg-card/50">
+                  <div class="flex h-12 items-center justify-between border-b border-border px-3">
+                    <div class="flex min-w-0 items-center gap-2">
+                      <button
+                        type="button"
+                        class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+                        aria-label="Collapse navigator"
+                        onClick={() => setNavigatorCollapsed(true)}
+                      >
+                        <ChevronRight class="h-3.5 w-3.5 rotate-180" />
+                      </button>
+                      <GitBranch class="h-4 w-4 shrink-0 text-primary" />
+                      <div class="min-w-0">
+                        <div class="truncate text-sm font-semibold text-foreground">
+                          {repoLabel()}
+                        </div>
+                        <div class="truncate text-[11px] text-muted-foreground">
+                          {matchingRepo()?.defaultBranch
+                            ? `default ${matchingRepo()?.defaultBranch}`
+                            : "Ditto Code run context"}
+                        </div>
+                      </div>
+                    </div>
+                    <Show when={selectedJob()}>
+                      {(job) => <StatusBadge status={job().status} />}
+                    </Show>
                   </div>
-                </Show>
-              </div>
-            </section>
+
+                  <div class="grid grid-cols-4 border-b border-border">
+                    <Metric label="Runs" value={jobs().length} />
+                    <Metric label="Live" value={runningJobCount()} />
+                    <Metric label="Files" value={fileChanges().length} />
+                    <Metric label="Docs" value={artifactCount.data ?? 0} />
+                  </div>
+
+                  <div class="code-workspace-runs-panel-body space-y-3 p-3">
+                    <div class="flex items-center justify-between">
+                      <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <History class="h-3.5 w-3.5" />
+                        Runs
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void jobsQuery.refetch()}
+                        class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        aria-label="Refresh code runs"
+                      >
+                        <RefreshCw class="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <Switch>
+                      <Match when={jobsQuery.isPending}>
+                        <div class="space-y-2">
+                          <For each={[1, 2, 3]}>
+                            {() => (
+                              <div class="h-16 animate-pulse rounded-md bg-muted/45" />
+                            )}
+                          </For>
+                        </div>
+                      </Match>
+                      <Match when={jobs().length === 0}>
+                        <EmptyPanel
+                          icon={Terminal}
+                          title="No Ditto Code runs yet"
+                          body="Start an Agent Task and its repo, status, events, and touched files will collect here."
+                        />
+                      </Match>
+                      <Match when={true}>
+                        <div class="code-workspace-runs-list space-y-1.5">
+                          <For each={jobs().slice(0, 8)}>
+                            {(job) => (
+                              <RunButton
+                                job={job}
+                                selected={selectedJob()?.id === job.id}
+                                onSelect={() => setSelectedJobId(job.id)}
+                                compact={props.embedded}
+                              />
+                            )}
+                          </For>
+                        </div>
+                      </Match>
+                    </Switch>
+                  </div>
+                </section>
+
+                <section class="code-workspace-files-panel rounded-lg border border-border bg-card/50">
+                  <div class="flex items-center justify-between border-b border-border px-3 py-3">
+                    <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <PanelRight class="h-3.5 w-3.5" />
+                      Touched Files
+                    </div>
+                    <Show when={fileChanges().length > 0}>
+                      <DiffStatLabel
+                        additions={totalStat().additions}
+                        deletions={totalStat().deletions}
+                        showParentheses
+                      />
+                    </Show>
+                  </div>
+
+                  <div class="code-workspace-files-tree p-3">
+                    <Show
+                      when={treeNodes().length > 0}
+                      fallback={
+                        <EmptyPanel
+                          icon={FileCode2}
+                          title="No file paths yet"
+                          body="Ditto will populate this from write/read events and output summaries."
+                        />
+                      }
+                    >
+                      <div class="space-y-0.5">
+                        <For each={treeNodes()}>
+                          {(node) => (
+                            <TreeNode
+                              node={node}
+                              depth={0}
+                              selectedPath={selectedPath()}
+                              expandedDirectories={expandedDirectories}
+                              onToggleDirectory={toggleDirectory}
+                              onSelectFile={setSelectedPath}
+                            />
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </div>
+                </section>
+              </>
+            </Show>
           </aside>
 
           <main
@@ -615,12 +644,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   )}
                 </Show>
                 <div class="code-workspace-review-actions flex flex-wrap items-center gap-2">
-                  <WorkspaceAction
-                    icon={MessageSquarePlus}
-                    label="Start Thread"
-                    description="Open a Ditto chat while preserving the code workspace state."
-                    onClick={startImplementationThread}
-                  />
                   <Show when={props.embedded}>
                     <WorkspaceAction
                       icon={Play}
@@ -629,12 +652,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       onClick={openAgentTaskModal}
                     />
                   </Show>
-                  <WorkspaceAction
-                    icon={Folder}
-                    label="Open Files"
-                    description="Review generated projects, docs, and published artifacts."
-                    onClick={openFiles}
-                  />
                 </div>
               </div>
             </section>
@@ -736,197 +753,271 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                 : "space-y-4"
             )}
           >
-            <section class="code-workspace-details-panel rounded-lg border border-border bg-card/50">
-              <div class="border-b border-border px-3 py-3">
-                <div class="flex items-center justify-between gap-2">
-                  <div class="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <PanelRight class="h-3.5 w-3.5 shrink-0 text-primary" />
-                    Details
-                  </div>
-                  <Show when={runningJobCount() > 0}>
-                    <span class="rounded-md bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary">
-                      {runningJobCount()} live
-                    </span>
-                  </Show>
-                </div>
-                <div class="mt-3 grid grid-cols-3 gap-1.5">
-                  <DetailTab
+            <Show
+              when={!detailsCollapsed()}
+              fallback={
+                <section class="code-workspace-details-rail flex h-full flex-col items-center gap-1.5 rounded-lg border border-border bg-card/50 p-1.5">
+                  <RailButton
+                    icon={ChevronRight}
+                    label="Expand details"
+                    onClick={() => setDetailsCollapsed(false)}
+                  />
+                  <RailButton
                     icon={Network}
                     label="Context"
                     selected={activeDetailPanel() === "context"}
-                    onClick={() => setActiveDetailPanel("context")}
+                    onClick={() => {
+                      setActiveDetailPanel("context")
+                      setDetailsCollapsed(false)
+                    }}
                   />
-                  <DetailTab
+                  <RailButton
                     icon={Terminal}
                     label="Tasks"
                     selected={activeDetailPanel() === "tasks"}
-                    onClick={() => setActiveDetailPanel("tasks")}
+                    onClick={() => {
+                      setActiveDetailPanel("tasks")
+                      setDetailsCollapsed(false)
+                    }}
                   />
-                  <DetailTab
+                  <RailButton
                     icon={Github}
                     label="GitHub"
                     selected={activeDetailPanel() === "github"}
-                    onClick={() => setActiveDetailPanel("github")}
+                    onClick={() => {
+                      setActiveDetailPanel("github")
+                      setDetailsCollapsed(false)
+                    }}
                   />
-                  <DetailTab
+                  <RailButton
                     icon={Link2}
                     label="Repos"
                     selected={activeDetailPanel() === "repos"}
-                    onClick={() => setActiveDetailPanel("repos")}
+                    onClick={() => {
+                      setActiveDetailPanel("repos")
+                      setDetailsCollapsed(false)
+                    }}
                   />
-                  <DetailTab
+                  <RailButton
                     icon={Terminal}
                     label="Events"
                     selected={activeDetailPanel() === "events"}
-                    onClick={() => setActiveDetailPanel("events")}
+                    onClick={() => {
+                      setActiveDetailPanel("events")
+                      setDetailsCollapsed(false)
+                    }}
                   />
-                  <DetailTab
+                  <RailButton
                     icon={ListChecks}
                     label="Plan"
                     selected={activeDetailPanel() === "plan"}
-                    onClick={() => setActiveDetailPanel("plan")}
+                    onClick={() => {
+                      setActiveDetailPanel("plan")
+                      setDetailsCollapsed(false)
+                    }}
                   />
-                </div>
-              </div>
-
-              <div class="code-workspace-details-body">
-                <Switch>
-                  <Match when={activeDetailPanel() === "context"}>
-                    <MemoryContextPanel
-                      subjects={memoryContextSubjects()}
-                      isLoading={topSubjects.isPending()}
-                      totalCount={topSubjects.totalCount()}
-                      onSelectSubject={openMemoryContextSubject}
-                    />
-                  </Match>
-                  <Match when={activeDetailPanel() === "tasks"}>
-                    <div class="code-workspace-agent-tasks-body">
-                      <AgentJobsList
-                        density={props.embedded ? "compact" : "default"}
-                      />
+                </section>
+              }
+            >
+              <section class="code-workspace-details-panel rounded-lg border border-border bg-card/50">
+                <div class="border-b border-border px-3 py-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      <button
+                        type="button"
+                        class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+                        aria-label="Collapse details"
+                        onClick={() => setDetailsCollapsed(true)}
+                      >
+                        <ChevronRight class="h-3.5 w-3.5" />
+                      </button>
+                      <PanelRight class="h-3.5 w-3.5 shrink-0 text-primary" />
+                      Details
                     </div>
-                  </Match>
-                  <Match when={activeDetailPanel() === "github"}>
-                    <div class="code-workspace-github-body space-y-3 p-4">
-                      <ContextRow
-                        label="Status"
-                        value={
-                          githubStatus.isLoading
-                            ? "Checking"
-                            : githubConnected()
-                              ? (githubStatus.data?.connection?.githubLogin ??
-                                "Connected")
-                              : "Not connected"
-                        }
+                    <Show when={runningJobCount() > 0}>
+                      <span class="rounded-md bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary">
+                        {runningJobCount()} live
+                      </span>
+                    </Show>
+                  </div>
+                  <div class="mt-3 grid grid-cols-3 gap-1.5">
+                    <DetailTab
+                      icon={Network}
+                      label="Context"
+                      selected={activeDetailPanel() === "context"}
+                      onClick={() => setActiveDetailPanel("context")}
+                    />
+                    <DetailTab
+                      icon={Terminal}
+                      label="Tasks"
+                      selected={activeDetailPanel() === "tasks"}
+                      onClick={() => setActiveDetailPanel("tasks")}
+                    />
+                    <DetailTab
+                      icon={Github}
+                      label="GitHub"
+                      selected={activeDetailPanel() === "github"}
+                      onClick={() => setActiveDetailPanel("github")}
+                    />
+                    <DetailTab
+                      icon={Link2}
+                      label="Repos"
+                      selected={activeDetailPanel() === "repos"}
+                      onClick={() => setActiveDetailPanel("repos")}
+                    />
+                    <DetailTab
+                      icon={Terminal}
+                      label="Events"
+                      selected={activeDetailPanel() === "events"}
+                      onClick={() => setActiveDetailPanel("events")}
+                    />
+                    <DetailTab
+                      icon={ListChecks}
+                      label="Plan"
+                      selected={activeDetailPanel() === "plan"}
+                      onClick={() => setActiveDetailPanel("plan")}
+                    />
+                  </div>
+                </div>
+
+                <div class="code-workspace-details-body">
+                  <Switch>
+                    <Match when={activeDetailPanel() === "context"}>
+                      <MemoryContextPanel
+                        subjects={memoryContextSubjects()}
+                        isLoading={topSubjects.isPending()}
+                        totalCount={topSubjects.totalCount()}
+                        onSelectSubject={openMemoryContextSubject}
                       />
-                      <ContextRow label="Repository" value={repoLabel()} />
-                      <Show when={matchingRepo()?.language}>
-                        <ContextRow
-                          label="Language"
-                          value={matchingRepo()?.language ?? ""}
+                    </Match>
+                    <Match when={activeDetailPanel() === "tasks"}>
+                      <div class="code-workspace-agent-tasks-body">
+                        <AgentJobsList
+                          density={props.embedded ? "compact" : "default"}
                         />
-                      </Show>
-                      <div class="flex gap-2 pt-1">
-                        <Show
-                          when={githubConnected()}
-                          fallback={
+                      </div>
+                    </Match>
+                    <Match when={activeDetailPanel() === "github"}>
+                      <div class="code-workspace-github-body space-y-3 p-4">
+                        <ContextRow
+                          label="Status"
+                          value={
+                            githubStatus.isLoading
+                              ? "Checking"
+                              : githubConnected()
+                                ? (githubStatus.data?.connection?.githubLogin ??
+                                  "Connected")
+                                : "Not connected"
+                          }
+                        />
+                        <ContextRow label="Repository" value={repoLabel()} />
+                        <Show when={matchingRepo()?.language}>
+                          <ContextRow
+                            label="Language"
+                            value={matchingRepo()?.language ?? ""}
+                          />
+                        </Show>
+                        <div class="flex gap-2 pt-1">
+                          <Show
+                            when={githubConnected()}
+                            fallback={
+                              <button
+                                type="button"
+                                onClick={() => void githubOAuth.connect()}
+                                class="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+                              >
+                                <Github class="h-3.5 w-3.5 text-primary" />
+                                Connect
+                              </button>
+                            }
+                          >
                             <button
                               type="button"
-                              onClick={() => void githubOAuth.connect()}
-                              class="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+                              onClick={openRepo}
+                              disabled={!repoUrlToHtmlUrl(repoUrl())}
+                              class="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35 disabled:opacity-50"
                             >
-                              <Github class="h-3.5 w-3.5 text-primary" />
-                              Connect
+                              <ExternalLink class="h-3.5 w-3.5 text-primary" />
+                              Open Repo
                             </button>
+                          </Show>
+                        </div>
+                      </div>
+                    </Match>
+                    <Match when={activeDetailPanel() === "repos"}>
+                      <div class="code-workspace-repos-body space-y-3 p-4">
+                        <RepoList
+                          title="Recent"
+                          repos={recentRepos()
+                            .slice(0, props.embedded ? 3 : recentRepos().length)
+                            .map((repo) => ({
+                              label: repo.fullName,
+                              url: repo.url,
+                              meta: repo.private ? "Private" : "Recent",
+                            }))}
+                        />
+                        <RepoList
+                          title="GitHub"
+                          repos={repos()
+                            .slice(0, props.embedded ? 3 : 5)
+                            .map((repo) => ({
+                              label: repo.fullName,
+                              url: repo.htmlUrl,
+                              meta: repo.language || repo.defaultBranch,
+                            }))}
+                        />
+                      </div>
+                    </Match>
+                    <Match when={activeDetailPanel() === "events"}>
+                      <div class="code-workspace-events-body space-y-1 p-4 font-mono text-[11px] text-muted-foreground">
+                        <Show
+                          when={events().length > 0}
+                          fallback={
+                            <div class="rounded-md bg-background px-2.5 py-2">
+                              Select a run with agent activity.
+                            </div>
                           }
                         >
-                          <button
-                            type="button"
-                            onClick={openRepo}
-                            disabled={!repoUrlToHtmlUrl(repoUrl())}
-                            class="inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35 disabled:opacity-50"
-                          >
-                            <ExternalLink class="h-3.5 w-3.5 text-primary" />
-                            Open Repo
-                          </button>
+                          <For each={events().slice(-5)}>
+                            {(event) => {
+                              const summary = eventSummary(
+                                event.payload as Record<string, unknown>
+                              )
+                              return (
+                                <div class="rounded-md bg-background px-2.5 py-2">
+                                  <span class="text-primary">
+                                    {event.eventType}
+                                  </span>
+                                  <Show when={summary}>
+                                    <span class="text-muted-foreground">
+                                      {" "}
+                                      {summary}
+                                    </span>
+                                  </Show>
+                                </div>
+                              )
+                            }}
+                          </For>
                         </Show>
                       </div>
-                    </div>
-                  </Match>
-                  <Match when={activeDetailPanel() === "repos"}>
-                    <div class="code-workspace-repos-body space-y-3 p-4">
-                      <RepoList
-                        title="Recent"
-                        repos={recentRepos()
-                          .slice(0, props.embedded ? 3 : recentRepos().length)
-                          .map((repo) => ({
-                            label: repo.fullName,
-                            url: repo.url,
-                            meta: repo.private ? "Private" : "Recent",
-                          }))}
+                    </Match>
+                    <Match when={activeDetailPanel() === "plan"}>
+                      <RunPlanPanel
+                        steps={planSteps()}
+                        canStop={isRunnableStatus(selectedJob())}
+                        onStop={() => void stopSelectedJob()}
                       />
-                      <RepoList
-                        title="GitHub"
-                        repos={repos()
-                          .slice(0, props.embedded ? 3 : 5)
-                          .map((repo) => ({
-                            label: repo.fullName,
-                            url: repo.htmlUrl,
-                            meta: repo.language || repo.defaultBranch,
-                          }))}
-                      />
-                    </div>
-                  </Match>
-                  <Match when={activeDetailPanel() === "events"}>
-                    <div class="code-workspace-events-body space-y-1 p-4 font-mono text-[11px] text-muted-foreground">
-                      <Show
-                        when={events().length > 0}
-                        fallback={
-                          <div class="rounded-md bg-background px-2.5 py-2">
-                            Select a run with agent activity.
-                          </div>
-                        }
-                      >
-                        <For each={events().slice(-5)}>
-                          {(event) => {
-                            const summary = eventSummary(
-                              event.payload as Record<string, unknown>
-                            )
-                            return (
-                              <div class="rounded-md bg-background px-2.5 py-2">
-                                <span class="text-primary">
-                                  {event.eventType}
-                                </span>
-                                <Show when={summary}>
-                                  <span class="text-muted-foreground">
-                                    {" "}
-                                    {summary}
-                                  </span>
-                                </Show>
-                              </div>
-                            )
-                          }}
-                        </For>
-                      </Show>
-                    </div>
-                  </Match>
-                  <Match when={activeDetailPanel() === "plan"}>
-                    <RunPlanPanel
-                      steps={planSteps()}
-                      canStop={isRunnableStatus(selectedJob())}
-                      onStop={() => void stopSelectedJob()}
-                    />
-                  </Match>
-                </Switch>
-              </div>
-            </section>
+                    </Match>
+                  </Switch>
+                </div>
+              </section>
+            </Show>
           </aside>
         </div>
       </div>
     </section>
   )
 }
-
 function MemoryContextPanel(props: {
   subjects: Subject[]
   isLoading: boolean
@@ -1363,6 +1454,31 @@ function WorkspaceAction(props: {
         <props.icon class="h-3.5 w-3.5" />
       </span>
       <span class="truncate">{props.label}</span>
+    </button>
+  )
+}
+
+function RailButton(props: {
+  icon: LucideIcon
+  label: string
+  selected?: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      title={props.label}
+      aria-label={props.label}
+      aria-pressed={props.selected}
+      class={cn(
+        "flex h-8 w-8 items-center justify-center rounded-md border transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+        props.selected
+          ? "border-primary/35 bg-primary/10 text-primary"
+          : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
+      )}
+    >
+      <props.icon class="h-3.5 w-3.5" />
     </button>
   )
 }
