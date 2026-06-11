@@ -527,7 +527,7 @@
 .workspace-ide-shell .code-workspace-embedded-pane-main {
   background: var(--workspace-surface);
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(220px, auto) minmax(0, 1fr);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane > section {
@@ -580,6 +580,7 @@
 .workspace-ide-shell .code-workspace-runs-panel-body,
 .workspace-ide-shell .code-workspace-agent-tasks-body,
 .workspace-ide-shell .code-workspace-output-body,
+.workspace-ide-shell .code-workspace-review-body,
 .workspace-ide-shell .code-workspace-details-body,
 .workspace-ide-shell .code-workspace-repos-body,
 .workspace-ide-shell .code-workspace-events-body,
@@ -608,11 +609,16 @@
 .workspace-ide-shell .code-workspace-files-tree,
 .workspace-ide-shell .code-workspace-agent-tasks-body,
 .workspace-ide-shell .code-workspace-output-body,
+.workspace-ide-shell .code-workspace-review-body,
 .workspace-ide-shell .code-workspace-details-body,
 .workspace-ide-shell .code-workspace-repos-body,
 .workspace-ide-shell .code-workspace-events-body {
   flex: 1;
   padding: 8px;
+}
+
+.workspace-ide-shell .code-workspace-review-body {
+  flex: initial;
 }
 
 .workspace-ide-shell .code-workspace-details-panel {

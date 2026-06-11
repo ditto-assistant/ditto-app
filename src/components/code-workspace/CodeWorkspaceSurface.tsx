@@ -43,6 +43,7 @@ import { StatusBadge } from "@/components/agent-tasks/StatusBadge"
 import type { Subject } from "@/types/common"
 import {
   buildCodeWorkspaceTree,
+  type CodeWorkspaceFileChange,
   type CodeWorkspaceTreeNode,
   summarizeCodeWorkspaceDiffStats,
 } from "@/lib/codeWorkspaceTree"
@@ -143,6 +144,14 @@ const formatTimeAgo = (date: string): string => {
 
 const truncate = (value: string, max = 150) =>
   value.length <= max ? value : `${value.slice(0, max - 3)}...`
+
+const fileNameFromPath = (path: string): string =>
+  path.split("/").filter(Boolean).at(-1) ?? path
+
+const directoryFromPath = (path: string): string => {
+  const segments = path.split("/").filter(Boolean)
+  return segments.length > 1 ? segments.slice(0, -1).join("/") : "root"
+}
 
 const repoUrlToHtmlUrl = (url: string | undefined | null): string | null => {
   if (!url) return null
@@ -654,6 +663,17 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   </Show>
                 </div>
               </div>
+              <ReviewFocusSummary
+                job={selectedJob()}
+                selectedChange={selectedChange()}
+                fileChanges={fileChanges()}
+                repoLabel={repoLabel()}
+                eventCount={events().length}
+                totalAdditions={totalStat().additions}
+                totalDeletions={totalStat().deletions}
+                embedded={props.embedded}
+                onSelectFile={setSelectedPath}
+              />
             </section>
 
             <section class="code-workspace-output-panel rounded-lg border border-border bg-card/50">
@@ -1018,6 +1038,172 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
     </section>
   )
 }
+
+function ReviewFocusSummary(props: {
+  job?: AgentJob
+  selectedChange?: CodeWorkspaceFileChange
+  fileChanges: CodeWorkspaceFileChange[]
+  repoLabel: string
+  eventCount: number
+  totalAdditions: number
+  totalDeletions: number
+  embedded?: boolean
+  onSelectFile: (path: string) => void
+}) {
+  const visibleFiles = createMemo(() => props.fileChanges.slice(0, 4))
+
+  return (
+    <div class="code-workspace-review-body p-4">
+      <Show
+        when={props.job}
+        fallback={
+          <EmptyPanel
+            icon={Terminal}
+            title="No run selected"
+            body="Start or select an Agent Task to review its status, files, and output."
+          />
+        }
+      >
+        {(job) => (
+          <div class="space-y-3">
+            <div class="grid gap-3 lg:grid-cols-[minmax(0,1fr)_220px]">
+              <div class="min-w-0 rounded-md border border-border bg-background p-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={job().status} />
+                  <span class="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                    {formatTimeAgo(job().updatedAt)}
+                  </span>
+                </div>
+                <div class="mt-2 min-w-0">
+                  <div class="truncate font-mono text-sm font-semibold text-foreground">
+                    <Show
+                      when={props.selectedChange}
+                      fallback={props.repoLabel}
+                    >
+                      {(change) => fileNameFromPath(change().path)}
+                    </Show>
+                  </div>
+                  <div class="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+                    <Show
+                      when={props.selectedChange}
+                      fallback={props.repoLabel}
+                    >
+                      {(change) => directoryFromPath(change().path)}
+                    </Show>
+                  </div>
+                </div>
+                <p
+                  class={cn(
+                    "mt-3 text-xs leading-relaxed text-muted-foreground",
+                    props.embedded && "line-clamp-2"
+                  )}
+                >
+                  {job().prompt}
+                </p>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2">
+                <ReviewMetric
+                  icon={FileCode2}
+                  label="Files"
+                  value={props.fileChanges.length}
+                />
+                <ReviewMetric
+                  icon={History}
+                  label="Events"
+                  value={props.eventCount}
+                />
+                <ReviewMetric
+                  icon={Timer}
+                  label="Runtime"
+                  value={formatRuntime(job().runtimeSeconds)}
+                />
+                <div class="rounded-md border border-border bg-background px-2.5 py-2">
+                  <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Delta
+                  </div>
+                  <div class="mt-1">
+                    <DiffStatLabel
+                      additions={props.totalAdditions}
+                      deletions={props.totalDeletions}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <Show when={visibleFiles().length > 0}>
+              <div class="code-workspace-review-queue rounded-md border border-border bg-background">
+                <div class="flex items-center justify-between border-b border-border px-3 py-2">
+                  <div class="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <FileCode2 class="h-3.5 w-3.5 text-primary" />
+                    Review queue
+                  </div>
+                  <Show when={props.fileChanges.length > visibleFiles().length}>
+                    <span class="text-[10px] text-muted-foreground">
+                      +{props.fileChanges.length - visibleFiles().length} more
+                    </span>
+                  </Show>
+                </div>
+                <div class="grid gap-1 p-2 sm:grid-cols-2">
+                  <For each={visibleFiles()}>
+                    {(change) => (
+                      <button
+                        type="button"
+                        onClick={() => props.onSelectFile(change.path)}
+                        class={cn(
+                          "flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+                          props.selectedChange?.path === change.path
+                            ? "bg-primary/10 text-primary"
+                            : "hover:bg-muted"
+                        )}
+                      >
+                        <FileCode2 class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <span class="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground">
+                          {change.path}
+                        </span>
+                        <Show
+                          when={
+                            change.additions !== undefined &&
+                            change.deletions !== undefined
+                          }
+                        >
+                          <DiffStatLabel
+                            additions={change.additions ?? 0}
+                            deletions={change.deletions ?? 0}
+                          />
+                        </Show>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
+          </div>
+        )}
+      </Show>
+    </div>
+  )
+}
+
+function ReviewMetric(props: {
+  icon: LucideIcon
+  label: string
+  value: string | number
+}) {
+  return (
+    <div class="rounded-md border border-border bg-background px-2.5 py-2">
+      <div class="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        <props.icon class="h-3.5 w-3.5 text-primary" />
+        {props.label}
+      </div>
+      <div class="mt-1 truncate text-sm font-semibold tabular-nums text-foreground">
+        {props.value}
+      </div>
+    </div>
+  )
+}
+
 function MemoryContextPanel(props: {
   subjects: Subject[]
   isLoading: boolean
