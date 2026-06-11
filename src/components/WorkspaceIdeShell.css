@@ -484,7 +484,7 @@
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane-right {
-  grid-template-rows: auto minmax(0, 1fr) minmax(126px, 0.42fr);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane-left,
@@ -548,6 +548,7 @@
 .workspace-ide-shell .code-workspace-runs-panel-body,
 .workspace-ide-shell .code-workspace-agent-tasks-body,
 .workspace-ide-shell .code-workspace-output-body,
+.workspace-ide-shell .code-workspace-memory-context-body,
 .workspace-ide-shell .code-workspace-repos-body,
 .workspace-ide-shell .code-workspace-events-body,
 .workspace-ide-shell .code-workspace-files-tree {
@@ -575,10 +576,15 @@
 .workspace-ide-shell .code-workspace-files-tree,
 .workspace-ide-shell .code-workspace-agent-tasks-body,
 .workspace-ide-shell .code-workspace-output-body,
+.workspace-ide-shell .code-workspace-memory-context-body,
 .workspace-ide-shell .code-workspace-repos-body,
 .workspace-ide-shell .code-workspace-events-body {
   flex: 1;
   padding: 8px;
+}
+
+.workspace-ide-shell .code-workspace-memory-context-body > div {
+  padding: 0;
 }
 
 .workspace-ide-shell .code-workspace-github-body {
