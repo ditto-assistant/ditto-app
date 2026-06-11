@@ -238,6 +238,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
     createSignal<DetailPanelId>("context")
   const [navigatorCollapsed, setNavigatorCollapsed] = createSignal(false)
   const [detailsCollapsed, setDetailsCollapsed] = createSignal(false)
+  const [reviewFilesOpen, setReviewFilesOpen] = createSignal(false)
   const [expandedDirectories, setExpandedDirectories] = createStore<
     Record<string, boolean>
   >({})
@@ -466,11 +467,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     label={`${jobs().length} runs`}
                     onClick={() => setNavigatorCollapsed(false)}
                   />
-                  <RailButton
-                    icon={FileCode2}
-                    label={`${fileChanges().length} files`}
-                    onClick={() => setNavigatorCollapsed(false)}
-                  />
                 </section>
               }
             >
@@ -560,50 +556,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     </Switch>
                   </div>
                 </section>
-
-                <section class="code-workspace-files-panel rounded-lg border border-border bg-card/50">
-                  <div class="flex items-center justify-between border-b border-border px-3 py-3">
-                    <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      <PanelRight class="h-3.5 w-3.5" />
-                      Touched Files
-                    </div>
-                    <Show when={fileChanges().length > 0}>
-                      <DiffStatLabel
-                        additions={totalStat().additions}
-                        deletions={totalStat().deletions}
-                        showParentheses
-                      />
-                    </Show>
-                  </div>
-
-                  <div class="code-workspace-files-tree p-3">
-                    <Show
-                      when={treeNodes().length > 0}
-                      fallback={
-                        <EmptyPanel
-                          icon={FileCode2}
-                          title="No file paths yet"
-                          body="Ditto will populate this from write/read events and output summaries."
-                        />
-                      }
-                    >
-                      <div class="space-y-0.5">
-                        <For each={treeNodes()}>
-                          {(node) => (
-                            <TreeNode
-                              node={node}
-                              depth={0}
-                              selectedPath={selectedPath()}
-                              expandedDirectories={expandedDirectories}
-                              onToggleDirectory={toggleDirectory}
-                              onSelectFile={setSelectedPath}
-                            />
-                          )}
-                        </For>
-                      </div>
-                    </Show>
-                  </div>
-                </section>
               </>
             </Show>
           </aside>
@@ -644,6 +596,34 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   )}
                 </Show>
                 <div class="code-workspace-review-actions flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    class={cn(
+                      "inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+                      reviewFilesOpen()
+                        ? "border-primary/35 bg-primary/10 text-primary"
+                        : "border-border bg-background text-foreground hover:bg-muted"
+                    )}
+                    aria-expanded={reviewFilesOpen()}
+                    aria-controls="code-workspace-review-files"
+                    onClick={() => setReviewFilesOpen((open) => !open)}
+                  >
+                    <FileCode2 class="h-3.5 w-3.5 shrink-0" />
+                    <span>{fileChanges().length} Files</span>
+                    <Show when={fileChanges().length > 0}>
+                      <DiffStatLabel
+                        additions={totalStat().additions}
+                        deletions={totalStat().deletions}
+                        showParentheses
+                      />
+                    </Show>
+                    <ChevronRight
+                      class={cn(
+                        "h-3.5 w-3.5 shrink-0 transition-transform",
+                        reviewFilesOpen() && "rotate-90"
+                      )}
+                    />
+                  </button>
                   <Show when={props.embedded}>
                     <WorkspaceAction
                       icon={Play}
@@ -654,6 +634,41 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   </Show>
                 </div>
               </div>
+              <Show when={reviewFilesOpen()}>
+                <div
+                  id="code-workspace-review-files"
+                  class="code-workspace-review-files border-t border-border"
+                >
+                  <Show
+                    when={treeNodes().length > 0}
+                    fallback={
+                      <EmptyPanel
+                        icon={FileCode2}
+                        title="No file paths yet"
+                        body="Ditto will populate this from write/read events and output summaries."
+                      />
+                    }
+                  >
+                    <div class="space-y-0.5">
+                      <For each={treeNodes()}>
+                        {(node) => (
+                          <TreeNode
+                            node={node}
+                            depth={0}
+                            selectedPath={selectedPath()}
+                            expandedDirectories={expandedDirectories}
+                            onToggleDirectory={toggleDirectory}
+                            onSelectFile={(path) => {
+                              setSelectedPath(path)
+                              setReviewFilesOpen(false)
+                            }}
+                          />
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </div>
+              </Show>
             </section>
 
             <section class="code-workspace-output-panel rounded-lg border border-border bg-card/50">
