@@ -47,7 +47,7 @@ import {
 import { extractCodeWorkspaceFileChanges } from "@/lib/codeWorkspaceJobFiles"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
-import { requestMemories, requestSubjectView } from "@/hooks/useHomeScreen"
+import { requestSubjectView } from "@/hooks/useHomeScreen"
 import { useAgentArtifactCount } from "@/hooks/useAgentArtifacts"
 import {
   useAgentJobActions,
@@ -1039,15 +1039,6 @@ function MemoryContextPanel(props: {
           </Show>
         </div>
       </div>
-
-      <button
-        type="button"
-        class="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
-        onClick={requestMemories}
-      >
-        <Network class="h-3.5 w-3.5 text-primary" />
-        Inspect Memory
-      </button>
     </div>
   )
 }
