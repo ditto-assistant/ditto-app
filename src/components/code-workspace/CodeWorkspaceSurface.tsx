@@ -555,33 +555,35 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
             )}
           >
             <section class="code-workspace-review-panel rounded-lg border border-border bg-card/50">
-              <div class="code-workspace-review-header flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
-                <div class="min-w-0">
+              <div class="code-workspace-review-header flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+                <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <PanelRight class="h-3.5 w-3.5" />
                     Review Focus
                   </div>
-                  <h2 class="mt-1 truncate text-sm font-semibold text-foreground">
-                    <Show
-                      when={selectedChange()}
-                      fallback={selectedJob()?.prompt ?? "No run selected"}
-                    >
+                  <div class="mt-1 flex min-w-0 items-center gap-2">
+                    <h2 class="min-w-0 truncate text-sm font-semibold text-foreground">
+                      <Show
+                        when={selectedChange()}
+                        fallback={selectedJob()?.prompt ?? "No run selected"}
+                      >
+                        {(change) => (
+                          <span class="font-mono">{change().path}</span>
+                        )}
+                      </Show>
+                    </h2>
+                    <Show when={selectedChange()}>
                       {(change) => (
-                        <span class="font-mono">{change().path}</span>
+                        <DiffStatLabel
+                          additions={change().additions ?? 0}
+                          deletions={change().deletions ?? 0}
+                          showParentheses
+                        />
                       )}
                     </Show>
-                  </h2>
+                  </div>
                 </div>
-                <Show when={selectedChange()}>
-                  {(change) => (
-                    <DiffStatLabel
-                      additions={change().additions ?? 0}
-                      deletions={change().deletions ?? 0}
-                      showParentheses
-                    />
-                  )}
-                </Show>
-                <div class="code-workspace-review-actions flex flex-wrap items-center gap-2">
+                <div class="code-workspace-review-actions flex shrink-0 items-center gap-2">
                   <button
                     type="button"
                     class={cn(
@@ -611,12 +613,18 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     />
                   </button>
                   <Show when={props.embedded}>
-                    <WorkspaceAction
-                      icon={Play}
-                      label="New Agent Task"
-                      description="Dispatch Ditto Code against a repo using the existing task flow."
+                    <button
+                      type="button"
                       onClick={openAgentTaskModal}
-                    />
+                      title="Dispatch Ditto Code against a repo using the existing task flow."
+                      aria-label="New Agent Task: Dispatch Ditto Code against a repo using the existing task flow."
+                      class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+                    >
+                      <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-primary/10 text-primary">
+                        <Play class="h-3.5 w-3.5" />
+                      </span>
+                      <span>New Task</span>
+                    </button>
                   </Show>
                 </div>
               </div>
@@ -1483,28 +1491,6 @@ function TreeNode(props: {
         </button>
       </Match>
     </Switch>
-  )
-}
-
-function WorkspaceAction(props: {
-  icon: LucideIcon
-  label: string
-  description: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={props.onClick}
-      title={props.description}
-      aria-label={`${props.label}: ${props.description}`}
-      class="code-workspace-action inline-flex h-8 min-w-0 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-left text-xs font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
-    >
-      <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-primary/10 text-primary">
-        <props.icon class="h-3.5 w-3.5" />
-      </span>
-      <span class="truncate">{props.label}</span>
-    </button>
   )
 }
 

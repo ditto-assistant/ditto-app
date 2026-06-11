@@ -608,8 +608,8 @@
 }
 
 .workspace-ide-shell .code-workspace-review-header {
-  min-height: 48px;
-  padding: 8px 10px;
+  min-height: 44px;
+  padding: 8px 12px;
 }
 
 .workspace-ide-shell .code-workspace-review-body {
@@ -620,10 +620,6 @@
 
 .workspace-ide-shell .code-workspace-review-actions {
   margin-left: auto;
-}
-
-.workspace-ide-shell .code-workspace-action {
-  max-width: 142px;
 }
 
 .workspace-ide-shell .code-workspace-runs-panel-body,
