@@ -161,6 +161,20 @@ const setMemoriesTab = (tab: MemoriesTab) => {
   }
 }
 
+// Subjects-tab view filter. "ingesting" narrows the list to subjects still
+// awaiting graph ingestion (their edges aren't built yet).
+export type SubjectsFilter = "all" | "ingesting"
+
+const [subjectsFilter, setSubjectsFilter] = createSignal<SubjectsFilter>("all")
+
+// Jump to the Subjects tab pre-filtered to the currently-ingesting subjects.
+// Used by the Atlas pipeline indicator so a user can drill from "N ingesting"
+// straight into the list of those subjects.
+const showIngestingSubjects = () => {
+  setSubjectsFilter("ingesting")
+  setMemoriesTab("subjects")
+}
+
 export {
   isHomeVisible,
   mainSurface,
@@ -181,4 +195,7 @@ export {
   settingsSurfaceTab,
   setSettingsSurfaceTab,
   setMainSurface,
+  subjectsFilter,
+  setSubjectsFilter,
+  showIngestingSubjects,
 }

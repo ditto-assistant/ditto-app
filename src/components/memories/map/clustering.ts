@@ -3,7 +3,11 @@
 // set of named, colored "regions" used to group and tint the graph.
 import type Graph from "graphology"
 import louvain from "graphology-communities-louvain"
-import { clusterColor, NEUTRAL_NODE_COLOR } from "./colors"
+import {
+  clusterColor,
+  NEUTRAL_NODE_COLOR,
+  PENDING_REGION_COLOR,
+} from "./colors"
 
 // A displayed topic region (position-independent).
 export interface RegionSummary {
@@ -29,6 +33,21 @@ const MIN_REGION_MEMBERS = 4
 const MEMBERSHIP_CONFIDENCE = 0.6
 // Sentinel community for demoted / unclustered subjects (rendered neutral).
 const UNCLUSTERED = -1
+// Sentinel community for subjects still pending atlas ingestion (edges not built
+// yet). They have no edges so Louvain would otherwise scatter them into the
+// unclustered blob; we pull them into one dedicated holding cluster, placed
+// apart from the topic regions and tinted with the pending color.
+export const PENDING_COMMUNITY = -2
+
+// Override the community of every pending subject to PENDING_COMMUNITY so the
+// layout groups them into their own separate disc. Call AFTER assignCommunities
+// (which would otherwise overwrite it) and BEFORE groupByCommunity.
+export function assignPendingCommunity(graph: Graph): void {
+  graph.forEachNode((node, attrs) => {
+    if (attrs.pending)
+      graph.setNodeAttribute(node, "community", PENDING_COMMUNITY)
+  })
+}
 
 // Assign a `community` index to every node, then keep only confident members.
 // Communities form from `clusterWeight` (raw link strength), so strong semantic
@@ -89,7 +108,9 @@ export function rankRegions(
   const ranked = [...groups.entries()]
     .filter(
       ([community, ids]) =>
-        community !== UNCLUSTERED && ids.length >= MIN_REGION_MEMBERS
+        community !== UNCLUSTERED &&
+        community !== PENDING_COMMUNITY &&
+        ids.length >= MIN_REGION_MEMBERS
     )
     .sort((a, b) => b[1].length - a[1].length)
     .slice(0, maxRegions)
@@ -98,7 +119,15 @@ export function rankRegions(
   ranked.forEach(([community], rank) => rankByCommunity.set(community, rank))
 
   graph.forEachNode((node, attrs) => {
-    const rank = rankByCommunity.get((attrs.community as number) ?? -1)
+    const community = (attrs.community as number) ?? UNCLUSTERED
+    // Pending subjects are their own holding cluster, not a topic region: tint
+    // them with the pending color and keep them out of the ranked regions.
+    if (community === PENDING_COMMUNITY) {
+      graph.setNodeAttribute(node, "regionColor", PENDING_REGION_COLOR)
+      graph.setNodeAttribute(node, "region", -1)
+      return
+    }
+    const rank = rankByCommunity.get(community)
     // Stash the full region color for focus/hover highlighting; the resting
     // (muted) fill is applied per-theme by the renderer.
     graph.setNodeAttribute(

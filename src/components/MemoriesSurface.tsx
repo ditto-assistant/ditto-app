@@ -1,6 +1,7 @@
 import { type Component, For, lazy, Match, Switch } from "solid-js"
 import { ArrowLeft, Hash, Lightbulb, Network } from "lucide-solid"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
+import AtlasPipeline from "@/components/memories/AtlasPipeline"
 import InsightsView from "@/components/memories/InsightsView"
 import { SubjectBrowser } from "@/components/SubjectSurface"
 import {
@@ -73,6 +74,8 @@ const MemoriesSurface: Component = () => {
           </For>
         </div>
       </header>
+
+      <AtlasPipeline />
 
       <div class="min-h-0 flex-1" role="tabpanel">
         <Switch>

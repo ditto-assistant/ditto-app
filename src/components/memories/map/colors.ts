@@ -151,3 +151,8 @@ export function variedRegionColor(
 // Muted neutral for subjects that fall outside the top displayed regions, so
 // the named regions read as foreground against a quiet background.
 export const NEUTRAL_NODE_COLOR = "#94a3b8"
+
+// Sky-blue identity for the "pending ingestion" holding cluster — subjects whose
+// graph edges haven't been built yet. Matches the pending node ring so the
+// separate disc reads as one cohesive "still ingesting" group.
+export const PENDING_REGION_COLOR = "#38bdf8"
