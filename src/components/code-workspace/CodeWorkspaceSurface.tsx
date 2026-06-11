@@ -37,7 +37,6 @@ import { createStore } from "solid-js/store"
 
 import type { AgentJob, AgentJobEvent } from "@/api/agentJobs"
 import type { GitHubRepo } from "@/api/github"
-import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
 import { StatusBadge } from "@/components/agent-tasks/StatusBadge"
 import type { Subject } from "@/types/common"
 import {
@@ -71,7 +70,7 @@ import {
 } from "@/lib/recentRepos"
 
 type PlanStatus = "completed" | "inProgress" | "queued"
-type DetailPanelId = "context" | "tasks" | "repository" | "activity"
+type DetailPanelId = "context" | "repository" | "activity"
 
 interface PlanStep {
   status: PlanStatus
@@ -182,14 +181,6 @@ const FALLBACK_SUBJECTS: Subject[] = [
     pairCount: 4,
   },
 ]
-
-const initialsForSubject = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("") || "D"
 
 const eventSummary = (payload: Record<string, unknown>) => {
   const path =
@@ -867,15 +858,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     }}
                   />
                   <RailButton
-                    icon={Terminal}
-                    label="Tasks"
-                    selected={activeDetailPanel() === "tasks"}
-                    onClick={() => {
-                      setActiveDetailPanel("tasks")
-                      setDetailsCollapsed(false)
-                    }}
-                  />
-                  <RailButton
                     icon={Github}
                     label="Repository"
                     selected={activeDetailPanel() === "repository"}
@@ -917,18 +899,12 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       </span>
                     </Show>
                   </div>
-                  <div class="mt-3 grid grid-cols-2 gap-1.5">
+                  <div class="mt-3 grid grid-cols-3 gap-1.5">
                     <DetailTab
                       icon={Network}
                       label="Context"
                       selected={activeDetailPanel() === "context"}
                       onClick={() => setActiveDetailPanel("context")}
-                    />
-                    <DetailTab
-                      icon={Terminal}
-                      label="Tasks"
-                      selected={activeDetailPanel() === "tasks"}
-                      onClick={() => setActiveDetailPanel("tasks")}
                     />
                     <DetailTab
                       icon={Github}
@@ -954,13 +930,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                         totalCount={topSubjects.totalCount()}
                         onSelectSubject={openMemoryContextSubject}
                       />
-                    </Match>
-                    <Match when={activeDetailPanel() === "tasks"}>
-                      <div class="code-workspace-agent-tasks-body">
-                        <AgentJobsList
-                          density={props.embedded ? "compact" : "default"}
-                        />
-                      </div>
                     </Match>
                     <Match when={activeDetailPanel() === "repository"}>
                       <RepositoryDetailPanel
@@ -1032,110 +1001,78 @@ function MemoryContextPanel(props: {
 
   return (
     <div class="space-y-3 p-4">
-      <Show when={props.isLoading || props.totalCount > 0}>
-        <div class="rounded-md bg-muted/45 px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">
-          <Show
-            when={!props.isLoading}
-            fallback="Syncing workspace subjects from memory."
-          >
-            {props.totalCount} memory subjects available for review.
-          </Show>
-        </div>
-      </Show>
       <div class="rounded-md border border-border bg-background">
-        <div class="flex items-start gap-2 border-b border-border px-3 py-2.5">
+        <div class="flex items-start gap-2 px-3 py-2.5">
           <ShieldCheck class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
           <div class="min-w-0">
             <div class="text-xs font-semibold text-foreground">
-              Private memory scope
+              Private memory context
             </div>
             <div class="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-              Memory subjects stay scoped to this authenticated workspace and
-              are used as review context, not as public project metadata.
+              Scoped review evidence from this authenticated workspace.
             </div>
           </div>
         </div>
-        <div class="grid grid-cols-3 divide-x divide-border">
+        <div class="grid grid-cols-2 divide-x divide-border border-t border-border">
           <ContextMetric label="Subjects" value={visibleSubjects().length} />
           <ContextMetric label="Records" value={totalPairs()} />
-          <ContextMetric label="Scope" value="Private" />
         </div>
       </div>
 
       <div class="rounded-md border border-border bg-background">
         <div class="flex items-center justify-between border-b border-border px-3 py-2">
           <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Context index
+            Review evidence
           </div>
-          <div class="text-[10px] font-medium text-muted-foreground">
-            review evidence
-          </div>
+          <Show when={props.isLoading}>
+            <Loader2 class="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+          </Show>
         </div>
         <div class="space-y-2 px-3 py-2.5">
-          <For each={visibleSubjects().slice(0, 4)}>
-            {(subject) => (
-              <button
-                type="button"
-                class="group w-full rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
-                onClick={() => props.onSelectSubject(subject)}
-              >
-                <div class="flex min-w-0 items-center justify-between gap-2">
-                  <span class="truncate text-xs font-medium text-foreground">
-                    {subject.subjectText}
-                  </span>
-                  <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
-                    {subject.pairCount ?? 0}
-                  </span>
-                </div>
-                <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
-                  <div
-                    class="h-full rounded-full bg-primary/60"
-                    style={{
-                      width: `${Math.max(
-                        10,
-                        ((subject.pairCount ?? 0) / maxPairCount()) * 100
-                      )}%`,
-                    }}
-                  />
-                </div>
-              </button>
-            )}
-          </For>
+          <Show
+            when={visibleSubjects().length > 0}
+            fallback={
+              <div class="rounded-md bg-muted/45 px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">
+                No memory subjects are available for this review yet.
+              </div>
+            }
+          >
+            <For each={visibleSubjects().slice(0, 5)}>
+              {(subject) => (
+                <button
+                  type="button"
+                  class="group w-full rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+                  onClick={() => props.onSelectSubject(subject)}
+                >
+                  <div class="flex min-w-0 items-center justify-between gap-2">
+                    <span class="truncate text-xs font-medium text-foreground">
+                      {subject.subjectText}
+                    </span>
+                    <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
+                      {subject.pairCount ?? 0}
+                    </span>
+                  </div>
+                  <Show when={subject.description}>
+                    <div class="mt-0.5 truncate text-[10px] text-muted-foreground">
+                      {subject.description}
+                    </div>
+                  </Show>
+                  <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
+                    <div
+                      class="h-full rounded-full bg-primary/60"
+                      style={{
+                        width: `${Math.max(
+                          10,
+                          ((subject.pairCount ?? 0) / maxPairCount()) * 100
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </button>
+              )}
+            </For>
+          </Show>
         </div>
-      </div>
-
-      <div class="space-y-1.5">
-        <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-          Governed subjects
-        </div>
-        <For each={visibleSubjects().slice(0, 5)}>
-          {(subject) => (
-            <button
-              type="button"
-              class="flex w-full min-w-0 items-center gap-2 rounded-md border border-border bg-background px-2.5 py-2 text-left transition-colors hover:border-primary/35 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
-              onClick={() => props.onSelectSubject(subject)}
-            >
-              <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-muted text-[10px] font-semibold text-foreground">
-                {initialsForSubject(subject.subjectText)}
-              </span>
-              <span class="min-w-0 flex-1">
-                <span class="block truncate text-xs font-medium text-foreground">
-                  {subject.subjectText}
-                </span>
-                <Show when={subject.description}>
-                  <span class="mt-0.5 block truncate text-[10px] text-muted-foreground">
-                    {subject.description}
-                  </span>
-                </Show>
-              </span>
-              <Show when={subject.pairCount}>
-                <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                  {subject.pairCount}
-                </span>
-              </Show>
-            </button>
-          )}
-        </For>
       </div>
 
       <button
