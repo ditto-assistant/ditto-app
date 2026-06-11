@@ -448,7 +448,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   />
                   <RailButton
                     icon={History}
-                    label={`${jobs().length} runs`}
+                    label={`${jobs().length} tasks`}
                     onClick={() => setNavigatorCollapsed(false)}
                   />
                 </section>
@@ -486,7 +486,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   </div>
 
                   <div class="grid grid-cols-4 border-b border-border">
-                    <Metric label="Runs" value={jobs().length} />
+                    <Metric label="Tasks" value={jobs().length} />
                     <Metric label="Live" value={runningJobCount()} />
                     <Metric label="Files" value={fileChanges().length} />
                     <Metric label="Docs" value={artifactCount.data ?? 0} />
@@ -496,7 +496,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     <div class="flex items-center justify-between gap-2">
                       <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         <History class="h-3.5 w-3.5" />
-                        Runs
+                        Tasks
                       </div>
                       <div class="flex items-center gap-1.5">
                         <Show when={props.embedded}>
@@ -515,7 +515,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                           type="button"
                           onClick={() => void jobsQuery.refetch()}
                           class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                          aria-label="Refresh code runs"
+                          aria-label="Refresh code tasks"
                         >
                           <RefreshCw class="h-3.5 w-3.5" />
                         </button>
@@ -535,7 +535,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       <Match when={jobs().length === 0}>
                         <EmptyPanel
                           icon={Terminal}
-                          title="No Ditto Code runs yet"
+                          title="No Ditto Code tasks yet"
                           body="Start an Agent Task and its repo, status, events, and touched files will collect here."
                         />
                       </Match>
