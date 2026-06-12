@@ -116,20 +116,12 @@ const NewChat: Component = () => {
   return (
     <div class="new-chat-surface flex-1 flex items-start justify-center px-5 pb-10 pt-[calc(22vh+10px)] sm:px-6 sm:pt-[24vh]">
       <div class="new-chat-cosmos" aria-hidden="true">
-        <span class="new-chat-orbit" />
-        <span class="new-chat-orbit" />
-        <span class="new-chat-orbit" />
-        <span class="new-chat-memory-bubble new-chat-memory-bubble-one" />
-        <span class="new-chat-memory-bubble new-chat-memory-bubble-two" />
-        <span class="new-chat-memory-bubble new-chat-memory-bubble-three" />
-        <span class="new-chat-memory-bubble new-chat-memory-bubble-four" />
-        <span class="new-chat-memory-bubble new-chat-memory-bubble-five" />
-        <span class="new-chat-memory-bubble new-chat-memory-bubble-six" />
-        <div class="new-chat-person">
-          <span class="new-chat-person-glow" />
-          <span class="new-chat-person-head" />
-          <span class="new-chat-person-torso" />
-        </div>
+        <img
+          src="/assets/ditto-presence-bust.png"
+          alt=""
+          class="new-chat-presence-model"
+          draggable={false}
+        />
       </div>
       <div class="w-full max-w-4xl space-y-7">
         {/* Greeting */}
