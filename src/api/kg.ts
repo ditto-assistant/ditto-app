@@ -45,6 +45,10 @@ export const ClusterInfoSchema = z.object({
   id: z.number(),
   label: z.string().default(""),
   size: z.number().default(0),
+  // Internal-cohesion score in [0,1] from the backend honesty gate. Loose /
+  // emerging clusters (low coherence) render tentatively on the map. Defaults to 1
+  // so older backends that omit it keep full-strength rendering.
+  coherence: z.number().default(1),
 })
 export type ClusterInfo = z.infer<typeof ClusterInfoSchema>
 

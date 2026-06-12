@@ -1822,9 +1822,16 @@ const handleSimulatorRequest = (
     }))
     const sizeOf = (cid: number) =>
       simulatorTopSubjects.filter((_, i) => clusterIdFor(i) === cid).length
+    // One confident cluster and one deliberately borderline (below the tentative
+    // threshold) so the map exercises both the solid and "emerging" render paths.
     const clusters = [
-      { id: 0, label: "Daily Life & Planning", size: sizeOf(0) },
-      { id: 1, label: "Work & Projects", size: sizeOf(1) },
+      {
+        id: 0,
+        label: "Daily Life & Planning",
+        size: sizeOf(0),
+        coherence: 0.82,
+      },
+      { id: 1, label: "Work & Projects", size: sizeOf(1), coherence: 0.45 },
     ].filter((c) => c.size > 0)
     const clusterEdges =
       clusters.length > 1 ? [{ src: 0, dst: 1, weight: 0.5 }] : []

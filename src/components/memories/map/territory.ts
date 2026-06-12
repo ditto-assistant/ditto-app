@@ -36,6 +36,9 @@ export interface TerritoryInput {
   // More sides + more reach => softer, more free-form blobs (Organic layout).
   smoothing?: number // n-gon sides used to round each cell's outer edge
   reach?: number // multiple of local spacing a cell may extend past its node
+  // Corner-cutting passes on the merged outline. More passes => rounder, curvier,
+  // more circular silhouettes (radial mode asks for the softest blobs).
+  chaikinPasses?: number
 }
 
 const TAU = Math.PI * 2
@@ -212,8 +215,9 @@ function traceLoops(cells: Pt[][]): Pt[][] {
   return loops
 }
 
-// How many Chaikin passes to round the blobs. Two reads as soft/organic without
-// washing out the cluster's silhouette.
+// Default Chaikin passes to round the blobs. Two reads as soft/organic without
+// washing out the cluster's silhouette; callers can ask for more (radial mode) for
+// rounder, curvier territories.
 const CHAIKIN_PASSES = 2
 
 export function buildTerritory(input: TerritoryInput): Territory | null {
@@ -222,6 +226,10 @@ export function buildTerritory(input: TerritoryInput): Territory | null {
   if (n < 3) return null
   const smoothing = Math.max(6, Math.round(input.smoothing ?? 12))
   const reach = input.reach ?? 1.7
+  const chaikinPasses = Math.max(
+    1,
+    Math.round(input.chaikinPasses ?? CHAIKIN_PASSES)
+  )
 
   const coords: [number, number][] = points.map((p) => [p.x, p.y])
   const regions = points.map((p) => p.region)
@@ -302,7 +310,7 @@ export function buildTerritory(input: TerritoryInput): Territory | null {
     for (const raw of traceLoops(cells)) {
       let loop = despur(raw)
       if (loop.length < 3 || Math.abs(signedArea(loop)) < minLoopArea) continue
-      for (let pass = 0; pass < CHAIKIN_PASSES; pass++)
+      for (let pass = 0; pass < chaikinPasses; pass++)
         loop = chaikinClosed(loop)
       loops.push(loop)
       strokeLoops.push(loop)

@@ -48,6 +48,7 @@ import {
   assignPendingCommunity,
   groupByCommunity,
   rankRegions,
+  REGION_TENTATIVE_COHERENCE,
   type RegionSummary,
 } from "./map/clustering"
 import { assignRadialByCluster } from "./map/radialLayout"
@@ -111,13 +112,20 @@ const TERRITORY_FILL_ALPHA = 0.16 // resting region fill
 const TERRITORY_FILL_ALPHA_HOVER = 0.34 // the hovered cluster
 const TERRITORY_FILL_ALPHA_DIM = 0.07 // non-hovered clusters while one is hovered
 const TERRITORY_FILL_ALPHA_FOCUS = 0.06 // all clusters while a node/search is focused
+// Loose / emerging regions (backend coherence below the tentative threshold) are
+// drawn fainter than confident ones — honest signal that the theme is still soft.
+const TERRITORY_TENTATIVE_FILL_FACTOR = 0.55
 const TERRITORY_NET_WIDTH_PX = 1.2 // blob outline + shared borders
 // Smoothing (n-gon sides) + reach (how far a cell hugs past its node, as a
 // multiple of local spacing). Kept modest so territories hug the node cloud
 // tightly; the organic rounding comes from Chaikin passes in buildTerritory. The
 // Organic layout reaches a touch further for softer, more free-form blobs.
-const TERRITORY_SMOOTHING = { force: 18, radial: 14 }
-const TERRITORY_REACH = { force: 1.9, radial: 1.7 }
+// Radial reaches further and uses a rounder hug mask so its blobs read as soft,
+// circular territories (force stays tighter/more free-form).
+const TERRITORY_SMOOTHING = { force: 18, radial: 24 }
+const TERRITORY_REACH = { force: 1.9, radial: 2.1 }
+// Extra corner-cutting in radial mode for curvier, more circular silhouettes.
+const TERRITORY_CHAIKIN = { force: 2, radial: 4 }
 
 // Semantic-similarity edge weights run ~0.45–0.75; below this floor the link is
 // too weak to be meaningful, so we drop it to keep the map free of noisy
@@ -192,6 +200,7 @@ interface RegionLabel {
   id: number
   label: string
   color: string
+  tentative: boolean // backend coherence below the threshold: render softly
   gx: number // centroid x in graph space
   gy: number // centroid y in graph space
   x: number // projected viewport x (px)
@@ -238,6 +247,9 @@ const MemoryMapView: Component = () => {
   // redraw hook and listener teardown for the overlay canvas.
   let territory: Territory | null = null
   let regionColors: string[] = []
+  // Per-rank backend coherence; loose regions (< REGION_TENTATIVE_COHERENCE) get a
+  // toned-down fill so the map reads honest about how solid each theme is.
+  let regionCoherence: number[] = []
   let drawTerritory: (() => void) | undefined
   let teardownTerritory: (() => void) | undefined
   // Mirror of selected()?.id read by the reducers for a persistent focus+context
@@ -334,7 +346,11 @@ const MemoryMapView: Component = () => {
     // rankRegions tags each node with its region rank + color (driving the node
     // fill below) and returns the displayed regions for the labels + legend.
     const clusterLabels = new Map<number, string>()
-    for (const c of payload.clusters ?? []) clusterLabels.set(c.id, c.label)
+    const clusterCoherence = new Map<number, number>()
+    for (const c of payload.clusters ?? []) {
+      clusterLabels.set(c.id, c.label)
+      clusterCoherence.set(c.id, c.coherence)
+    }
     const hasBackendClusters =
       clusterLabels.size > 0 && payload.nodes.some((n) => n.clusterId != null)
 
@@ -352,6 +368,9 @@ const MemoryMapView: Component = () => {
       (id) => String(graph.getNodeAttribute(id, "label") ?? ""),
       hasBackendClusters
         ? (community) => clusterLabels.get(community)
+        : undefined,
+      hasBackendClusters
+        ? (community) => clusterCoherence.get(community)
         : undefined
     )
 
@@ -405,6 +424,46 @@ const MemoryMapView: Component = () => {
         .sort((a, b) => b.w - a.w)
         .slice(0, restingEdgesPerNode)
         .forEach(({ e }) => graph.setEdgeAttribute(e, "restingVisible", true))
+    })
+
+    // Edge roles for radial's "merged" resting view (consumed by the edge reducer):
+    //  - intraRegion: both endpoints in the SAME displayed region. These get painted
+    //    the region color so the internal web fuses into the solid blob instead of
+    //    reading as separate lines.
+    //  - uniqueCross: the edge is the SOLE link between its two displayed regions, so
+    //    a single clean line can show between those clusters; bundled cross-links (a
+    //    region pair joined by several edges) are suppressed to keep the map calm.
+    const crossPairCount = new Map<string, number>()
+    const pairKey = (a: number, b: number) =>
+      a < b ? `${a}|${b}` : `${b}|${a}`
+    graph.forEachEdge((_edge, _attrs, s, t) => {
+      const sr = graph.getNodeAttribute(s, "region") as number
+      const tr = graph.getNodeAttribute(t, "region") as number
+      if (sr >= 0 && tr >= 0 && sr !== tr)
+        crossPairCount.set(
+          pairKey(sr, tr),
+          (crossPairCount.get(pairKey(sr, tr)) ?? 0) + 1
+        )
+    })
+    graph.forEachEdge((edge, _attrs, s, t) => {
+      const sr = graph.getNodeAttribute(s, "region") as number
+      const tr = graph.getNodeAttribute(t, "region") as number
+      const intraRegion = sr >= 0 && sr === tr
+      graph.setEdgeAttribute(edge, "intraRegion", intraRegion)
+      if (intraRegion)
+        graph.setEdgeAttribute(
+          edge,
+          "mergeColor",
+          graph.getNodeAttribute(s, "regionColor") as string
+        )
+      graph.setEdgeAttribute(
+        edge,
+        "uniqueCross",
+        sr >= 0 &&
+          tr >= 0 &&
+          sr !== tr &&
+          crossPairCount.get(pairKey(sr, tr)) === 1
+      )
     })
 
     // A fresh model means the cached layout is stale.
@@ -826,10 +885,30 @@ const MemoryMapView: Component = () => {
         res.color = EDGE_FADED
         return res
       }
-      // Resting view (no hover/selection/search): no loose edges — the territory
-      // blob-net now carries the structure, so the default map stays calm.
-      // Picking a single edge type counts as an explicit "reveal that type".
+      // Resting view (no hover/selection/search). Picking a single edge type counts
+      // as an explicit "reveal that type" and falls through to the default style.
       if (edgeFilterValue === "all") {
+        // Radial mode: a cluster's internal edges are painted the region color so
+        // the web fuses into the solid blob, and only the *unique* link between two
+        // clusters shows as a distinct line. Everything else (bundled cross-links,
+        // edges touching unclustered/long-tail nodes) hides to keep the map calm.
+        if (mode === "radial") {
+          if (graph.getEdgeAttribute(edge, "intraRegion")) {
+            res.color =
+              (graph.getEdgeAttribute(edge, "mergeColor") as string) ??
+              EDGE_FADED
+            res.size = Math.max(((attrs.size as number) ?? 1) * 1.5, 1.2)
+            res.zIndex = 0
+            return res
+          }
+          if (graph.getEdgeAttribute(edge, "uniqueCross")) {
+            res.color = typedEdgeColor(edge)
+            res.zIndex = 0
+            return res
+          }
+        }
+        // Force mode (and any non-merged edge in radial): the territory blob-net
+        // carries the structure, so the default map shows no loose edges.
         res.hidden = true
         return res
       }
@@ -860,6 +939,7 @@ const MemoryMapView: Component = () => {
     // shared Voronoi borders between neighbors) once from the laid-out positions.
     // Color per region rank, looked up while drawing the translucent fills.
     regionColors = model.regions.map((r) => r.color)
+    regionCoherence = model.regions.map((r) => r.coherence)
     const territoryPoints: { x: number; y: number; region: number }[] = []
     graph.forEachNode((node, attrs) => {
       const region = (attrs.region as number | undefined) ?? -1
@@ -874,6 +954,7 @@ const MemoryMapView: Component = () => {
       points: territoryPoints,
       smoothing: TERRITORY_SMOOTHING[mode],
       reach: TERRITORY_REACH[mode],
+      chaikinPasses: TERRITORY_CHAIKIN[mode],
     })
 
     // Redraw the blob-net onto the overlay canvas, applying the live camera
@@ -926,6 +1007,13 @@ const MemoryMapView: Component = () => {
             region === hoveredRegion
               ? TERRITORY_FILL_ALPHA_HOVER
               : TERRITORY_FILL_ALPHA_DIM
+        // Tone down loose / emerging regions, but never the one being hovered so the
+        // hover affordance stays crisp.
+        if (
+          (regionCoherence[region] ?? 1) < REGION_TENTATIVE_COHERENCE &&
+          region !== hoveredRegion
+        )
+          alpha *= TERRITORY_TENTATIVE_FILL_FACTOR
         ctx.fillStyle = hexToRgba(color, alpha)
         ctx.beginPath()
         for (const poly of polys) {
@@ -1020,7 +1108,14 @@ const MemoryMapView: Component = () => {
           gy = sy / n
         }
         if (!r.label) return null
-        return { id: r.id, label: r.label, color: r.color, gx, gy }
+        return {
+          id: r.id,
+          label: r.label,
+          color: r.color,
+          tentative: r.coherence < REGION_TENTATIVE_COHERENCE,
+          gx,
+          gy,
+        }
       })
       .filter((a): a is NonNullable<typeof a> => a !== null)
 
@@ -1290,12 +1385,20 @@ const MemoryMapView: Component = () => {
                     <For each={regionLabels()}>
                       {(r) => (
                         <span
-                          class="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-border/50 bg-background/80 px-2.5 py-1 text-sm font-bold tracking-wide shadow-md backdrop-blur-sm"
+                          class={cn(
+                            "absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-border/50 bg-background/80 px-2.5 py-1 text-sm tracking-wide shadow-md backdrop-blur-sm",
+                            // Loose / emerging regions read softer: lighter weight,
+                            // italic, and slightly transparent.
+                            r.tentative
+                              ? "font-medium italic opacity-70"
+                              : "font-bold"
+                          )}
                           style={{
                             left: `${r.x}px`,
                             top: `${r.y}px`,
                             color: r.color,
                           }}
+                          title={r.tentative ? "Emerging topic" : undefined}
                         >
                           {r.label}
                         </span>
