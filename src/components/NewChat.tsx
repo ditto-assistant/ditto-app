@@ -119,10 +119,15 @@ const NewChat: Component = () => {
         <span class="new-chat-orbit" />
         <span class="new-chat-orbit" />
         <span class="new-chat-orbit" />
+        <span class="new-chat-memory-bubble new-chat-memory-bubble-one" />
+        <span class="new-chat-memory-bubble new-chat-memory-bubble-two" />
+        <span class="new-chat-memory-bubble new-chat-memory-bubble-three" />
+        <span class="new-chat-memory-bubble new-chat-memory-bubble-four" />
+        <span class="new-chat-memory-bubble new-chat-memory-bubble-five" />
+        <span class="new-chat-memory-bubble new-chat-memory-bubble-six" />
         <div class="new-chat-person">
           <span class="new-chat-person-glow" />
           <span class="new-chat-person-head" />
-          <span class="new-chat-person-neck" />
           <span class="new-chat-person-torso" />
         </div>
       </div>
