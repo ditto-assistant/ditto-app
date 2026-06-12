@@ -192,6 +192,7 @@ body {
 .chat-text-user :where(p, li, ul, ol, blockquote),
 .chat-text-agent :where(p, li, ul, ol, blockquote) {
   line-height: var(--line-height-base, 1.6);
+  letter-spacing: var(--letter-spacing-base, 0em);
 }
 
 @layer utilities {
