@@ -894,16 +894,16 @@ const Login = () => {
   return (
     <div
       data-login-scroll-root
-      class="flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-4 py-6 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6 sm:py-8"
+      class="flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 py-[clamp(0.75rem,2dvh,1.5rem)] [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6 sm:py-8"
     >
       <div class="my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-paper">
-        <div class="border-b border-border bg-muted/35 px-6 py-7 sm:px-8">
+        <div class="border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
           <img
             src={DITTO_AVATAR}
             alt="Ditto"
-            class="mx-auto mb-4 size-14 rounded-md"
+            class="mx-auto mb-[clamp(0.5rem,1.5dvh,1rem)] size-[clamp(2.5rem,7dvh,3.5rem)] rounded-md"
           />
-          <h1 class="text-center text-2xl font-semibold tracking-tight text-foreground">
+          <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
             {createdAccountEmail()
               ? "Verify your email"
               : isPasswordReset()
@@ -912,7 +912,7 @@ const Login = () => {
                   ? "Create account"
                   : "Sign in to Ditto"}
           </h1>
-          <p class="mx-auto mt-2 max-w-xs text-center text-sm leading-6 text-muted-foreground">
+          <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
             {createdAccountEmail()
               ? "Check your inbox and verify your email before signing in."
               : isPasswordReset()
@@ -923,13 +923,13 @@ const Login = () => {
           </p>
         </div>
 
-        <div class="space-y-6 px-6 py-8 sm:px-8">
+        <div class="space-y-[clamp(0.75rem,2dvh,1.5rem)] px-5 py-[clamp(1rem,2.6dvh,2rem)] sm:px-8 sm:py-8">
           <Switch>
             {/* Email signup success */}
             <Match when={createdAccountEmail()}>
-              <div class="space-y-5 text-center">
-                <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-lg border bg-muted/50 text-primary">
-                  <MailCheck class="h-7 w-7" aria-hidden="true" />
+              <div class="space-y-4 text-center sm:space-y-5">
+                <div class="mx-auto flex size-12 items-center justify-center rounded-lg border bg-muted/50 text-primary sm:size-14">
+                  <MailCheck class="size-6 sm:size-7" aria-hidden="true" />
                 </div>
                 <div class="space-y-2">
                   <h2 class="text-lg font-semibold text-foreground">
@@ -947,7 +947,7 @@ const Login = () => {
                 <Button
                   type="button"
                   variant="outline"
-                  class="h-12 w-full rounded-lg text-base font-semibold"
+                  class="h-11 w-full rounded-lg text-base font-semibold sm:h-12"
                   onClick={handleResendVerification}
                   disabled={verificationResendDisabled()}
                 >
@@ -955,7 +955,7 @@ const Login = () => {
                 </Button>
                 <Button
                   type="button"
-                  class="h-12 w-full rounded-lg text-base font-semibold"
+                  class="h-11 w-full rounded-lg text-base font-semibold sm:h-12"
                   onClick={() => void handleBackToLoginAfterSignup()}
                 >
                   Back to login
@@ -993,7 +993,10 @@ const Login = () => {
 
             {/* Password reset form */}
             <Match when={isPasswordReset()}>
-              <form onSubmit={handlePasswordReset} class="space-y-5">
+              <form
+                onSubmit={handlePasswordReset}
+                class="space-y-4 sm:space-y-5"
+              >
                 <div class="space-y-2">
                   <label
                     for="login-reset-email"
@@ -1042,7 +1045,7 @@ const Login = () => {
                 }
               >
                 <Show when={isCreatingAccount()}>
-                  <div class="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div class="mb-4 grid grid-cols-2 gap-3 sm:mb-5 sm:gap-4">
                     <div class="space-y-2">
                       <label
                         for="login-first-name"
@@ -1084,7 +1087,7 @@ const Login = () => {
                   </div>
                 </Show>
 
-                <div class="space-y-5">
+                <div class="space-y-[clamp(0.75rem,2dvh,1.25rem)]">
                   <div class="space-y-2">
                     <label
                       for="login-email"
@@ -1137,7 +1140,7 @@ const Login = () => {
                     />
                   </Show>
 
-                  <div class="pt-2">
+                  <div class="pt-1 sm:pt-2">
                     <Button
                       type="submit"
                       disabled={isSubmitting()}
@@ -1176,7 +1179,7 @@ const Login = () => {
               !isPasswordReset()
             }
           >
-            <div class="relative py-2">
+            <div class="relative py-1 sm:py-2">
               <div class="absolute inset-0 flex items-center">
                 <div class="w-full border-t border-border/50"></div>
               </div>
@@ -1195,7 +1198,7 @@ const Login = () => {
               !isPasswordReset()
             }
           >
-            <div class="flex flex-col gap-3">
+            <div class="flex flex-col gap-2 sm:gap-3">
               <For each={signInOptions}>
                 {(option) => (
                   <Button
