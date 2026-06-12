@@ -602,6 +602,7 @@ vi.mock("lucide-solid", () => ({
   AudioLines: () => <span data-testid="icon-audio" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
+  Coins: () => <span data-testid="icon-coins" />,
   Expand: () => <span data-testid="icon-expand" />,
   FileText: () => <span data-testid="icon-filetext" />,
   Image: () => <span data-testid="icon-image" />,
@@ -610,6 +611,7 @@ vi.mock("lucide-solid", () => ({
   Mic: () => <span data-testid="icon-mic" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
   SendHorizonal: () => <span data-testid="icon-send" />,
+  Sparkles: () => <span data-testid="icon-sparkles" />,
   Square: () => <span data-testid="icon-square" />,
   X: () => <span data-testid="icon-x" />,
 }))
@@ -2536,19 +2538,21 @@ describe("SendMessage", () => {
   // --------------------------------------------------------------------------
   // BYOK Required
   // --------------------------------------------------------------------------
-  describe("BYOK required card", () => {
-    it("shows API key card when balance is zero", () => {
+  describe("out-of-tokens card", () => {
+    it("shows the out-of-tokens card when balance is zero", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Add an API Key")).toBeInTheDocument()
+      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
     })
 
-    it("shows API Keys action for users without BYOK", () => {
+    it("offers upgrade, buy tokens, and BYOK CTAs for users without BYOK", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("API Keys")).toBeInTheDocument()
+      expect(screen.getByText("Upgrade subscription")).toBeInTheDocument()
+      expect(screen.getByText("Buy tokens")).toBeInTheDocument()
+      expect(screen.getByText("Add your own API key")).toBeInTheDocument()
     })
 
     it("does not block composer when OpenRouter BYOK is enabled", () => {
@@ -2563,11 +2567,11 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.queryByText("Add an API Key")).not.toBeInTheDocument()
+      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
       expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
     })
 
-    it("hides the message input when API key card is shown", () => {
+    it("hides the message input when the out-of-tokens card is shown", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
