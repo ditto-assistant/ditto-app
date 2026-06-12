@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { Appearance } from "@/lib/appearance"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   EnterKeyBehavior,
@@ -13,6 +14,27 @@ import {
 export const UserPreferencesUpdateSchema = z
   .object({
     theme: z.enum(["light", "dark", "system"]).optional(),
+    appearance: z
+      .object({
+        theme: z
+          .enum([
+            "system",
+            "light",
+            "dark",
+            "sepia",
+            "high-contrast",
+            "midnight",
+            "custom",
+          ])
+          .optional(),
+        accent: z.object({ hue: z.number() }).nullable().optional(),
+        fontFamily: z.enum(["system", "serif", "mono"]).optional(),
+        fontSize: z.enum(["small", "medium", "large"]).optional(),
+        density: z.enum(["compact", "comfortable"]).optional(),
+        radius: z.enum(["sharp", "default", "rounded"]).optional(),
+        customPalette: z.record(z.string(), z.string()).nullable().optional(),
+      })
+      .optional(),
     reasoningEffort: z
       .enum(["", "minimal", "low", "medium", "high", "xhigh"])
       .optional(),
@@ -50,6 +72,7 @@ export const UserPreferencesUpdateSchema = z
 export type UserPreferencesUpdate = {
   preferredModels?: Partial<PreferredModels>
   theme?: "light" | "dark" | "system"
+  appearance?: Partial<Appearance>
   tools?: Partial<ToolPreferences>
   memory?: Partial<MemoryPreferences>
   enterKeyBehavior?: EnterKeyBehavior
