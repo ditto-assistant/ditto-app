@@ -919,7 +919,7 @@ const Login = () => {
                 ? "Enter your email and we will send a reset link."
                 : isCreatingAccount()
                   ? "Create your account to start building memory with Ditto."
-                  : "Continue to your conversations, memories, and tools."}
+                  : "Continue to your memories."}
           </p>
         </div>
 
