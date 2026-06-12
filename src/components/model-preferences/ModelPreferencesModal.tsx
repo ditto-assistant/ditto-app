@@ -1,4 +1,11 @@
-import { CircleAlert, LayoutGrid, List, RefreshCw, Search } from "lucide-solid"
+import {
+  CircleAlert,
+  Globe,
+  LayoutGrid,
+  List,
+  RefreshCw,
+  Search,
+} from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -10,6 +17,7 @@ import {
 import type { LLMModel } from "@/api/services"
 import type { FilterValues } from "@/hooks/useAllServices"
 import { useModelsSync } from "@/hooks/useModelsSync"
+import { useRegionStatus } from "@/hooks/useRegionStatus"
 import { cn } from "@/lib/utils"
 import { ModelFilters } from "./ModelFilters"
 import { ModelList } from "./ModelList"
@@ -18,6 +26,7 @@ import { SelectedModel } from "./SelectedModel"
 /** @public - Used by Settings modal Models tab */
 export const ModelPreferencesModal: Component = () => {
   const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
+  const region = useRegionStatus()
 
   // Use sync engine for client-side filtering and preloading
   const {
@@ -206,6 +215,16 @@ export const ModelPreferencesModal: Component = () => {
               </div>
             </div>
           </div>
+
+          {/* Region notice (Tier 2: some providers filtered server-side) */}
+          <Show when={region.regionNotice}>
+            <div class="border-b bg-muted/30 px-4 py-2 md:px-6" role="status">
+              <p class="flex items-center gap-2 text-xs text-muted-foreground">
+                <Globe class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {region.regionNotice}
+              </p>
+            </div>
+          </Show>
 
           {/* Mobile Filters (Horizontal Scroll) */}
           <div class="md:hidden border-b bg-background sticky top-0 z-20">

@@ -4,6 +4,7 @@ import {
   AudioLines,
   Bot,
   Camera,
+  Coins,
   FileText,
   Image,
   KeyRound,
@@ -11,6 +12,7 @@ import {
   Mic,
   Paperclip,
   SendHorizonal,
+  Sparkles,
   Square,
   X,
 } from "lucide-solid"
@@ -37,6 +39,8 @@ import {
   prompt,
   type PromptV2Content,
 } from "@/api/LLM"
+import { startTokenCheckout } from "@/api/buyTokens"
+import { getSubscriptionTiers } from "@/api/subscriptions"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
@@ -86,6 +90,7 @@ import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { evaluateAndroidSafetyFallback } from "@/lib/androidSafetyFallback"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import { parseDittoLink } from "@/lib/ditto-links"
+import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
@@ -454,6 +459,50 @@ export default function SendMessage(props: SendMessageProps) {
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
     )
   })
+
+  // Subscription tiers — only needed to know whether the user is already on the
+  // highest tier (so we can hide the "Upgrade subscription" CTA). Public
+  // endpoint; gate the fetch on the sales pitch actually being visible.
+  const tiersQuery = useQuery(() => ({
+    queryKey: ["subscriptionTiers"],
+    queryFn: getSubscriptionTiers,
+    staleTime: 5 * 60 * 1000,
+    enabled: showSalesPitch(),
+  }))
+  // Highest available paid tier. Defaults to Infinity while loading/unknown so
+  // the upgrade CTA shows by default rather than being hidden prematurely.
+  const maxPlanTier = createMemo(() => {
+    if (tiersQuery.isLoading) return Number.POSITIVE_INFINITY
+    const tiers = tiersQuery.data?.tiers ?? []
+    if (tiers.length === 0) return Number.POSITIVE_INFINITY
+    return Math.max(...tiers.map((tier) => tier.planTier))
+  })
+  const currentPlanTier = createMemo(() =>
+    user.isLoading ? 0 : effectivePlanTier(user.data)
+  )
+  // Hide "Upgrade subscription" once the user is already on the highest tier.
+  const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
+
+  const handleUpgradeSubscription = () => openUsageTab()
+  const handleAddApiKey = () => openUsageTab()
+  const handleBuyTokens = async () => {
+    // Native builds must keep billing in the external browser — hand off to the
+    // Usage surface (which links out to heyditto.ai) instead of in-app Stripe.
+    if (isNativeApp) {
+      openUsageTab()
+      return
+    }
+    try {
+      await startTokenCheckout()
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to start token checkout"
+      )
+    }
+  }
+
   const pendingFocusTimeouts = new Set<number>()
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
 
@@ -1898,25 +1947,48 @@ export default function SendMessage(props: SendMessageProps) {
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
-                    Add an API Key
+                    You're out of tokens
                   </CardTitle>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
-                  Connect OpenRouter to keep using{" "}
+                  Keep using{" "}
                   <Badge variant="outline" class="font-medium ml-1">
                     {preferences.preferences?.mainModel || ""}
-                  </Badge>
+                  </Badge>{" "}
+                  with one of the options below.
                 </CardContent>
-                <CardFooter class="p-3 pt-0">
+                <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
+                  <Show when={showUpgradeCta()}>
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      class="w-full justify-start"
+                      onClick={handleUpgradeSubscription}
+                    >
+                      <Sparkles class="mr-2 h-4 w-4" />
+                      Upgrade subscription
+                    </Button>
+                  </Show>
                   <Button
                     type="button"
-                    variant="default"
+                    variant={showUpgradeCta() ? "outline" : "default"}
                     size="sm"
                     class="w-full justify-start"
-                    onClick={openUsageTab}
+                    onClick={handleBuyTokens}
+                  >
+                    <Coins class="mr-2 h-4 w-4" />
+                    Buy tokens
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="w-full justify-start"
+                    onClick={handleAddApiKey}
                   >
                     <KeyRound class="mr-2 h-4 w-4" />
-                    API Keys
+                    Add your own API key
                   </Button>
                 </CardFooter>
               </Card>
