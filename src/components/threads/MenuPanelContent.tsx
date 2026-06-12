@@ -463,12 +463,9 @@ function DefaultSidebarNav(props: {
   const toggleTheme = () => theme.setTheme(isDark() ? "light" : "dark")
 
   const smileLogo = (
-    <img
-      src="/assets/ditto-smile.png"
-      alt="Ditto"
-      class="h-8 w-8 object-contain"
-      draggable={false}
-    />
+    <span class="ditto-presence-mark ditto-presence-mark-md" aria-label="Ditto">
+      D
+    </span>
   )
 
   const newChatAction =

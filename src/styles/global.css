@@ -179,6 +179,12 @@ body::before {
   pointer-events: none;
   content: "";
   background:
+    radial-gradient(circle, var(--foreground) 0 0.7px, transparent 0.9px),
+    radial-gradient(
+      circle,
+      color-mix(in oklch, var(--primary) 72%, var(--foreground)) 0 0.9px,
+      transparent 1.1px
+    ),
     linear-gradient(
       115deg,
       transparent 0 18%,
@@ -191,7 +197,19 @@ body::before {
       color-mix(in oklch, var(--accent) 12%, transparent) 52%,
       transparent 74% 100%
     );
-  opacity: 0.86;
+  background-position:
+    0 0,
+    58px 34px,
+    0 0,
+    0 0;
+  background-size:
+    156px 156px,
+    244px 244px,
+    auto,
+    auto;
+  mask-image: radial-gradient(ellipse at 50% 22%, black 0 52%, transparent 88%);
+  opacity: 0.58;
+  transform: translateZ(0);
 }
 
 /* Per-role chat typography. Applied to the user / agent message text blocks so
@@ -411,6 +429,49 @@ body.platform-native .app::before {
 .settings-surface-scroll,
 .memories-surface [role="tabpanel"] {
   background: color-mix(in oklch, var(--glass-card) 78%, transparent);
+}
+
+.ditto-presence-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background:
+    radial-gradient(
+      circle at 35% 28%,
+      oklch(88% 0.1 75 / 72%),
+      transparent 26%
+    ),
+    radial-gradient(
+      circle at 68% 35%,
+      oklch(72% 0.13 315 / 58%),
+      transparent 34%
+    ),
+    radial-gradient(
+      circle at 50% 70%,
+      oklch(75% 0.12 200 / 56%),
+      transparent 38%
+    ),
+    var(--glass-card);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 12px 30px -22px color-mix(in oklch, var(--foreground) 42%, transparent);
+  color: var(--foreground);
+  font-family: var(--font-ui);
+  font-weight: 760;
+}
+
+.ditto-presence-mark-sm {
+  height: 2rem;
+  width: 2rem;
+  font-size: 0.68rem;
+}
+
+.ditto-presence-mark-md {
+  height: 2.25rem;
+  width: 2.25rem;
+  font-size: 0.72rem;
 }
 
 /* Android textarea internal scrolling fix

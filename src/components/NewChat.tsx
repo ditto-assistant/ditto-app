@@ -26,6 +26,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import "./NewChat.css"
 
 function getGreeting(): string {
   const hour = new Date().getHours()
@@ -113,19 +114,22 @@ const NewChat: Component = () => {
   })
 
   return (
-    <div class="flex-1 flex items-start justify-center px-5 pb-10 pt-[calc(22vh+10px)] sm:px-6 sm:pt-[24vh]">
+    <div class="new-chat-surface flex-1 flex items-start justify-center px-5 pb-10 pt-[calc(22vh+10px)] sm:px-6 sm:pt-[24vh]">
+      <div class="new-chat-cosmos" aria-hidden="true">
+        <span class="new-chat-orbit" />
+        <span class="new-chat-orbit" />
+        <span class="new-chat-orbit" />
+        <div class="new-chat-person">
+          <span class="new-chat-person-glow" />
+          <span class="new-chat-person-head" />
+          <span class="new-chat-person-neck" />
+          <span class="new-chat-person-torso" />
+        </div>
+      </div>
       <div class="w-full max-w-4xl space-y-7">
         {/* Greeting */}
-        <div class="flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
-          <div class="flex aspect-square h-20 shrink-0 items-center justify-center overflow-hidden rounded-full bg-transparent shadow-paper ring-1 ring-border/70 sm:h-24">
-            <img
-              src="/assets/ditto-smile.png"
-              alt=""
-              class="block h-full w-full rounded-full"
-              draggable={false}
-            />
-          </div>
-          <h1 class="text-2xl font-semibold leading-tight text-foreground sm:text-3xl md:text-[2rem]">
+        <div class="flex flex-col items-center justify-center gap-4 text-center">
+          <h1 class="new-chat-greeting text-2xl font-semibold leading-tight text-foreground sm:text-3xl md:text-[2rem]">
             {greeting()}
           </h1>
         </div>

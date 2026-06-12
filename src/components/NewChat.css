@@ -1,0 +1,270 @@
+@import "../styles/variables.css";
+
+.new-chat-surface {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  perspective: 1200px;
+}
+
+.new-chat-cosmos {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  transform-style: preserve-3d;
+}
+
+.new-chat-cosmos::before,
+.new-chat-cosmos::after {
+  position: absolute;
+  inset: -12%;
+  content: "";
+  transform-style: preserve-3d;
+}
+
+.new-chat-cosmos::before {
+  background:
+    radial-gradient(
+      circle at 50% 34%,
+      color-mix(in oklch, var(--primary) 28%, transparent) 0,
+      transparent 18rem
+    ),
+    radial-gradient(
+      circle at 43% 46%,
+      oklch(72% 0.12 315 / 26%) 0,
+      transparent 16rem
+    ),
+    radial-gradient(
+      circle at 58% 48%,
+      oklch(82% 0.12 190 / 22%) 0,
+      transparent 18rem
+    ),
+    radial-gradient(
+      circle at 50% 58%,
+      oklch(78% 0.12 28 / 20%) 0,
+      transparent 20rem
+    );
+  filter: blur(18px);
+  opacity: 0.95;
+  transform: translateZ(-160px) rotateX(8deg);
+}
+
+.new-chat-cosmos::after {
+  background-image:
+    radial-gradient(circle, var(--foreground) 0 1px, transparent 1.2px),
+    radial-gradient(
+      circle,
+      color-mix(in oklch, var(--primary) 80%, var(--foreground)) 0 1px,
+      transparent 1.3px
+    ),
+    radial-gradient(circle, var(--muted-foreground) 0 1px, transparent 1.4px);
+  background-position:
+    0 0,
+    48px 32px,
+    22px 76px;
+  background-size:
+    142px 142px,
+    196px 196px,
+    238px 238px;
+  opacity: 0.18;
+  mask-image: radial-gradient(circle at 50% 40%, black 0 38%, transparent 74%);
+  transform: translateZ(-320px) rotateX(62deg) scale(1.18);
+}
+
+.new-chat-orbit {
+  position: absolute;
+  left: 50%;
+  top: 43%;
+  width: min(82vw, 760px);
+  aspect-ratio: 1.62;
+  border: 1px solid color-mix(in oklch, var(--foreground) 14%, transparent);
+  border-radius: 50%;
+  box-shadow:
+    0 0 36px color-mix(in oklch, var(--primary) 12%, transparent),
+    inset 0 0 28px color-mix(in oklch, var(--foreground) 6%, transparent);
+  transform: translate(-50%, -50%) rotateX(68deg) rotateZ(-18deg)
+    translateZ(-40px);
+}
+
+.new-chat-orbit:nth-child(2) {
+  width: min(70vw, 620px);
+  border-color: oklch(78% 0.12 310 / 16%);
+  transform: translate(-50%, -50%) rotateX(72deg) rotateZ(26deg)
+    translateZ(-24px);
+}
+
+.new-chat-orbit:nth-child(3) {
+  width: min(56vw, 500px);
+  border-color: oklch(82% 0.12 190 / 16%);
+  transform: translate(-50%, -50%) rotateX(64deg) rotateZ(72deg)
+    translateZ(-12px);
+}
+
+.new-chat-person {
+  position: absolute;
+  left: 50%;
+  top: 41%;
+  width: min(34vw, 260px);
+  min-width: 160px;
+  aspect-ratio: 0.58;
+  transform: translate(-50%, -50%) rotateX(4deg) rotateY(-9deg) translateZ(70px);
+  transform-style: preserve-3d;
+  filter: drop-shadow(
+      0 28px 48px color-mix(in oklch, var(--foreground) 18%, transparent)
+    )
+    drop-shadow(0 0 52px oklch(76% 0.13 300 / 22%));
+}
+
+.new-chat-person-head {
+  position: absolute;
+  left: 50%;
+  top: 3%;
+  width: 46%;
+  aspect-ratio: 0.76;
+  border-radius: 48% 48% 45% 45% / 40% 40% 58% 58%;
+  background:
+    radial-gradient(
+      circle at 34% 28%,
+      oklch(91% 0.08 78 / 86%),
+      transparent 22%
+    ),
+    radial-gradient(
+      circle at 67% 34%,
+      oklch(80% 0.14 335 / 72%),
+      transparent 30%
+    ),
+    radial-gradient(
+      circle at 48% 70%,
+      oklch(82% 0.13 200 / 74%),
+      transparent 36%
+    ),
+    linear-gradient(
+      145deg,
+      oklch(92% 0.08 72 / 78%),
+      oklch(72% 0.14 320 / 78%) 52%,
+      oklch(73% 0.12 205 / 76%)
+    );
+  box-shadow:
+    inset 14px 8px 32px oklch(100% 0.02 85 / 30%),
+    inset -18px -16px 34px oklch(36% 0.08 270 / 22%);
+  transform: translateX(-50%) translateZ(54px);
+}
+
+.new-chat-person-head::before {
+  position: absolute;
+  inset: -7% 9% 54% -5%;
+  content: "";
+  border-radius: 52% 48% 42% 48%;
+  background:
+    radial-gradient(
+      circle at 22% 18%,
+      oklch(98% 0.02 80 / 78%),
+      transparent 24%
+    ),
+    linear-gradient(140deg, oklch(38% 0.08 34 / 78%), oklch(22% 0.07 275 / 62%));
+  filter: blur(0.4px);
+  transform: translateZ(18px) rotateZ(-4deg);
+}
+
+.new-chat-person-neck {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 20%;
+  height: 20%;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    oklch(82% 0.1 65 / 62%),
+    oklch(68% 0.11 310 / 50%)
+  );
+  transform: translateX(-50%) translateZ(28px);
+}
+
+.new-chat-person-torso {
+  position: absolute;
+  left: 50%;
+  top: 49%;
+  width: 86%;
+  height: 48%;
+  border-radius: 48% 48% 34% 34% / 42% 42% 58% 58%;
+  background:
+    radial-gradient(
+      circle at 32% 22%,
+      oklch(80% 0.13 205 / 68%),
+      transparent 30%
+    ),
+    radial-gradient(
+      circle at 64% 24%,
+      oklch(82% 0.16 26 / 62%),
+      transparent 34%
+    ),
+    radial-gradient(
+      circle at 48% 68%,
+      oklch(72% 0.15 302 / 68%),
+      transparent 42%
+    ),
+    linear-gradient(
+      155deg,
+      oklch(85% 0.1 190 / 54%),
+      oklch(78% 0.15 330 / 58%) 48%,
+      oklch(86% 0.12 78 / 54%)
+    );
+  box-shadow:
+    inset 22px 18px 42px oklch(100% 0.02 85 / 24%),
+    inset -26px -24px 48px oklch(20% 0.06 270 / 22%);
+  transform: translateX(-50%) translateZ(14px);
+}
+
+.new-chat-person-torso::before,
+.new-chat-person-torso::after {
+  position: absolute;
+  top: 10%;
+  width: 42%;
+  height: 44%;
+  content: "";
+  border-radius: 999px 999px 44% 44%;
+  background: color-mix(in oklch, var(--foreground) 11%, transparent);
+  filter: blur(12px);
+}
+
+.new-chat-person-torso::before {
+  left: -18%;
+  transform: rotateZ(18deg);
+}
+
+.new-chat-person-torso::after {
+  right: -18%;
+  transform: rotateZ(-18deg);
+}
+
+.new-chat-person-glow {
+  position: absolute;
+  inset: 4% -18% -10%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    oklch(82% 0.14 290 / 28%),
+    transparent 68%
+  );
+  filter: blur(22px);
+  transform: translateZ(-42px);
+}
+
+.new-chat-greeting {
+  text-shadow: 0 1px 20px
+    color-mix(in oklch, var(--background) 80%, transparent);
+}
+
+@media (max-width: 640px) {
+  .new-chat-person {
+    top: 36%;
+    width: min(54vw, 220px);
+  }
+
+  .new-chat-orbit {
+    top: 37%;
+    width: 92vw;
+  }
+}

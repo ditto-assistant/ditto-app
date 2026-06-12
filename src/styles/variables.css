@@ -115,20 +115,25 @@
   /* App-wide glass material. Opaque text sits over translucent surfaces. */
   --app-background:
     radial-gradient(
-      circle at 14% 8%,
-      color-mix(in oklch, var(--primary) 16%, transparent) 0,
+      ellipse at 50% 18%,
+      color-mix(in oklch, var(--primary) 20%, transparent) 0,
       transparent 24rem
     ),
     radial-gradient(
-      circle at 86% 18%,
-      color-mix(in oklch, var(--plum) 12%, transparent) 0,
-      transparent 22rem
+      ellipse at 78% 24%,
+      oklch(76% 0.12 315 / 18%) 0,
+      transparent 28rem
+    ),
+    radial-gradient(
+      ellipse at 22% 72%,
+      oklch(76% 0.1 190 / 16%) 0,
+      transparent 26rem
     ),
     linear-gradient(
       135deg,
-      color-mix(in oklch, var(--background) 86%, var(--primary) 8%),
-      var(--background) 48%,
-      color-mix(in oklch, var(--background) 88%, var(--accent) 12%)
+      color-mix(in oklch, var(--background) 80%, var(--night-ground) 20%),
+      var(--background) 42%,
+      color-mix(in oklch, var(--background) 74%, var(--plum) 10%)
     );
   --glass-chrome: color-mix(in oklch, var(--background) 62%, transparent);
   --glass-panel: color-mix(in oklch, var(--card) 68%, transparent);
@@ -311,20 +316,25 @@
 
   --app-background:
     radial-gradient(
-      circle at 16% 10%,
-      color-mix(in oklch, var(--primary) 18%, transparent) 0,
-      transparent 22rem
+      ellipse at 50% 15%,
+      color-mix(in oklch, var(--primary) 22%, transparent) 0,
+      transparent 24rem
     ),
     radial-gradient(
-      circle at 80% 12%,
-      color-mix(in oklch, var(--plum) 20%, transparent) 0,
-      transparent 24rem
+      ellipse at 78% 20%,
+      oklch(70% 0.16 315 / 20%) 0,
+      transparent 28rem
+    ),
+    radial-gradient(
+      ellipse at 22% 72%,
+      oklch(74% 0.12 190 / 16%) 0,
+      transparent 26rem
     ),
     linear-gradient(
       135deg,
-      color-mix(in oklch, var(--background) 82%, var(--primary) 9%),
+      color-mix(in oklch, var(--background) 72%, var(--primary) 7%),
       var(--background) 52%,
-      color-mix(in oklch, var(--background) 84%, var(--accent) 12%)
+      color-mix(in oklch, var(--background) 76%, var(--plum) 10%)
     );
   --glass-chrome: color-mix(in oklch, var(--background) 54%, transparent);
   --glass-panel: color-mix(in oklch, var(--card) 56%, transparent);
