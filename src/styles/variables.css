@@ -455,8 +455,19 @@
   --input: oklch(19% 0.04 265);
 }
 
-/* Compact density — tightens the spacing scale and app chrome. */
-[data-density="compact"] {
+/*
+  Density scales Tailwind's base spacing unit (--spacing), which every spacing
+  and sizing utility (p-*, m-*, gap-*, space-*, w-*, h-*, size-*, inset-*, ...)
+  derives from — so one variable tightens padding, gaps, and control sizes
+  across the entire app at once. The custom --spacing-* tokens and chrome
+  heights cover the handful of components that read those vars directly. These
+  rules are unlayered, so they win over Tailwind's @layer theme default. */
+html[data-density="comfortable"] {
+  --spacing: 0.25rem;
+}
+
+html[data-density="compact"] {
+  --spacing: 0.2rem;
   --spacing-xs: 3px;
   --spacing-sm: 6px;
   --spacing-md: 12px;
