@@ -9,6 +9,11 @@ import {
   requestMainAgent,
   requestNewChat,
 } from "@/hooks/useHomeScreen"
+import {
+  captureChatScrollState,
+  getChatStreamReaderSnapshot,
+  restoreReaderScrollAfterLayout,
+} from "@/lib/chat-scroll"
 import type { useThreads } from "@/hooks/useThreads"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
@@ -80,6 +85,27 @@ declare global {
 
 const conversationsQueryKey = () => ["conversations", SIMULATOR_USER_ID]
 
+const restoreSimulatorReaderScroll = (
+  snapshot: ReturnType<typeof captureChatScrollState>
+) => {
+  restoreReaderScrollAfterLayout(snapshot, { frames: 1 })
+  requestAnimationFrame(() => restoreReaderScrollAfterLayout(snapshot))
+  window.setTimeout(
+    () => restoreReaderScrollAfterLayout(snapshot, { frames: 1 }),
+    120
+  )
+  window.setTimeout(
+    () => restoreReaderScrollAfterLayout(snapshot, { frames: 1 }),
+    360
+  )
+}
+
+const preserveSimulatorReaderScroll = async (action: () => Promise<void>) => {
+  const snapshot = getChatStreamReaderSnapshot() ?? captureChatScrollState()
+  await action()
+  restoreSimulatorReaderScroll(snapshot)
+}
+
 export function installSimulatorControls(
   threads: ThreadsContext,
   queryClient: QueryClient
@@ -112,13 +138,17 @@ export function installSimulatorControls(
       withScrollPreservationSync(() => setRightSidebarOpen(true))
     },
     invalidateConversations: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: conversationsQueryKey(),
+      await preserveSimulatorReaderScroll(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: conversationsQueryKey(),
+        })
       })
     },
     resetConversations: async () => {
-      await queryClient.resetQueries({
-        queryKey: conversationsQueryKey(),
+      await preserveSimulatorReaderScroll(async () => {
+        await queryClient.resetQueries({
+          queryKey: conversationsQueryKey(),
+        })
       })
     },
     refetchConversations: async () => {
@@ -149,8 +179,10 @@ export function installSimulatorControls(
         }
       }
 
-      await queryClient.invalidateQueries({
-        queryKey: conversationsQueryKey(),
+      await preserveSimulatorReaderScroll(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: conversationsQueryKey(),
+        })
       })
     },
     setEndpointOverride: (matcher, override) =>
