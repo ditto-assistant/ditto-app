@@ -178,7 +178,18 @@ const themeChoices: ThemeChoice[] = [
   },
 ]
 
-function ThemeGrid(props: { value: Theme; onChange: (value: Theme) => void }) {
+function ThemeGrid(props: {
+  value: Theme
+  accentHue: number | null
+  onChange: (value: Theme) => void
+}) {
+  // The dot previews the active accent (matching the accent picker's swatches),
+  // so it tracks the chosen hue; falls back to each theme's native brass when
+  // the accent is left on "Default".
+  const dotColor = (choice: ThemeChoice) =>
+    props.accentHue == null
+      ? choice.accent
+      : `oklch(62% 0.15 ${props.accentHue})`
   return (
     <div
       class="grid grid-cols-3 gap-2 sm:grid-cols-4"
@@ -208,7 +219,7 @@ function ThemeGrid(props: { value: Theme; onChange: (value: Theme) => void }) {
               >
                 <span
                   class="h-2.5 w-2.5 rounded-full"
-                  style={{ background: choice.accent }}
+                  style={{ background: dotColor(choice) }}
                 />
               </span>
               <span class="text-xs font-medium text-foreground">
@@ -481,6 +492,7 @@ const PreferencesTabContent: Component = () => {
               <div class="flex flex-col gap-3">
                 <ThemeGrid
                   value={current().theme}
+                  accentHue={current().accent?.hue ?? null}
                   onChange={(theme) => appearance.setAppearance({ theme })}
                 />
                 <Show when={current().theme === "custom"}>
