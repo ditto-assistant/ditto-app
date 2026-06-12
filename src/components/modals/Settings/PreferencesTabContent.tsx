@@ -544,6 +544,29 @@ const PreferencesTabContent: Component = () => {
             </SettingsSection>
 
             <SettingsSection
+              title="Chat fonts"
+              description="Give your messages and Ditto's replies distinct typefaces."
+              icon={Type}
+            >
+              <div class="flex flex-col gap-4">
+                <ChatFontControls
+                  label="Your messages"
+                  value={current().userChat}
+                  onChange={(userChat) =>
+                    appearance.setAppearance({ userChat })
+                  }
+                />
+                <ChatFontControls
+                  label="Ditto"
+                  value={current().agentChat}
+                  onChange={(agentChat) =>
+                    appearance.setAppearance({ agentChat })
+                  }
+                />
+              </div>
+            </SettingsSection>
+
+            <SettingsSection
               title="Global font size"
               description="Scales the entire interface — conversations included."
               icon={Type}
@@ -569,29 +592,6 @@ const PreferencesTabContent: Component = () => {
                 }
                 ariaLabel="Text spacing"
               />
-            </SettingsSection>
-
-            <SettingsSection
-              title="Chat fonts"
-              description="Give your messages and Ditto's replies distinct typefaces."
-              icon={Type}
-            >
-              <div class="flex flex-col gap-4">
-                <ChatFontControls
-                  label="Your messages"
-                  value={current().userChat}
-                  onChange={(userChat) =>
-                    appearance.setAppearance({ userChat })
-                  }
-                />
-                <ChatFontControls
-                  label="Ditto"
-                  value={current().agentChat}
-                  onChange={(agentChat) =>
-                    appearance.setAppearance({ agentChat })
-                  }
-                />
-              </div>
             </SettingsSection>
           </SettingsGroup>
 
