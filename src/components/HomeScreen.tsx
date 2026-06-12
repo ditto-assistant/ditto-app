@@ -5,9 +5,9 @@ import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
 import LayoutSelector from "@/components/LayoutSelector"
 import CameraModal from "@/components/modals/CameraModal"
+import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
 import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
-import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -129,6 +129,7 @@ export default function HomeScreen() {
       showTOS() ||
       tosCheck.loading ||
       !tosCheck.hasAccepted ||
+      aiDataConsent.isPromptOpen() ||
       aiDataConsent.isLoading() ||
       aiDataConsent.hasAccepted()
     ) {
@@ -142,6 +143,7 @@ export default function HomeScreen() {
     showTOS() ||
     tosCheck.loading ||
     !tosCheck.hasAccepted ||
+    aiDataConsent.isPromptOpen() ||
     aiDataConsent.isLoading() ||
     !aiDataConsent.hasAccepted()
 
@@ -188,11 +190,7 @@ export default function HomeScreen() {
         onCapture={handleCaptureImage}
       />
 
-      <TermsOfServiceDialog
-        open={showTOS}
-        onOpenChange={setShowTOS}
-        requiresAcceptance
-      />
+      <OnboardingConsentDialog open={showTOS} onOpenChange={setShowTOS} />
 
       <FreeUsernamePrompt blocked={blockUsernamePrompt()} />
     </>
