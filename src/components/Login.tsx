@@ -19,7 +19,7 @@ import {
   TwitterAuthProvider,
   type User,
 } from "firebase/auth"
-import { AlertCircle, Eye, EyeOff, MailCheck } from "lucide-solid"
+import { AlertCircle, CheckCircle, Eye, EyeOff, MailCheck } from "lucide-solid"
 import {
   createEffect,
   createSignal,
@@ -36,6 +36,7 @@ import { getUser } from "@/api/getUser"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
+import { DITTO_AVATAR } from "@/constants"
 import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
@@ -106,34 +107,47 @@ const getProviderErrorDebugText = (code?: string) =>
   isAndroidCertHashError(code) ? ANDROID_CERT_HASH_DEBUG_TEXT : ""
 
 type PasswordInputProps = {
+  id: string
+  label: string
   value: string
   onChange: (e: Event & { currentTarget: HTMLInputElement }) => void
   placeholder: string
   showPassword: boolean
   togglePasswordVisibility: () => void
+  autoComplete?: string
+  disabled?: boolean
   required?: boolean
 }
 
 const PasswordInput = (props: PasswordInputProps) => (
-  <div class="relative w-full">
-    <Input
-      type={props.showPassword ? "text" : "password"}
-      placeholder={props.placeholder}
-      value={props.value}
-      onChange={props.onChange}
-      class="h-12 rounded-lg bg-background/50 pl-4 pr-10 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-      required={props.required}
-    />
-    <button
-      type="button"
-      onClick={props.togglePasswordVisibility}
-      class="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
-      aria-label={props.showPassword ? "Hide password" : "Show password"}
-    >
-      <Show when={props.showPassword} fallback={<Eye class="h-5 w-5" />}>
-        <EyeOff class="h-5 w-5" />
-      </Show>
-    </button>
+  <div class="space-y-2">
+    <label for={props.id} class="text-sm font-medium text-foreground">
+      {props.label}
+    </label>
+    <div class="relative w-full">
+      <Input
+        id={props.id}
+        type={props.showPassword ? "text" : "password"}
+        placeholder={props.placeholder}
+        value={props.value}
+        onChange={props.onChange}
+        autocomplete={props.autoComplete}
+        disabled={props.disabled}
+        class="h-11 rounded-md bg-input px-3 pr-10 shadow-none"
+        required={props.required}
+      />
+      <button
+        type="button"
+        onClick={props.togglePasswordVisibility}
+        disabled={props.disabled}
+        class="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+        aria-label={props.showPassword ? "Hide password" : "Show password"}
+      >
+        <Show when={props.showPassword} fallback={<Eye class="h-4 w-4" />}>
+          <EyeOff class="h-4 w-4" />
+        </Show>
+      </button>
+    </div>
   </div>
 )
 
@@ -148,6 +162,11 @@ const Login = () => {
   const [isCreatingAccount, setIsCreatingAccount] = createSignal(false)
   const [isNewSocialUser, setIsNewSocialUser] = createSignal(false)
   const [showPassword, setShowPassword] = createSignal(false)
+  const [showRetypePassword, setShowRetypePassword] = createSignal(false)
+  const [isSubmitting, setIsSubmitting] = createSignal(false)
+  const [socialProviderLoading, setSocialProviderLoading] = createSignal<
+    string | null
+  >(null)
   const [verificationMessage, setVerificationMessage] = createSignal("")
   const [createdAccountEmail, setCreatedAccountEmail] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
@@ -238,6 +257,7 @@ const Login = () => {
 
   const handleSignIn = async (e?: Event) => {
     if (e) e.preventDefault()
+    setIsSubmitting(true)
     try {
       const userCredential = await signInWithEmailAndPassword(
         auth,
@@ -256,6 +276,8 @@ const Login = () => {
     } catch (error) {
       console.error("Error signing in:", error)
       toast.error("Invalid email or password. Please try again.")
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
@@ -509,15 +531,19 @@ const Login = () => {
   }
 
   const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
+    setSocialProviderLoading(method)
     try {
       const result = await signInWithPopup(auth, provider)
       await handlePostSocialSignIn(result.user, method)
     } catch (error) {
       handleSocialSignInError(error, method)
+    } finally {
+      setSocialProviderLoading(null)
     }
   }
 
   const handleGoogleSignIn = async () => {
+    setSocialProviderLoading("google")
     if (Capacitor.isNativePlatform()) {
       try {
         const result = await FirebaseAuthentication.signInWithGoogle({
@@ -545,6 +571,8 @@ const Login = () => {
         await handlePostSocialSignIn(user, "google")
       } catch (error) {
         handleSocialSignInError(error, "google")
+      } finally {
+        setSocialProviderLoading(null)
       }
     } else {
       await handleSocialSignIn(new GoogleAuthProvider(), "google")
@@ -552,6 +580,7 @@ const Login = () => {
   }
 
   const handleGithubSignIn = async () => {
+    setSocialProviderLoading("github")
     if (Capacitor.isNativePlatform()) {
       try {
         // GitHub is backed by Firebase's generic OAuth provider on native.
@@ -583,6 +612,8 @@ const Login = () => {
         await handlePostSocialSignIn(user, "github")
       } catch (error) {
         handleSocialSignInError(error, "github")
+      } finally {
+        setSocialProviderLoading(null)
       }
     } else {
       await handleSocialSignIn(new GithubAuthProvider(), "github")
@@ -590,6 +621,7 @@ const Login = () => {
   }
 
   const handleTwitterSignIn = async () => {
+    setSocialProviderLoading("twitter")
     if (Capacitor.isNativePlatform()) {
       try {
         // Twitter uses OAuth 1.0a, which means the Firebase credential
@@ -608,6 +640,8 @@ const Login = () => {
         await handlePostSocialSignIn(user, "twitter")
       } catch (error) {
         handleSocialSignInError(error, "twitter")
+      } finally {
+        setSocialProviderLoading(null)
       }
     } else {
       await handleSocialSignIn(new TwitterAuthProvider(), "twitter")
@@ -615,6 +649,7 @@ const Login = () => {
   }
 
   const handleAppleSignIn = async () => {
+    setSocialProviderLoading("apple")
     if (Capacitor.isNativePlatform()) {
       try {
         // Native iOS uses AuthenticationServices; the plugin returns an ID
@@ -635,6 +670,8 @@ const Login = () => {
         await handlePostSocialSignIn(user, "apple")
       } catch (error) {
         handleSocialSignInError(error, "apple")
+      } finally {
+        setSocialProviderLoading(null)
       }
     } else {
       // Web: Firebase handles the popup + nonce for us.
@@ -658,24 +695,28 @@ const Login = () => {
     icon: SiApple,
     label: "Apple",
     ariaLabel: "Continue with Apple",
+    loadingKey: "apple",
     onClick: handleAppleSignIn,
   }
   const googleOption = {
     icon: SiGoogle,
     label: "Google",
     ariaLabel: "Continue with Google",
+    loadingKey: "google",
     onClick: handleGoogleSignIn,
   }
   const twitterOption = {
     icon: SiTwitter,
-    label: "X",
-    ariaLabel: "Continue with X",
+    label: "X.com",
+    ariaLabel: "Continue with X.com",
+    loadingKey: "twitter",
     onClick: handleTwitterSignIn,
   }
   const githubOption = {
     icon: SiGithub,
     label: "GitHub",
     ariaLabel: "Continue with GitHub",
+    loadingKey: "github",
     onClick: handleGithubSignIn,
   }
   const signInOptions =
@@ -740,6 +781,7 @@ const Login = () => {
       return
     }
 
+    setIsSubmitting(true)
     try {
       await sendPasswordResetEmail(auth, email(), getAuthActionCodeSettings())
       setResetEmailSent(true)
@@ -762,6 +804,8 @@ const Login = () => {
         errorMessages[error.code] ||
           "Error sending password reset email. Please try again."
       )
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
@@ -784,6 +828,7 @@ const Login = () => {
       return
     }
 
+    setIsSubmitting(true)
     try {
       const signupEmail = email()
       const signupFirstName = firstName()
@@ -841,32 +886,41 @@ const Login = () => {
       toast.error(
         errorMessages[error.code] || "Error creating account. Please try again."
       )
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
   return (
-    <div class="flex h-dvh w-full justify-center overflow-y-auto bg-background bg-linear-to-b from-background to-primary/10 p-4">
-      <div class="relative my-auto w-full max-w-md overflow-hidden rounded-xl border bg-card/95 backdrop-blur-sm shadow-2xl transition-all duration-300 hover:shadow-lg hover:shadow-primary/15">
-        <div
-          class="absolute inset-x-0 -top-40 -z-10 transform-gpu overflow-hidden blur-3xl"
-          aria-hidden="true"
-        >
-          <div class="relative left-[calc(50%-11rem)] aspect-[1155/678] w-[36.125rem] -translate-x-1/2 rotate-[30deg] bg-linear-to-tr from-primary to-primary-foreground/30 opacity-20 sm:left-[calc(50%-30rem)] sm:w-[72.1875rem]"></div>
-        </div>
-
-        <div class="border-b border-border/40 bg-primary/5 px-8 py-7">
-          <h1 class="text-center text-3xl font-bold tracking-tight text-foreground">
+    <div class="flex min-h-dvh w-full justify-center overflow-y-auto bg-background px-4 py-8 sm:px-6">
+      <div class="my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-paper">
+        <div class="border-b border-border bg-muted/35 px-6 py-7 sm:px-8">
+          <img
+            src={DITTO_AVATAR}
+            alt="Ditto"
+            class="mx-auto mb-4 size-14 rounded-md"
+          />
+          <h1 class="text-center text-2xl font-semibold tracking-tight text-foreground">
             {createdAccountEmail()
               ? "Verify your email"
               : isPasswordReset()
-                ? "Reset Password"
+                ? "Reset password"
                 : isCreatingAccount()
-                  ? "Create Account"
+                  ? "Create account"
                   : "Sign in to Ditto"}
           </h1>
+          <p class="mx-auto mt-2 max-w-xs text-center text-sm leading-6 text-muted-foreground">
+            {createdAccountEmail()
+              ? "Check your inbox and verify your email before signing in."
+              : isPasswordReset()
+                ? "Enter your email and we will send a reset link."
+                : isCreatingAccount()
+                  ? "Create your account to start building memory with Ditto."
+                  : "Continue to your conversations, memories, and tools."}
+          </p>
         </div>
 
-        <div class="space-y-6 px-8 py-10">
+        <div class="space-y-6 px-6 py-8 sm:px-8">
           <Switch>
             {/* Email signup success */}
             <Match when={createdAccountEmail()}>
@@ -908,24 +962,12 @@ const Login = () => {
 
             {/* Password reset success */}
             <Match when={isPasswordReset() && resetEmailSent()}>
-              <div class="text-center space-y-4">
-                <div class="flex items-center justify-center w-16 h-16 mx-auto rounded-full bg-green-100 dark:bg-green-900/20">
-                  <svg
-                    class="w-8 h-8 text-green-600 dark:text-green-400"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width={2}
-                      d="M5 13l4 4L19 7"
-                    />
-                  </svg>
+              <div class="space-y-4 text-center">
+                <div class="mx-auto flex size-14 items-center justify-center rounded-full border border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]">
+                  <CheckCircle class="size-7" />
                 </div>
                 <h3 class="text-lg font-semibold text-foreground">
-                  Email Sent!
+                  Email sent
                 </h3>
                 <p class="text-sm text-muted-foreground">
                   We&apos;ve sent a password reset link to{" "}
@@ -948,25 +990,35 @@ const Login = () => {
 
             {/* Password reset form */}
             <Match when={isPasswordReset()}>
-              <p class="text-sm text-muted-foreground text-center">
-                Enter your email address and we&apos;ll send you a link to reset
-                your password.
-              </p>
-              <form onSubmit={handlePasswordReset}>
-                <Input
-                  type="email"
-                  placeholder="Email"
-                  value={email()}
-                  onChange={(e) => setEmail(e.currentTarget.value)}
-                  class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-                  required
-                />
+              <form onSubmit={handlePasswordReset} class="space-y-5">
+                <div class="space-y-2">
+                  <label
+                    for="login-reset-email"
+                    class="text-sm font-medium text-foreground"
+                  >
+                    Email
+                  </label>
+                  <Input
+                    id="login-reset-email"
+                    type="email"
+                    placeholder="you@example.com"
+                    value={email()}
+                    onChange={(e) => setEmail(e.currentTarget.value)}
+                    autocomplete="email"
+                    disabled={isSubmitting()}
+                    class="h-11 rounded-md bg-input px-3 shadow-none"
+                    required
+                  />
+                </div>
                 <div class="pt-2">
                   <Button
                     type="submit"
-                    class="h-12 w-full rounded-lg text-base font-semibold shadow-md transition-all duration-200 hover:bg-primary/90 hover:shadow-lg"
+                    disabled={isSubmitting()}
+                    class="h-11 w-full rounded-md font-semibold"
                   >
-                    Send Reset Email
+                    {isSubmitting()
+                      ? "Sending reset link..."
+                      : "Send reset link"}
                   </Button>
                 </div>
               </form>
@@ -987,52 +1039,97 @@ const Login = () => {
                 }
               >
                 <Show when={isCreatingAccount()}>
-                  <div class="grid grid-cols-2 gap-4 mb-6">
-                    <Input
-                      type="text"
-                      placeholder="First Name"
-                      value={firstName()}
-                      onChange={(e) => setFirstName(e.currentTarget.value)}
-                      class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-                      required
-                    />
-                    <Input
-                      type="text"
-                      placeholder="Last Name"
-                      value={lastName()}
-                      onChange={(e) => setLastName(e.currentTarget.value)}
-                      class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-                      required
-                    />
+                  <div class="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div class="space-y-2">
+                      <label
+                        for="login-first-name"
+                        class="text-sm font-medium text-foreground"
+                      >
+                        First name
+                      </label>
+                      <Input
+                        id="login-first-name"
+                        type="text"
+                        placeholder="Jane"
+                        value={firstName()}
+                        onChange={(e) => setFirstName(e.currentTarget.value)}
+                        autocomplete="given-name"
+                        disabled={isSubmitting()}
+                        class="h-11 rounded-md bg-input px-3 shadow-none"
+                        required
+                      />
+                    </div>
+                    <div class="space-y-2">
+                      <label
+                        for="login-last-name"
+                        class="text-sm font-medium text-foreground"
+                      >
+                        Last name
+                      </label>
+                      <Input
+                        id="login-last-name"
+                        type="text"
+                        placeholder="Doe"
+                        value={lastName()}
+                        onChange={(e) => setLastName(e.currentTarget.value)}
+                        autocomplete="family-name"
+                        disabled={isSubmitting()}
+                        class="h-11 rounded-md bg-input px-3 shadow-none"
+                        required
+                      />
+                    </div>
                   </div>
                 </Show>
 
-                <div class="space-y-6">
-                  <Input
-                    type="email"
-                    placeholder="Email"
-                    value={email()}
-                    onChange={(e) => setEmail(e.currentTarget.value)}
-                    class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-                    required
-                  />
+                <div class="space-y-5">
+                  <div class="space-y-2">
+                    <label
+                      for="login-email"
+                      class="text-sm font-medium text-foreground"
+                    >
+                      Email
+                    </label>
+                    <Input
+                      id="login-email"
+                      type="email"
+                      placeholder="you@example.com"
+                      value={email()}
+                      onChange={(e) => setEmail(e.currentTarget.value)}
+                      autocomplete="email"
+                      disabled={isSubmitting()}
+                      class="h-11 rounded-md bg-input px-3 shadow-none"
+                      required
+                    />
+                  </div>
 
                   <PasswordInput
+                    id="login-password"
+                    label="Password"
                     placeholder="Password"
                     value={password()}
                     onChange={(e) => setPassword(e.currentTarget.value)}
                     showPassword={showPassword()}
                     togglePasswordVisibility={togglePasswordVisibility}
+                    autoComplete={
+                      isCreatingAccount() ? "new-password" : "current-password"
+                    }
+                    disabled={isSubmitting()}
                     required
                   />
 
                   <Show when={isCreatingAccount()}>
                     <PasswordInput
-                      placeholder="Re-type Password"
+                      id="login-retype-password"
+                      label="Confirm password"
+                      placeholder="Confirm password"
                       value={retypePassword()}
                       onChange={(e) => setRetypePassword(e.currentTarget.value)}
-                      showPassword={showPassword()}
-                      togglePasswordVisibility={togglePasswordVisibility}
+                      showPassword={showRetypePassword()}
+                      togglePasswordVisibility={() =>
+                        setShowRetypePassword(!showRetypePassword())
+                      }
+                      autoComplete="new-password"
+                      disabled={isSubmitting()}
                       required
                     />
                   </Show>
@@ -1040,9 +1137,16 @@ const Login = () => {
                   <div class="pt-2">
                     <Button
                       type="submit"
-                      class="h-12 w-full rounded-lg text-base font-semibold shadow-md transition-all duration-200 hover:bg-primary/90 hover:shadow-lg"
+                      disabled={isSubmitting()}
+                      class="h-11 w-full rounded-md font-semibold"
                     >
-                      {isCreatingAccount() ? "Sign Up" : "Sign In"}
+                      {isSubmitting()
+                        ? isCreatingAccount()
+                          ? "Creating account..."
+                          : "Signing in..."
+                        : isCreatingAccount()
+                          ? "Create account"
+                          : "Sign in"}
                     </Button>
                   </div>
                 </div>
@@ -1074,7 +1178,7 @@ const Login = () => {
                 <div class="w-full border-t border-border/50"></div>
               </div>
               <div class="relative flex justify-center text-xs uppercase">
-                <span class="bg-card px-2 text-muted-foreground">
+                <span class="bg-card px-3 text-muted-foreground">
                   or continue with
                 </span>
               </div>
@@ -1093,12 +1197,17 @@ const Login = () => {
                 {(option) => (
                   <Button
                     variant="outline"
-                    class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
+                    class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
                     onClick={option.onClick}
                     aria-label={option.ariaLabel}
+                    disabled={
+                      isSubmitting() || socialProviderLoading() !== null
+                    }
                   >
-                    <Dynamic component={option.icon} class="mr-3 h-5 w-5" />{" "}
-                    {option.label}
+                    <Dynamic component={option.icon} class="h-4 w-4" />
+                    {socialProviderLoading() === option.loadingKey
+                      ? `Opening ${option.label}...`
+                      : option.label}
                   </Button>
                 )}
               </For>
@@ -1123,8 +1232,8 @@ const Login = () => {
           </Show>
 
           <Show when={!createdAccountEmail() && verificationMessage()}>
-            <div class="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
-              <div class="flex items-center gap-3 mb-3">
+            <div class="rounded-md border border-primary/25 bg-primary/10 p-4 text-sm text-foreground">
+              <div class="mb-3 flex items-start gap-3">
                 <AlertCircle class="h-5 w-5 flex-shrink-0" />
                 <span>{verificationMessage()}</span>
               </div>
@@ -1139,7 +1248,7 @@ const Login = () => {
                   size="sm"
                   onClick={handleResendVerification}
                   disabled={verificationResendDisabled()}
-                  class="w-full bg-background/50 hover:bg-background/80"
+                  class="w-full bg-card"
                 >
                   {verificationResendButtonLabel("Resend Verification Email")}
                 </Button>
@@ -1147,7 +1256,7 @@ const Login = () => {
             </div>
           </Show>
 
-          <Show when={!createdAccountEmail() && !isPasswordReset()}>
+          <Show when={isCreatingAccount() && !isPasswordReset()}>
             <p class="pt-2 text-center text-xs text-muted-foreground">
               By signing up, you agree to our{" "}
               <button
