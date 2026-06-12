@@ -521,7 +521,7 @@ const PreferencesTabContent: Component = () => {
 
           <SettingsSection
             title="Chat fonts"
-            description="Give your messages and the assistant's replies distinct typefaces."
+            description="Give your messages and Ditto's replies distinct typefaces."
             icon={Type}
           >
             <div class="flex flex-col gap-4">
@@ -531,7 +531,7 @@ const PreferencesTabContent: Component = () => {
                 onChange={(userChat) => appearance.setAppearance({ userChat })}
               />
               <ChatFontControls
-                label="Assistant"
+                label="Ditto"
                 value={current().agentChat}
                 onChange={(agentChat) =>
                   appearance.setAppearance({ agentChat })
