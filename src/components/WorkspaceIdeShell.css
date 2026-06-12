@@ -6,20 +6,21 @@
   --workspace-status-height: 28px;
   --workspace-surface: color-mix(
     in oklch,
-    var(--background) 94%,
-    var(--foreground) 3%
+    var(--background) 88%,
+    var(--primary) 4%
   );
-  --workspace-panel: color-mix(in oklch, var(--background) 96%, var(--card) 4%);
-  --workspace-chrome: color-mix(
+  --workspace-panel: color-mix(in oklch, var(--background) 76%, transparent);
+  --workspace-chrome: color-mix(in oklch, var(--background) 74%, transparent);
+  --workspace-command: color-mix(in oklch, var(--card) 74%, transparent);
+  --workspace-glass-panel: color-mix(in oklch, var(--card) 68%, transparent);
+  --workspace-glass-card: color-mix(
     in oklch,
-    var(--background) 90%,
-    var(--foreground) 5%
+    var(--background) 64%,
+    var(--card) 20%
   );
-  --workspace-command: color-mix(
-    in oklch,
-    var(--card) 82%,
-    var(--background) 18%
-  );
+  --workspace-glass-border: color-mix(in oklch, var(--border) 72%, transparent);
+  --workspace-glass-shadow: 0 14px 34px -28px
+    color-mix(in oklch, var(--foreground) 38%, transparent);
   --workspace-selection: color-mix(in oklch, var(--primary) 15%, transparent);
   --workspace-selection-border: color-mix(
     in oklch,
@@ -34,7 +35,18 @@
   height: 100svh;
   width: 100vw;
   overflow: hidden;
-  background: var(--workspace-surface);
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--primary) 5%, transparent),
+      transparent 42%
+    ),
+    linear-gradient(
+      315deg,
+      color-mix(in oklch, var(--muted) 18%, transparent),
+      transparent 52%
+    ),
+    var(--workspace-surface);
   color: var(--foreground);
 }
 
@@ -44,8 +56,10 @@
   min-height: var(--workspace-header-height);
   align-items: center;
   gap: 8px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--workspace-glass-border);
   background: var(--workspace-chrome);
+  backdrop-filter: blur(18px) saturate(1.18);
+  -webkit-backdrop-filter: blur(18px) saturate(1.18);
   padding: 0 10px 0 12px;
 }
 
@@ -133,8 +147,10 @@
   align-items: center;
   gap: 2px;
   border-radius: 7px;
-  border: 1px solid var(--border);
-  background: color-mix(in oklch, var(--background) 88%, transparent);
+  border: 1px solid var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--card) 46%, transparent);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
   padding: 2px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -149,7 +165,7 @@
   min-height: 0;
   flex: 1;
   overflow: hidden;
-  background: var(--workspace-surface);
+  background: transparent;
 }
 
 .workspace-ide-menu-item,
@@ -269,8 +285,10 @@
   align-items: center;
   gap: 5px;
   border-radius: 5px;
-  border: 1px solid var(--border);
-  background: color-mix(in oklch, var(--card) 72%, transparent);
+  border: 1px solid var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--card) 58%, transparent);
+  backdrop-filter: blur(12px) saturate(1.12);
+  -webkit-backdrop-filter: blur(12px) saturate(1.12);
   color: var(--muted-foreground);
   font-size: 11px;
   font-weight: 650;
@@ -292,8 +310,10 @@
 }
 
 .workspace-ide-top-action {
-  border-color: var(--border);
-  background: color-mix(in oklch, var(--card) 72%, transparent);
+  border-color: var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--card) 58%, transparent);
+  backdrop-filter: blur(12px) saturate(1.12);
+  -webkit-backdrop-filter: blur(12px) saturate(1.12);
   color: var(--foreground);
 }
 
@@ -317,8 +337,10 @@
   justify-content: flex-start;
   gap: 7px;
   border-radius: 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--workspace-glass-border);
   background: var(--workspace-command);
+  backdrop-filter: blur(16px) saturate(1.14);
+  -webkit-backdrop-filter: blur(16px) saturate(1.14);
   color: var(--foreground);
   font-size: 12px;
   font-weight: 620;
@@ -331,8 +353,8 @@
 }
 
 .workspace-ide-command-center:hover {
-  border-color: var(--border-strong);
-  background: color-mix(in oklch, var(--card) 88%, var(--foreground) 4%);
+  border-color: color-mix(in oklch, var(--primary) 24%, var(--border));
+  background: color-mix(in oklch, var(--card) 74%, transparent);
 }
 
 .workspace-ide-command-center:focus-visible {
@@ -354,7 +376,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   border-radius: 4px;
-  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+  background: color-mix(in oklch, var(--card) 36%, transparent);
   color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 650;
@@ -367,7 +389,7 @@
   min-height: 0;
   flex: 1;
   overflow: hidden;
-  background: var(--workspace-surface);
+  background: transparent;
 }
 
 .workspace-ide-content-chat {
@@ -482,7 +504,7 @@
 
 .workspace-ide-shell
   .main-surface-shell[data-main-surface="code"][data-embedded-surface="true"] {
-  background: var(--workspace-surface);
+  background: transparent;
 }
 
 .workspace-ide-shell .code-workspace-embedded-body {
@@ -529,7 +551,7 @@
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  padding: 10px;
+  padding: 12px;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb-color) transparent;
 }
@@ -544,6 +566,8 @@
 .workspace-ide-shell .code-workspace-embedded-pane-left,
 .workspace-ide-shell .code-workspace-embedded-pane-right {
   background: var(--workspace-panel);
+  backdrop-filter: blur(18px) saturate(1.08);
+  -webkit-backdrop-filter: blur(18px) saturate(1.08);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane-left {
@@ -564,27 +588,31 @@
 
 .workspace-ide-shell .code-workspace-embedded-pane-left,
 .workspace-ide-shell .code-workspace-embedded-pane-main {
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--workspace-glass-border);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane-main {
-  background: var(--workspace-surface);
+  background: transparent;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(260px, 0.9fr) minmax(220px, 0.7fr);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane > section {
-  border-radius: 6px;
-  background: color-mix(in oklch, var(--card) 62%, var(--background) 38%);
+  border-color: var(--workspace-glass-border);
+  border-radius: 10px;
+  background: var(--workspace-glass-panel);
+  backdrop-filter: blur(18px) saturate(1.12);
+  -webkit-backdrop-filter: blur(18px) saturate(1.12);
   display: flex;
   min-height: 0;
   overflow: hidden;
   flex-direction: column;
-  box-shadow: none;
+  box-shadow: var(--workspace-glass-shadow);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane > section > div:first-child {
   min-height: 34px;
+  background: color-mix(in oklch, var(--card) 34%, transparent);
 }
 
 .workspace-ide-shell .code-workspace-review-panel {
@@ -699,7 +727,9 @@
 
 .workspace-ide-shell .code-workspace-review-files {
   max-height: min(280px, 38vh);
-  background: color-mix(in oklch, var(--background) 78%, var(--card) 22%);
+  background: color-mix(in oklch, var(--card) 46%, transparent);
+  backdrop-filter: blur(14px) saturate(1.08);
+  -webkit-backdrop-filter: blur(14px) saturate(1.08);
 }
 
 .workspace-ide-shell .code-workspace-details-panel {
@@ -745,7 +775,15 @@
 }
 
 .workspace-ide-shell .code-workspace-output-content > .rounded-md,
-.workspace-ide-shell .code-workspace-output-content .rounded-md {
+.workspace-ide-shell .code-workspace-output-content .rounded-md,
+.workspace-ide-shell .code-workspace-review-body .rounded-md,
+.workspace-ide-shell .code-workspace-details-body .rounded-md,
+.workspace-ide-shell .code-workspace-repository-body .rounded-md,
+.workspace-ide-shell .code-workspace-activity-body .rounded-md {
+  border-color: var(--workspace-glass-border);
+  background: var(--workspace-glass-card);
+  backdrop-filter: blur(12px) saturate(1.08);
+  -webkit-backdrop-filter: blur(12px) saturate(1.08);
   padding: 8px;
 }
 
@@ -799,8 +837,10 @@
   min-height: var(--workspace-status-height);
   align-items: center;
   gap: 4px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--workspace-glass-border);
   background: var(--workspace-chrome);
+  backdrop-filter: blur(18px) saturate(1.18);
+  -webkit-backdrop-filter: blur(18px) saturate(1.18);
   padding: 0 8px;
   color: var(--muted-foreground);
   font-size: 11px;
@@ -855,7 +895,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+  background: color-mix(in oklch, var(--card) 44%, transparent);
   color: var(--muted-foreground);
   font-size: 9px;
   font-weight: 760;
@@ -895,12 +935,17 @@
 }
 
 .workspace-ide-context-panel .thread-sidebar-workbench-header {
-  border-bottom-color: var(--border);
-  background: color-mix(in oklch, var(--card) 48%, transparent);
+  border-bottom-color: var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--card) 42%, transparent);
+  backdrop-filter: blur(14px) saturate(1.08);
+  -webkit-backdrop-filter: blur(14px) saturate(1.08);
 }
 
 .workspace-ide-context-panel .thread-sidebar-workbench-search {
-  background: color-mix(in oklch, var(--background) 86%, transparent);
+  border-color: var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--card) 46%, transparent);
+  backdrop-filter: blur(12px) saturate(1.08);
+  -webkit-backdrop-filter: blur(12px) saturate(1.08);
 }
 
 .workspace-ide-context-panel .thread-sidebar-workbench .thread-sidebar-row {
@@ -921,8 +966,8 @@
 .workspace-ide-context-panel
   .thread-sidebar-workbench
   .thread-sidebar-row:hover {
-  border-color: color-mix(in oklch, var(--foreground) 8%, transparent);
-  background: color-mix(in oklch, var(--foreground) 5%, transparent);
+  border-color: var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--card) 42%, transparent);
   color: var(--foreground);
 }
 
@@ -937,7 +982,7 @@
   .thread-sidebar-workbench
   .thread-sidebar-row-active {
   border-color: color-mix(in oklch, var(--primary) 18%, transparent);
-  background: color-mix(in oklch, var(--primary) 11%, transparent);
+  background: color-mix(in oklch, var(--primary) 13%, var(--card) 34%);
   color: var(--foreground);
   box-shadow: none;
 }
