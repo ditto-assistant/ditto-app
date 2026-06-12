@@ -21,6 +21,7 @@ import {
   ChevronDown,
   ChevronUp,
   FolderOpen,
+  ListFilter,
   Loader2,
   Terminal,
 } from "lucide-solid"
@@ -91,6 +92,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -103,6 +111,30 @@ import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 interface ChatFeedProps {
   sendMessage: JSX.Element
 }
+
+type FileSourceFilter = "all" | "generated" | "uploaded"
+
+const fileSourceFilterOptions: Array<{
+  id: FileSourceFilter
+  label: string
+  description: string
+}> = [
+  {
+    id: "all",
+    label: "All files",
+    description: "Show generated and uploaded files.",
+  },
+  {
+    id: "generated",
+    label: "Generated",
+    description: "Show files created by Ditto.",
+  },
+  {
+    id: "uploaded",
+    label: "Uploaded",
+    description: "Show files you added.",
+  },
+]
 
 const ChatFeed: Component<ChatFeedProps> = (props) => {
   const conversationHistory = useConversationHistory()
@@ -442,11 +474,17 @@ const FilesSurface: Component<{
   sessions: Session[]
 }> = (props) => {
   const [searchQuery, setSearchQuery] = createSignal("")
+  const [sourceFilter, setSourceFilter] = createSignal<FileSourceFilter>("all")
+  const [sourceFilterDialogOpen, setSourceFilterDialogOpen] =
+    createSignal(false)
   const [mobileFilesTab, setMobileFilesTab] = createSignal<
     "files" | "agent-tasks"
   >("files")
   const { count: runningJobCount } = useRunningJobCount()
   onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
+  const sourceFilterLabel = () =>
+    fileSourceFilterOptions.find((option) => option.id === sourceFilter())
+      ?.label ?? "All files"
 
   // Listen for external tab switch (e.g. from DesktopLayout auto-opening agent tasks)
   createEffect(() => {
@@ -508,6 +546,19 @@ const FilesSurface: Component<{
             </Show>
           </button>
           <Show when={mobileFilesTab() === "files"}>
+            <button
+              type="button"
+              class={cn(
+                "ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/10 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
+                sourceFilter() !== "all" && "border-primary/50 text-foreground"
+              )}
+              aria-label={`Filter files by source: ${sourceFilterLabel()}`}
+              aria-pressed={sourceFilter() !== "all"}
+              title="Filter files by source"
+              onClick={() => setSourceFilterDialogOpen(true)}
+            >
+              <ListFilter class="h-3.5 w-3.5" />
+            </button>
             <DropdownMenu>
               <DropdownMenuTrigger
                 class={cn(
@@ -579,11 +630,60 @@ const FilesSurface: Component<{
             threadTitle={workspaceName(filesSurfaceWorkspaceId())}
             searchQuery={searchQuery()}
             onSearchQueryChange={setSearchQuery}
+            sourceFilter={sourceFilter()}
+            onSourceFilterChange={setSourceFilter}
             hideBrowserTitle
             browserPaneWidth="w-[420px]"
           />
         </Show>
       </div>
+      <Dialog
+        open={sourceFilterDialogOpen()}
+        onOpenChange={setSourceFilterDialogOpen}
+      >
+        <DialogContent class="max-w-xs">
+          <DialogHeader>
+            <DialogTitle>Filter files</DialogTitle>
+            <DialogDescription>
+              Choose whether Files shows generated or uploaded items.
+            </DialogDescription>
+          </DialogHeader>
+          <div class="space-y-1">
+            <For each={fileSourceFilterOptions}>
+              {(option) => (
+                <button
+                  type="button"
+                  class={cn(
+                    "flex w-full items-start gap-2 rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    sourceFilter() === option.id
+                      ? "border-primary/50 bg-muted/50 text-foreground"
+                      : "border-border bg-transparent text-muted-foreground hover:bg-muted/35 hover:text-foreground"
+                  )}
+                  onClick={() => {
+                    setSourceFilter(option.id)
+                    setSourceFilterDialogOpen(false)
+                  }}
+                >
+                  <Check
+                    class={cn(
+                      "mt-0.5 h-4 w-4 shrink-0 text-primary",
+                      sourceFilter() === option.id ? "opacity-100" : "opacity-0"
+                    )}
+                  />
+                  <span class="min-w-0">
+                    <span class="block text-sm font-medium">
+                      {option.label}
+                    </span>
+                    <span class="mt-0.5 block text-xs text-muted-foreground">
+                      {option.description}
+                    </span>
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }

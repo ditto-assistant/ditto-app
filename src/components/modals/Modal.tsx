@@ -31,6 +31,7 @@ interface ModalProps {
   icon?: JSX.Element
   useGradientTitle?: boolean
   headerLeftContent?: JSX.Element
+  headerAfterTitleContent?: JSX.Element
   headerRightContent?: JSX.Element
   notResizable?: boolean
   /** localStorage key for persisting the active tab across sessions */
@@ -83,6 +84,7 @@ export default function Modal({
   icon,
   useGradientTitle = true,
   headerLeftContent,
+  headerAfterTitleContent,
   headerRightContent,
   notResizable = false,
   persistTabKey,
@@ -516,6 +518,7 @@ export default function Modal({
             >
               {title}
             </h2>
+            {headerAfterTitleContent}
           </div>
 
           <div class="flex items-center gap-2" data-modal-control>
