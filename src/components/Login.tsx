@@ -892,7 +892,10 @@ const Login = () => {
   }
 
   return (
-    <div class="flex min-h-dvh w-full justify-center overflow-y-auto bg-background px-4 py-8 sm:px-6">
+    <div
+      data-login-scroll-root
+      class="flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-4 py-6 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6 sm:py-8"
+    >
       <div class="my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-paper">
         <div class="border-b border-border bg-muted/35 px-6 py-7 sm:px-8">
           <img

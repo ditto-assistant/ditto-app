@@ -206,6 +206,17 @@ describe("Login", () => {
     })
   })
 
+  it("keeps the login surface scrollable on mobile-sized screens", () => {
+    render(() => <Login />)
+
+    const scrollRoot = document.querySelector("[data-login-scroll-root]")
+
+    expect(scrollRoot).toHaveClass("h-dvh")
+    expect(scrollRoot).toHaveClass("overflow-y-auto")
+    expect(scrollRoot).toHaveClass("[-webkit-overflow-scrolling:touch]")
+    expect(scrollRoot).toHaveClass("[touch-action:pan-y]")
+  })
+
   it("signs out the unverified signup session when returning to login", async () => {
     render(() => <Login />)
 
