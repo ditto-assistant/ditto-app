@@ -117,8 +117,8 @@ vi.mock("@/components/ui/TermsOfServiceDialog", () => ({
   },
 }))
 
-function fillInput(placeholder: string, value: string) {
-  fireEvent.change(screen.getByPlaceholderText(placeholder), {
+function fillInput(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(new RegExp(`^${label}$`, "i")), {
     target: { value },
   })
 }
@@ -172,9 +172,9 @@ describe("Login", () => {
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
     fillInput("Password", "secret123")
-    fillInput("Re-type Password", "secret123")
+    fillInput("Confirm password", "secret123")
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign Up" }))
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }))
 
     expect(
       await screen.findByRole("heading", { name: "Account created" })
@@ -206,6 +206,17 @@ describe("Login", () => {
     })
   })
 
+  it("keeps the login surface scrollable on mobile-sized screens", () => {
+    render(() => <Login />)
+
+    const scrollRoot = document.querySelector("[data-login-scroll-root]")
+
+    expect(scrollRoot).toHaveClass("h-dvh")
+    expect(scrollRoot).toHaveClass("overflow-y-auto")
+    expect(scrollRoot).toHaveClass("[-webkit-overflow-scrolling:touch]")
+    expect(scrollRoot).toHaveClass("[touch-action:pan-y]")
+  })
+
   it("signs out the unverified signup session when returning to login", async () => {
     render(() => <Login />)
 
@@ -214,9 +225,9 @@ describe("Login", () => {
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
     fillInput("Password", "secret123")
-    fillInput("Re-type Password", "secret123")
+    fillInput("Confirm password", "secret123")
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign Up" }))
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }))
 
     await screen.findByRole("heading", { name: "Account created" })
     fireEvent.click(screen.getByRole("button", { name: "Back to login" }))
@@ -225,7 +236,7 @@ describe("Login", () => {
     expect(
       await screen.findByRole("heading", { name: "Sign in to Ditto" })
     ).toBeInTheDocument()
-    expect(screen.getByPlaceholderText<HTMLInputElement>("Email").value).toBe(
+    expect(screen.getByLabelText<HTMLInputElement>(/^Email$/i).value).toBe(
       "new@example.com"
     )
   })
@@ -238,16 +249,16 @@ describe("Login", () => {
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
     fillInput("Password", "secret123")
-    fillInput("Re-type Password", "secret123")
+    fillInput("Confirm password", "secret123")
 
-    fireEvent.click(screen.getByRole("button", { name: "Sign Up" }))
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }))
 
     await screen.findByRole("heading", { name: "Account created" })
     fireEvent.click(screen.getByRole("button", { name: "Back to login" }))
 
     await screen.findByRole("heading", { name: "Sign in to Ditto" })
     fillInput("Password", "secret123")
-    fireEvent.click(screen.getByRole("button", { name: "Sign In" }))
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
 
     expect(
       await screen.findByText("Please verify your email before signing in.")
