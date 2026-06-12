@@ -478,7 +478,7 @@ const PreferencesTabContent: Component = () => {
 
           <SettingsSection
             title="Interface font"
-            description="The typeface used across the app chrome, menus, and settings."
+            description="The typeface used across the app, menus, and settings."
             icon={Type}
           >
             <SegmentedChoices
