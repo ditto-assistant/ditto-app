@@ -13,11 +13,7 @@
   padding: 0;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
-  background: linear-gradient(
-    to bottom,
-    var(--gradient-start-color),
-    var(--gradient-end-color)
-  );
+  background: transparent;
 }
 
 /* Non-iOS specific styles */
@@ -451,7 +447,7 @@ body.platform-native .settings-surface-panel {
   min-height: 0;
   overflow: hidden;
   isolation: isolate;
-  background: var(--background);
+  background: transparent;
 }
 
 body.platform-native .settings-surface-scroll {

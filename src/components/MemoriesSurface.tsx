@@ -37,7 +37,7 @@ const MemoriesSurface: Component<{ embedded?: boolean }> = (props) => {
   return (
     <div
       class={cn(
-        "flex h-full min-h-0 flex-col bg-background",
+        "memories-surface flex h-full min-h-0 flex-col",
         props.embedded && "memories-surface-embedded"
       )}
       data-embedded-surface={props.embedded ? "true" : undefined}

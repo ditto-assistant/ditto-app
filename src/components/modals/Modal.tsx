@@ -461,7 +461,7 @@ export default function Modal({
         data-modal-root="true"
         data-modal-z-index={String(zIndex)}
         class={cn(
-          "bg-background border shadow-lg flex flex-col rounded-lg overflow-hidden",
+          "glass-panel border shadow-lg flex flex-col rounded-lg overflow-hidden",
           isFullscreen() ? "fullscreen" : "",
           isDocked() &&
             (mobileDock === "top"
@@ -498,7 +498,7 @@ export default function Modal({
       >
         {/* Modal Header */}
         <div
-          class="border-b flex items-center justify-between py-4 px-4 select-none"
+          class="glass-chrome border-b flex items-center justify-between py-4 px-4 select-none"
           onMouseDown={handleStartDrag}
           onTouchStart={handleStartDrag}
         >
@@ -566,7 +566,7 @@ export default function Modal({
               class={cn(
                 "scrollbar-thin",
                 sidebarTabs
-                  ? "w-56 shrink-0 overflow-y-auto border-r bg-muted/20 p-2"
+                  ? "w-56 shrink-0 overflow-y-auto border-r bg-muted/20 p-2 glass-card"
                   : "overflow-x-auto overflow-y-hidden"
               )}
               style={{ "touch-action": sidebarTabs ? "pan-y" : "pan-x" }}

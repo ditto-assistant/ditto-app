@@ -161,7 +161,7 @@ body {
   );
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: var(--background-primary);
+  background: var(--app-background, var(--background-primary));
   color: var(--text-normal);
   overflow-x: hidden;
   position: relative;
@@ -170,6 +170,28 @@ body {
   /* Text-spacing axis — inherited by descendants that don't set their own. */
   line-height: var(--line-height-base, 1.6);
   letter-spacing: var(--letter-spacing-base, 0em);
+}
+
+body::before {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  content: "";
+  background:
+    linear-gradient(
+      115deg,
+      transparent 0 18%,
+      color-mix(in oklch, var(--primary) 9%, transparent) 38%,
+      transparent 60% 100%
+    ),
+    linear-gradient(
+      30deg,
+      transparent 0 26%,
+      color-mix(in oklch, var(--accent) 12%, transparent) 52%,
+      transparent 74% 100%
+    );
+  opacity: 0.86;
 }
 
 /* Per-role chat typography. Applied to the user / agent message text blocks so
@@ -196,6 +218,34 @@ body {
 }
 
 @layer utilities {
+  .glass-chrome {
+    border-color: var(--glass-border);
+    background: var(--glass-chrome);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    -webkit-backdrop-filter: blur(var(--glass-blur))
+      saturate(var(--glass-saturation));
+  }
+
+  .glass-panel {
+    border-color: var(--glass-border);
+    background: var(--glass-panel);
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    -webkit-backdrop-filter: blur(var(--glass-blur))
+      saturate(var(--glass-saturation));
+  }
+
+  .glass-card {
+    border-color: var(--glass-border);
+    background: var(--glass-card);
+    box-shadow: inset 0 1px 0 var(--glass-highlight);
+    backdrop-filter: blur(calc(var(--glass-blur) * 0.7))
+      saturate(var(--glass-saturation));
+    -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.7))
+      saturate(var(--glass-saturation));
+  }
+
   .font-serif {
     font-family:
       "Lora", "Georgia", "Cambria", "Times New Roman", "Times", serif;
@@ -242,14 +292,14 @@ h6,
 /* background-attachment: fixed keeps the background stationary and extends into safe area */
 html:not(.dark),
 html:not(.dark) body {
-  background: var(--background);
+  background: var(--app-background, var(--background));
   background-attachment: fixed;
 }
 
 /* Dark mode uses the standard dark background */
 html.dark,
 html.dark body {
-  background: var(--background);
+  background: var(--app-background, var(--background));
   background-attachment: fixed;
 }
 
@@ -283,6 +333,7 @@ html.dark body {
   height: 100dvh; /* dynamic viewport unit (preferred) */
   /* JS-calculated fallback for PWA where dvh doesn't update correctly */
   height: calc(var(--vh, 1vh) * 100);
+  background: transparent;
 }
 
 /*
@@ -311,7 +362,7 @@ body.platform-android.platform-pwa .app {
 /* Native apps render edge-to-edge under the OS status/cutout area. Keep that
  * strip owned by app chrome so scrollable content cannot bleed above TopBar. */
 body.platform-native .app {
-  background: var(--background);
+  background: transparent;
 }
 
 body.platform-native .app::before {
@@ -323,7 +374,43 @@ body.platform-native .app::before {
   z-index: 20;
   height: env(safe-area-inset-top, 0px);
   pointer-events: none;
-  background: var(--background);
+  background: var(--glass-chrome);
+  box-shadow: inset 0 -1px 0 var(--glass-highlight);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(var(--glass-blur))
+    saturate(var(--glass-saturation));
+}
+
+.top-bar {
+  border-bottom: 1px solid var(--glass-border);
+  background: var(--glass-chrome) !important;
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(var(--glass-blur))
+    saturate(var(--glass-saturation));
+}
+
+.settings-surface-content,
+.memories-surface,
+.files-glass-surface {
+  background: transparent;
+}
+
+.settings-surface-panel,
+.settings-surface-content aside,
+.memories-surface > header,
+.files-glass-surface > div {
+  border-color: var(--glass-border);
+  background: var(--glass-panel);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(var(--glass-blur))
+    saturate(var(--glass-saturation));
+}
+
+.settings-surface-scroll,
+.memories-surface [role="tabpanel"] {
+  background: color-mix(in oklch, var(--glass-card) 78%, transparent);
 }
 
 /* Android textarea internal scrolling fix

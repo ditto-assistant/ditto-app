@@ -7086,7 +7086,7 @@ ${instruction}`
   return (
     <div
       class={cn(
-        "flex h-full min-h-0 flex-col overflow-hidden bg-background",
+        "files-glass-surface flex h-full min-h-0 flex-col overflow-hidden",
         props.hideBrowserTitle && "files-surface-artifacts-workspace"
       )}
     >

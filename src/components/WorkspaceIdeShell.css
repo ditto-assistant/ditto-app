@@ -9,29 +9,15 @@
     var(--background) 78%,
     var(--primary) 10%
   );
-  --workspace-panel: color-mix(in oklch, var(--background) 42%, transparent);
-  --workspace-chrome: color-mix(in oklch, var(--background) 48%, transparent);
-  --workspace-command: color-mix(in oklch, var(--card) 46%, transparent);
-  --workspace-glass-panel: color-mix(in oklch, var(--card) 38%, transparent);
-  --workspace-glass-card: color-mix(
-    in oklch,
-    var(--background) 34%,
-    transparent
-  );
-  --workspace-glass-control: color-mix(in oklch, var(--card) 30%, transparent);
-  --workspace-glass-border: color-mix(
-    in oklch,
-    var(--foreground) 20%,
-    transparent
-  );
-  --workspace-glass-highlight: color-mix(
-    in oklch,
-    var(--card) 78%,
-    transparent
-  );
-  --workspace-glass-shadow:
-    0 24px 70px -44px color-mix(in oklch, var(--foreground) 46%, transparent),
-    inset 0 1px 0 color-mix(in oklch, var(--card) 64%, transparent);
+  --workspace-panel: var(--glass-panel);
+  --workspace-chrome: var(--glass-chrome);
+  --workspace-command: var(--glass-control);
+  --workspace-glass-panel: var(--glass-panel);
+  --workspace-glass-card: var(--glass-card);
+  --workspace-glass-control: var(--glass-control);
+  --workspace-glass-border: var(--glass-border);
+  --workspace-glass-highlight: var(--glass-highlight);
+  --workspace-glass-shadow: var(--glass-shadow);
   --workspace-selection: color-mix(in oklch, var(--primary) 15%, transparent);
   --workspace-selection-border: color-mix(
     in oklch,
@@ -106,26 +92,14 @@
     var(--background) 78%,
     var(--primary) 8%
   );
-  --workspace-panel: color-mix(in oklch, var(--background) 36%, transparent);
-  --workspace-chrome: color-mix(in oklch, var(--background) 42%, transparent);
-  --workspace-command: color-mix(in oklch, var(--card) 34%, transparent);
-  --workspace-glass-panel: color-mix(in oklch, var(--card) 28%, transparent);
-  --workspace-glass-card: color-mix(
-    in oklch,
-    var(--background) 22%,
-    transparent
-  );
-  --workspace-glass-control: color-mix(in oklch, var(--card) 24%, transparent);
-  --workspace-glass-border: color-mix(
-    in oklch,
-    var(--foreground) 24%,
-    transparent
-  );
-  --workspace-glass-highlight: color-mix(
-    in oklch,
-    var(--foreground) 13%,
-    transparent
-  );
+  --workspace-panel: var(--glass-panel);
+  --workspace-chrome: var(--glass-chrome);
+  --workspace-command: var(--glass-control);
+  --workspace-glass-panel: var(--glass-panel);
+  --workspace-glass-card: var(--glass-card);
+  --workspace-glass-control: var(--glass-control);
+  --workspace-glass-border: var(--glass-border);
+  --workspace-glass-highlight: var(--glass-highlight);
 }
 
 .workspace-ide-menu-bar {
