@@ -50,7 +50,7 @@ function formatRelativeTime(dateString: string): string {
 }
 
 const presenceSilhouettePath =
-  "M30 1335C18 1240 34 1112 104 1002C176 890 294 840 392 805C438 789 462 756 451 709C420 640 382 548 370 456C351 312 414 175 532 105C650 34 795 64 880 169C955 262 970 414 938 544C910 657 856 733 775 777C889 814 1004 884 1083 1002C1152 1105 1182 1232 1160 1335Z"
+  "M30 1335C18 1240 34 1112 104 1002C176 890 294 840 392 805C438 789 462 756 451 709C420 640 382 548 370 456C351 312 414 175 532 105C650 34 795 64 880 169C938 241 962 348 936 456C980 476 990 517 946 543C958 577 936 606 894 614C884 666 841 727 775 777C889 814 1004 884 1083 1002C1152 1105 1182 1232 1160 1335Z"
 
 const NewChat: Component = () => {
   const { user } = useAuth()
@@ -192,50 +192,6 @@ const NewChat: Component = () => {
               cy="376"
               rx="240"
               ry="355"
-            />
-            <path
-              class="new-chat-presence-brow-shadow"
-              d="M500 348C570 312 684 300 776 328C821 342 851 365 864 393C774 371 656 369 540 393C513 388 498 373 500 348Z"
-            />
-            <ellipse
-              class="new-chat-presence-eye-shadow new-chat-presence-eye-shadow-left"
-              cx="604"
-              cy="424"
-              rx="86"
-              ry="34"
-            />
-            <ellipse
-              class="new-chat-presence-eye-shadow new-chat-presence-eye-shadow-right"
-              cx="764"
-              cy="421"
-              rx="70"
-              ry="31"
-            />
-            <path
-              class="new-chat-presence-nose-highlight"
-              d="M675 336C716 417 731 514 706 592C692 636 652 659 613 642C649 585 662 494 650 405C647 376 657 351 675 336Z"
-            />
-            <path
-              class="new-chat-presence-nose-shadow"
-              d="M704 397C754 462 783 541 758 606C744 642 714 665 676 674C718 616 717 517 691 425C690 412 694 403 704 397Z"
-            />
-            <ellipse
-              class="new-chat-presence-cheek-light"
-              cx="786"
-              cy="537"
-              rx="138"
-              ry="180"
-            />
-            <path
-              class="new-chat-presence-mouth-shadow"
-              d="M596 642C646 664 720 661 779 626C759 676 704 711 636 700C606 695 590 674 596 642Z"
-            />
-            <ellipse
-              class="new-chat-presence-chin-light"
-              cx="688"
-              cy="704"
-              rx="152"
-              ry="74"
             />
             <path
               class="new-chat-presence-neck-shadow"

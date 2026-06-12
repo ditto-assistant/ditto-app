@@ -90,13 +90,6 @@
 .new-chat-presence-cool,
 .new-chat-presence-warm,
 .new-chat-presence-face-light,
-.new-chat-presence-brow-shadow,
-.new-chat-presence-eye-shadow,
-.new-chat-presence-nose-highlight,
-.new-chat-presence-nose-shadow,
-.new-chat-presence-cheek-light,
-.new-chat-presence-mouth-shadow,
-.new-chat-presence-chin-light,
 .new-chat-presence-neck-shadow,
 .new-chat-presence-shoulder-light {
   transform-box: fill-box;
@@ -122,56 +115,6 @@
 .new-chat-presence-face-light {
   animation: new-chat-face-light 12s ease-in-out infinite alternate;
   fill: oklch(86% 0.11 35 / 42%);
-  mix-blend-mode: soft-light;
-}
-
-.new-chat-presence-brow-shadow {
-  fill: oklch(35% 0.07 276 / 24%);
-  filter: blur(13px);
-  mix-blend-mode: multiply;
-}
-
-.new-chat-presence-eye-shadow {
-  fill: oklch(30% 0.075 278 / 21%);
-  filter: blur(15px);
-  mix-blend-mode: multiply;
-}
-
-.new-chat-presence-eye-shadow-left {
-  transform: rotate(-5deg);
-}
-
-.new-chat-presence-eye-shadow-right {
-  transform: rotate(7deg);
-}
-
-.new-chat-presence-nose-highlight {
-  fill: oklch(91% 0.06 58 / 34%);
-  filter: blur(11px);
-  mix-blend-mode: screen;
-}
-
-.new-chat-presence-nose-shadow {
-  fill: oklch(37% 0.08 290 / 27%);
-  filter: blur(10px);
-  mix-blend-mode: multiply;
-}
-
-.new-chat-presence-cheek-light {
-  fill: oklch(87% 0.1 32 / 22%);
-  filter: blur(20px);
-  mix-blend-mode: screen;
-}
-
-.new-chat-presence-mouth-shadow {
-  fill: oklch(34% 0.07 284 / 25%);
-  filter: blur(11px);
-  mix-blend-mode: multiply;
-}
-
-.new-chat-presence-chin-light {
-  fill: oklch(88% 0.06 72 / 24%);
-  filter: blur(16px);
   mix-blend-mode: soft-light;
 }
 
