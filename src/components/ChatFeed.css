@@ -230,16 +230,19 @@
   overflow: hidden;
   border: 1px solid color-mix(in oklch, var(--foreground) 22%, transparent) !important;
   border-radius: calc(var(--radius-xl) + 12px);
-  background: linear-gradient(
-    180deg,
-    color-mix(in oklch, var(--card) 92%, var(--background) 8%),
-    color-mix(in oklch, var(--background) 76%, transparent)
-  ) !important;
+  background:
+    var(--glass-sheen),
+    linear-gradient(
+      180deg,
+      color-mix(in oklch, var(--glass-control) 84%, var(--background) 16%),
+      color-mix(in oklch, var(--glass-card) 86%, transparent)
+    ) !important;
   box-shadow:
     0 24px 70px -38px color-mix(in oklch, var(--border-dark) 68%, transparent),
     0 0 0 1px color-mix(in oklch, var(--background) 46%, transparent),
     inset 0 1px 0 color-mix(in oklch, var(--foreground) 12%, transparent);
   backdrop-filter: blur(28px) saturate(1.18);
+  -webkit-backdrop-filter: blur(28px) saturate(1.18);
 }
 
 .home-compose-shell > div > div > div {
@@ -250,17 +253,16 @@
   min-height: 72px;
   padding: 14px 16px;
   border-color: color-mix(in oklch, var(--foreground) 30%, transparent);
-  background-color: color-mix(
-    in oklch,
-    var(--background) 82%,
-    var(--card) 18%
-  ) !important;
+  background:
+    var(--glass-sheen),
+    color-mix(in oklch, var(--glass-card) 88%, var(--background) 12%) !important;
   color: var(--foreground);
   box-shadow:
     inset 0 1px 0 color-mix(in oklch, var(--foreground) 12%, transparent),
     0 0 0 1px color-mix(in oklch, var(--background) 40%, transparent),
     0 18px 44px -34px color-mix(in oklch, var(--border-dark) 76%, transparent);
   backdrop-filter: blur(18px) saturate(1.08);
+  -webkit-backdrop-filter: blur(18px) saturate(1.08);
 }
 
 .home-compose-shell textarea::placeholder {

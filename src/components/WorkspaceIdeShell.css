@@ -17,6 +17,7 @@
   --workspace-glass-control: var(--glass-control);
   --workspace-glass-border: var(--glass-border);
   --workspace-glass-highlight: var(--glass-highlight);
+  --workspace-glass-sheen: var(--glass-sheen);
   --workspace-glass-shadow: var(--glass-shadow);
   --workspace-selection: color-mix(in oklch, var(--primary) 15%, transparent);
   --workspace-selection-border: color-mix(
@@ -100,6 +101,7 @@
   --workspace-glass-control: var(--glass-control);
   --workspace-glass-border: var(--glass-border);
   --workspace-glass-highlight: var(--glass-highlight);
+  --workspace-glass-sheen: var(--glass-sheen);
 }
 
 .workspace-ide-menu-bar {
@@ -109,8 +111,10 @@
   align-items: center;
   gap: 8px;
   border-bottom: 1px solid var(--workspace-glass-border);
-  background: var(--workspace-chrome);
-  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+  background: var(--workspace-glass-sheen), var(--workspace-chrome);
+  box-shadow:
+    inset 0 1px 0 var(--workspace-glass-highlight),
+    0 14px 40px -36px color-mix(in oklch, var(--foreground) 34%, transparent);
   backdrop-filter: blur(30px) saturate(1.28);
   -webkit-backdrop-filter: blur(30px) saturate(1.28);
   padding: 0 10px 0 12px;
@@ -201,8 +205,10 @@
   gap: 2px;
   border-radius: 7px;
   border: 1px solid var(--workspace-glass-border);
-  background: var(--workspace-glass-control);
-  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+  background: var(--workspace-glass-sheen), var(--workspace-glass-control);
+  box-shadow:
+    inset 0 1px 0 var(--workspace-glass-highlight),
+    0 10px 30px -28px color-mix(in oklch, var(--foreground) 32%, transparent);
   backdrop-filter: blur(22px) saturate(1.25);
   -webkit-backdrop-filter: blur(22px) saturate(1.25);
   padding: 2px;
@@ -288,7 +294,12 @@
   min-width: var(--workspace-context-width);
   flex-direction: column;
   border-right: 1px solid var(--border);
-  background: var(--workspace-panel);
+  background: var(--workspace-glass-sheen), var(--workspace-panel);
+  box-shadow:
+    inset 1px 0 0 var(--workspace-glass-highlight),
+    16px 0 42px -40px color-mix(in oklch, var(--foreground) 34%, transparent);
+  backdrop-filter: blur(30px) saturate(1.22);
+  -webkit-backdrop-filter: blur(30px) saturate(1.22);
   overflow: hidden;
 }
 
@@ -340,8 +351,10 @@
   gap: 5px;
   border-radius: 5px;
   border: 1px solid var(--workspace-glass-border);
-  background: var(--workspace-glass-control);
-  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+  background: var(--workspace-glass-sheen), var(--workspace-glass-control);
+  box-shadow:
+    inset 0 1px 0 var(--workspace-glass-highlight),
+    0 10px 28px -26px color-mix(in oklch, var(--foreground) 30%, transparent);
   backdrop-filter: blur(24px) saturate(1.28);
   -webkit-backdrop-filter: blur(24px) saturate(1.28);
   color: var(--muted-foreground);
@@ -366,8 +379,10 @@
 
 .workspace-ide-top-action {
   border-color: var(--workspace-glass-border);
-  background: var(--workspace-glass-control);
-  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+  background: var(--workspace-glass-sheen), var(--workspace-glass-control);
+  box-shadow:
+    inset 0 1px 0 var(--workspace-glass-highlight),
+    0 10px 28px -26px color-mix(in oklch, var(--foreground) 30%, transparent);
   backdrop-filter: blur(24px) saturate(1.28);
   -webkit-backdrop-filter: blur(24px) saturate(1.28);
   color: var(--foreground);
@@ -394,7 +409,7 @@
   gap: 7px;
   border-radius: 6px;
   border: 1px solid var(--workspace-glass-border);
-  background: var(--workspace-command);
+  background: var(--workspace-glass-sheen), var(--workspace-command);
   box-shadow:
     inset 0 1px 0 var(--workspace-glass-highlight),
     0 10px 28px -24px color-mix(in oklch, var(--foreground) 42%, transparent);
@@ -624,7 +639,7 @@
 
 .workspace-ide-shell .code-workspace-embedded-pane-left,
 .workspace-ide-shell .code-workspace-embedded-pane-right {
-  background: var(--workspace-panel);
+  background: var(--workspace-glass-sheen), var(--workspace-panel);
   backdrop-filter: blur(30px) saturate(1.18);
   -webkit-backdrop-filter: blur(30px) saturate(1.18);
 }
@@ -659,7 +674,7 @@
 .workspace-ide-shell .code-workspace-embedded-pane > section {
   border-color: var(--workspace-glass-border);
   border-radius: 10px;
-  background: var(--workspace-glass-panel);
+  background: var(--workspace-glass-sheen), var(--workspace-glass-panel);
   backdrop-filter: blur(32px) saturate(1.35);
   -webkit-backdrop-filter: blur(32px) saturate(1.35);
   display: flex;
@@ -671,7 +686,9 @@
 
 .workspace-ide-shell .code-workspace-embedded-pane > section > div:first-child {
   min-height: 34px;
-  background: color-mix(in oklch, var(--card) 18%, transparent);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 18%, transparent);
   box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
 }
 
@@ -787,7 +804,9 @@
 
 .workspace-ide-shell .code-workspace-review-files {
   max-height: min(280px, 38vh);
-  background: color-mix(in oklch, var(--card) 22%, transparent);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 22%, transparent);
   backdrop-filter: blur(28px) saturate(1.24);
   -webkit-backdrop-filter: blur(28px) saturate(1.24);
 }
@@ -841,7 +860,7 @@
 .workspace-ide-shell .code-workspace-repository-body .rounded-md,
 .workspace-ide-shell .code-workspace-activity-body .rounded-md {
   border-color: var(--workspace-glass-border);
-  background: var(--workspace-glass-card);
+  background: var(--workspace-glass-sheen), var(--workspace-glass-card);
   box-shadow:
     inset 0 1px 0 var(--workspace-glass-highlight),
     0 12px 30px -28px color-mix(in oklch, var(--foreground) 46%, transparent);
@@ -868,7 +887,9 @@
 .workspace-ide-shell .code-workspace-runs-list > *,
 .workspace-ide-shell .code-workspace-review-files button {
   border-color: var(--workspace-glass-border);
-  background: color-mix(in oklch, var(--card) 24%, transparent);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 24%, transparent);
   box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
   backdrop-filter: blur(26px) saturate(1.24);
   -webkit-backdrop-filter: blur(26px) saturate(1.24);
@@ -925,8 +946,10 @@
   align-items: center;
   gap: 4px;
   border-top: 1px solid var(--workspace-glass-border);
-  background: var(--workspace-chrome);
-  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+  background: var(--workspace-glass-sheen), var(--workspace-chrome);
+  box-shadow:
+    inset 0 1px 0 var(--workspace-glass-highlight),
+    0 -14px 40px -36px color-mix(in oklch, var(--foreground) 34%, transparent);
   backdrop-filter: blur(30px) saturate(1.28);
   -webkit-backdrop-filter: blur(30px) saturate(1.28);
   padding: 0 8px;
@@ -1024,7 +1047,9 @@
 
 .workspace-ide-context-panel .thread-sidebar-workbench-header {
   border-bottom-color: var(--workspace-glass-border);
-  background: color-mix(in oklch, var(--card) 24%, transparent);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 24%, transparent);
   box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
   backdrop-filter: blur(26px) saturate(1.2);
   -webkit-backdrop-filter: blur(26px) saturate(1.2);
@@ -1032,7 +1057,9 @@
 
 .workspace-ide-context-panel .thread-sidebar-workbench-search {
   border-color: var(--workspace-glass-border);
-  background: color-mix(in oklch, var(--card) 24%, transparent);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 24%, transparent);
   box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
   backdrop-filter: blur(24px) saturate(1.18);
   -webkit-backdrop-filter: blur(24px) saturate(1.18);
@@ -1057,7 +1084,9 @@
   .thread-sidebar-workbench
   .thread-sidebar-row:hover {
   border-color: var(--workspace-glass-border);
-  background: color-mix(in oklch, var(--card) 24%, transparent);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 24%, transparent);
   color: var(--foreground);
 }
 
@@ -1072,7 +1101,9 @@
   .thread-sidebar-workbench
   .thread-sidebar-row-active {
   border-color: color-mix(in oklch, var(--primary) 18%, transparent);
-  background: color-mix(in oklch, var(--primary) 18%, transparent);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--primary) 18%, transparent);
   color: var(--foreground);
   box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
 }

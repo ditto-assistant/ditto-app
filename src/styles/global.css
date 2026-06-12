@@ -238,8 +238,10 @@ body::before {
 @layer utilities {
   .glass-chrome {
     border-color: var(--glass-border);
-    background: var(--glass-chrome);
-    box-shadow: inset 0 1px 0 var(--glass-highlight);
+    background: var(--glass-sheen), var(--glass-chrome);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      inset 0 -1px 0 color-mix(in oklch, var(--foreground) 7%, transparent);
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
     -webkit-backdrop-filter: blur(var(--glass-blur))
       saturate(var(--glass-saturation));
@@ -247,7 +249,7 @@ body::before {
 
   .glass-panel {
     border-color: var(--glass-border);
-    background: var(--glass-panel);
+    background: var(--glass-sheen), var(--glass-panel);
     box-shadow: var(--glass-shadow);
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
     -webkit-backdrop-filter: blur(var(--glass-blur))
@@ -256,8 +258,10 @@ body::before {
 
   .glass-card {
     border-color: var(--glass-border);
-    background: var(--glass-card);
-    box-shadow: inset 0 1px 0 var(--glass-highlight);
+    background: var(--glass-sheen), var(--glass-card);
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      0 12px 34px -30px color-mix(in oklch, var(--foreground) 36%, transparent);
     backdrop-filter: blur(calc(var(--glass-blur) * 0.7))
       saturate(var(--glass-saturation));
     -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.7))
@@ -392,8 +396,10 @@ body.platform-native .app::before {
   z-index: 20;
   height: env(safe-area-inset-top, 0px);
   pointer-events: none;
-  background: var(--glass-chrome);
-  box-shadow: inset 0 -1px 0 var(--glass-highlight);
+  background: var(--glass-sheen), var(--glass-chrome);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 -1px 0 color-mix(in oklch, var(--foreground) 8%, transparent);
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   -webkit-backdrop-filter: blur(var(--glass-blur))
     saturate(var(--glass-saturation));
@@ -401,8 +407,10 @@ body.platform-native .app::before {
 
 .top-bar {
   border-bottom: 1px solid var(--glass-border);
-  background: var(--glass-chrome) !important;
-  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  background: var(--glass-sheen), var(--glass-chrome) !important;
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 16px 44px -38px color-mix(in oklch, var(--foreground) 32%, transparent);
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   -webkit-backdrop-filter: blur(var(--glass-blur))
     saturate(var(--glass-saturation));
@@ -419,7 +427,7 @@ body.platform-native .app::before {
 .memories-surface > header,
 .files-glass-surface > div {
   border-color: var(--glass-border);
-  background: var(--glass-panel);
+  background: var(--glass-sheen), var(--glass-panel);
   box-shadow: var(--glass-shadow);
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   -webkit-backdrop-filter: blur(var(--glass-blur))
@@ -428,7 +436,8 @@ body.platform-native .app::before {
 
 .settings-surface-scroll,
 .memories-surface [role="tabpanel"] {
-  background: color-mix(in oklch, var(--glass-card) 78%, transparent);
+  background:
+    var(--glass-sheen), color-mix(in oklch, var(--glass-card) 78%, transparent);
 }
 
 .ditto-presence-mark {
