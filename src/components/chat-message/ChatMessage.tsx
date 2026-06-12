@@ -16,7 +16,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
+import { DEFAULT_USER_AVATAR } from "@/constants"
 
 import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
@@ -289,7 +289,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     <CardContent class="p-3 sm:p-4 relative flex flex-col min-w-0">
                       {/* Message content with markdown rendering */}
                       <div
-                        ref={contentRef}
+                        ref={(el) => {
+                          contentRef = el
+                        }}
                         class={cn(
                           "relative overflow-hidden w-full prose dark:prose-invert max-w-none",
                           props.isUser ? "chat-text-user" : "chat-text-agent",
@@ -408,7 +410,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     </span>
                   </div>
                   <div
-                    ref={fileEditRef}
+                    ref={(el) => {
+                      fileEditRef = el
+                    }}
                     class={cn(
                       "relative overflow-hidden w-full px-3 prose dark:prose-invert max-w-none text-violet-900 dark:text-violet-100",
                       props.isUser ? "chat-text-user" : "chat-text-agent",
