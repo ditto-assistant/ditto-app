@@ -49,6 +49,9 @@ function formatRelativeTime(dateString: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
+const presenceSilhouettePath =
+  "M30 1335C18 1240 34 1112 104 1002C176 890 294 840 392 805C438 789 462 756 451 709C420 640 382 548 370 456C351 312 414 175 532 105C650 34 795 64 880 169C955 262 970 414 938 544C910 657 856 733 775 777C889 814 1004 884 1083 1002C1152 1105 1182 1232 1160 1335Z"
+
 const NewChat: Component = () => {
   const { user } = useAuth()
   const userQuery = useUser()
@@ -116,12 +119,98 @@ const NewChat: Component = () => {
   return (
     <div class="new-chat-surface flex-1 flex items-start justify-center px-5 pb-10 pt-[calc(22vh+10px)] sm:px-6 sm:pt-[24vh]">
       <div class="new-chat-cosmos" aria-hidden="true">
-        <img
-          src="/assets/ditto-presence-bust.png"
-          alt=""
-          class="new-chat-presence-model"
-          draggable={false}
-        />
+        <svg
+          class="new-chat-presence-figure"
+          viewBox="0 0 1180 1335"
+          preserveAspectRatio="xMidYMid meet"
+        >
+          <defs>
+            <mask id="new-chat-presence-silhouette" maskUnits="userSpaceOnUse">
+              <path d={presenceSilhouettePath} fill="white" />
+            </mask>
+            <radialGradient
+              id="new-chat-presence-warm"
+              cx="67%"
+              cy="34%"
+              r="55%"
+            >
+              <stop offset="0%" class="new-chat-presence-stop-coral" />
+              <stop offset="48%" class="new-chat-presence-stop-peach" />
+              <stop offset="100%" class="new-chat-presence-stop-clear" />
+            </radialGradient>
+            <radialGradient
+              id="new-chat-presence-cool"
+              cx="31%"
+              cy="62%"
+              r="63%"
+            >
+              <stop offset="0%" class="new-chat-presence-stop-blue" />
+              <stop offset="56%" class="new-chat-presence-stop-lilac" />
+              <stop offset="100%" class="new-chat-presence-stop-clear" />
+            </radialGradient>
+            <linearGradient
+              id="new-chat-presence-depth"
+              x1="24%"
+              x2="74%"
+              y1="16%"
+              y2="92%"
+            >
+              <stop offset="0%" class="new-chat-presence-stop-surface" />
+              <stop offset="47%" class="new-chat-presence-stop-core" />
+              <stop offset="100%" class="new-chat-presence-stop-shadow" />
+            </linearGradient>
+          </defs>
+
+          <g mask="url(#new-chat-presence-silhouette)">
+            <rect
+              class="new-chat-presence-depth"
+              x="-90"
+              y="-90"
+              width="1360"
+              height="1515"
+              fill="url(#new-chat-presence-depth)"
+            />
+            <rect
+              class="new-chat-presence-cool"
+              x="-150"
+              y="-120"
+              width="1480"
+              height="1600"
+              fill="url(#new-chat-presence-cool)"
+            />
+            <rect
+              class="new-chat-presence-warm"
+              x="-150"
+              y="-120"
+              width="1480"
+              height="1600"
+              fill="url(#new-chat-presence-warm)"
+            />
+            <ellipse
+              class="new-chat-presence-face-light"
+              cx="746"
+              cy="376"
+              rx="240"
+              ry="355"
+            />
+            <path
+              class="new-chat-presence-neck-shadow"
+              d="M340 615C444 655 590 672 718 786C634 866 508 900 380 830C312 792 292 690 340 615Z"
+            />
+            <ellipse
+              class="new-chat-presence-shoulder-light"
+              cx="823"
+              cy="1032"
+              rx="344"
+              ry="310"
+            />
+          </g>
+          <path
+            class="new-chat-presence-rim"
+            d={presenceSilhouettePath}
+            vector-effect="non-scaling-stroke"
+          />
+        </svg>
       </div>
       <div class="w-full max-w-4xl space-y-7">
         {/* Greeting */}

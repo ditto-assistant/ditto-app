@@ -69,21 +69,108 @@
   transform: translateZ(-320px) rotateX(58deg) scale(1.14);
 }
 
-.new-chat-presence-model {
+.new-chat-presence-figure {
   position: absolute;
   left: 50%;
-  top: 61%;
-  width: min(72vw, 680px);
-  min-width: 390px;
-  max-height: 86vh;
-  object-fit: contain;
-  opacity: 0.96;
+  top: 62%;
+  width: min(74vw, 700px);
+  min-width: 400px;
+  height: auto;
+  overflow: visible;
+  opacity: 0.94;
   transform: translate(-50%, -50%) translateZ(72px);
   filter: drop-shadow(
       0 34px 68px color-mix(in oklch, var(--foreground) 15%, transparent)
     )
-    drop-shadow(0 0 72px oklch(76% 0.13 300 / 18%));
+    drop-shadow(0 0 72px oklch(73% 0.1 318 / 16%));
   user-select: none;
+}
+
+.new-chat-presence-depth,
+.new-chat-presence-cool,
+.new-chat-presence-warm,
+.new-chat-presence-face-light,
+.new-chat-presence-neck-shadow,
+.new-chat-presence-shoulder-light {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.new-chat-presence-depth {
+  opacity: 0.94;
+}
+
+.new-chat-presence-cool {
+  animation: new-chat-cool-field 18s ease-in-out infinite alternate;
+  mix-blend-mode: multiply;
+  opacity: 0.86;
+}
+
+.new-chat-presence-warm {
+  animation: new-chat-warm-field 15s ease-in-out infinite alternate;
+  mix-blend-mode: screen;
+  opacity: 0.82;
+}
+
+.new-chat-presence-face-light {
+  animation: new-chat-face-light 12s ease-in-out infinite alternate;
+  fill: oklch(86% 0.11 35 / 42%);
+  mix-blend-mode: soft-light;
+}
+
+.new-chat-presence-neck-shadow {
+  fill: oklch(42% 0.09 268 / 22%);
+  filter: blur(24px);
+  mix-blend-mode: multiply;
+}
+
+.new-chat-presence-shoulder-light {
+  animation: new-chat-shoulder-light 16s ease-in-out infinite alternate;
+  fill: oklch(90% 0.06 60 / 28%);
+  filter: blur(18px);
+  mix-blend-mode: screen;
+}
+
+.new-chat-presence-rim {
+  fill: none;
+  opacity: 0.52;
+  stroke: color-mix(in oklch, var(--background) 62%, oklch(88% 0.04 70));
+  stroke-width: 2.5px;
+}
+
+.new-chat-presence-stop-coral {
+  stop-color: oklch(70% 0.18 26);
+}
+
+.new-chat-presence-stop-peach {
+  stop-color: oklch(84% 0.1 58);
+  stop-opacity: 0.74;
+}
+
+.new-chat-presence-stop-blue {
+  stop-color: oklch(70% 0.14 245);
+}
+
+.new-chat-presence-stop-lilac {
+  stop-color: oklch(78% 0.12 308);
+  stop-opacity: 0.76;
+}
+
+.new-chat-presence-stop-surface {
+  stop-color: oklch(91% 0.025 80);
+}
+
+.new-chat-presence-stop-core {
+  stop-color: oklch(78% 0.08 294);
+}
+
+.new-chat-presence-stop-shadow {
+  stop-color: oklch(63% 0.11 238);
+}
+
+.new-chat-presence-stop-clear {
+  stop-color: oklch(90% 0.02 80);
+  stop-opacity: 0;
 }
 
 .new-chat-greeting {
@@ -91,10 +178,63 @@
     color-mix(in oklch, var(--background) 80%, transparent);
 }
 
+@keyframes new-chat-cool-field {
+  from {
+    transform: translate3d(-2%, 2%, 0) scale(1.03) rotate(-2deg);
+  }
+
+  to {
+    transform: translate3d(4%, -3%, 0) scale(1.1) rotate(3deg);
+  }
+}
+
+@keyframes new-chat-warm-field {
+  from {
+    transform: translate3d(3%, -2%, 0) scale(1.02) rotate(1deg);
+  }
+
+  to {
+    transform: translate3d(-4%, 3%, 0) scale(1.08) rotate(-3deg);
+  }
+}
+
+@keyframes new-chat-face-light {
+  from {
+    opacity: 0.46;
+    transform: translate3d(-2%, 1%, 0) scale(0.96);
+  }
+
+  to {
+    opacity: 0.68;
+    transform: translate3d(4%, -2%, 0) scale(1.05);
+  }
+}
+
+@keyframes new-chat-shoulder-light {
+  from {
+    opacity: 0.56;
+    transform: translate3d(-3%, 2%, 0) scale(1);
+  }
+
+  to {
+    opacity: 0.78;
+    transform: translate3d(3%, -1%, 0) scale(1.08);
+  }
+}
+
 @media (max-width: 640px) {
-  .new-chat-presence-model {
+  .new-chat-presence-figure {
     top: 58%;
     width: min(118vw, 520px);
     min-width: 360px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-chat-presence-cool,
+  .new-chat-presence-warm,
+  .new-chat-presence-face-light,
+  .new-chat-presence-shoulder-light {
+    animation: none;
   }
 }
