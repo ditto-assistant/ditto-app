@@ -206,11 +206,15 @@ export function applyAppearance(
     root.style.setProperty("--accent-hue", String(appearance.accent.hue))
   else root.style.removeProperty("--accent-hue")
 
-  // Font family + size
+  // Font family + size. `--font-size-default` is declared `!important` on :root
+  // in variables.css, so the inline override must also be `!important` to win —
+  // and `!important` belongs in setProperty's priority arg, not the value string
+  // (embedding it there yields an invalid declaration that silently no-ops).
   root.style.setProperty("--font-ui", FONT_FAMILIES[appearance.fontFamily])
   root.style.setProperty(
     "--font-size-default",
-    `${FONT_SIZE_VARS[appearance.fontSize]} !important`
+    FONT_SIZE_VARS[appearance.fontSize],
+    "important"
   )
 
   // Density + radius

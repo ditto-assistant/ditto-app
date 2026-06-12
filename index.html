@@ -123,7 +123,8 @@
           )
           root.style.setProperty(
             "--font-size-default",
-            (SIZES[a.fontSize] || SIZES.medium) + " !important"
+            SIZES[a.fontSize] || SIZES.medium,
+            "important"
           )
           root.setAttribute(
             "data-density",
