@@ -14,11 +14,14 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import {
+  ChatFont,
   CUSTOM_PALETTE_KEYS,
   Density,
   FontFamily,
   FontSize,
+  FontStyle,
   Radius,
+  TextSpacing,
   Theme,
 } from "@/lib/appearance"
 import { cn } from "@/lib/utils"
@@ -315,16 +318,20 @@ function CustomPaletteEditor(props: {
   )
 }
 
-// Renders sample chrome so users see their choices applied immediately.
+// Renders sample chrome so users see their choices applied immediately. The
+// chat bubbles use the same role classes (chat-text-user / chat-text-agent) and
+// font-size var as real messages, so font size, spacing, and per-role fonts all
+// show up here exactly as they will in a conversation.
 function LivePreview() {
   return (
     <div class="rounded-lg border bg-background p-4">
       <div class="flex flex-col gap-3">
-        <div class="self-end max-w-[80%] rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground">
-          How does this look?
+        <div class="chat-text-user self-end max-w-[80%] rounded-lg bg-secondary px-3 py-2 text-base text-secondary-foreground">
+          How does this look? This is your message.
         </div>
-        <div class="self-start max-w-[80%] rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
-          Adjust the controls and watch this preview update. Visit a{" "}
+        <div class="chat-text-agent self-start max-w-[80%] rounded-lg bg-card px-3 py-2 text-base text-card-foreground">
+          And this is the assistant. Adjust the controls and watch the size,
+          spacing, and fonts update live. Visit a{" "}
           <a
             href="#"
             class="text-link underline"
@@ -356,6 +363,44 @@ const fontSizeChoices: Choice<FontSize>[] = [
   { value: "medium", label: "Medium" },
   { value: "large", label: "Large" },
 ]
+
+const textSpacingChoices: Choice<TextSpacing>[] = [
+  { value: "tight", label: "Tight" },
+  { value: "normal", label: "Normal" },
+  { value: "relaxed", label: "Relaxed" },
+]
+
+const fontStyleChoices: Choice<FontStyle>[] = [
+  { value: "normal", label: "Normal" },
+  { value: "italic", label: "Italic" },
+]
+
+// Two stacked segmented controls (family + style) for one chat role.
+function ChatFontControls(props: {
+  value: ChatFont
+  onChange: (next: ChatFont) => void
+  label: string
+}) {
+  return (
+    <div class="flex flex-col gap-2">
+      <span class="text-xs font-medium text-muted-foreground">
+        {props.label}
+      </span>
+      <SegmentedChoices
+        value={props.value.family}
+        choices={fontFamilyChoices}
+        onChange={(family) => props.onChange({ ...props.value, family })}
+        ariaLabel={`${props.label} font family`}
+      />
+      <SegmentedChoices
+        value={props.value.style}
+        choices={fontStyleChoices}
+        onChange={(style) => props.onChange({ ...props.value, style })}
+        ariaLabel={`${props.label} font style`}
+      />
+    </div>
+  )
+}
 
 const densityChoices: Choice<Density>[] = [
   { value: "comfortable", label: "Comfortable" },
@@ -432,8 +477,8 @@ const PreferencesTabContent: Component = () => {
           </SettingsSection>
 
           <SettingsSection
-            title="Font family"
-            description="Choose the typeface used across the interface and chat."
+            title="Interface font"
+            description="The typeface used across the app chrome, menus, and settings."
             icon={Type}
           >
             <SegmentedChoices
@@ -442,21 +487,57 @@ const PreferencesTabContent: Component = () => {
               onChange={(fontFamily) =>
                 appearance.setAppearance({ fontFamily })
               }
-              ariaLabel="Font family"
+              ariaLabel="Interface font"
             />
           </SettingsSection>
 
           <SettingsSection
-            title="Chat font size"
-            description="Adjust conversation text without changing the rest of the app."
+            title="Global font size"
+            description="Scales the entire interface — conversations included."
             icon={Type}
           >
             <SegmentedChoices
               value={current().fontSize}
               choices={fontSizeChoices}
               onChange={(fontSize) => appearance.setAppearance({ fontSize })}
-              ariaLabel="Chat font size"
+              ariaLabel="Global font size"
             />
+          </SettingsSection>
+
+          <SettingsSection
+            title="Text spacing"
+            description="Line height and letter spacing for comfortable reading."
+            icon={Type}
+          >
+            <SegmentedChoices
+              value={current().textSpacing}
+              choices={textSpacingChoices}
+              onChange={(textSpacing) =>
+                appearance.setAppearance({ textSpacing })
+              }
+              ariaLabel="Text spacing"
+            />
+          </SettingsSection>
+
+          <SettingsSection
+            title="Chat fonts"
+            description="Give your messages and the assistant's replies distinct typefaces."
+            icon={Type}
+          >
+            <div class="flex flex-col gap-4">
+              <ChatFontControls
+                label="Your messages"
+                value={current().userChat}
+                onChange={(userChat) => appearance.setAppearance({ userChat })}
+              />
+              <ChatFontControls
+                label="Assistant"
+                value={current().agentChat}
+                onChange={(agentChat) =>
+                  appearance.setAppearance({ agentChat })
+                }
+              />
+            </div>
           </SettingsSection>
 
           <SettingsSection

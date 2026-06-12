@@ -10,6 +10,13 @@
     -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Roboto", "Oxygen",
     "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
     sans-serif;
+  /* Per-role chat fonts default to the UI font; text spacing defaults neutral. */
+  --font-user: var(--font-ui);
+  --font-agent: var(--font-ui);
+  --font-user-style: normal;
+  --font-agent-style: normal;
+  --line-height-base: 1.6;
+  --letter-spacing-base: 0em;
 
   /* Base radius and animation values */
   --radius: 0.5rem;
@@ -28,11 +35,11 @@
   --transition-normal: 0.2s ease;
   --transition-slow: 0.3s ease;
 
-  /* Font sizes */
-  --font-size-small: 13px !important;
-  --font-size-medium: 14px !important;
-  --font-size-large: 16px !important;
-  --font-size-default: var(--font-size-medium) !important;
+  /* Chat font sizes — rem so they scale with the global root font-size. */
+  --font-size-small: 0.8125rem;
+  --font-size-medium: 0.875rem;
+  --font-size-large: 1rem;
+  --font-size-default: var(--font-size-medium);
 
   /* Spacing */
   --spacing-xs: 4px;

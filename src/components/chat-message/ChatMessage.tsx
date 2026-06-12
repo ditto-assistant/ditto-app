@@ -17,7 +17,6 @@ import {
 } from "@/components/ui/collapsible"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
-import { useFontSize } from "@/hooks/useFontSize"
 import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -70,7 +69,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
   // Memoize the user avatar so streamed assistant tokens do not force image work.
   const avatar = createMemo(() => props.userAvatarSrc ?? DEFAULT_USER_AVATAR)
-  const { fontSize } = useFontSize()
   const { confirmMemoryDeletion } = createMemoryDeletion()
 
   const onDelete = () => {
@@ -130,10 +128,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       {/* Message content with markdown rendering */}
                       <div
                         class={cn(
-                          "prose dark:prose-invert max-w-none",
-                          fontSize() === "small" && "text-sm",
-                          fontSize() === "medium" && "text-base",
-                          fontSize() === "large" && "text-lg"
+                          "prose dark:prose-invert max-w-none text-base",
+                          props.isUser ? "chat-text-user" : "chat-text-agent"
                         )}
                       >
                         {/* Show skeleton placeholder for optimistic messages without content */}
@@ -197,10 +193,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   </div>
                   <div
                     class={cn(
-                      "prose dark:prose-invert max-w-none px-3 pb-3 text-violet-900 dark:text-violet-100",
-                      fontSize() === "small" && "text-sm",
-                      fontSize() === "medium" && "text-base",
-                      fontSize() === "large" && "text-lg"
+                      "prose dark:prose-invert max-w-none px-3 pb-3 text-violet-900 dark:text-violet-100 text-base",
+                      props.isUser ? "chat-text-user" : "chat-text-agent"
                     )}
                   >
                     <Show
@@ -277,10 +271,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 <CollapsibleContent class="px-3 pb-3">
                   <div
                     class={cn(
-                      "prose dark:prose-invert max-w-none text-orange-900 dark:text-orange-100",
-                      fontSize() === "small" && "text-sm",
-                      fontSize() === "medium" && "text-base",
-                      fontSize() === "large" && "text-lg"
+                      "prose dark:prose-invert max-w-none text-orange-900 dark:text-orange-100 text-base",
+                      props.isUser ? "chat-text-user" : "chat-text-agent"
                     )}
                   >
                     <Show

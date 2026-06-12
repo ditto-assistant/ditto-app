@@ -15,6 +15,7 @@ import { useUser } from "@/hooks/useUser"
 import {
   Appearance,
   APPEARANCE_STORAGE_KEY,
+  AppearancePatch,
   applyAppearance,
   DEFAULT_APPEARANCE,
   normalizeAppearance,
@@ -26,7 +27,7 @@ import {
 interface AppearanceContextValue {
   appearance: () => Appearance
   /** Merge a partial appearance: applies instantly, persists, syncs (debounced). */
-  setAppearance: (partial: Partial<Appearance>) => void
+  setAppearance: (partial: AppearancePatch) => void
   /** Restore the default appearance. */
   resetAppearance: () => void
   /** Concrete light/dark scheme the active theme renders against. */
@@ -114,7 +115,7 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
     if (syncTimer) clearTimeout(syncTimer)
   })
 
-  const setAppearance = (partial: Partial<Appearance>) => {
+  const setAppearance = (partial: AppearancePatch) => {
     const next = normalizeAppearance({ ...appearance(), ...partial })
     setAppearanceSignal(next)
     writeStoredAppearance(next)
