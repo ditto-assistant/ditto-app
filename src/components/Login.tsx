@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core"
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
+  type ActionCodeSettings,
   type AuthProvider,
   createUserWithEmailAndPassword,
   GithubAuthProvider,
@@ -18,8 +19,16 @@ import {
   TwitterAuthProvider,
   type User,
 } from "firebase/auth"
-import { AlertCircle, Eye, EyeOff } from "lucide-solid"
-import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
+import { AlertCircle, Eye, EyeOff, MailCheck } from "lucide-solid"
+import {
+  createEffect,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { toast } from "sonner-solid"
 import { createUser } from "@/api/createUser"
@@ -42,6 +51,10 @@ const VERIFICATION_MESSAGES = {
   VERIFICATION_RESENT:
     "A new verification email has been sent. Please check your inbox and verify your email before signing in.",
 } as const
+
+const HOSTED_LOGIN_URL = "https://assistant.heyditto.ai/login"
+const EMAIL_VERIFICATION_RESEND_COOLDOWN_MS = 60_000
+const EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS = 5 * 60_000
 
 type AuthErrorDetails = {
   code?: string
@@ -126,7 +139,7 @@ const PasswordInput = (props: PasswordInputProps) => (
 
 const Login = () => {
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user: authUser, signOut } = useAuth()
   const [email, setEmail] = createSignal("")
   const [password, setPassword] = createSignal("")
   const [retypePassword, setRetypePassword] = createSignal("")
@@ -136,11 +149,16 @@ const Login = () => {
   const [isNewSocialUser, setIsNewSocialUser] = createSignal(false)
   const [showPassword, setShowPassword] = createSignal(false)
   const [verificationMessage, setVerificationMessage] = createSignal("")
+  const [createdAccountEmail, setCreatedAccountEmail] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
   const [isViewingTOS, setIsViewingTOS] = createSignal(false)
   const [isPasswordReset, setIsPasswordReset] = createSignal(false)
   const [resetEmailSent, setResetEmailSent] = createSignal(false)
   const [resendingVerification, setResendingVerification] = createSignal(false)
+  const [verificationResendCoolingDown, setVerificationResendCoolingDown] =
+    createSignal(false)
+  const [verificationResendCooldownLabel, setVerificationResendCooldownLabel] =
+    createSignal("Try again in a minute")
   const [pendingCred, setPendingCred] = createSignal<OAuthCredential | null>(
     null
   )
@@ -156,9 +174,56 @@ const Login = () => {
   const redirectTo = (): string =>
     searchParams.redirect ?? searchParams.next ?? "/"
 
+  let verificationResendCooldownTimeout:
+    | ReturnType<typeof setTimeout>
+    | undefined
+
+  const startVerificationResendCooldown = (
+    cooldownMs = EMAIL_VERIFICATION_RESEND_COOLDOWN_MS,
+    label = "Try again in a minute"
+  ) => {
+    setVerificationResendCooldownLabel(label)
+    setVerificationResendCoolingDown(true)
+    if (verificationResendCooldownTimeout) {
+      clearTimeout(verificationResendCooldownTimeout)
+    }
+    verificationResendCooldownTimeout = setTimeout(() => {
+      setVerificationResendCoolingDown(false)
+      verificationResendCooldownTimeout = undefined
+    }, cooldownMs)
+  }
+
+  onCleanup(() => {
+    if (verificationResendCooldownTimeout) {
+      clearTimeout(verificationResendCooldownTimeout)
+    }
+  })
+
+  const getAuthActionCodeSettings = (): ActionCodeSettings => ({
+    url: Capacitor.isNativePlatform()
+      ? HOSTED_LOGIN_URL
+      : new URL("/login", window.location.origin).toString(),
+    handleCodeInApp: false,
+  })
+
+  const sendVerificationEmail = async (targetUser: User) => {
+    await sendEmailVerification(targetUser, getAuthActionCodeSettings())
+    startVerificationResendCooldown()
+  }
+
+  const verificationResendDisabled = () =>
+    resendingVerification() || verificationResendCoolingDown()
+
+  const verificationResendButtonLabel = (defaultLabel: string) =>
+    resendingVerification()
+      ? "Sending..."
+      : verificationResendCoolingDown()
+        ? verificationResendCooldownLabel()
+        : defaultLabel
+
   // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
   createEffect(() => {
-    const currentUser = user()
+    const currentUser = authUser()
     if (canAccessAuthenticatedRoutes(currentUser)) {
       navigate(redirectTo())
     }
@@ -210,6 +275,33 @@ const Login = () => {
       console.error("Error completing signup:", error)
       toast.error("Error completing signup. Please try again.")
     }
+  }
+
+  const handleBackToLoginAfterSignup = async () => {
+    const signupEmail = createdAccountEmail()
+    const currentUser = authUser() ?? auth.currentUser
+    if (
+      currentUser &&
+      !currentUser.emailVerified &&
+      currentUser.email === signupEmail
+    ) {
+      try {
+        await signOut()
+      } catch (error) {
+        console.error("Error signing out unverified signup session:", error)
+      }
+    }
+
+    setCreatedAccountEmail("")
+    setIsCreatingAccount(false)
+    setIsPasswordReset(false)
+    setResetEmailSent(false)
+    setEmail(signupEmail)
+    setPassword("")
+    setRetypePassword("")
+    setFirstName("")
+    setLastName("")
+    setVerificationMessage("")
   }
 
   // Shared post-signin logic for all social providers
@@ -592,6 +684,11 @@ const Login = () => {
       : [googleOption, appleOption, twitterOption, githubOption]
 
   const handleResendVerification = async () => {
+    if (verificationResendCoolingDown()) {
+      toast.info("Please wait before requesting another verification email.")
+      return
+    }
+
     if (!auth.currentUser) {
       toast.error("No user found. Please sign in again.")
       return
@@ -599,11 +696,7 @@ const Login = () => {
 
     setResendingVerification(true)
     try {
-      const actionCodeSettings = {
-        url: `${window.location.origin}/login`,
-        handleCodeInApp: false,
-      }
-      await sendEmailVerification(auth.currentUser, actionCodeSettings)
+      await sendVerificationEmail(auth.currentUser)
       toast.success("Verification email sent! Please check your inbox.")
       setVerificationMessage(VERIFICATION_MESSAGES.VERIFICATION_RESENT)
     } catch (error) {
@@ -616,8 +709,15 @@ const Login = () => {
 
       const errorMessages: Record<string, string> = {
         "auth/too-many-requests":
-          "Too many requests. Please wait before trying again.",
+          "Firebase is rate-limiting verification emails for this account. Please wait a few minutes before trying again.",
         "auth/user-token-expired": "Session expired. Please sign in again.",
+      }
+
+      if (error.code === "auth/too-many-requests") {
+        startVerificationResendCooldown(
+          EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS,
+          "Try again later"
+        )
       }
 
       toast.error(
@@ -641,11 +741,7 @@ const Login = () => {
     }
 
     try {
-      const actionCodeSettings = {
-        url: `${window.location.origin}/login`,
-        handleCodeInApp: false,
-      }
-      await sendPasswordResetEmail(auth, email(), actionCodeSettings)
+      await sendPasswordResetEmail(auth, email(), getAuthActionCodeSettings())
       setResetEmailSent(true)
       toast.success("Password reset email sent! Check your inbox.")
     } catch (error) {
@@ -689,27 +785,26 @@ const Login = () => {
     }
 
     try {
+      const signupEmail = email()
+      const signupFirstName = firstName()
+      const signupLastName = lastName()
+
       // Create the user account first
       const userCredential = await createUserWithEmailAndPassword(
         auth,
-        email(),
+        signupEmail,
         password()
       )
       const user = userCredential.user
 
-      // Send email verification with continue URL back to login
-      const actionCodeSettings = {
-        url: `${window.location.origin}/login`,
-        handleCodeInApp: false,
-      }
-      await sendEmailVerification(user, actionCodeSettings)
+      await sendVerificationEmail(user)
 
       // Call the function to save user data to backend
       const createUserResult = await createUser({
         userID: user.uid,
-        email: email(),
-        firstName: firstName(),
-        lastName: lastName(),
+        email: signupEmail,
+        firstName: signupFirstName,
+        lastName: signupLastName,
       })
       if (createUserResult.err) {
         console.error("Error saving user to backend:", createUserResult.err)
@@ -719,9 +814,13 @@ const Login = () => {
       // Track successful email signup
       track("signup_completed", { method: "email" })
 
-      // Now show TOS - user.uid will be available since account is created
-      setShowTOS(true)
-      setIsViewingTOS(false)
+      setCreatedAccountEmail(signupEmail)
+      setIsCreatingAccount(false)
+      setPassword("")
+      setRetypePassword("")
+      setFirstName("")
+      setLastName("")
+      setVerificationMessage("")
     } catch (error) {
       console.error("Error creating account:", error)
       track("signup_failed", { method: "email" })
@@ -757,16 +856,56 @@ const Login = () => {
 
         <div class="border-b border-border/40 bg-primary/5 px-8 py-7">
           <h1 class="text-center text-3xl font-bold tracking-tight text-foreground">
-            {isPasswordReset()
-              ? "Reset Password"
-              : isCreatingAccount()
-                ? "Create Account"
-                : "Sign in to Ditto"}
+            {createdAccountEmail()
+              ? "Verify your email"
+              : isPasswordReset()
+                ? "Reset Password"
+                : isCreatingAccount()
+                  ? "Create Account"
+                  : "Sign in to Ditto"}
           </h1>
         </div>
 
         <div class="space-y-6 px-8 py-10">
           <Switch>
+            {/* Email signup success */}
+            <Match when={createdAccountEmail()}>
+              <div class="space-y-5 text-center">
+                <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-lg border bg-muted/50 text-primary">
+                  <MailCheck class="h-7 w-7" aria-hidden="true" />
+                </div>
+                <div class="space-y-2">
+                  <h2 class="text-lg font-semibold text-foreground">
+                    Account created
+                  </h2>
+                  <p class="text-sm leading-6 text-muted-foreground">
+                    Check{" "}
+                    <span class="font-medium text-foreground">
+                      {createdAccountEmail()}
+                    </span>{" "}
+                    for a verification link. It can take a minute to arrive.
+                    Verify your email before signing in to Ditto.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  class="h-12 w-full rounded-lg text-base font-semibold"
+                  onClick={handleResendVerification}
+                  disabled={verificationResendDisabled()}
+                >
+                  {verificationResendButtonLabel("Resend email")}
+                </Button>
+                <Button
+                  type="button"
+                  class="h-12 w-full rounded-lg text-base font-semibold"
+                  onClick={() => void handleBackToLoginAfterSignup()}
+                >
+                  Back to login
+                </Button>
+              </div>
+            </Match>
+
             {/* Password reset success */}
             <Match when={isPasswordReset() && resetEmailSent()}>
               <div class="text-center space-y-4">
@@ -923,7 +1062,13 @@ const Login = () => {
             </Match>
           </Switch>
 
-          <Show when={!isCreatingAccount() && !isPasswordReset()}>
+          <Show
+            when={
+              !createdAccountEmail() &&
+              !isCreatingAccount() &&
+              !isPasswordReset()
+            }
+          >
             <div class="relative py-2">
               <div class="absolute inset-0 flex items-center">
                 <div class="w-full border-t border-border/50"></div>
@@ -936,7 +1081,13 @@ const Login = () => {
             </div>
           </Show>
 
-          <Show when={!isCreatingAccount() && !isPasswordReset()}>
+          <Show
+            when={
+              !createdAccountEmail() &&
+              !isCreatingAccount() &&
+              !isPasswordReset()
+            }
+          >
             <div class="flex flex-col gap-3">
               <For each={signInOptions}>
                 {(option) => (
@@ -954,7 +1105,7 @@ const Login = () => {
             </div>
           </Show>
 
-          <Show when={!isPasswordReset()}>
+          <Show when={!createdAccountEmail() && !isPasswordReset()}>
             <p class="pt-2 text-center text-sm">
               {isCreatingAccount()
                 ? "Already have an account?"
@@ -971,7 +1122,7 @@ const Login = () => {
             </p>
           </Show>
 
-          <Show when={verificationMessage()}>
+          <Show when={!createdAccountEmail() && verificationMessage()}>
             <div class="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
               <div class="flex items-center gap-3 mb-3">
                 <AlertCircle class="h-5 w-5 flex-shrink-0" />
@@ -987,18 +1138,16 @@ const Login = () => {
                   variant="outline"
                   size="sm"
                   onClick={handleResendVerification}
-                  disabled={resendingVerification()}
+                  disabled={verificationResendDisabled()}
                   class="w-full bg-background/50 hover:bg-background/80"
                 >
-                  {resendingVerification()
-                    ? "Sending..."
-                    : "Resend Verification Email"}
+                  {verificationResendButtonLabel("Resend Verification Email")}
                 </Button>
               </Show>
             </div>
           </Show>
 
-          <Show when={!isPasswordReset()}>
+          <Show when={!createdAccountEmail() && !isPasswordReset()}>
             <p class="pt-2 text-center text-xs text-muted-foreground">
               By signing up, you agree to our{" "}
               <button

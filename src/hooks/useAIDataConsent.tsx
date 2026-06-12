@@ -71,7 +71,7 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
     statusQuery.isLoading || statusQuery.isPending
       ? EMPTY_AI_DATA_CONSENT_STATUS
       : (statusQuery.data ?? EMPTY_AI_DATA_CONSENT_STATUS)
-  const hasAccepted = () => hasAcceptedCurrentAIDataConsent(statusQuery.data)
+  const hasAccepted = () => hasAcceptedCurrentAIDataConsent(status())
   const isLoading = () => statusQuery.isLoading || statusQuery.isPending
 
   const acceptMutation = useMutation<

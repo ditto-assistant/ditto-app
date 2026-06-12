@@ -138,6 +138,13 @@ export default function HomeScreen() {
     void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
   })
 
+  const blockUsernamePrompt = () =>
+    showTOS() ||
+    tosCheck.loading ||
+    !tosCheck.hasAccepted ||
+    aiDataConsent.isLoading() ||
+    !aiDataConsent.hasAccepted()
+
   const handleCameraOpen = () => {
     setIsCameraOpen(true)
   }
@@ -187,7 +194,7 @@ export default function HomeScreen() {
         requiresAcceptance
       />
 
-      <FreeUsernamePrompt blocked={showTOS()} />
+      <FreeUsernamePrompt blocked={blockUsernamePrompt()} />
     </>
   )
 }
