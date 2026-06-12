@@ -1,0 +1,273 @@
+/**
+ * Appearance model — the single source of truth for all user-facing theme and
+ * styling preferences. Everything maps to CSS variables / attributes on the
+ * <html> element; the design system's token cascade in `variables.css` does the
+ * rest.
+ *
+ * `theme` is one merged axis ("which complete color scheme is active") covering
+ * the light/dark/system trio plus named presets. `accent` is a separate axis
+ * (any accent hue works on any theme).
+ *
+ * NOTE: the pre-hydration bootstrap in `index.html` mirrors the core of
+ * `applyAppearance` (class, data-theme, data-density, --radius, --accent-hue,
+ * --font-ui) to avoid a flash of default styling. Keep the two in sync.
+ */
+
+export type Theme =
+  | "system"
+  | "light"
+  | "dark"
+  | "sepia"
+  | "high-contrast"
+  | "midnight"
+  | "custom"
+
+export type FontFamily = "system" | "serif" | "mono"
+export type FontSize = "small" | "medium" | "large"
+export type Density = "compact" | "comfortable"
+export type Radius = "sharp" | "default" | "rounded"
+
+export interface Accent {
+  /** oklch hue angle, 0–360. */
+  hue: number
+}
+
+export interface Appearance {
+  theme: Theme
+  accent: Accent | null
+  fontFamily: FontFamily
+  fontSize: FontSize
+  density: Density
+  radius: Radius
+  /** oklch token overrides, only honored when theme === "custom". */
+  customPalette: Record<string, string> | null
+}
+
+/** Light/dark base a theme renders against + its optional data-theme palette. */
+interface ThemeMeta {
+  base: "light" | "dark"
+  dataTheme: string | null
+  /** PWA/mobile status-bar color for this scheme. */
+  metaColor: string
+}
+
+export const THEMES: Record<Exclude<Theme, "system">, ThemeMeta> = {
+  light: { base: "light", dataTheme: null, metaColor: "#f7f2e6" },
+  dark: { base: "dark", dataTheme: null, metaColor: "#1d2233" },
+  sepia: { base: "light", dataTheme: "sepia", metaColor: "#f1e7d0" },
+  "high-contrast": {
+    base: "light",
+    dataTheme: "high-contrast",
+    metaColor: "#ffffff",
+  },
+  midnight: { base: "dark", dataTheme: "midnight", metaColor: "#0b0f1a" },
+  custom: { base: "light", dataTheme: "custom", metaColor: "#f7f2e6" },
+}
+
+export const FONT_FAMILIES: Record<FontFamily, string> = {
+  system:
+    "-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif",
+  serif: "'Lora', 'Georgia', 'Cambria', 'Times New Roman', 'Times', serif",
+  mono: "ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+}
+
+export const FONT_SIZE_VARS: Record<FontSize, string> = {
+  small: "var(--font-size-small)",
+  medium: "var(--font-size-medium)",
+  large: "var(--font-size-large)",
+}
+
+export const RADIUS_VALUES: Record<Radius, string> = {
+  sharp: "0.25rem",
+  default: "0.5rem",
+  rounded: "0.875rem",
+}
+
+/**
+ * Allowlist of CSS variables a custom palette may override. Constrains custom
+ * themes to known design tokens so we never inject arbitrary CSS, and lets us
+ * deterministically clear stale overrides when switching away from "custom".
+ */
+export const CUSTOM_PALETTE_KEYS = [
+  "--background",
+  "--foreground",
+  "--card",
+  "--primary",
+  "--primary-foreground",
+  "--secondary",
+  "--muted",
+  "--accent",
+  "--border",
+] as const
+
+export const DEFAULT_APPEARANCE: Appearance = {
+  theme: "system",
+  accent: null,
+  fontFamily: "system",
+  fontSize: "medium",
+  density: "comfortable",
+  radius: "default",
+  customPalette: null,
+}
+
+export const APPEARANCE_STORAGE_KEY = "ditto-appearance"
+
+/** Legacy keys we migrate from on first run. */
+const LEGACY_THEME_KEY = "ditto-ui-theme"
+const LEGACY_FONT_SIZE_KEY = "fontSizePreference"
+
+const THEME_VALUES = new Set<Theme>([
+  "system",
+  "light",
+  "dark",
+  "sepia",
+  "high-contrast",
+  "midnight",
+  "custom",
+])
+
+/** Coerce an unknown/partial object into a complete, valid Appearance. */
+export function normalizeAppearance(input: unknown): Appearance {
+  const a = (input ?? {}) as Partial<Appearance>
+  const theme =
+    typeof a.theme === "string" && THEME_VALUES.has(a.theme as Theme)
+      ? (a.theme as Theme)
+      : DEFAULT_APPEARANCE.theme
+  const accent =
+    a.accent && typeof a.accent.hue === "number"
+      ? { hue: clampHue(a.accent.hue) }
+      : null
+  const fontFamily =
+    a.fontFamily && a.fontFamily in FONT_FAMILIES
+      ? a.fontFamily
+      : DEFAULT_APPEARANCE.fontFamily
+  const fontSize =
+    a.fontSize && a.fontSize in FONT_SIZE_VARS
+      ? a.fontSize
+      : DEFAULT_APPEARANCE.fontSize
+  const density: Density = a.density === "compact" ? "compact" : "comfortable"
+  const radius =
+    a.radius && a.radius in RADIUS_VALUES ? a.radius : DEFAULT_APPEARANCE.radius
+  const customPalette =
+    a.customPalette && typeof a.customPalette === "object"
+      ? sanitizePalette(a.customPalette)
+      : null
+  return { theme, accent, fontFamily, fontSize, density, radius, customPalette }
+}
+
+export function clampHue(hue: number): number {
+  if (!Number.isFinite(hue)) return 0
+  return ((hue % 360) + 360) % 360
+}
+
+function sanitizePalette(
+  palette: Record<string, string>
+): Record<string, string> | null {
+  const out: Record<string, string> = {}
+  for (const key of CUSTOM_PALETTE_KEYS) {
+    const value = palette[key]
+    if (typeof value === "string" && value.length > 0) out[key] = value
+  }
+  return Object.keys(out).length > 0 ? out : null
+}
+
+/** Resolve the concrete light/dark scheme a theme renders against. */
+export function resolveBase(
+  theme: Theme,
+  prefersDark: boolean
+): "light" | "dark" {
+  if (theme === "system") return prefersDark ? "dark" : "light"
+  return THEMES[theme].base
+}
+
+/**
+ * Apply an appearance to a root element (normally document.documentElement).
+ * Pure with respect to its inputs — the single source of truth for DOM mutation.
+ */
+export function applyAppearance(
+  root: HTMLElement,
+  appearance: Appearance,
+  prefersDark: boolean
+): void {
+  const base = resolveBase(appearance.theme, prefersDark)
+
+  // Light/dark class (drives the `.dark` token block + dark: variant)
+  root.classList.remove("light", "dark")
+  root.classList.add(base)
+
+  // Named palette block (e.g. [data-theme="sepia"])
+  const dataTheme =
+    appearance.theme === "system" ? null : THEMES[appearance.theme].dataTheme
+  if (dataTheme) root.setAttribute("data-theme", dataTheme)
+  else root.removeAttribute("data-theme")
+
+  // Accent hue (recolors the brass/primary family)
+  if (appearance.accent)
+    root.style.setProperty("--accent-hue", String(appearance.accent.hue))
+  else root.style.removeProperty("--accent-hue")
+
+  // Font family + size
+  root.style.setProperty("--font-ui", FONT_FAMILIES[appearance.fontFamily])
+  root.style.setProperty(
+    "--font-size-default",
+    `${FONT_SIZE_VARS[appearance.fontSize]} !important`
+  )
+
+  // Density + radius
+  root.setAttribute("data-density", appearance.density)
+  root.style.setProperty("--radius", RADIUS_VALUES[appearance.radius])
+
+  // Custom palette overrides (clear allowlist first, then apply)
+  for (const key of CUSTOM_PALETTE_KEYS) root.style.removeProperty(key)
+  if (appearance.theme === "custom" && appearance.customPalette) {
+    for (const [key, value] of Object.entries(appearance.customPalette)) {
+      root.style.setProperty(key, value)
+    }
+  }
+
+  // PWA/mobile status-bar color
+  const metaColor =
+    appearance.theme === "system"
+      ? base === "dark"
+        ? "#1d2233"
+        : "#f7f2e6"
+      : THEMES[appearance.theme].metaColor
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute("content", metaColor)
+}
+
+/**
+ * Read the stored appearance, migrating legacy theme / font-size keys on first
+ * run. Returns the default appearance when nothing is stored.
+ */
+export function readStoredAppearance(): Appearance {
+  try {
+    const raw = localStorage.getItem(APPEARANCE_STORAGE_KEY)
+    if (raw) return normalizeAppearance(JSON.parse(raw))
+  } catch {
+    // fall through to legacy migration / defaults
+  }
+
+  // Migrate from the old standalone keys, if present.
+  const legacyTheme = localStorage.getItem(LEGACY_THEME_KEY)
+  const legacyFontSize = localStorage.getItem(LEGACY_FONT_SIZE_KEY)
+  if (legacyTheme || legacyFontSize) {
+    const migrated = normalizeAppearance({
+      ...DEFAULT_APPEARANCE,
+      theme: (legacyTheme as Theme) ?? DEFAULT_APPEARANCE.theme,
+      fontSize: (legacyFontSize as FontSize) ?? DEFAULT_APPEARANCE.fontSize,
+    })
+    writeStoredAppearance(migrated)
+    return migrated
+  }
+
+  return DEFAULT_APPEARANCE
+}
+
+export function writeStoredAppearance(appearance: Appearance): void {
+  try {
+    localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(appearance))
+  } catch {
+    // ignore quota / privacy-mode errors
+  }
+}
