@@ -118,9 +118,9 @@ export const TEXT_SPACING: Record<
   TextSpacing,
   { lineHeight: string; letterSpacing: string }
 > = {
-  tight: { lineHeight: "1.4", letterSpacing: "0em" },
+  tight: { lineHeight: "1.4", letterSpacing: "-0.02em" },
   normal: { lineHeight: "1.6", letterSpacing: "0em" },
-  relaxed: { lineHeight: "1.9", letterSpacing: "0.015em" },
+  relaxed: { lineHeight: "1.9", letterSpacing: "0.05em" },
 }
 
 export const FONT_STYLES: Record<FontStyle, string> = {
