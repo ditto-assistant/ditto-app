@@ -23,7 +23,11 @@ export type Theme =
   | "custom"
 
 export type FontFamily = "system" | "serif" | "mono"
+/** Global UI font scale (root font-size); chat scales proportionally with it. */
 export type FontSize = "small" | "medium" | "large"
+/** Reading comfort — line-height + subtle letter-spacing, applied app-wide. */
+export type TextSpacing = "tight" | "normal" | "relaxed"
+export type FontStyle = "normal" | "italic"
 export type Density = "compact" | "comfortable"
 export type Radius = "sharp" | "default" | "rounded"
 
@@ -32,15 +36,40 @@ export interface Accent {
   hue: number
 }
 
+/** Per-role chat typography (user bubbles vs agent messages). */
+export interface ChatFont {
+  family: FontFamily
+  style: FontStyle
+}
+
 export interface Appearance {
   theme: Theme
   accent: Accent | null
+  /** Font for the rest of the UI (chrome, settings, sidebar). */
   fontFamily: FontFamily
+  /** Global font size — scales the entire UI, conversations included. */
   fontSize: FontSize
+  textSpacing: TextSpacing
   density: Density
   radius: Radius
+  /** Typography for user chat bubbles. */
+  userChat: ChatFont
+  /** Typography for agent chat messages. */
+  agentChat: ChatFont
   /** oklch token overrides, only honored when theme === "custom". */
   customPalette: Record<string, string> | null
+}
+
+/**
+ * A partial appearance update. Top-level fields are optional, and the per-role
+ * chat-font sub-objects may themselves be partial (e.g. change only the family).
+ * `setAppearance` merges this over the current appearance and re-normalizes.
+ */
+export type AppearancePatch = Partial<
+  Omit<Appearance, "userChat" | "agentChat">
+> & {
+  userChat?: Partial<ChatFont>
+  agentChat?: Partial<ChatFont>
 }
 
 /** Light/dark base a theme renders against + its optional data-theme palette. */
@@ -71,10 +100,32 @@ export const FONT_FAMILIES: Record<FontFamily, string> = {
   mono: "ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
 }
 
-export const FONT_SIZE_VARS: Record<FontSize, string> = {
-  small: "var(--font-size-small)",
-  medium: "var(--font-size-medium)",
-  large: "var(--font-size-large)",
+/**
+ * Global font size maps to the root <html> font-size as a percentage of the
+ * browser default. Because the UI is rem-based (Tailwind) and chat font sizes
+ * are rem too, this one knob scales the entire app — conversations included —
+ * while honoring the user's own browser font-size preference. `medium` is 100%
+ * (no change), so the default appearance is layout-neutral.
+ */
+export const FONT_SIZE_SCALE: Record<FontSize, string> = {
+  small: "93.75%",
+  medium: "100%",
+  large: "112.5%",
+}
+
+/** Line-height + letter-spacing pairs for the text-spacing axis. */
+export const TEXT_SPACING: Record<
+  TextSpacing,
+  { lineHeight: string; letterSpacing: string }
+> = {
+  tight: { lineHeight: "1.4", letterSpacing: "0em" },
+  normal: { lineHeight: "1.6", letterSpacing: "0em" },
+  relaxed: { lineHeight: "1.9", letterSpacing: "0.015em" },
+}
+
+export const FONT_STYLES: Record<FontStyle, string> = {
+  normal: "normal",
+  italic: "italic",
 }
 
 export const RADIUS_VALUES: Record<Radius, string> = {
@@ -105,8 +156,11 @@ export const DEFAULT_APPEARANCE: Appearance = {
   accent: null,
   fontFamily: "system",
   fontSize: "medium",
+  textSpacing: "normal",
   density: "comfortable",
   radius: "default",
+  userChat: { family: "system", style: "normal" },
+  agentChat: { family: "system", style: "normal" },
   customPalette: null,
 }
 
@@ -142,17 +196,46 @@ export function normalizeAppearance(input: unknown): Appearance {
       ? a.fontFamily
       : DEFAULT_APPEARANCE.fontFamily
   const fontSize =
-    a.fontSize && a.fontSize in FONT_SIZE_VARS
+    a.fontSize && a.fontSize in FONT_SIZE_SCALE
       ? a.fontSize
       : DEFAULT_APPEARANCE.fontSize
+  const textSpacing =
+    a.textSpacing && a.textSpacing in TEXT_SPACING
+      ? a.textSpacing
+      : DEFAULT_APPEARANCE.textSpacing
   const density: Density = a.density === "compact" ? "compact" : "comfortable"
   const radius =
     a.radius && a.radius in RADIUS_VALUES ? a.radius : DEFAULT_APPEARANCE.radius
+  const userChat = normalizeChatFont(a.userChat, DEFAULT_APPEARANCE.userChat)
+  const agentChat = normalizeChatFont(a.agentChat, DEFAULT_APPEARANCE.agentChat)
   const customPalette =
     a.customPalette && typeof a.customPalette === "object"
       ? sanitizePalette(a.customPalette)
       : null
-  return { theme, accent, fontFamily, fontSize, density, radius, customPalette }
+  return {
+    theme,
+    accent,
+    fontFamily,
+    fontSize,
+    textSpacing,
+    density,
+    radius,
+    userChat,
+    agentChat,
+    customPalette,
+  }
+}
+
+function normalizeChatFont(
+  input: Partial<ChatFont> | undefined,
+  fallback: ChatFont
+): ChatFont {
+  const family =
+    input?.family && input.family in FONT_FAMILIES
+      ? input.family
+      : fallback.family
+  const style = input?.style === "italic" ? "italic" : "normal"
+  return { family, style }
 }
 
 export function clampHue(hue: number): number {
@@ -206,16 +289,34 @@ export function applyAppearance(
     root.style.setProperty("--accent-hue", String(appearance.accent.hue))
   else root.style.removeProperty("--accent-hue")
 
-  // Font family + size. `--font-size-default` is declared `!important` on :root
-  // in variables.css, so the inline override must also be `!important` to win —
-  // and `!important` belongs in setProperty's priority arg, not the value string
-  // (embedding it there yields an invalid declaration that silently no-ops).
+  // Global font size — scale the root font-size so every rem-based surface
+  // (UI chrome + chat) grows together. `medium` resolves to 100% (no change).
+  root.style.fontSize = FONT_SIZE_SCALE[appearance.fontSize]
+
+  // UI + per-role chat fonts. The chat components read --font-user / --font-agent
+  // (+ their -style companions); everything else uses --font-ui.
   root.style.setProperty("--font-ui", FONT_FAMILIES[appearance.fontFamily])
   root.style.setProperty(
-    "--font-size-default",
-    FONT_SIZE_VARS[appearance.fontSize],
-    "important"
+    "--font-user",
+    FONT_FAMILIES[appearance.userChat.family]
   )
+  root.style.setProperty(
+    "--font-user-style",
+    FONT_STYLES[appearance.userChat.style]
+  )
+  root.style.setProperty(
+    "--font-agent",
+    FONT_FAMILIES[appearance.agentChat.family]
+  )
+  root.style.setProperty(
+    "--font-agent-style",
+    FONT_STYLES[appearance.agentChat.style]
+  )
+
+  // Text spacing — line-height + letter-spacing, inherited app-wide via body.
+  const spacing = TEXT_SPACING[appearance.textSpacing]
+  root.style.setProperty("--line-height-base", spacing.lineHeight)
+  root.style.setProperty("--letter-spacing-base", spacing.letterSpacing)
 
   // Density + radius
   root.setAttribute("data-density", appearance.density)
