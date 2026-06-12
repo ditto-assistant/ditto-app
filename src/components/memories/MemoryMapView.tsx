@@ -37,17 +37,21 @@ import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 import {
   colorForName,
+  hexToRgba,
   isDarkColor,
   REGION_PALETTE_SIZE,
   variedRegionColor,
 } from "./map/colors"
 import {
+  assignBackendCommunities,
   assignCommunities,
   assignPendingCommunity,
   groupByCommunity,
   rankRegions,
+  type RegionSummary,
 } from "./map/clustering"
 import { assignRadialByCluster } from "./map/radialLayout"
+import { buildTerritory, type Territory } from "./map/territory"
 
 type LayoutMode = "force" | "radial"
 type EdgeFilter = "all" | "semantic" | "cooccur"
@@ -98,6 +102,22 @@ const RESTING_EDGES_PER_NODE = 3
 // Louvain communities settle into spatially separated regions (color then marks
 // location, not just identity).
 const INTRA_COMMUNITY_PULL = 2.6
+
+// --- Territory (cluster blob-net) styling -----------------------------------
+// Each topic cluster is drawn as a translucent organic region; neighbors share a
+// border (a Voronoi "net"). These alphas/widths are tuned per state so the map
+// reads as a calm landscape at rest and a clear spotlight on hover/focus.
+const TERRITORY_FILL_ALPHA = 0.16 // resting region fill
+const TERRITORY_FILL_ALPHA_HOVER = 0.34 // the hovered cluster
+const TERRITORY_FILL_ALPHA_DIM = 0.07 // non-hovered clusters while one is hovered
+const TERRITORY_FILL_ALPHA_FOCUS = 0.06 // all clusters while a node/search is focused
+const TERRITORY_NET_WIDTH_PX = 1.2 // blob outline + shared borders
+// Smoothing (n-gon sides) + reach (how far a cell hugs past its node, as a
+// multiple of local spacing). Kept modest so territories hug the node cloud
+// tightly; the organic rounding comes from Chaikin passes in buildTerritory. The
+// Organic layout reaches a touch further for softer, more free-form blobs.
+const TERRITORY_SMOOTHING = { force: 18, radial: 14 }
+const TERRITORY_REACH = { force: 1.9, radial: 1.7 }
 
 // Semantic-similarity edge weights run ~0.45–0.75; below this floor the link is
 // too weak to be meaningful, so we drop it to keep the map free of noisy
@@ -161,6 +181,21 @@ interface GraphModel {
   graph: Graph
   groups: Map<number, string[]>
   count: number
+  // Displayed topic regions (largest first), each with a name + color. Drives the
+  // floating region labels on the canvas and the legend's region list.
+  regions: RegionSummary[]
+}
+
+// A region name anchored at its members' centroid (graph coordinates), projected
+// to viewport pixels per camera frame so the label tracks pan/zoom.
+interface RegionLabel {
+  id: number
+  label: string
+  color: string
+  gx: number // centroid x in graph space
+  gy: number // centroid y in graph space
+  x: number // projected viewport x (px)
+  y: number // projected viewport y (px)
 }
 
 // A connection from the open subject to one neighbor, for the reading panel. A
@@ -184,8 +219,11 @@ const MemoryMapView: Component = () => {
   const [query, setQuery] = createSignal("")
   const [edgeFilter, setEdgeFilter] = createSignal<EdgeFilter>("all")
   const [containerEl, setContainerEl] = createSignal<HTMLDivElement>()
+  const [overlayEl, setOverlayEl] = createSignal<HTMLCanvasElement>()
   const [progressiveOn, setProgressiveOn] = createSignal(false)
   const [visibleNodes, setVisibleNodes] = createSignal(0)
+  // Floating region names, projected to viewport pixels each camera frame.
+  const [regionLabels, setRegionLabels] = createSignal<RegionLabel[]>([])
   // The subject shown in the reading panel (right rail). Clicking a node opens
   // it in place rather than navigating away from the map.
   const [selected, setSelected] = createSignal<GraphNode | null>(null)
@@ -193,6 +231,15 @@ const MemoryMapView: Component = () => {
 
   let sigma: Sigma | undefined
   let hoveredNode: string | undefined
+  // The topic cluster (region rank) currently under the pointer's territory, read
+  // by the node reducer + territory draw to light up a whole cluster on hover.
+  let hoveredRegion: number | undefined
+  // Precomputed blob-net geometry (graph space) + per-rank region colors, plus a
+  // redraw hook and listener teardown for the overlay canvas.
+  let territory: Territory | null = null
+  let regionColors: string[] = []
+  let drawTerritory: (() => void) | undefined
+  let teardownTerritory: (() => void) | undefined
   // Mirror of selected()?.id read by the reducers for a persistent focus+context
   // spotlight on the open subject (and its neighbors).
   let selectedNodeId: string | undefined
@@ -206,8 +253,14 @@ const MemoryMapView: Component = () => {
   let laidOutMode: LayoutMode | undefined
 
   const destroySigma = () => {
+    teardownTerritory?.()
+    teardownTerritory = undefined
+    drawTerritory = undefined
+    territory = null
+    hoveredRegion = undefined
     sigma?.kill()
     sigma = undefined
+    setRegionLabels([])
   }
   onCleanup(destroySigma)
 
@@ -226,6 +279,9 @@ const MemoryMapView: Component = () => {
         x: Math.cos(angle),
         y: Math.sin(angle),
         color: DEFAULT_NODE_COLOR,
+        // Persisted backend community (whole-graph clustering); read by
+        // assignBackendCommunities. Undefined until the subject is clustered.
+        clusterId: n.clusterId,
         // Pending subjects (edges not built yet) ring sky-blue; otherwise key
         // subjects ring amber. Both use the bordered node program.
         ...(n.pending
@@ -273,17 +329,30 @@ const MemoryMapView: Component = () => {
       .sort((a, b) => graph.degree(b) - graph.degree(a))
       .forEach((node, i) => graph.setNodeAttribute(node, "rank", i))
 
-    // Detect topic regions and paint nodes by region (or neutral for the tail).
-    // rankRegions is called for its side effect: tagging each node with its
-    // region rank + color, which drives the node fill below.
-    assignCommunities(graph)
-    // Pending subjects (edges not built yet) have no links, so Louvain would
-    // scatter them into the unclustered blob; pull them into one dedicated
-    // holding cluster so the layout parks them apart from the topic regions.
+    // Topic regions: prefer the backend's persisted whole-graph clustering (with
+    // its LLM-generated names) when present, else fall back to client-side Louvain.
+    // rankRegions tags each node with its region rank + color (driving the node
+    // fill below) and returns the displayed regions for the labels + legend.
+    const clusterLabels = new Map<number, string>()
+    for (const c of payload.clusters ?? []) clusterLabels.set(c.id, c.label)
+    const hasBackendClusters =
+      clusterLabels.size > 0 && payload.nodes.some((n) => n.clusterId != null)
+
+    if (hasBackendClusters) assignBackendCommunities(graph)
+    else assignCommunities(graph)
+    // Pending subjects (edges not built yet) have no links/cluster, so they'd land
+    // in the unclustered blob; pull them into one dedicated holding cluster so the
+    // layout parks them apart from the topic regions.
     assignPendingCommunity(graph)
     const groups = groupByCommunity(graph)
-    rankRegions(graph, groups, MAX_REGIONS, (id) =>
-      String(graph.getNodeAttribute(id, "label") ?? "")
+    const regions = rankRegions(
+      graph,
+      groups,
+      MAX_REGIONS,
+      (id) => String(graph.getNodeAttribute(id, "label") ?? ""),
+      hasBackendClusters
+        ? (community) => clusterLabels.get(community)
+        : undefined
     )
 
     // Pull same-community subjects together in the layout so communities settle
@@ -340,7 +409,7 @@ const MemoryMapView: Component = () => {
 
     // A fresh model means the cached layout is stale.
     laidOutGraph = undefined
-    return { graph, groups, count }
+    return { graph, groups, count, regions }
   })
 
   // Resolve a subject's full region color for the accessible list/dots.
@@ -444,6 +513,10 @@ const MemoryMapView: Component = () => {
 
     const rankOf = (node: string) =>
       (graph.getNodeAttribute(node, "rank") as number | undefined) ?? 0
+    // Region rank (0-based) for the territory a node belongs to, or -1 for the
+    // unclustered long tail. Used to light up a whole cluster on territory hover.
+    const regionOf = (node: string) =>
+      (graph.getNodeAttribute(node, "region") as number | undefined) ?? -1
     const regionColorOf = (node: string) =>
       (graph.getNodeAttribute(node, "regionColor") as string | undefined) ??
       DEFAULT_NODE_COLOR
@@ -466,6 +539,19 @@ const MemoryMapView: Component = () => {
       res.color = dimNodeColor
       res.borderColor = dimNodeColor
       res.size = Math.max((baseSize ?? 6) * 0.45, 1.5)
+      res.label = ""
+      res.zIndex = 0
+      return res
+    }
+    // Resting state for clustered nodes: the colored territory now carries the
+    // region identity, so individual dots recede to a quiet texture inside it —
+    // smaller, no label, region tint kept (their muted `color` attribute). They
+    // only light up when their cluster is hovered or a node is opened.
+    const restNode = (
+      res: Record<string, unknown>,
+      baseSize: number | undefined
+    ) => {
+      res.size = Math.max((baseSize ?? 6) * 0.55, 2)
       res.label = ""
       res.zIndex = 0
       return res
@@ -653,8 +739,32 @@ const MemoryMapView: Component = () => {
         }
         return dimNode(res, attrs.size as number | undefined)
       }
-      if (hiddenByZoom) res.hidden = true
-      return res
+      // Territory hover: light up every node in the hovered cluster (full color +
+      // labels), dim everything else — a whole-cluster spotlight.
+      if (hoveredRegion != null) {
+        if (regionOf(node) === hoveredRegion) {
+          res.zIndex = 1
+          res.hidden = false
+          res.color = hiColorOf(node)
+          res.forceLabel = true
+          return res
+        }
+        if (hiddenByZoom) {
+          res.hidden = true
+          return res
+        }
+        return dimNode(res, attrs.size as number | undefined)
+      }
+      if (hiddenByZoom) {
+        res.hidden = true
+        return res
+      }
+      // Resting: clustered dots recede into their colored territory (the blob now
+      // carries region identity); the unclustered long tail dims further so the
+      // named clusters read as foreground.
+      if (regionOf(node) < 0)
+        return dimNode(res, attrs.size as number | undefined)
+      return restNode(res, attrs.size as number | undefined)
     })
 
     sigma.setSetting("edgeReducer", (edge, attrs) => {
@@ -689,6 +799,21 @@ const MemoryMapView: Component = () => {
         }
         return res
       }
+      // Territory hover: reveal the hovered cluster's internal links so its
+      // structure shows, while the rest of the map's edges stay hidden.
+      if (hoveredRegion != null) {
+        const inRegion =
+          regionOf(graph.source(edge)) === hoveredRegion &&
+          regionOf(graph.target(edge)) === hoveredRegion
+        if (!inRegion) {
+          res.hidden = true
+          return res
+        }
+        res.color = typedEdgeColor(edge)
+        res.size = Math.max(((attrs.size as number) ?? 1) * 1.4, 1.2)
+        res.zIndex = 1
+        return res
+      }
       if (
         progressiveActive &&
         (rankOf(graph.source(edge)) >= visibleCount ||
@@ -701,13 +826,10 @@ const MemoryMapView: Component = () => {
         res.color = EDGE_FADED
         return res
       }
-      // Resting view (no hover/selection/search): draw only each subject's
-      // strongest few links so the default isn't a wall of crossings. Picking a
-      // single edge type counts as an explicit "reveal that type".
-      if (
-        edgeFilterValue === "all" &&
-        !graph.getEdgeAttribute(edge, "restingVisible")
-      ) {
+      // Resting view (no hover/selection/search): no loose edges — the territory
+      // blob-net now carries the structure, so the default map stays calm.
+      // Picking a single edge type counts as an explicit "reveal that type".
+      if (edgeFilterValue === "all") {
         res.hidden = true
         return res
       }
@@ -731,6 +853,194 @@ const MemoryMapView: Component = () => {
     sigma.on("clickStage", () => {
       if (query()) setQuery("")
       if (selected()) setSelected(null)
+    })
+
+    // --- Territory blob-net ---------------------------------------------------
+    // Build the contiguous cluster regions (one organic blob per topic, with
+    // shared Voronoi borders between neighbors) once from the laid-out positions.
+    // Color per region rank, looked up while drawing the translucent fills.
+    regionColors = model.regions.map((r) => r.color)
+    const territoryPoints: { x: number; y: number; region: number }[] = []
+    graph.forEachNode((node, attrs) => {
+      const region = (attrs.region as number | undefined) ?? -1
+      if (region < 0) return
+      territoryPoints.push({
+        x: attrs.x as number,
+        y: attrs.y as number,
+        region,
+      })
+    })
+    territory = buildTerritory({
+      points: territoryPoints,
+      smoothing: TERRITORY_SMOOTHING[mode],
+      reach: TERRITORY_REACH[mode],
+    })
+
+    // Redraw the blob-net onto the overlay canvas, applying the live camera
+    // transform so it tracks pan/zoom without re-tessellating. Fill/stroke alphas
+    // shift with state: calm at rest, the hovered cluster brightens, and the
+    // whole net recedes while a node is open or a search is active (so the
+    // node-level spotlight reads clearly).
+    drawTerritory = () => {
+      const canvas = overlayEl()
+      if (!canvas || !sigma) return
+      const ctx = canvas.getContext("2d")
+      if (!ctx) return
+      const dpr = window.devicePixelRatio || 1
+      const w = el.clientWidth
+      const h = el.clientHeight
+      const bw = Math.round(w * dpr)
+      const bh = Math.round(h * dpr)
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw
+        canvas.height = bh
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      if (!territory) return
+
+      // Affine graph->viewport from three projected reference points (no camera
+      // rotation is used in this view, so this fully captures pan + zoom).
+      const o = sigma.graphToViewport({ x: 0, y: 0 })
+      const ux = sigma.graphToViewport({ x: 1, y: 0 })
+      const uy = sigma.graphToViewport({ x: 0, y: 1 })
+      const a = ux.x - o.x
+      const b = ux.y - o.y
+      const c = uy.x - o.x
+      const d = uy.y - o.y
+      const scale = Math.hypot(a, b) || 1
+      ctx.setTransform(a * dpr, b * dpr, c * dpr, d * dpr, o.x * dpr, o.y * dpr)
+      ctx.lineJoin = "round"
+      ctx.lineCap = "round"
+
+      const focused = !!searchTerm || !!selectedNodeId
+      // One fill pass per region: same-region cells share a color, so a single
+      // fill merges them into one contiguous blob.
+      for (const [region, polys] of territory.fills) {
+        const color = regionColors[region]
+        if (!color) continue
+        let alpha = TERRITORY_FILL_ALPHA
+        if (focused) alpha = TERRITORY_FILL_ALPHA_FOCUS
+        else if (hoveredRegion != null)
+          alpha =
+            region === hoveredRegion
+              ? TERRITORY_FILL_ALPHA_HOVER
+              : TERRITORY_FILL_ALPHA_DIM
+        ctx.fillStyle = hexToRgba(color, alpha)
+        ctx.beginPath()
+        for (const poly of polys) {
+          ctx.moveTo(poly[0][0], poly[0][1])
+          for (let i = 1; i < poly.length; i++)
+            ctx.lineTo(poly[i][0], poly[i][1])
+          ctx.closePath()
+        }
+        ctx.fill()
+      }
+
+      const lineFactor = focused ? 0.4 : 1
+      // One subtle stroke around every region loop: this both frames each blob
+      // and draws the shared "net" border where two territories meet.
+      ctx.strokeStyle = darkBg
+        ? `rgba(255,255,255,${0.16 * lineFactor})`
+        : `rgba(15,23,42,${0.16 * lineFactor})`
+      ctx.lineWidth = TERRITORY_NET_WIDTH_PX / scale
+      ctx.beginPath()
+      for (const loop of territory.strokeLoops) {
+        ctx.moveTo(loop[0][0], loop[0][1])
+        for (let i = 1; i < loop.length; i++) ctx.lineTo(loop[i][0], loop[i][1])
+        ctx.closePath()
+      }
+      ctx.stroke()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+    }
+
+    // Territory hover: map the pointer to a graph-space point and ask the
+    // territory which cluster owns it, lighting that whole cluster up. Throttled
+    // to one hit-test per frame; only refreshes when the owned cluster changes.
+    let movePending = false
+    let lastX = 0
+    let lastY = 0
+    const onMove = (ev: MouseEvent) => {
+      lastX = ev.clientX
+      lastY = ev.clientY
+      if (movePending) return
+      movePending = true
+      requestAnimationFrame(() => {
+        movePending = false
+        if (!sigma || !territory) return
+        const rect = el.getBoundingClientRect()
+        const g = sigma.viewportToGraph({
+          x: lastX - rect.left,
+          y: lastY - rect.top,
+        })
+        const r = territory.regionAt(g.x, g.y)
+        if (r !== hoveredRegion) {
+          hoveredRegion = r
+          sigma.refresh()
+        }
+      })
+    }
+    const onLeave = () => {
+      if (hoveredRegion != null) {
+        hoveredRegion = undefined
+        sigma?.refresh()
+      }
+    }
+    el.addEventListener("mousemove", onMove, { capture: true, passive: true })
+    el.addEventListener("mouseleave", onLeave)
+    teardownTerritory = () => {
+      el.removeEventListener("mousemove", onMove, { capture: true })
+      el.removeEventListener("mouseleave", onLeave)
+    }
+
+    // Floating region names: anchor each displayed region on the *outside* rim of
+    // its territory (facing away from the map center), then project to viewport
+    // pixels every camera frame so the name tracks pan/zoom. Falls back to the
+    // members' centroid when no territory anchor exists.
+    const anchors = model.regions
+      .map((r) => {
+        const outer = territory?.labelAnchors.get(r.rank)
+        let gx: number
+        let gy: number
+        if (outer) {
+          gx = outer[0]
+          gy = outer[1]
+        } else {
+          let sx = 0
+          let sy = 0
+          let n = 0
+          for (const id of r.memberIds) {
+            if (!graph.hasNode(id)) continue
+            sx += graph.getNodeAttribute(id, "x") as number
+            sy += graph.getNodeAttribute(id, "y") as number
+            n++
+          }
+          if (n === 0) return null
+          gx = sx / n
+          gy = sy / n
+        }
+        if (!r.label) return null
+        return { id: r.id, label: r.label, color: r.color, gx, gy }
+      })
+      .filter((a): a is NonNullable<typeof a> => a !== null)
+
+    const syncRegionLabels = () => {
+      if (!sigma) return
+      setRegionLabels(
+        anchors.map((a) => {
+          const p = sigma!.graphToViewport({ x: a.gx, y: a.gy })
+          return { ...a, x: p.x, y: p.y }
+        })
+      )
+    }
+    syncRegionLabels()
+    drawTerritory()
+    // afterRender fires on the initial autoscale fit, every camera frame (so the
+    // names + blob-net track zoom/pan animations smoothly), and on resize — but
+    // not while idle, so there's no continuous cost at rest.
+    sigma.on("afterRender", () => {
+      syncRegionLabels()
+      drawTerritory?.()
     })
   }
 
@@ -955,12 +1265,44 @@ const MemoryMapView: Component = () => {
           <Match when={(data()?.nodes.length ?? 0) > 0}>
             <div class="flex h-full">
               <div class="relative h-full min-w-0 flex-1">
+                {/* Cluster blob-net overlay. Sits behind the Sigma canvas (both
+                    are positioned, so DOM order decides z): the translucent
+                    territory fills show through Sigma's transparent canvas, with
+                    the node dots + edges drawn on top. */}
+                <canvas
+                  ref={setOverlayEl}
+                  aria-hidden="true"
+                  class="pointer-events-none absolute inset-0 h-full w-full"
+                />
                 <div
                   ref={setContainerEl}
                   role="application"
                   aria-label="Interactive memory graph grouped into topic regions. The most-connected subjects show first; zoom in to reveal more. Use the Subjects tab for an accessible, keyboard-navigable list."
-                  class="h-full w-full"
+                  class="relative h-full w-full"
                 />
+                {/* Floating region names (cluster labels), tracking the camera.
+                    Hidden while focused on a subject or searching, to cut noise. */}
+                <Show when={!selected() && !query().trim()}>
+                  <div
+                    aria-hidden="true"
+                    class="pointer-events-none absolute inset-0 overflow-hidden"
+                  >
+                    <For each={regionLabels()}>
+                      {(r) => (
+                        <span
+                          class="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border border-border/50 bg-background/80 px-2.5 py-1 text-sm font-bold tracking-wide shadow-md backdrop-blur-sm"
+                          style={{
+                            left: `${r.x}px`,
+                            top: `${r.y}px`,
+                            color: r.color,
+                          }}
+                        >
+                          {r.label}
+                        </span>
+                      )}
+                    </For>
+                  </div>
+                </Show>
                 {/* Top-left controls: edge filter + layout toggle */}
                 <div class="absolute left-3 top-3 flex flex-col gap-1.5">
                   <div
@@ -1062,10 +1404,32 @@ const MemoryMapView: Component = () => {
                     />
                     Shared memories <span class="opacity-70">(on select)</span>
                   </div>
-                  <div class="flex items-center gap-1.5">
-                    <span class="inline-block h-2 w-2 rounded-full bg-muted-foreground/70" />
-                    Color = topic region · size = connections
-                  </div>
+                  <Show
+                    when={(graphModel()?.regions.length ?? 0) > 0}
+                    fallback={
+                      <div class="flex items-center gap-1.5">
+                        <span class="inline-block h-2 w-2 rounded-full bg-muted-foreground/70" />
+                        Color = topic region · size = connections
+                      </div>
+                    }
+                  >
+                    <div class="mt-0.5 flex max-w-[200px] flex-col gap-0.5 border-t border-border/60 pt-1">
+                      <span class="text-[9px] font-semibold uppercase tracking-wide opacity-70">
+                        Topic regions · size = connections
+                      </span>
+                      <For each={graphModel()!.regions}>
+                        {(r) => (
+                          <div class="flex items-center gap-1.5">
+                            <span
+                              class="inline-block h-2 w-2 shrink-0 rounded-full"
+                              style={{ "background-color": r.color }}
+                            />
+                            <span class="truncate">{r.label}</span>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
                 </div>
 
                 {/* Bottom-right: zoom controls */}

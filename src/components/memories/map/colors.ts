@@ -156,3 +156,12 @@ export const NEUTRAL_NODE_COLOR = "#94a3b8"
 // graph edges haven't been built yet. Matches the pending node ring so the
 // separate disc reads as one cohesive "still ingesting" group.
 export const PENDING_REGION_COLOR = "#38bdf8"
+
+// A `#rrggbb` color as a canvas-ready `rgba(...)` at the given alpha — used for
+// the translucent territory fills.
+export function hexToRgba(hex: string, alpha: number): string {
+  const r = parseInt(hex.slice(1, 3), 16)
+  const g = parseInt(hex.slice(3, 5), 16)
+  const b = parseInt(hex.slice(5, 7), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}

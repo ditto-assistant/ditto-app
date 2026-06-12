@@ -63,6 +63,23 @@ export function assignCommunities(graph: Graph): void {
   pruneToConfidentMembers(graph)
 }
 
+// Assign each node's `community` from its persisted backend `clusterId` attribute
+// (the whole-graph Louvain community), bypassing client-side detection. Nodes
+// without a clusterId stay UNCLUSTERED and render neutral. We deliberately skip
+// the confidence pruning used for client clustering: the backend assignment
+// already reflects the *whole* graph, so a node's on-screen links (a subset) are
+// not a reason to demote it. Position-independent, safe before layout.
+export function assignBackendCommunities(graph: Graph): void {
+  graph.forEachNode((node, attrs) => {
+    const cid = attrs.clusterId
+    graph.setNodeAttribute(
+      node,
+      "community",
+      typeof cid === "number" ? cid : UNCLUSTERED
+    )
+  })
+}
+
 // Demote any node whose links don't predominantly stay within its community.
 // Computed against the original assignment in one pass (no iteration), then
 // applied — so demotions don't cascade.
@@ -103,7 +120,11 @@ export function rankRegions(
   graph: Graph,
   groups: Map<number, string[]>,
   maxRegions: number,
-  titleOf: (id: string) => string
+  titleOf: (id: string) => string,
+  // Optional override for a region's display name, keyed by community id. Used to
+  // prefer the backend's LLM-generated cluster label; when it returns empty/undefined
+  // we fall back to the most-central subject (the client-derived name).
+  labelOf?: (community: number) => string | undefined
 ): RegionSummary[] {
   const ranked = [...groups.entries()]
     .filter(
@@ -157,11 +178,12 @@ export function rankRegions(
       (a, b) => (intra.get(b) ?? 0) - (intra.get(a) ?? 0)
     )
     const terms = sorted.slice(0, 4).map(titleOf)
+    const backendLabel = labelOf?.(community)?.trim()
     return {
       id: community,
       rank,
       color: clusterColor(rank),
-      label: terms[0] ?? "",
+      label: backendLabel || terms[0] || "",
       terms,
       repId: sorted[0] ?? ids[0],
       size: ids.length,
