@@ -464,13 +464,18 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
   ),
 }))
 
-// Mock @tanstack/solid-query — useQuery is called for stream status polling
+// Mock @tanstack/solid-query — useQuery is called for stream status polling,
+// useMutation by useFusionModels (via the composer's Fusion indicator).
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => mockQueryClient,
   useQuery: () => ({
     data: { isStreaming: false },
     isLoading: false,
     isPlaceholderData: true,
+  }),
+  useMutation: () => ({
+    mutate: vi.fn(),
+    isPending: false,
   }),
 }))
 
