@@ -1727,6 +1727,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const scrollTextareaIntoView = () => {
     if (!textAreaRef) return
+    if (isIOS) return
     if (typeof textAreaRef.scrollIntoView !== "function") return
     textAreaRef.scrollIntoView({
       block: "nearest",
@@ -1780,7 +1781,9 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
     textAreaRef.focus({ preventScroll: true })
-    requestAnimationFrame(scrollTextareaIntoView)
+    if (!isIOS) {
+      requestAnimationFrame(scrollTextareaIntoView)
+    }
   }
 
   const clearPendingFocusTimeouts = () => {
@@ -1805,6 +1808,8 @@ export default function SendMessage(props: SendMessageProps) {
 
   const scheduleTextareaFocusForMobileKeyboard = () => {
     scheduleTextareaFocus()
+    if (isIOS && (isPWA || isNativeApp)) return
+
     for (const delay of [650, 1000]) {
       const timeoutId = window.setTimeout(() => {
         pendingFocusTimeouts.delete(timeoutId)

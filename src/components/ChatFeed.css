@@ -228,6 +228,16 @@
   z-index: 20;
 }
 
+body.platform-ios.ios-keyboard-open .home-compose-floating {
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
+}
+
+body.platform-ios.ios-keyboard-open .home-compose-shell > div > div,
+body.platform-ios.ios-keyboard-open .chat-compose-boundary > div > div {
+  padding-bottom: 0 !important;
+}
+
 .home-compose-shell > div > div > div {
   padding-inline: 0;
 }
@@ -271,6 +281,10 @@ body.platform-android
   .home-compose-floating {
     top: min(clamp(24rem, 48vh, 32rem), calc(100% - 260px));
     width: min(calc(100% - 72px), 48rem);
+  }
+
+  body.platform-ios.ios-keyboard-open .home-compose-floating {
+    top: auto;
   }
 
   .home-compose-shell textarea {
