@@ -760,12 +760,12 @@ const Login = () => {
     <div
       class="relative flex min-h-dvh w-full justify-center overflow-y-auto bg-background p-4 text-foreground"
       style={{
-        background:
-          "radial-gradient(circle at 50% -15%, color-mix(in oklch, var(--primary) 20%, transparent) 0, transparent 42%), radial-gradient(circle at 14% 18%, color-mix(in oklch, var(--accent) 18%, transparent) 0, transparent 32%), var(--background)",
+        background: "var(--app-background, var(--background))",
+        "background-attachment": "fixed",
       }}
     >
       <div
-        class="pointer-events-none fixed inset-0"
+        class="pointer-events-none fixed inset-0 opacity-80"
         style={{ background: "var(--glass-sheen)" }}
         aria-hidden="true"
       />

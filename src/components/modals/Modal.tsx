@@ -449,8 +449,15 @@ export default function Modal({
       {/* Backdrop overlay for fixedCentered modals */}
       <Show when={fixedCentered}>
         <div
-          class="fixed inset-0 bg-background/80 backdrop-blur-sm"
-          style={{ "z-index": zIndex - 1 }}
+          class="fixed inset-0"
+          style={{
+            "z-index": zIndex - 1,
+            background: "var(--glass-sheen), var(--glass-backdrop)",
+            "backdrop-filter":
+              "blur(calc(var(--glass-blur) * 0.45)) saturate(var(--glass-saturation))",
+            "-webkit-backdrop-filter":
+              "blur(calc(var(--glass-blur) * 0.45)) saturate(var(--glass-saturation))",
+          }}
           onClick={closeModal}
         />
       </Show>

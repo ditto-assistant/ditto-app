@@ -46,6 +46,8 @@
 }
 
 .whats-new-content {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: minmax(210px, 0.34fr) minmax(0, 1fr);
   gap: 16px;
@@ -55,21 +57,31 @@
   padding: 16px;
   background:
     radial-gradient(
-      circle at 20% 6%,
-      color-mix(in oklch, var(--primary) 16%, transparent) 0,
+      ellipse at 14% 10%,
+      color-mix(in oklch, var(--primary) 20%, transparent) 0,
+      transparent 36%
+    ),
+    radial-gradient(
+      ellipse at 88% 20%,
+      color-mix(in oklch, var(--plum) 16%, transparent) 0,
       transparent 34%
     ),
-    var(--glass-sheen), color-mix(in oklch, var(--background) 82%, transparent);
+    var(--glass-sheen), color-mix(in oklch, var(--background) 44%, transparent);
+  backdrop-filter: blur(calc(var(--glass-blur) * 0.45))
+    saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.45))
+    saturate(var(--glass-saturation));
 }
 
 .whats-new-release-summary,
 .whats-new-release-reader {
   border: 1px solid var(--glass-border);
   border-radius: 14px;
-  background: var(--glass-sheen), var(--glass-card);
+  background:
+    var(--glass-sheen), color-mix(in oklch, var(--glass-card) 88%, transparent);
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
-    0 18px 48px color-mix(in oklch, var(--background) 40%, transparent);
+    0 18px 48px color-mix(in oklch, var(--foreground) 14%, transparent);
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   -webkit-backdrop-filter: blur(var(--glass-blur))
     saturate(var(--glass-saturation));
@@ -195,12 +207,18 @@
   background:
     linear-gradient(
       135deg,
-      color-mix(in oklch, var(--foreground) 6%, transparent),
+      color-mix(in oklch, var(--glass-highlight) 62%, transparent),
       transparent 48%
     ),
-    color-mix(in oklch, var(--glass-control) 82%, transparent);
+    color-mix(in oklch, var(--glass-control) 86%, transparent);
   padding: 13px;
-  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 10px 28px -24px color-mix(in oklch, var(--foreground) 28%, transparent);
+  backdrop-filter: blur(calc(var(--glass-blur) * 0.5))
+    saturate(var(--glass-saturation));
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.5))
+    saturate(var(--glass-saturation));
 }
 
 .whats-new-feature-icon {
