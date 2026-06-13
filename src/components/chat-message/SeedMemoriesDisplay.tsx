@@ -593,7 +593,7 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                     e.stopPropagation()
                     setViewMode((v) => (v === "list" ? "map" : "list"))
                   }}
-                  class="p-1 rounded hover:bg-purple-200/50 dark:hover:bg-purple-800/30 transition-colors"
+                  class="p-1 rounded hover:bg-purple-200/50 dark:hover:bg-purple-800/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-purple-500 focus-visible:outline-offset-2 transition-colors"
                   aria-label={
                     viewMode() === "list"
                       ? "Switch to mind map"

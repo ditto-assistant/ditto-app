@@ -388,7 +388,14 @@ export const MindMapView: Component<MindMapProps> = (props) => {
                 onClick={() => {
                   if (node.pairID) viewMemory(node.pairID)
                 }}
+                onKeyDown={(e: KeyboardEvent) => {
+                  if (node.pairID && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault()
+                    viewMemory(node.pairID)
+                  }
+                }}
                 role={node.type === "memory" ? "button" : undefined}
+                tabindex={node.type === "memory" ? 0 : undefined}
                 aria-label={
                   node.type === "memory" ? `View: ${node.label}` : node.label
                 }
