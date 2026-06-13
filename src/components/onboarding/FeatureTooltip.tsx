@@ -25,9 +25,11 @@ export default function FeatureTooltip(props: FeatureTooltipProps) {
 
   onMount(() => setMounted(true))
 
-  // Only show tip in phase 1+ (after overlay), not dismissed, not yet seen
+  // Only show feature-discovery tips in phase 3+ (step >= 2, after the first
+  // message celebration), not dismissed, not yet seen. Showing at step >= 1
+  // surfaced them during phase 2, before the user had sent a message.
   const shouldShow = () =>
-    mounted() && step() >= 1 && !dismissed() && !isFeatureSeen(props.featureId)
+    mounted() && step() >= 2 && !dismissed() && !isFeatureSeen(props.featureId)
 
   const handleShow = () => {
     if (!shouldShow()) return

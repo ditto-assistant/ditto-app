@@ -56,7 +56,10 @@ export default function HomeScreen() {
   // Phase 2: celebrate first message sent
   createEffect(() => {
     const count = messageCount()
-    if (count === 1 && step() >= 1) {
+    // Guard on the exact pre-phase step (=== 1, not >= 1): advance() writes
+    // step, which this effect also tracks, so a loose >= guard would re-fire
+    // and cascade through every remaining phase on the first message.
+    if (count === 1 && step() === 1) {
       track("onboarding", { action: "first_message_sent" })
       toast.success("First message sent! Ditto is learning about you.", {
         description: "Memories will appear as you chat.",
@@ -83,11 +86,17 @@ export default function HomeScreen() {
       if (!u || u.subscriptionStatus !== "free") return
       track("onboarding", { action: "subscription_suggestion" })
       const openSettings = modal.createOpenHandler(ModalIdEnum.settings)
+      // Billing/subscription content lives under the "usage" settings tab;
+      // select it first so users land on plans, not the persisted tab.
+      const openPlans = () => {
+        setSettingsSurfaceTab("usage")
+        openSettings()
+      }
       toast("Your free trial is going fast!", {
         description:
           "Subscribe to get monthly credits and keep the conversation going.",
         duration: 10000,
-        action: { label: "See plans", onClick: openSettings },
+        action: { label: "See plans", onClick: openPlans },
       })
     }
   })

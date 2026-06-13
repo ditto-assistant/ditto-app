@@ -66,10 +66,9 @@ function onMessageSent() {
   setMessageCount(next)
   localStorage.setItem(MSG_COUNT_KEY, String(next))
 
-  // Phase 2: celebrate first message
-  if (next === 1 && step() === 1) {
-    advance() // move to phase 2 complete -> 3
-  }
+  // NOTE: phase-2 advancement (first message) is driven by the messageCount
+  // effect in HomeScreen.tsx. Advancing here as well double-counted the first
+  // message and skipped a phase, so it is intentionally not done here.
 
   // Phase 4: power-user hint after 10 messages
   if (next === 10) {
