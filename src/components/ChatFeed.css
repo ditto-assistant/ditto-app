@@ -110,6 +110,12 @@
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
 }
 
+body.platform-ios.ios-keyboard-open
+  .messages-container.home-surface-active
+  .messages-scroll-view {
+  overflow-y: hidden !important;
+}
+
 /* Message list wrapper - gesture buffer activates during streaming, collapses after */
 /* Default 0 on load, set via --gesture-buffer when streaming starts, reset when it ends */
 .messages-list {
