@@ -1,5 +1,4 @@
 export type ArtifactWorkspaceFilter =
-  | "all"
   | "markdown"
   | "image_generation"
   | "audio"
@@ -28,13 +27,14 @@ export const ARTIFACT_WORKSPACE_STATE_STORAGE_KEY =
   "ditto-artifact-workspace-state"
 
 const artifactWorkspaceFilters = new Set<ArtifactWorkspaceFilter>([
-  "all",
   "markdown",
   "image_generation",
   "audio",
   "bookmark",
   "projects",
 ])
+
+const legacyArtifactWorkspaceFilters = new Set(["all"])
 
 const workspaceScreens = new Set<ArtifactWorkspaceScreen>(["browser", "viewer"])
 
@@ -44,7 +44,7 @@ export const defaultArtifactWorkspaceState = (): ArtifactWorkspaceState => ({
   selectedArtifactId: null,
   selectedArtifactAgentId: null,
   workspaceScreen: "browser",
-  filter: "all",
+  filter: "markdown",
   viewMode: "preview",
 })
 
@@ -91,11 +91,13 @@ export const normalizeArtifactWorkspaceState = (
   )
     ? (value.workspaceScreen as ArtifactWorkspaceScreen)
     : fallback.workspaceScreen
-  const filter = artifactWorkspaceFilters.has(
-    value.filter as ArtifactWorkspaceFilter
-  )
-    ? (value.filter as ArtifactWorkspaceFilter)
-    : fallback.filter
+  const filter =
+    typeof value.filter === "string" &&
+    legacyArtifactWorkspaceFilters.has(value.filter)
+      ? fallback.filter
+      : artifactWorkspaceFilters.has(value.filter as ArtifactWorkspaceFilter)
+        ? (value.filter as ArtifactWorkspaceFilter)
+        : fallback.filter
   const viewMode = viewModes.has(value.viewMode as ArtifactWorkspaceViewMode)
     ? (value.viewMode as ArtifactWorkspaceViewMode)
     : fallback.viewMode
