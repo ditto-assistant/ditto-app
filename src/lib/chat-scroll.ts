@@ -439,7 +439,10 @@ export const collapseGestureBuffer = (
   }
 
   listContainer.style.setProperty("--gesture-buffer", "0px")
-  if (!scrollContainer) return () => {}
+  if (!scrollContainer) {
+    clearChatStreamReaderSnapshot(explicitSnapshot)
+    return () => {}
+  }
 
   let rafId = 0
   let done = false

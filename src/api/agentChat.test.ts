@@ -73,4 +73,15 @@ describe("connectAgentChat", () => {
       "wss://staging-api.heyditto.ai/api/v5/agents/chat/ws?agentID=main&ticket=ticket-1"
     )
   })
+
+  it("includes replay options when resuming a websocket stream", async () => {
+    await connectAgentChat("main", "token-123", vi.fn(), undefined, {
+      sinceEventID: "42",
+      replayActiveStreams: true,
+    })
+
+    expect(webSockets[0]?.url).toBe(
+      "wss://staging-api.heyditto.ai/api/v5/agents/chat/ws?agentID=main&ticket=ticket-1&sinceEventID=42&replayActive=true"
+    )
+  })
 })

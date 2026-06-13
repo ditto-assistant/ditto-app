@@ -31,6 +31,7 @@ import {
   useRevokeMCPKey,
 } from "@/hooks/useMCPKeys"
 import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   SiClaude,
   SiCursor,
@@ -142,7 +143,7 @@ function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
     // Apply other syntax highlighting
     processed = processed
       .replace(
-        /(claude|codex|opencode|export|mcp|add|list|login|auth|remove|--transport|--url|http|--header|--bearer-token-env-var)/g,
+        /(claude|codex|opencode|printf|touch|grep|source|export|mcp|add|list|login|auth|remove|--transport|--url|http|--header|--bearer-token-env-var)/g,
         '<span class="text-blue-400">$1</span>'
       ) // Commands and flags
       .replace(
@@ -168,12 +169,9 @@ const CodeBlock: Component<{
   const [copied, setCopied] = createSignal(false)
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(props.code)
+    if (await copyTextToClipboard(props.code)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // Silent fail - the icon animation provides feedback
     }
   }
 
@@ -219,12 +217,9 @@ const CopyField: Component<CopyFieldProps> = (props) => {
   const copyable = () => props.copyable !== false
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(props.value)
+    if (await copyTextToClipboard(props.value)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // Silent fail - the icon animation provides feedback
     }
   }
 
@@ -376,17 +371,20 @@ const SetupInstructions: Component<{
     () => `claude mcp add --transport http ditto ${getCurrentMCPURL()} \\
   --header "Authorization: Bearer ${apiKeyPlaceholder()}"`
 
-  // OAuth-first: codex mcp add then codex mcp login. No env var, no bearer flag.
-  const codexCliCommand = () => `codex mcp add ditto --url ${getCurrentMCPURL()}
-codex mcp login ditto
-codex mcp list`
+  // OAuth-first: `codex mcp add` starts the login flow. No env var, no bearer flag.
+  const codexCliCommand = () =>
+    `codex mcp add ditto --url ${getCurrentMCPURL()}`
 
-  // Advanced fallback: inline the env var on the same line so nothing leaks
-  // into shell history via `export`.
-  const codexCliTokenCommand =
-    () => `DITTO_MCP_API_KEY="${apiKeyPlaceholder()}" codex mcp add ditto \\
-  --url ${getCurrentMCPURL()} \\
-  --bearer-token-env-var DITTO_MCP_API_KEY
+  // Advanced fallback: persist the bearer token in the user's shell rc file
+  // so Codex can resolve it whenever it starts the MCP server.
+  const codexCliTokenCommand = () =>
+    `if [ -n "$ZSH_VERSION" ]; then rc="$HOME/.zshrc"; else rc="$HOME/.bashrc"; fi
+line='export DITTO_MCP_API_KEY="${apiKeyPlaceholder()}"'
+touch "$rc"
+grep -qxF "$line" "$rc" || printf '\\n%s\\n' "$line" >> "$rc"
+export DITTO_MCP_API_KEY="${apiKeyPlaceholder()}"
+codex mcp remove ditto >/dev/null 2>&1 || true
+codex mcp add ditto --url ${getCurrentMCPURL()} --bearer-token-env-var DITTO_MCP_API_KEY
 codex mcp list`
 
   // Inline the bearer token directly in config.toml — no separate env var.
@@ -521,9 +519,8 @@ opencode mcp list`
             { label: "Auth", value: "OAuth (PKCE)", copyable: false },
           ],
           steps: [
-            "Run the commands below to register Ditto and sign in.",
+            "Run the command below to register Ditto and start the OAuth sign-in flow.",
             "If you previously registered with a bearer token, run codex mcp remove ditto first — Codex skips the OAuth handshake when an Authorization header is already configured.",
-            "Confirm Ditto appears in codex mcp list.",
           ],
           codeLabel: "Copy Codex CLI command",
           code: codexCliCommand(),
@@ -531,7 +528,7 @@ opencode mcp list`
           advanced: {
             title: "Advanced: bearer-token fallback",
             description:
-              "Use this only if OAuth is unavailable or you need a long-lived service token. The env var is inlined on the same shell line — no separate export.",
+              "Use this only if OAuth is unavailable or you need a long-lived service token. This adds the token to your zsh or bash rc file, exports it for the current shell, then registers Codex with the env var fallback.",
             codeLabel: "Copy Codex CLI token command",
             code: codexCliTokenCommand(),
             lang: "bash",
@@ -999,7 +996,18 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
   )
+  // Where the key was created from, so the confirmation banner renders in the
+  // same container the user acted in: "manual" -> Manage API Keys card,
+  // "inline" -> Setup Instructions card. See #1509.
+  const [keyCreationSource, setKeyCreationSource] = createSignal<
+    "manual" | "inline" | null
+  >(null)
   const [keysExpanded, setKeysExpanded] = createSignal(!!props.autoOpenCreate)
+
+  const dismissNewKey = () => {
+    setNewlyCreatedKey(null)
+    setKeyCreationSource(null)
+  }
 
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let newKeyNameInputRef: HTMLInputElement | undefined
@@ -1030,6 +1038,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
       track("mcp_keys", { action: "create" })
       const result = await createKeyMutation.mutateAsync(name)
       if (result.key) {
+        setKeyCreationSource("manual")
         setNewlyCreatedKey(result.key)
       }
       setNewKeyName("")
@@ -1059,6 +1068,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
       track("mcp_keys", { action: "create", context: `inline_${name}` })
       const result = await createKeyMutation.mutateAsync(name)
       if (result.key) {
+        setKeyCreationSource("inline")
         setNewlyCreatedKey(result.key)
       }
     } catch {
@@ -1089,8 +1099,10 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
           {/* Setup Instructions — expanded by default, primary view */}
           <SetupInstructions
             apiKey={newlyCreatedKey() || undefined}
-            newlyCreatedKey={newlyCreatedKey()}
-            onDismissNewKey={() => setNewlyCreatedKey(null)}
+            newlyCreatedKey={
+              keyCreationSource() === "inline" ? newlyCreatedKey() : null
+            }
+            onDismissNewKey={dismissNewKey}
             onCreateKeyInline={handleCreateKeyInline}
             isCreatingKey={createKeyMutation.isPending}
           />
@@ -1178,6 +1190,16 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                       </Show>
                     </Button>
                   </form>
+                </Show>
+
+                {/* Newly created key confirmation — shown here, in the same
+                    container the user created it from (see #1509). */}
+                <Show
+                  when={keyCreationSource() === "manual" && newlyCreatedKey()}
+                >
+                  {(key) => (
+                    <NewKeyDisplay apiKey={key()} onDismiss={dismissNewKey} />
+                  )}
                 </Show>
 
                 {/* Keys List */}

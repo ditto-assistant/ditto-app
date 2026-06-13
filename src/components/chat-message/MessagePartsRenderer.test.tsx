@@ -1,9 +1,25 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
-import MessagePartsRenderer from "./MessagePartsRenderer"
+import {
+  ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
+  ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
+} from "@/lib/androidModeration"
 
 const mockViewArtifact = vi.fn()
+const platformMock = vi.hoisted(() => ({
+  info: {
+    isMobile: false,
+    isTablet: false,
+    isIOS: false,
+    isAndroid: false,
+    isMac: false,
+    isPWA: false,
+    safeAreaBottom: 0,
+    modKey: "Ctrl+",
+  },
+  isNativePlatform: false,
+}))
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({
@@ -29,6 +45,27 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
     viewSubjectById: vi.fn(),
   }),
 }))
+
+vi.mock("@/lib/platform", () => ({
+  getPlatformInfo: () => platformMock.info,
+  isNativePlatform: () => platformMock.isNativePlatform,
+}))
+
+import MessagePartsRenderer from "./MessagePartsRenderer"
+
+beforeEach(() => {
+  Object.assign(platformMock.info, {
+    isMobile: false,
+    isTablet: false,
+    isIOS: false,
+    isAndroid: false,
+    isMac: false,
+    isPWA: false,
+    safeAreaBottom: 0,
+    modKey: "Ctrl+",
+  })
+  platformMock.isNativePlatform = false
+})
 
 afterEach(() => {
   cleanup()
@@ -147,6 +184,120 @@ describe("MessagePartsRenderer activity grouping", () => {
   })
 })
 
+describe("MessagePartsRenderer Android explicit content placeholder", () => {
+  it("does not hide content on native Android when safety metadata is present and safe", () => {
+    platformMock.info.isAndroid = true
+    platformMock.isNativePlatform = true
+    const parts: ContentV2[] = [
+      {
+        type: "text",
+        content: "Medical guidance discussing suicide prevention resources.",
+        safety: {
+          flagged: false,
+          explicit: false,
+          androidDisplayBlocked: false,
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="android-tagged-safe" />
+    ))
+
+    expect(
+      screen.queryByTestId("android-explicit-message-placeholder")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Medical guidance discussing suicide prevention resources."
+      )
+    ).toBeInTheDocument()
+  })
+
+  it("hides flagged stored content on native Android", () => {
+    platformMock.info.isAndroid = true
+    platformMock.isNativePlatform = true
+    const parts: ContentV2[] = [
+      {
+        type: "text",
+        content: "Unsafe stored response",
+        safety: {
+          flagged: true,
+          explicit: true,
+          androidDisplayBlocked: true,
+          code: "moderation_blocked",
+        },
+      },
+      {
+        type: "image",
+        content: "https://example.com/unsafe-image.png",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="android-explicit" />
+    ))
+
+    expect(
+      screen.getByTestId("android-explicit-message-placeholder")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY)
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Unsafe stored response")).not.toBeInTheDocument()
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
+  })
+
+  it("hides explicit stored text on native Android even without safety metadata", () => {
+    platformMock.info.isAndroid = true
+    platformMock.isNativePlatform = true
+    const parts: ContentV2[] = [
+      {
+        type: "text",
+        content: "He made her come twice before he fucked her.",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="android-untagged" />
+    ))
+
+    expect(
+      screen.getByTestId("android-explicit-message-placeholder")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("He made her come twice before he fucked her.")
+    ).not.toBeInTheDocument()
+  })
+
+  it("renders flagged stored content outside native Android", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "text",
+        content: "Stored response",
+        safety: {
+          flagged: true,
+          explicit: true,
+          androidDisplayBlocked: true,
+          code: "moderation_blocked",
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="non-android-explicit" />
+    ))
+
+    expect(screen.getByText("Stored response")).toBeInTheDocument()
+    expect(
+      screen.queryByTestId("android-explicit-message-placeholder")
+    ).not.toBeInTheDocument()
+  })
+})
+
 describe("MessagePartsRenderer artifact tool labels", () => {
   it("uses artifact operation labels for completed create and present calls", () => {
     const parts: ContentV2[] = [
@@ -229,6 +380,54 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     expect(screen.getAllByText("Presented artifact").length).toBeGreaterThan(0)
     fireEvent.click(screen.getByText("Open"))
     expect(mockViewArtifact).toHaveBeenCalledWith("artifact-1")
+  })
+
+  it("opens listed artifact results that only provide artifactURI", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-list",
+          name: "artifacts",
+          args: `{"operation":"list"}`,
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-list",
+          output: JSON.stringify({
+            artifacts: [
+              {
+                artifactURI: "ditto://artifact/agent-1/artifact-uri",
+                title: "URI artifact",
+                path: "docs/uri-artifact.md",
+              },
+            ],
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="artifact-list-uri" />
+    ))
+
+    openActivity()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle artifact result details" })
+    )
+
+    const itemButton = screen
+      .getByText("docs/uri-artifact.md")
+      .closest("button")
+    expect(itemButton).not.toBeNull()
+    expect(itemButton).not.toBeDisabled()
+    fireEvent.click(itemButton!)
+
+    expect(mockViewArtifact).toHaveBeenCalledWith("artifact-uri", "agent-1")
   })
 
   it("renders artifact tool errors as error results", () => {

@@ -77,7 +77,10 @@ export function withScrollPreservation(
     })
   }
 
-  const streamSnapshot = getChatStreamReaderSnapshot()
+  const streamSnapshot =
+    scrollSelector === DEFAULT_CHAT_SCROLL_SELECTOR
+      ? getChatStreamReaderSnapshot()
+      : null
   if (streamSnapshot) {
     runWithSnapshot(streamSnapshot)
     return
@@ -98,4 +101,63 @@ function clearTransitionTimeout() {
     clearTimeout(transitionTimeoutId)
     transitionTimeoutId = null
   }
+}
+
+/**
+ * Like withScrollPreservation but captures the snapshot synchronously (before
+ * the action fires) and continuously guards the scroll position on every frame
+ * until the CSS transition settles. This prevents the chat from jumping to
+ * top during the 300ms sidebar width transition.
+ *
+ * Uses a simple scrollTop guard instead of ratio-based restore — ratio mode
+ * can set scrollTop to 0 when scrollHeight fluctuates during reflow.
+ */
+export function withScrollPreservationSync(
+  action: () => void,
+  options: {
+    scrollSelector?: string
+    durationMs?: number
+  } = {}
+): void {
+  const scrollSelector = options.scrollSelector ?? DEFAULT_CHAT_SCROLL_SELECTOR
+  const durationMs = options.durationMs ?? 400
+
+  const container = document.querySelector(scrollSelector) as HTMLElement | null
+  if (!container) {
+    action()
+    return
+  }
+
+  // Capture raw scrollTop before anything changes — this is the simplest
+  // reliable value that doesn't depend on scrollHeight staying stable.
+  const savedScrollTop = container.scrollTop
+  const wasAtBottom =
+    container.scrollHeight - container.scrollTop - container.clientHeight < 40
+
+  action()
+
+  // Guard: on every frame, if scrollTop was yanked to 0 (or near 0) but it
+  // shouldn't have been, restore it. This covers both CSS-transition reflows
+  // and Solid <Show> mount/unmount layout thrashing.
+  const start = performance.now()
+  let rafId = 0
+
+  const guard = () => {
+    if (wasAtBottom) {
+      // Pin to bottom
+      container.scrollTop = container.scrollHeight - container.clientHeight
+    } else if (container.scrollTop < 2 && savedScrollTop > 2) {
+      // Something reset us to top — fight it
+      container.scrollTop = savedScrollTop
+    }
+
+    if (performance.now() - start < durationMs) {
+      rafId = requestAnimationFrame(guard)
+    }
+  }
+
+  rafId = requestAnimationFrame(guard)
+
+  // Safety cleanup
+  setTimeout(() => cancelAnimationFrame(rafId), durationMs + 50)
 }

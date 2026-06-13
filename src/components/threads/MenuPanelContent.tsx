@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Brain,
   Briefcase,
   LucideIcon,
   PanelLeftClose,
@@ -25,6 +26,7 @@ import {
 import {
   mainSurface,
   requestFiles,
+  requestMemories,
   requestNewChat,
   requestSettings,
   returnFromSettings,
@@ -113,6 +115,15 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
+  const openMemories = () => {
+    if (isSurfaceSwitchDisabled("memories")) return
+    track("memories", { action: "view", entry: "sidebar_nav" })
+    setActiveThreadId(null, { invalidateConversations: false })
+    setRightSidebarOpen(false)
+    requestMemories()
+    if (!props.persistent) props.onClose()
+  }
+
   const primaryActions = (): SidebarAction[] => [
     {
       label: "New chat",
@@ -128,6 +139,13 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       selected: mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
       badge: runningJobCount(),
+    },
+    {
+      label: "Memories",
+      icon: Brain,
+      onClick: openMemories,
+      selected: mainSurface() === "memories",
+      disabled: isSurfaceSwitchDisabled("memories"),
     },
   ]
 

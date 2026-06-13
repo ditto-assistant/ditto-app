@@ -351,6 +351,8 @@ async function openImageGalleryThread(page: Page) {
     undefined,
     { timeout: 45_000 }
   )
+  // Isolate image mutation assertions from the initial thread-open bottom pin.
+  await page.waitForTimeout(950)
 }
 
 async function sendMessage(page: Page, text: string) {
@@ -417,7 +419,7 @@ function assertScrollTopStable(
   const delta = Math.abs(after.scrollTop - before.scrollTop)
   if (delta > maxDelta) {
     throw new Error(
-      `scrollTop moved ${delta.toFixed(1)}px (${before.scrollTop.toFixed(1)} -> ${after.scrollTop.toFixed(1)})`
+      `scrollTop moved ${delta.toFixed(1)}px (${before.scrollTop.toFixed(1)} -> ${after.scrollTop.toFixed(1)}), anchors ${before.anchor?.messageId ?? "none"} -> ${after.anchor?.messageId ?? "none"}`
     )
   }
 }
@@ -442,7 +444,8 @@ async function runScenario(
   page: Page,
   viewport: (typeof VIEWPORTS)[number]["id"],
   id: string,
-  fn: () => Promise<Record<string, unknown> | void>
+  fn: () => Promise<Record<string, unknown> | void>,
+  options: { openThread?: boolean } = {}
 ): Promise<ScenarioResult> {
   const started = Date.now()
   if (LOG_PROGRESS) {
@@ -451,8 +454,10 @@ async function runScenario(
   try {
     trace(`${viewport}/${id}: waitForSimulator`)
     await waitForSimulator(page)
-    trace(`${viewport}/${id}: openLongThread`)
-    await openLongThread(page)
+    if (options.openThread !== false) {
+      trace(`${viewport}/${id}: openLongThread`)
+      await openLongThread(page)
+    }
     trace(`${viewport}/${id}: run`)
     const metrics = (await fn()) ?? {}
     trace(`${viewport}/${id}: pass`)
@@ -501,6 +506,11 @@ async function main() {
       const nextPage = await browser.newPage({
         viewport: { width: viewport.width, height: viewport.height },
       })
+      const throttle = Number(process.env.SCROLL_HARNESS_CPU_THROTTLE ?? "0")
+      if (throttle > 1) {
+        const cdp = await nextPage.context().newCDPSession(nextPage)
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle })
+      }
       nextPage.on("console", (message) => {
         if (message.type() === "error") {
           console.error(`[${viewport.id}] ${message.text()}`)
@@ -521,8 +531,82 @@ async function main() {
 
     const scenarios: Array<{
       id: string
+      openThread?: boolean
       run: () => Promise<Record<string, unknown> | void>
     }> = [
+      {
+        id: "home-open-main-preserves-focus-bottom",
+        openThread: false,
+        run: async () => {
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openNewChat()
+          })
+
+          const textarea = page.getByPlaceholder("Message Ditto")
+          await textarea.waitFor({ state: "visible", timeout: 45_000 })
+
+          const initialText =
+            "I'm about to queue up several test messages you can just ack."
+          const continuedText = " Still typing after opening Main Agent."
+
+          await textarea.fill(initialText)
+          await page
+            .locator('button[aria-label="Open Main Agent chat"]')
+            .click()
+          await page.keyboard.type(continuedText, { delay: 8 })
+
+          await page.locator('[data-message-id="sim-main-4"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
+          })
+          await page.waitForTimeout(1300)
+
+          const focusState = await page.evaluate(() => {
+            const textarea =
+              document.querySelector<HTMLTextAreaElement>("textarea")
+            const active = document.activeElement
+            return {
+              activeTagName: active?.tagName ?? null,
+              activeIsTextarea: active === textarea,
+              textareaValue: textarea?.value ?? "",
+            }
+          })
+          if (!focusState.activeIsTextarea) {
+            throw new Error(
+              `expected composer focus after opening main, active=${focusState.activeTagName}`
+            )
+          }
+
+          const expectedText = `${initialText}${continuedText}`
+          if (focusState.textareaValue !== expectedText) {
+            throw new Error(
+              `composer dropped typing after open: expected ${expectedText.length} chars, got ${focusState.textareaValue.length}`
+            )
+          }
+
+          const reading = await readScroll(page)
+          if (reading.maxScroll > 100 && reading.wasAtTop) {
+            throw new Error("chat feed snapped to top after opening main")
+          }
+          if (
+            reading.maxScroll > 300 &&
+            !reading.wasAtBottom &&
+            reading.fractionFromTop < 0.85
+          ) {
+            throw new Error(
+              `expected bottom after opening main, got fraction ${reading.fractionFromTop.toFixed(3)}`
+            )
+          }
+
+          return {
+            activeIsTextarea: focusState.activeIsTextarea,
+            textLength: focusState.textareaValue.length,
+            maxScroll: reading.maxScroll,
+            fractionFromTop: reading.fractionFromTop,
+            wasAtBottom: reading.wasAtBottom,
+          }
+        },
+      },
       {
         id: "invalidate-mid-scroll",
         run: async () => {
@@ -838,7 +922,9 @@ async function main() {
       page = await createScenarioPage()
       try {
         results.push(
-          await runScenario(page, viewport.id, scenario.id, scenario.run)
+          await runScenario(page, viewport.id, scenario.id, scenario.run, {
+            openThread: scenario.openThread,
+          })
         )
       } finally {
         await page.close().catch(() => undefined)

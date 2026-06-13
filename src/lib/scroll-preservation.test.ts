@@ -505,6 +505,32 @@ describe("scroll-preservation", () => {
       expect(state.scrollTop).toBe(800)
     })
 
+    it("should ignore chat stream snapshots for custom selectors", () => {
+      const { state } = createScrollContainer(".custom-scroll", {
+        scrollTop: 500,
+        scrollHeight: 1000,
+        clientHeight: 400,
+      })
+      window.__dittoChatStreamReaderSnapshot = {
+        scrollTop: 250,
+        scrollHeight: 2200,
+        clientHeight: 600,
+        maxScroll: 1600,
+        distanceFromBottom: 1350,
+        fractionFromTop: 250 / 1600,
+        wasAtBottom: false,
+        wasAtTop: false,
+      }
+
+      withScrollPreservation(() => {
+        setScrollHeight(".custom-scroll", 1200)
+      }, ".custom-scroll")
+      flushScrollPreservationRAFs()
+
+      // Custom containers should preserve from their own captured metrics.
+      expect(state.scrollTop).toBe(800)
+    })
+
     it("should work with an ID selector", () => {
       const { state } = createScrollContainer("#scroll-area", {
         scrollTop: 600,

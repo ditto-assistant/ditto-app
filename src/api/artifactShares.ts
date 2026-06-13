@@ -3,11 +3,15 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { resolveShareURL } from "@/lib/apiBase"
 import { hasErrorStatus } from "@/types/errors"
 
+/** Visibility of a published share. "" on legacy shares means public. */
+export type ShareVisibility = "public" | "friends" | "shared"
+
 export const AgentArtifactShareStateSchema = z.object({
   artifactId: z.string().optional().default(""),
   agentId: z.string().optional().default(""),
   shareId: z.string().optional().default(""),
   published: z.boolean(),
+  visibility: z.string().optional().default(""),
   publicUrl: z.string().optional().default(""),
   username: z.string().optional().default(""),
   handle: z.string().optional().default(""),
@@ -40,6 +44,7 @@ const unpublishedArtifactShare = (
   agentId: normalizeAgentId(input.agentId),
   shareId: "",
   published: false,
+  visibility: "",
   publicUrl: "",
   username: "",
   handle: "",
@@ -75,12 +80,13 @@ export async function getAgentArtifactShareState(
 }
 
 export async function publishAgentArtifactShare(
-  input: AgentArtifactShareInput
+  input: AgentArtifactShareInput,
+  visibility?: ShareVisibility
 ) {
   const state = await fetchDittoAPIOrThrow(
     artifactSharePath(input),
     AgentArtifactShareStateSchema,
-    { method: "PUT" }
+    { method: "PUT", ...(visibility ? { body: { visibility } } : {}) }
   )
   return normalizeShareState(state)
 }

@@ -1,0 +1,159 @@
+import { waitFor } from "@solidjs/testing-library"
+import { type Accessor, createRoot, createSignal, type Setter } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DEFAULT_USER_AVATAR } from "@/constants"
+import {
+  clearPersistentAvatarCacheForTests,
+  getCachedPersistentAvatarSrc,
+  resolvePersistentAvatarSrc,
+  usePersistentAvatarSrc,
+} from "./usePersistentAvatarSrc"
+
+describe("persistent avatar sources", () => {
+  let originalCreateObjectURL: typeof URL.createObjectURL | undefined
+
+  beforeEach(() => {
+    clearPersistentAvatarCacheForTests()
+    originalCreateObjectURL = URL.createObjectURL
+  })
+
+  afterEach(() => {
+    clearPersistentAvatarCacheForTests()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+
+    if (originalCreateObjectURL) {
+      Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        value: originalCreateObjectURL,
+      })
+    } else {
+      Reflect.deleteProperty(URL, "createObjectURL")
+    }
+  })
+
+  it("localizes a remote avatar once for repeated callers", async () => {
+    const avatarUrl = "https://cdn.example.com/avatar.png"
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        new Response(new Blob(["avatar"], { type: "image/png" }), {
+          status: 200,
+        })
+      )
+    )
+    const createObjectURLMock = vi.fn(() => "blob:persistent-avatar")
+
+    vi.stubGlobal("fetch", fetchMock)
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: createObjectURLMock,
+    })
+
+    expect(getCachedPersistentAvatarSrc(avatarUrl)).toBe(DEFAULT_USER_AVATAR)
+
+    const [firstSrc, secondSrc] = await Promise.all([
+      resolvePersistentAvatarSrc(avatarUrl),
+      resolvePersistentAvatarSrc(avatarUrl),
+    ])
+    const thirdSrc = await resolvePersistentAvatarSrc(avatarUrl)
+
+    expect(firstSrc).toBe("blob:persistent-avatar")
+    expect(secondSrc).toBe(firstSrc)
+    expect(thirdSrc).toBe(firstSrc)
+    expect(getCachedPersistentAvatarSrc(avatarUrl)).toBe(firstSrc)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(createObjectURLMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("reuses cached avatars across signed URL refreshes", async () => {
+    const firstUrl =
+      "https://cdn.example.com/users/1/avatar.png?X-Amz-Date=20260531T000000Z&X-Amz-Signature=first"
+    const secondUrl =
+      "https://cdn.example.com/users/1/avatar.png?X-Amz-Date=20260531T010000Z&X-Amz-Signature=second"
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        new Response(new Blob(["avatar"], { type: "image/png" }), {
+          status: 200,
+        })
+      )
+    )
+    const createObjectURLMock = vi.fn(() => "blob:persistent-avatar")
+
+    vi.stubGlobal("fetch", fetchMock)
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: createObjectURLMock,
+    })
+
+    const firstSrc = await resolvePersistentAvatarSrc(firstUrl)
+    const secondSrc = await resolvePersistentAvatarSrc(secondUrl)
+
+    expect(firstSrc).toBe("blob:persistent-avatar")
+    expect(secondSrc).toBe(firstSrc)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(createObjectURLMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the current avatar visible while a new remote source resolves", async () => {
+    const firstUrl = "https://cdn.example.com/users/1/avatar.png?v=1"
+    const secondUrl = "https://cdn.example.com/users/1/avatar.png?v=2"
+    let resolveSecondFetch: ((response: Response) => void) | undefined
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(new Blob(["avatar-1"], { type: "image/png" }), {
+          status: 200,
+        })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveSecondFetch = resolve
+          })
+      )
+    const createObjectURLMock = vi
+      .fn()
+      .mockReturnValueOnce("blob:first-avatar")
+      .mockReturnValueOnce("blob:second-avatar")
+
+    vi.stubGlobal("fetch", fetchMock)
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: createObjectURLMock,
+    })
+
+    let setSource!: Setter<string>
+    let avatarSrc!: Accessor<string>
+    const dispose = createRoot((dispose) => {
+      const [source, updateSource] = createSignal(firstUrl)
+      setSource = updateSource
+      avatarSrc = usePersistentAvatarSrc(source)
+      return dispose
+    })
+
+    try {
+      await waitFor(() => expect(avatarSrc()).toBe("blob:first-avatar"))
+
+      setSource!(secondUrl)
+      await Promise.resolve()
+
+      expect(avatarSrc!()).toBe("blob:first-avatar")
+
+      resolveSecondFetch!(
+        new Response(new Blob(["avatar-2"], { type: "image/png" }), {
+          status: 200,
+        })
+      )
+
+      await waitFor(() => expect(avatarSrc()).toBe("blob:second-avatar"))
+    } finally {
+      dispose()
+    }
+  })
+
+  it("keeps local avatar assets unchanged", async () => {
+    await expect(resolvePersistentAvatarSrc(DEFAULT_USER_AVATAR)).resolves.toBe(
+      DEFAULT_USER_AVATAR
+    )
+  })
+})

@@ -1,18 +1,16 @@
 import { createMemo } from "solid-js"
 import {
   AgentJobEventsResponseSchema,
-  type AgentJobListResponse,
   AgentJobListResponseSchema,
   AgentJobSchema,
   type AgentJobStatus,
+  approveAgentJob,
   cancelAgentJob,
   deleteAgentJob,
 } from "@/api/agentJobs"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-
-const EMPTY_LIST: AgentJobListResponse = { jobs: [], total: 0 }
 
 /** List agent jobs for the authenticated user, with optional status filter. */
 export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
@@ -27,45 +25,57 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
       return `/api/v2/users/${userId}/agent/jobs${qs ? `?${qs}` : ""}`
     },
     schema: AgentJobListResponseSchema,
-    refetchInterval: 15_000,
-    staleTime: 0,
-    fallback: EMPTY_LIST,
+    // Job lifecycle updates arrive over the agent chat websocket
+    // (see SendMessage's upsertAgentJob/removeAgentJob), so no polling.
+    refetchInterval: false,
+    staleTime: Number.POSITIVE_INFINITY,
   })
   return query
 }
 
-/** Get a single agent job by ID, polling when running. */
+/** Get a single agent job by ID; updates arrive over the websocket. */
 export function useAgentJobDetail(jobId: () => string | undefined) {
   return useDittoQuery({
-    queryKey: ["agent-job", jobId() ?? ""],
+    // Reactive key: jobId() flips from "" to the real id when an approval card
+    // transitions decided → actionable, so the key must track it or two cards
+    // would share the stale ["agent-job", ""] entry and bleed data.
+    queryKey: () => ["agent-job", jobId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}`,
     schema: AgentJobSchema,
     enabled: () => !!jobId(),
-    refetchInterval: 5_000,
-    staleTime: 0,
+    // Status changes are pushed over the agent chat websocket, so polling here
+    // (e.g. one poller per approval card in an open chat) is wasted refetches.
+    refetchInterval: false,
+    staleTime: Number.POSITIVE_INFINITY,
   })
 }
 
 /** Lightweight hook returning the count of running agent jobs (for sidebar badge). */
 export function useRunningJobCount() {
   const query = useAgentJobsList(() => "running" as AgentJobStatus)
-  const count = createMemo(() => query.data?.total ?? 0)
-  const hasAnyJobs = createMemo(() => (query.data?.total ?? 0) > 0)
+  const count = createMemo(() =>
+    query.isPending ? 0 : (query.data?.total ?? 0)
+  )
+  const hasAnyJobs = createMemo(() =>
+    query.isPending ? false : (query.data?.total ?? 0) > 0
+  )
   return { count, hasAnyJobs, isLoading: () => query.isPending }
 }
 
-/** Fetch events for an agent job, polling while the job is running. */
+/** Fetch events for an agent job; live events arrive over the websocket. */
 export function useAgentJobEvents(
   jobId: () => string | undefined,
   isRunning: () => boolean
 ) {
   return useDittoQuery({
-    queryKey: ["agent-job-events", jobId() ?? ""],
+    queryKey: () => ["agent-job-events", jobId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}/events`,
     schema: AgentJobEventsResponseSchema,
     enabled: () => !!jobId(),
-    refetchInterval: isRunning() ? 3_000 : false,
-    staleTime: 1_000,
+    // Events are appended over the agent chat websocket; keep a short
+    // staleTime while running so a remount refetches any gap.
+    refetchInterval: false,
+    staleTime: isRunning() ? 1_000 : Number.POSITIVE_INFINITY,
   })
 }
 
@@ -74,9 +84,22 @@ function invalidateAgentJobQueries() {
   queryClient.invalidateQueries({ queryKey: ["agent-job"] })
 }
 
-/** Hook providing delete and cancel actions for agent jobs. */
+/** Hook providing approve, delete and cancel actions for agent jobs. */
 export function useAgentJobActions() {
   const { user } = useAuth()
+
+  const doApprove = async (jobId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    // Invalidate even on failure so the caller re-resolves to the real status
+    // (e.g. the job is already running because another device approved it)
+    // instead of leaving a stale Approve button.
+    try {
+      await approveAgentJob(uid, jobId)
+    } finally {
+      invalidateAgentJobQueries()
+    }
+  }
 
   const doDelete = async (jobId: string) => {
     const uid = user()?.uid
@@ -92,5 +115,5 @@ export function useAgentJobActions() {
     invalidateAgentJobQueries()
   }
 
-  return { deleteJob: doDelete, cancelJob: doCancel }
+  return { approveJob: doApprove, deleteJob: doDelete, cancelJob: doCancel }
 }

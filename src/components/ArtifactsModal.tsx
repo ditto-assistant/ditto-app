@@ -1,3 +1,7 @@
+import { EditorState } from "@codemirror/state"
+import { EditorView, keymap } from "@codemirror/view"
+import { html } from "@codemirror/lang-html"
+import { basicSetup } from "codemirror"
 import {
   AlertCircle,
   ArrowLeft,
@@ -58,6 +62,7 @@ import {
   type AgentArtifact,
   type AgentArtifactAttachment,
   type AgentArtifactListResult,
+  type AgentArtifactReadResult,
   AgentArtifactSchema,
   deleteAgentArtifact,
   readAgentArtifact,
@@ -76,6 +81,11 @@ import {
 } from "@/api/LLM"
 import MessagePartsRenderer from "@/components/chat-message/MessagePartsRenderer"
 import { uploadFile, uploadImage } from "@/api/userContent"
+import type {
+  AgentArtifactShareState,
+  ShareVisibility,
+} from "@/api/artifactShares"
+import ShareVisibilityControl from "@/components/artifacts/ShareVisibilityControl"
 import { DittoHandleForm } from "@/components/DittoHandleForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
@@ -106,6 +116,7 @@ import {
 import { DITTO_AVATAR } from "@/constants"
 import {
   type AgentArtifactListFilters,
+  ALL_AGENT_ARTIFACTS_ID,
   useAgentArtifactRead,
   useAgentArtifactShare,
   useAgentArtifactsInfinite,
@@ -120,6 +131,7 @@ import {
   clearArtifactViewerRequest,
   requestArtifactWorkspaceMode,
   requestedEditWithDitto,
+  selectedArtifactViewerAgentId,
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
   setRequestedEditWithDitto,
@@ -137,11 +149,26 @@ import { track } from "@/lib/analytics"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
 import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   downloadBlob,
   filenameWithExtension,
   markdownToPdfBlob,
 } from "@/lib/artifactDownloads"
+import { downloadProjectAsZip } from "@/lib/projectZip"
+import {
+  artifactActionCapabilities,
+  artifactDisplayKind,
+  artifactViewerCapabilities,
+  isAudioArtifact,
+  isBookmarkArtifact,
+  isGeneratedPdfArtifact,
+  isHtmlArtifact,
+  isHtmlWrappedArtifact,
+  isImageArtifact,
+  isMarkdownArtifact,
+  isPdfArtifact,
+} from "@/lib/artifactTypes"
 import {
   type ArtifactEditHistory,
   type ArtifactEditSnapshot,
@@ -194,6 +221,10 @@ import {
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
+type ArtifactFolderTarget = {
+  path: string
+  agentId?: string | null
+}
 type NewDocumentPathSuggestion = {
   path: string
   label: string
@@ -205,6 +236,12 @@ type PendingArtifactAssistantEdit = {
   submittedRevision: number
   nextContent: string
   changes: string[]
+}
+type GeneratedPdfSourceRewrite = {
+  artifactId: string
+  baseRevision: number
+  content: string
+  summary?: string
 }
 type ArtifactAssistantMessage = {
   id: string
@@ -241,6 +278,8 @@ type ArtifactTreeNode =
       id: string
       name: string
       path: string
+      canonicalPath: string
+      agentId?: string
       count: number
       children: ArtifactTreeNode[]
     }
@@ -327,89 +366,6 @@ const draftSignatureFor = (
     content,
   })
 
-const imageFileTypes = new Set(["png", "jpg", "jpeg", "webp", "gif"])
-const audioFileTypes = new Set([
-  "aac",
-  "flac",
-  "m4a",
-  "mp3",
-  "mp4",
-  "mpga",
-  "oga",
-  "ogg",
-  "opus",
-  "pcm",
-  "wav",
-  "weba",
-  "webm",
-])
-
-const artifactExtension = (artifact: AgentArtifact) => {
-  const source = artifact.originalFilename || artifact.path || artifact.title
-  const match = source.toLowerCase().match(/\.([a-z0-9]+)(?:[?#].*)?$/)
-  return match?.[1] ?? ""
-}
-
-const attachmentExtension = (attachment?: AgentArtifactAttachment | null) => {
-  const source =
-    attachment?.filename || attachment?.url || attachment?.fileURL || ""
-  const match = source.toLowerCase().match(/\.([a-z0-9]+)(?:[?#].*)?$/)
-  return match?.[1] ?? ""
-}
-
-const isBookmarkArtifact = (artifact: AgentArtifact) =>
-  artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
-
-const isImageAttachment = (attachment?: AgentArtifactAttachment | null) => {
-  if (!attachment) return false
-  const contentType = attachment.contentType.toLowerCase()
-  const fileType = attachment.fileType.toLowerCase()
-  return (
-    contentType.startsWith("image/") ||
-    imageFileTypes.has(fileType) ||
-    imageFileTypes.has(attachmentExtension(attachment))
-  )
-}
-
-const isImageArtifact = (
-  artifact: AgentArtifact,
-  attachment?: AgentArtifactAttachment | null
-) =>
-  artifact.artifactType === "image_generation" ||
-  artifact.contentType.toLowerCase().startsWith("image/") ||
-  imageFileTypes.has(artifact.fileType.toLowerCase()) ||
-  imageFileTypes.has(artifactExtension(artifact)) ||
-  isImageAttachment(attachment)
-
-const isPdfArtifact = (artifact: AgentArtifact) =>
-  artifact.contentType.toLowerCase().includes("application/pdf") ||
-  artifact.fileType.toLowerCase() === "pdf" ||
-  artifactExtension(artifact) === "pdf"
-
-const isAudioArtifact = (artifact: AgentArtifact) => {
-  const contentType = artifact.contentType.toLowerCase()
-  const fileType = artifact.fileType.toLowerCase()
-  return (
-    contentType.startsWith("audio/") ||
-    fileType.startsWith("audio/") ||
-    audioFileTypes.has(fileType) ||
-    audioFileTypes.has(artifactExtension(artifact))
-  )
-}
-
-const isMarkdownArtifact = (artifact: AgentArtifact) =>
-  artifact.editable ||
-  artifact.artifactType === "markdown" ||
-  artifact.fileType === "markdown"
-
-const isHtmlWrappedArtifact = (artifact: AgentArtifact, content: string) => {
-  const path = (artifact.path || artifact.title || "").toLowerCase()
-  return (
-    (path.endsWith(".html.md") || path.endsWith(".htm.md")) &&
-    content.trimStart().startsWith("```htm")
-  )
-}
-
 function extractHtmlFromCodeBlock(content: string): string {
   const match = content.match(/^```html?\s*\n([\s\S]*?)\n```\s*$/m)
   return match ? match[1] : content
@@ -421,19 +377,51 @@ const canOpenSourceMemory = (artifact: AgentArtifact) =>
 
 // --- Project grouping ---
 interface ProjectGroup {
+  key: string
   name: string
   description: string
   entrypoint: string
   projectType: string // "app" or "code"
   repos: string[] // GitHub repos for code projects
   projectDir: string
+  agentId?: string
+  folderKey: string
   fileCount: number
   created: string
   serviceUrl: string
+  hasBackend: boolean
   entrypointArtifact: AgentArtifact | undefined
 }
 
-function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
+const normalizeArtifactAgentId = (agentId?: string | null) =>
+  agentId?.trim() || "main"
+
+const artifactBelongsToAgent = (
+  artifact: AgentArtifact,
+  targetAgentId: string
+) => normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+
+export const artifactPathExistsForAgent = (
+  artifacts: AgentArtifact[],
+  path: string,
+  targetAgentId: string
+) =>
+  artifacts.some(
+    (artifact) =>
+      artifactBelongsToAgent(artifact, targetAgentId) &&
+      artifact.path.toLowerCase() === path.toLowerCase()
+  )
+
+const scopedArtifactGroupKey = (agentId: string | undefined, value: string) =>
+  `${normalizeArtifactAgentId(agentId)}::${value}`
+
+const artifactFolderId = (path: string, agentId?: string) =>
+  `folder:${agentId ? scopedArtifactGroupKey(agentId, path) : path}`
+
+export function groupArtifactsByProject(
+  artifacts: AgentArtifact[],
+  options: { namespaceByAgent?: boolean } = {}
+): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>()
   for (const artifact of artifacts) {
     const meta = artifact.metadata as Record<string, unknown> | undefined
@@ -448,6 +436,10 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
     let projectType = "app"
     let projectRepos: string[] = []
 
+    // Only treat folders as projects when the artifact has explicit project
+    // metadata set by the agent runner. Bare folders (e.g. "research/",
+    // "apps/") with no projectDir metadata are just artifact directories
+    // and should NOT appear in the Projects tab.
     if (meta?.projectDir) {
       dir = meta.projectDir as string
       projectName = (meta.project as string) || dir
@@ -458,46 +450,43 @@ function groupArtifactsByProject(artifacts: AgentArtifact[]): ProjectGroup[] {
       if (Array.isArray(meta.repos)) {
         projectRepos = meta.repos as string[]
       }
-    } else {
-      // Fallback: detect from path — if path has a folder (e.g. "my-project/file.md")
-      // Exclude system folders that aren't real projects
-      const systemFolders = new Set([
-        "messages",
-        "bookmarks",
-        "notes",
-        "memories",
-        "docs",
-        "workspace",
-        "generated-images",
-      ])
-      const parts = artifact.path.split("/")
-      if (parts.length >= 2 && !systemFolders.has(parts[0].toLowerCase())) {
-        dir = parts[0]
-        projectName = dir
-      }
     }
 
     if (!dir) continue
 
-    let group = groups.get(dir)
+    const groupAgentId = options.namespaceByAgent
+      ? normalizeArtifactAgentId(artifact.agentId)
+      : undefined
+    const groupKey = groupAgentId
+      ? scopedArtifactGroupKey(groupAgentId, dir)
+      : dir
+    let group = groups.get(groupKey)
     if (!group) {
       group = {
+        key: groupKey,
         name: projectName || dir,
         description: projectDesc,
         entrypoint: entrypointFile,
         projectType,
         repos: projectRepos,
         projectDir: dir,
+        agentId: groupAgentId,
+        folderKey: artifactFolderId(dir, groupAgentId),
         fileCount: 0,
         created: projectCreated || artifact.createdAt || "",
         serviceUrl: "",
+        hasBackend: false,
         entrypointArtifact: undefined,
       }
-      groups.set(dir, group)
+      groups.set(groupKey, group)
     }
     group.fileCount++
     if (!group.serviceUrl && meta?.serviceUrl) {
       group.serviceUrl = meta.serviceUrl as string
+    }
+    const fname = artifact.path.split("/").pop()?.toLowerCase() || ""
+    if (fname === "server.py" || fname === "server.py.md") {
+      group.hasBackend = true
     }
 
     // Match entrypoint artifact
@@ -555,26 +544,118 @@ const getAttachmentPreviewURL = (attachment?: AgentArtifactAttachment | null) =>
 const getAttachmentOpenURL = (attachment?: AgentArtifactAttachment | null) =>
   attachment?.url || attachment?.fileURL || attachment?.previewURL || ""
 
-const shouldShowLineCount = (artifact: AgentArtifact) =>
-  !isBookmarkArtifact(artifact) && isMarkdownArtifact(artifact)
+const shouldShowLineCount = (artifact: AgentArtifact, content?: string) =>
+  artifactViewerCapabilities(artifact, { content }).shouldShowLineCount
 
-const canReadArtifactContent = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact)
+const canReadArtifactContent = (artifact: AgentArtifact, content?: string) =>
+  artifactViewerCapabilities(artifact, { content }).canReadContent
 
-const shouldShowViewerPath = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact) && !!artifact.path
+const shouldShowViewerPath = (artifact: AgentArtifact, content?: string) =>
+  artifactViewerCapabilities(artifact, { content }).shouldShowViewerPath
 
-const shouldShowDocumentChrome = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact)
+const shouldShowDocumentChrome = (artifact: AgentArtifact, content?: string) =>
+  artifactViewerCapabilities(artifact, { content }).shouldShowDocumentChrome
 
-const canCopyArtifactValue = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact)
+const canCopyArtifactValue = (artifact: AgentArtifact, content?: string) =>
+  artifactActionCapabilities(artifact, { content }).canCopy
 
-const canDownloadMarkdownArtifact = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact)
+const canDownloadMarkdownArtifact = (
+  artifact: AgentArtifact,
+  content?: string
+) => artifactActionCapabilities(artifact, { content }).canDownloadMarkdown
 
 const canPublishArtifact = (artifact: AgentArtifact) =>
-  isMarkdownArtifact(artifact) || isImageArtifact(artifact)
+  artifactActionCapabilities(artifact).canPublish
+
+const isAppProjectArtifact = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  return meta?.projectType === "app"
+}
+
+const appProjectName = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  return (meta?.project as string) || (meta?.projectDir as string) || ""
+}
+
+type DeployableArtifactProjectTarget = {
+  projectDir: string
+  serviceUrl: string
+}
+
+export const deployableArtifactProjectTarget = (
+  artifact: AgentArtifact
+): DeployableArtifactProjectTarget | null => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  const fromMeta =
+    typeof meta?.projectDir === "string" ? meta.projectDir.trim() : ""
+
+  if (!fromMeta || meta?.projectType === "code") {
+    return null
+  }
+
+  return {
+    projectDir: fromMeta,
+    serviceUrl: typeof meta?.serviceUrl === "string" ? meta.serviceUrl : "",
+  }
+}
+
+const updateArtifactProjectServiceUrl = (
+  artifact: AgentArtifact,
+  projectDir: string,
+  serviceUrl: string | null
+): AgentArtifact => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  if (!meta || meta.projectDir !== projectDir) return artifact
+
+  if (serviceUrl) {
+    return {
+      ...artifact,
+      metadata: {
+        ...meta,
+        serviceUrl,
+      },
+    }
+  }
+
+  const { serviceUrl: _removed, ...rest } = meta
+  return { ...artifact, metadata: rest }
+}
+
+const updateProjectServiceUrlInArtifactCaches = (
+  projectDir: string,
+  serviceUrl: string | null
+) => {
+  queryClient.setQueriesData<
+    AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
+  >({ queryKey: ["agent-artifacts"], exact: false }, (current) => {
+    if (!current) return current
+
+    const updatePage = (page: AgentArtifactListResult) => ({
+      ...page,
+      items: page.items.map((artifact) =>
+        updateArtifactProjectServiceUrl(artifact, projectDir, serviceUrl)
+      ),
+    })
+
+    if ("pages" in current) {
+      return { ...current, pages: current.pages.map(updatePage) }
+    }
+    return updatePage(current)
+  })
+
+  queryClient.setQueriesData<AgentArtifactReadResult>(
+    { queryKey: ["agent-artifact"], exact: false },
+    (current) => {
+      if (!current) return current
+      const artifact = updateArtifactProjectServiceUrl(
+        current.artifact,
+        projectDir,
+        serviceUrl
+      )
+      return artifact === current.artifact ? current : { ...current, artifact }
+    }
+  )
+}
 
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
@@ -679,9 +760,10 @@ const artifactDisplayPath = (artifact: AgentArtifact) =>
 const stripMdWrapper = (name: string): string =>
   /\.\w+\.md$/i.test(name) ? name.replace(/\.md$/i, "") : name
 
-const buildArtifactTree = (
+export const buildArtifactTree = (
   items: SavedItem[],
-  hiddenRootSegment = ""
+  hiddenRootSegment = "",
+  options: { namespaceByAgent?: boolean } = {}
 ): ArtifactTreeNode[] => {
   const normalizedHiddenRootSegment = hiddenRootSegment.toLowerCase()
   const root: ArtifactTreeNode & { type: "folder" } = {
@@ -689,6 +771,7 @@ const buildArtifactTree = (
     id: "root",
     name: "",
     path: "",
+    canonicalPath: "",
     count: 0,
     children: [],
   }
@@ -699,39 +782,53 @@ const buildArtifactTree = (
 
   const ensureFolder = (
     parent: ArtifactTreeNode & { type: "folder" },
-    name: string
+    name: string,
+    canonicalPath: string,
+    agentId?: string
   ) => {
     const path = parent.path ? `${parent.path}/${name}` : name
-    const existing = folders.get(path)
+    const folderId = artifactFolderId(path, agentId)
+    const folderKey = options.namespaceByAgent
+      ? scopedArtifactGroupKey(agentId, path)
+      : path
+    const existing = folders.get(folderKey)
     if (existing) return existing
 
     const folder: ArtifactTreeNode & { type: "folder" } = {
       type: "folder",
-      id: `folder:${path}`,
+      id: folderId,
       name,
       path,
+      canonicalPath,
+      ...(agentId ? { agentId } : {}),
       count: 0,
       children: [],
     }
-    folders.set(path, folder)
+    folders.set(folderKey, folder)
     parent.children.push(folder)
     return folder
   }
 
   for (const item of items) {
-    const parts = artifactDisplayPath(item.artifact)
+    const ownerAgentId = options.namespaceByAgent
+      ? normalizeArtifactAgentId(item.artifact.agentId)
+      : undefined
+    const rawParts = artifactDisplayPath(item.artifact)
       .split("/")
       .map((part) => part.trim())
       .filter(Boolean)
-    if (
+    const hiddenRootOffset =
       normalizedHiddenRootSegment &&
-      parts[0]?.toLowerCase() === normalizedHiddenRootSegment
-    ) {
-      parts.shift()
-    }
+      rawParts[0]?.toLowerCase() === normalizedHiddenRootSegment
+        ? 1
+        : 0
+    const parts = rawParts.slice(hiddenRootOffset)
     let parent = root
-    for (const folderName of parts.slice(0, -1)) {
-      parent = ensureFolder(parent, folderName)
+    for (const [index, folderName] of parts.slice(0, -1).entries()) {
+      const canonicalPath = rawParts
+        .slice(0, hiddenRootOffset + index + 1)
+        .join("/")
+      parent = ensureFolder(parent, folderName, canonicalPath, ownerAgentId)
       parent.count += 1
     }
     root.count += 1
@@ -1887,8 +1984,11 @@ const MarkdownWysiwygEditor: Component<{
               const kind = dittoButton.dataset.dittoKind
               const id = dittoButton.dataset.dittoId
               if (id) {
-                if (kind === "artifact") viewArtifact(id)
-                else if (kind === "subject") void viewSubjectById(id)
+                if (kind === "artifact") {
+                  const ownerAgentId = dittoButton.dataset.agentid
+                  if (ownerAgentId) viewArtifact(id, ownerAgentId)
+                  else viewArtifact(id)
+                } else if (kind === "subject") void viewSubjectById(id)
                 else if (kind === "memory") void viewMemory(id)
               }
               return
@@ -2662,10 +2762,19 @@ export const ArtifactsWorkspace: Component<{
     props.agentId === undefined
       ? (activeThreadId() ?? "main")
       : (props.agentId ?? "main")
+  const artifactListAgentId = () => {
+    const selectedAgentId =
+      props.agentId === undefined ? activeThreadId() : props.agentId
+    return selectedAgentId ?? ALL_AGENT_ARTIFACTS_ID
+  }
+  const allArtifactAgentIds = createMemo(() => [
+    "main",
+    ...sessions().map((session) => session.id),
+  ])
   const threadTitle = () => {
     if (props.threadTitle) return props.threadTitle
     const activeId = activeThreadId()
-    if (!activeId) return "Main Agent"
+    if (!activeId) return "All conversations"
     return (
       sessions().find((session) => session.id === activeId)?.title || "Agent"
     )
@@ -2675,7 +2784,7 @@ export const ArtifactsWorkspace: Component<{
     Record<string, ArtifactWorkspaceState>
   >(readArtifactWorkspaceStates())
   const workspaceStateKey = () =>
-    artifactWorkspaceStateKey(authUser()?.uid, agentId())
+    artifactWorkspaceStateKey(authUser()?.uid, artifactListAgentId())
   const workspaceState = createMemo(
     () =>
       workspaceStates()[workspaceStateKey()] ?? defaultArtifactWorkspaceState()
@@ -2703,8 +2812,25 @@ export const ArtifactsWorkspace: Component<{
     })
   }
   const selectedArtifactId = () => workspaceState().selectedArtifactId
-  const setSelectedArtifactId = (id: string | null) =>
-    updateWorkspaceState({ selectedArtifactId: id?.trim() || null })
+  const selectedArtifactStoredAgentId = () =>
+    workspaceState().selectedArtifactAgentId
+  const setSelectedArtifactId = (
+    id: string | null,
+    ownerAgentId?: string | null
+  ) => {
+    const artifactId = id?.trim() || null
+    const normalizedOwnerAgentId = ownerAgentId?.trim() || null
+    updateWorkspaceState((state) => ({
+      ...state,
+      selectedArtifactId: artifactId,
+      selectedArtifactAgentId: artifactId
+        ? (normalizedOwnerAgentId ??
+          (state.selectedArtifactId === artifactId
+            ? state.selectedArtifactAgentId
+            : null))
+        : null,
+    }))
+  }
   const filter = () => workspaceState().filter
   const setFilter = (value: ArtifactFilter) =>
     updateWorkspaceState({ filter: value })
@@ -2756,6 +2882,10 @@ export const ArtifactsWorkspace: Component<{
   const [confirmDeleteId, setConfirmDeleteId] = createSignal<string | null>(
     null
   )
+  // Mobile uses a confirmation dialog instead of the desktop inline two-step
+  // confirm (which lives in an open dropdown and caused menu reflow/flicker).
+  const [deleteDialogArtifact, setDeleteDialogArtifact] =
+    createSignal<AgentArtifact | null>(null)
   const [confirmDeleteFolder, setConfirmDeleteFolder] = createSignal<
     string | null
   >(null)
@@ -2772,6 +2902,11 @@ export const ArtifactsWorkspace: Component<{
   const [handlePromptArtifactId, setHandlePromptArtifactId] = createSignal<
     string | null
   >(null)
+  // Visibility chosen before the handle prompt interrupted the publish flow,
+  // so claiming a handle resumes the publish with the same visibility.
+  const [pendingPublishVisibility, setPendingPublishVisibility] = createSignal<
+    ShareVisibility | undefined
+  >(undefined)
   const [artifactAssistantBusy, setArtifactAssistantBusy] = createSignal(false)
   const [artifactAssistantStreamingParts, setArtifactAssistantStreamingParts] =
     createSignal<ContentV2[]>([])
@@ -2832,7 +2967,7 @@ export const ArtifactsWorkspace: Component<{
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
-        return { fileType: "markdown" }
+        return {}
       case "image_generation":
       case "audio":
         return {}
@@ -2844,16 +2979,21 @@ export const ArtifactsWorkspace: Component<{
     }
   }
   const artifactPageSize = () =>
-    filter() === "image_generation" || filter() === "audio"
+    filter() === "image_generation" ||
+    filter() === "audio" ||
+    filter() === "projects"
       ? 100
       : usesTreeView()
         ? 100
         : 10
   const artifactsQuery = useAgentArtifactsInfinite(
-    agentId,
+    artifactListAgentId,
     artifactListFilters,
-    artifactPageSize
+    artifactPageSize,
+    { allAgentIds: allArtifactAgentIds }
   )
+  const isAllConversationsList = () =>
+    artifactListAgentId() === ALL_AGENT_ARTIFACTS_ID
   const loadedArtifacts = createMemo(() =>
     artifactsQuery.isPending
       ? []
@@ -2864,24 +3004,41 @@ export const ArtifactsWorkspace: Component<{
     const id = selectedArtifactId()
     return artifacts.find((artifact) => artifact.id === id) ?? null
   })
-  const readQuery = useAgentArtifactRead(agentId, selectedArtifactId, () => {
-    const id = selectedArtifactId()
-    if (!id) return false
-    const artifact = selectedArtifactFromList()
-    if (!artifact) return true
-    return (
-      canReadArtifactContent(artifact) ||
-      isImageArtifact(artifact) ||
-      artifact.artifactType === "attachment" ||
-      isAudioArtifact(artifact)
-    )
-  })
+  const selectedArtifactReadAgentId = () =>
+    selectedArtifactFromList()?.agentId ||
+    selectedArtifactStoredAgentId() ||
+    (artifactListAgentId() === ALL_AGENT_ARTIFACTS_ID
+      ? ALL_AGENT_ARTIFACTS_ID
+      : agentId())
+  const readQuery = useAgentArtifactRead(
+    selectedArtifactReadAgentId,
+    selectedArtifactId,
+    () => {
+      const id = selectedArtifactId()
+      if (!id) return false
+      const artifact = selectedArtifactFromList()
+      if (!artifact) return true
+      return (
+        canReadArtifactContent(artifact, artifact.content) ||
+        isImageArtifact(artifact) ||
+        artifact.artifactType === "attachment" ||
+        isAudioArtifact(artifact)
+      )
+    },
+    { allAgentIds: allArtifactAgentIds }
+  )
   const selectedRead = () => {
     if (readQuery.isPending) return null
     const read = readQuery.data
     if (read?.artifact.id !== selectedArtifactId()) return null
     return read
   }
+  createEffect(() => {
+    const artifact = selectedRead()?.artifact
+    if (!artifact || artifact.id !== selectedArtifactId()) return
+    if (artifact.agentId === selectedArtifactStoredAgentId()) return
+    setSelectedArtifactId(artifact.id, artifact.agentId)
+  })
   const selectedArtifact = createMemo(() => {
     const listArtifact = selectedArtifactFromList()
     if (listArtifact) return listArtifact
@@ -3112,7 +3269,8 @@ export const ArtifactsWorkspace: Component<{
   const updateContent = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
-  const selectedArtifactAgentId = () => selectedArtifact()?.agentId || agentId()
+  const selectedArtifactAgentId = () =>
+    selectedArtifact()?.agentId || selectedArtifactStoredAgentId() || agentId()
   const shareQuery = useAgentArtifactShare(
     selectedArtifactAgentId,
     selectedArtifactId,
@@ -3122,7 +3280,7 @@ export const ArtifactsWorkspace: Component<{
   const unpublishShare = useUnpublishAgentArtifactShare()
 
   const listScrollKey = () =>
-    `${agentId()}::${filter()}::${searchQuery().trim()}`
+    `${artifactListAgentId()}::${filter()}::${searchQuery().trim()}`
 
   const currentListScrollTop = () => listScrollTops()[listScrollKey()] ?? 0
 
@@ -3171,7 +3329,7 @@ export const ArtifactsWorkspace: Component<{
         clearArtifactViewerRequest()
       }
       setNewDocumentPromptOpen(false)
-      setSelectedArtifactId(artifact.id)
+      setSelectedArtifactId(artifact.id, artifact.agentId)
       setConfirmDeleteId(null)
       setViewMode("preview")
       if (
@@ -3189,15 +3347,22 @@ export const ArtifactsWorkspace: Component<{
 
   const displayArtifactPath = () => {
     const artifact = selectedArtifact()
+    if (artifact && isAppProjectArtifact(artifact)) {
+      return appProjectName(artifact) || artifact?.title || "App"
+    }
     const raw = draftPath() || artifact?.path || artifact?.title || "Untitled"
     // Strip trailing .md wrapper from double extensions like .html.md
     if (/\.\w+\.md$/i.test(raw)) return raw.replace(/\.md$/i, "")
     return raw
   }
 
+  const newDocumentWriteAgentId = () => normalizeArtifactAgentId(agentId())
+
   const pathExists = (path: string) =>
-    loadedArtifacts().some(
-      (artifact) => artifact.path.toLowerCase() === path.toLowerCase()
+    artifactPathExistsForAgent(
+      loadedArtifacts(),
+      path,
+      newDocumentWriteAgentId()
     )
 
   const promptPathFromArtifactPath = (path: string) =>
@@ -3220,8 +3385,10 @@ export const ArtifactsWorkspace: Component<{
 
   const existingPromptFolderPaths = createMemo(() => {
     const folders = new Set<string>()
+    const targetAgentId = newDocumentWriteAgentId()
     for (const artifact of loadedArtifacts()) {
       if (artifact.fileType !== "markdown") continue
+      if (!artifactBelongsToAgent(artifact, targetAgentId)) continue
       const promptPath = promptPathFromArtifactPath(artifact.path)
       const parts = promptPath.split("/").filter(Boolean)
       for (let index = 1; index < parts.length; index += 1) {
@@ -3323,8 +3490,13 @@ export const ArtifactsWorkspace: Component<{
       const parts = promptFolder.split("/")
       setExpandedFolders((current) => {
         const next = { ...current }
+        const ownerAgentId = isAllConversationsList()
+          ? normalizeArtifactAgentId(artifact.agentId)
+          : undefined
         for (let index = 1; index <= parts.length; index += 1) {
-          next[parts.slice(0, index).join("/")] = true
+          next[
+            artifactFolderId(parts.slice(0, index).join("/"), ownerAgentId)
+          ] = true
         }
         return next
       })
@@ -3332,7 +3504,7 @@ export const ArtifactsWorkspace: Component<{
     track("artifacts", { action: "create" })
     setFilter("markdown")
     setNewDocumentPromptOpen(false)
-    setSelectedArtifactId(artifact.id)
+    setSelectedArtifactId(artifact.id, artifact.agentId)
     setConfirmDeleteId(null)
     setViewMode("edit")
     setWorkspaceScreen("viewer")
@@ -3464,7 +3636,11 @@ export const ArtifactsWorkspace: Component<{
       case "projects":
         return true
       case "markdown":
-        return artifact.fileType === "markdown"
+        return (
+          artifact.fileType === "markdown" ||
+          artifact.fileType === "html" ||
+          artifact.fileType === "pdf"
+        )
       case "image_generation":
         return isImageArtifact(artifact)
       case "audio":
@@ -3515,7 +3691,9 @@ export const ArtifactsWorkspace: Component<{
     }
   }
   const artifactTree = createMemo(() =>
-    buildArtifactTree(filteredItems(), hiddenTreeRootSegment())
+    buildArtifactTree(filteredItems(), hiddenTreeRootSegment(), {
+      namespaceByAgent: isAllConversationsList(),
+    })
   )
 
   const listIsLoading = () =>
@@ -3523,12 +3701,14 @@ export const ArtifactsWorkspace: Component<{
   const listHasError = () => artifactsQuery.error
   const listIsFetchingMore = () => artifactsQuery.isFetchingNextPage
   const listHasNextPage = () => !!artifactsQuery.hasNextPage
-  const folderIsExpanded = (path: string) =>
-    !!searchQuery().trim() || expandedFolders()[path] === true
-  const toggleFolder = (path: string) => {
+  const folderIsExpanded = (folderKey: string, folderPath?: string) =>
+    !!searchQuery().trim() ||
+    expandedFolders()[folderKey] === true ||
+    (!!folderPath && expandedFolders()[folderPath] === true)
+  const toggleFolder = (folderKey: string) => {
     setExpandedFolders((current) => ({
       ...current,
-      [path]: !current[path],
+      [folderKey]: !current[folderKey],
     }))
   }
   const fetchNextArtifactsPage = () => {
@@ -3564,7 +3744,7 @@ export const ArtifactsWorkspace: Component<{
   )
 
   createEffect(() => {
-    if (usesTreeView()) {
+    if (usesTreeView() || filter() === "projects") {
       fetchNextArtifactsPage()
       return
     }
@@ -3653,7 +3833,7 @@ export const ArtifactsWorkspace: Component<{
     const requestedId = selectedArtifactViewerId()
     if (!requestedId) return
     setFilter("all")
-    setSelectedArtifactId(requestedId)
+    setSelectedArtifactId(requestedId, selectedArtifactViewerAgentId())
     setViewMode("preview")
     setWorkspaceScreen("viewer")
   })
@@ -3668,14 +3848,12 @@ export const ArtifactsWorkspace: Component<{
         return
       }
 
-      const requestedItemIsVisible = items.some(
-        (item) => item.id === requestedId
-      )
-      if (!requestedItemIsVisible) {
+      const requestedItem = items.find((item) => item.id === requestedId)
+      if (!requestedItem) {
         return
       }
       if (selectedArtifactId() !== requestedId) {
-        setSelectedArtifactId(requestedId)
+        setSelectedArtifactId(requestedId, requestedItem.artifact.agentId)
       }
       setWorkspaceScreen("viewer")
       clearArtifactViewerRequest()
@@ -3750,7 +3928,7 @@ export const ArtifactsWorkspace: Component<{
     }
 
     const artifactChanged = draftSourceArtifactId() !== artifact.id
-    if (!canReadArtifactContent(artifact)) {
+    if (!canReadArtifactContent(artifact, draftContent())) {
       const signature = draftSignatureFor(
         artifact.id,
         artifact.title,
@@ -3895,11 +4073,9 @@ export const ArtifactsWorkspace: Component<{
     messages: { success?: string; failure?: string } = {}
   ) => {
     if (!value) return
-    try {
-      await navigator.clipboard.writeText(value)
+    if (await copyTextToClipboard(value)) {
       toast.success(messages.success ?? `${label} copied`)
-    } catch (error) {
-      console.error("Failed to copy artifact value:", error)
+    } else {
       toast.error(messages.failure ?? `Failed to copy ${label.toLowerCase()}`)
     }
   }
@@ -3953,6 +4129,7 @@ export const ArtifactsWorkspace: Component<{
     }
 
     try {
+      const ownerAgentId = artifact.agentId || selectedArtifactAgentId()
       const nextPath = draftPath().trim()
       const nextTitle = titleFromPath(nextPath, draftTitle())
       const shouldSaveContent = contentIsDirty()
@@ -3960,7 +4137,7 @@ export const ArtifactsWorkspace: Component<{
       const baseRevision = options?.baseRevision ?? read?.revision
       if (shouldSaveContent) {
         await updateContent.mutateAsync({
-          agentId: agentId(),
+          agentId: ownerAgentId,
           artifactId: artifact.id,
           content: draftContent(),
           path: shouldSaveMetadata ? nextPath : undefined,
@@ -3972,7 +4149,7 @@ export const ArtifactsWorkspace: Component<{
 
       if (shouldSaveMetadata && !shouldSaveContent) {
         await renameArtifact.mutateAsync({
-          agentId: agentId(),
+          agentId: ownerAgentId,
           artifactId: artifact.id,
           path: nextPath,
           title: nextTitle,
@@ -3995,6 +4172,67 @@ export const ArtifactsWorkspace: Component<{
       } catch {}
     }
     return null
+  }
+
+  const parseGeneratedPdfSourceRewrite = (
+    value: unknown
+  ): GeneratedPdfSourceRewrite | null => {
+    const parseCandidate = (
+      candidate: unknown,
+      depth = 0
+    ): GeneratedPdfSourceRewrite | null => {
+      if (depth > 4) return null
+      if (typeof candidate === "string") {
+        const stripped = candidate
+          .trim()
+          .replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1")
+        try {
+          return parseCandidate(JSON.parse(stripped), depth + 1)
+        } catch {
+          const firstBrace = stripped.indexOf("{")
+          const lastBrace = stripped.lastIndexOf("}")
+          if (firstBrace < 0 || lastBrace <= firstBrace) return null
+          try {
+            return parseCandidate(
+              JSON.parse(stripped.slice(firstBrace, lastBrace + 1)),
+              depth + 1
+            )
+          } catch {
+            return null
+          }
+        }
+      }
+      if (Array.isArray(candidate)) {
+        for (const item of candidate) {
+          const parsed = parseCandidate(item, depth + 1)
+          if (parsed) return parsed
+        }
+        return null
+      }
+      if (!candidate || typeof candidate !== "object") return null
+      const record = candidate as Record<string, unknown>
+      if (
+        record.type === "artifact.source_rewrite" &&
+        typeof record.artifactId === "string" &&
+        typeof record.baseRevision === "number" &&
+        typeof record.content === "string"
+      ) {
+        return {
+          artifactId: record.artifactId,
+          baseRevision: record.baseRevision,
+          content: record.content,
+          summary:
+            typeof record.summary === "string" ? record.summary : undefined,
+        }
+      }
+      for (const key of ["data", "output", "result", "rewrite"]) {
+        const parsed = parseCandidate(record[key], depth + 1)
+        if (parsed) return parsed
+      }
+      return null
+    }
+
+    return parseCandidate(value)
   }
 
   const shortBlockLabel = (markdown: string) => {
@@ -4117,6 +4355,67 @@ User request:
 ${instruction}`
   }
 
+  const buildGeneratedPdfSourceEditPrompt = (
+    artifact: AgentArtifact,
+    revision: number,
+    content: string,
+    instruction: string,
+    conversation: ArtifactAssistantMessage[]
+  ) => `${artifactEditPromptMarker}
+
+You are in a compact chat attached to a generated PDF artifact in Ditto. The PDF is rendered from editable HTML source. The user is editing the PDF's source, not creating a separate HTML file.
+
+If the user is asking a question, brainstorming, asking what you would change, or clarifying intent, answer conversationally and do not call tools.
+
+When the user asks you to actually change the PDF, return only one JSON object with this exact shape:
+{
+  "type": "artifact.source_rewrite",
+  "artifactId": "${artifact.id}",
+  "baseRevision": ${revision},
+  "content": "<complete updated HTML document source>",
+  "summary": "Short description of the change"
+}
+
+Rules:
+- Do not call tools.
+- Do not create an HTML artifact.
+- Do not create a new PDF artifact.
+- Do not change the path or file extension.
+- Preserve a complete HTML document in content.
+- Set artifactId and baseRevision exactly as provided.
+- The app will PATCH the existing PDF artifact and the backend will regenerate the PDF bytes from the HTML source.
+
+Current generated PDF artifact:
+${JSON.stringify(
+  {
+    artifactId: artifact.id,
+    agentId: artifact.agentId || agentId(),
+    path: artifact.path,
+    title: artifact.title,
+    baseRevision: revision,
+    fileType: artifact.fileType,
+    contentType: artifact.contentType,
+  },
+  null,
+  2
+)}
+
+Current HTML source:
+${content}
+
+Conversation so far:
+${JSON.stringify(
+  conversation.map((message) => ({
+    role: message.role,
+    content: message.content,
+  })),
+  null,
+  2
+)}
+
+User request:
+${instruction}`
+
   const buildImageArtifactEditPrompt = (
     artifact: AgentArtifact,
     imageURL: string,
@@ -4197,6 +4496,57 @@ ${instruction}`
     flushEditHistoryCommit()
     await handleSave({ auto: true, baseRevision: plan.baseRevision })
     track("artifacts", { action: "assistant_edit" })
+  }
+
+  const applyGeneratedPdfSourceRewrite = async (
+    rewrite: GeneratedPdfSourceRewrite,
+    submittedContent: string,
+    submittedArtifactId: string,
+    submittedRevision: number
+  ) => {
+    const artifact = selectedArtifact()
+    if (
+      !artifact ||
+      artifact.id !== submittedArtifactId ||
+      !isGeneratedPdfArtifact(artifact)
+    ) {
+      toast.error("That PDF changed before Ditto finished. Try again.")
+      return
+    }
+    if (rewrite.artifactId !== submittedArtifactId) {
+      toast.error("Ditto returned an edit for a different PDF.")
+      return
+    }
+    if (rewrite.baseRevision !== submittedRevision) {
+      toast.error("Ditto edited an older PDF revision. Try again.")
+      return
+    }
+    if (draftContent() !== submittedContent) {
+      toast.error("The PDF source changed while Ditto was editing. Try again.")
+      return
+    }
+
+    const nextContent = rewrite.content
+    updateDraftContent(nextContent)
+    setEditorRestoreToken((token) => token + 1)
+    flushEditHistoryCommit()
+    await updateContent.mutateAsync({
+      agentId: artifact.agentId || selectedArtifactAgentId(),
+      artifactId: artifact.id,
+      content: nextContent,
+      title: draftTitle(),
+      baseRevision: rewrite.baseRevision,
+      silent: false,
+    })
+    const signature = draftSignatureFor(
+      artifact.id,
+      draftTitle(),
+      draftPath(),
+      nextContent
+    )
+    setDraftSourceSignature(signature)
+    setLastSavedDraftSignature(signature)
+    track("artifacts", { action: "assistant_pdf_source_rewrite" })
   }
 
   const applyPendingArtifactAssistantEdit = async () => {
@@ -4284,7 +4634,7 @@ ${instruction}`
           : [...next, artifact]
       })
       setFilter("image_generation")
-      setSelectedArtifactId(artifact.id)
+      setSelectedArtifactId(artifact.id, artifact.agentId)
     }
     void artifactsQuery.refetch()
   }
@@ -4452,7 +4802,8 @@ ${instruction}`
     }
     const read = selectedRead()
     if (!read) return
-    if (!canReadArtifactContent(artifact) || !artifact.editable) return
+    if (!canReadArtifactContent(artifact, draftContent()) || !artifact.editable)
+      return
 
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
@@ -4473,18 +4824,28 @@ ${instruction}`
         input: [
           {
             type: "text",
-            content: buildArtifactEditPrompt(
-              artifact,
-              submittedRevision,
-              submittedContent,
-              instruction,
-              conversation
-            ),
+            content: isGeneratedPdfArtifact(artifact)
+              ? buildGeneratedPdfSourceEditPrompt(
+                  artifact,
+                  submittedRevision,
+                  submittedContent,
+                  instruction,
+                  conversation
+                )
+              : buildArtifactEditPrompt(
+                  artifact,
+                  submittedRevision,
+                  submittedContent,
+                  instruction,
+                  conversation
+                ),
           },
           ...attachments,
         ],
-        sessionId: agentId(),
-        source: "artifact_edit",
+        sessionId: artifact.agentId || selectedArtifactAgentId(),
+        source: isGeneratedPdfArtifact(artifact)
+          ? "artifact_pdf_source_edit"
+          : "artifact_edit",
         inputSummary: [
           {
             type: "text",
@@ -4498,6 +4859,34 @@ ${instruction}`
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
+      if (isGeneratedPdfArtifact(artifact)) {
+        const rewrite = parseGeneratedPdfSourceRewrite([
+          ...toolOutputs,
+          responseText,
+          responseChunks.join(""),
+        ])
+        if (!rewrite) {
+          const reply = (responseText || responseChunks.join("")).trim()
+          appendArtifactAssistantMessage(
+            "assistant",
+            reply ||
+              "I can edit this PDF source, but I need a specific change to apply."
+          )
+          return
+        }
+        await applyGeneratedPdfSourceRewrite(
+          rewrite,
+          submittedContent,
+          submittedArtifactId,
+          submittedRevision
+        )
+        appendArtifactAssistantMessage(
+          "assistant",
+          rewrite.summary || "Updated the PDF source and regenerated the PDF.",
+          false
+        )
+        return
+      }
       const plan = parseFirstArtifactEditPlan([
         ...toolOutputs,
         responseText,
@@ -4604,14 +4993,27 @@ ${instruction}`
     })
   })
 
-  const handleDelete = async (artifact: AgentArtifact) => {
-    if (confirmDeleteId() !== artifact.id) {
-      setConfirmDeleteId(artifact.id)
-      return
-    }
+  // Files inside a project folder are managed at the project level; only loose
+  // files and those in known virtual folders may be deleted individually. Keep
+  // this in sync with the desktop inline delete guard below.
+  const canDeleteArtifactFile = (artifact: AgentArtifact) => {
+    if (isReaderMode()) return false
+    const path = (selectedArtifact() ?? artifact).path
+    if (!path.includes("/")) return true
+    return [
+      "messages",
+      "bookmarks",
+      "notes",
+      "memories",
+      "docs",
+      "workspace",
+    ].includes(path.split("/")[0].toLowerCase())
+  }
+
+  const performDelete = async (artifact: AgentArtifact) => {
     const scrollTop = currentListScrollTop()
     await deleteArtifact.mutateAsync({
-      agentId: agentId(),
+      agentId: artifact.agentId || agentId(),
       artifactId: artifact.id,
     })
     track("artifacts", { action: "delete", type: artifact.artifactType })
@@ -4621,11 +5023,28 @@ ${instruction}`
     scheduleListScrollRestore(scrollTop)
   }
 
-  const handleDeleteFolder = async (folderPath: string) => {
-    const artifacts = loadedArtifacts().filter((a) =>
-      a.path.startsWith(folderPath + "/")
-    )
-    const aid = agentId()
+  // Desktop inline two-step confirm. Mobile routes through a dialog instead
+  // (see deleteDialogArtifact), so this is only reached on md+ breakpoints.
+  const handleDelete = async (artifact: AgentArtifact) => {
+    if (confirmDeleteId() !== artifact.id) {
+      setConfirmDeleteId(artifact.id)
+      return
+    }
+    await performDelete(artifact)
+  }
+
+  const handleDeleteFolder = async (target: ArtifactFolderTarget) => {
+    const folderPath = target.path
+    const targetAgentId = target.agentId
+      ? normalizeArtifactAgentId(target.agentId)
+      : ""
+    const artifacts = loadedArtifacts().filter((artifact) => {
+      if (!artifact.path.startsWith(folderPath + "/")) return false
+      return (
+        !targetAgentId ||
+        normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+      )
+    })
     let deleted = 0
 
     // Delete any deployed Cloud Run app service for this project
@@ -4649,13 +5068,13 @@ ${instruction}`
     // Delete workspace snapshot from GCS (best-effort)
     // This runs regardless of whether the app was published, since
     // ClearServiceURL only triggers on service delete.
-    if (uid) {
+    if (uid && !targetAgentId) {
       deleteAgentSnapshot(uid, folderPath).catch(() => {})
     }
 
     for (const artifact of artifacts) {
       try {
-        await deleteAgentArtifact(aid, artifact.id)
+        await deleteAgentArtifact(artifact.agentId || agentId(), artifact.id)
         deleted++
       } catch {
         // continue deleting remaining files
@@ -4679,6 +5098,7 @@ ${instruction}`
     if (!uid) return
     try {
       const result = await redeployAgentApp(uid, projectDir)
+      updateProjectServiceUrlInArtifactCaches(projectDir, result.serviceUrl)
       toast.success(`Published! ${result.serviceUrl}`)
       invalidateAllArtifactQueries()
     } catch (err) {
@@ -4703,26 +5123,7 @@ ${instruction}`
     try {
       await deleteAgentApp(uid, match[1])
       toast.success("App taken offline")
-      // Clear serviceUrl from cached artifact metadata so Live badge disappears
-      queryClient.setQueriesData<
-        AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
-      >({ queryKey: ["agent-artifacts"], exact: false }, (current) => {
-        if (!current) return current
-        const clearServiceUrl = (page: AgentArtifactListResult) => ({
-          ...page,
-          items: page.items.map((a) => {
-            const m = a.metadata as Record<string, unknown> | undefined
-            if (m?.projectDir !== projectDir) return a
-            const { serviceUrl: _removed, ...rest } = m
-            return { ...a, metadata: rest }
-          }),
-        })
-        if ("pages" in current) {
-          return { ...current, pages: current.pages.map(clearServiceUrl) }
-        }
-        return clearServiceUrl(current)
-      })
-      // Also invalidate detail queries so current view refreshes
+      updateProjectServiceUrlInArtifactCaches(projectDir, null)
       invalidateAllArtifactQueries()
     } catch (err) {
       console.error("Unpublish failed:", err)
@@ -4753,24 +5154,32 @@ ${instruction}`
 
   const publishArtifact = async (
     artifact: AgentArtifact,
-    options: { skipHandleCheck?: boolean } = {}
-  ) => {
+    options: { skipHandleCheck?: boolean; visibility?: ShareVisibility } = {}
+  ): Promise<AgentArtifactShareState | null> => {
     if (!canPublishArtifact(artifact)) {
       toast.error("Public publishing for this file type is not ready yet")
-      return
+      return null
     }
+    const visibility = options.visibility
     if (!options.skipHandleCheck && !currentHandle()) {
+      setPendingPublishVisibility(visibility)
       setHandlePromptArtifactId(artifact.id)
-      return
+      return null
     }
 
     try {
       const share = await publishShare.mutateAsync({
         agentId: artifact.agentId || agentId(),
         artifactId: artifact.id,
+        ...(visibility ? { visibility } : {}),
       })
       setHandlePromptArtifactId(null)
-      if (share.publicUrl) {
+      setPendingPublishVisibility(undefined)
+      if (visibility === "friends") {
+        toast.success("Shared with all friends")
+      } else if (visibility === "shared") {
+        toast.success("Published — choose friends to share with")
+      } else if (share.publicUrl) {
         await handleCopy(share.publicUrl, "Public link", {
           success: "File published and link copied",
           failure: "File published, but link could not be copied",
@@ -4782,13 +5191,16 @@ ${instruction}`
         action: "publish",
         type: artifact.artifactType,
       })
+      return share
     } catch (error) {
       if (hasErrorStatus(error, 403)) {
+        setPendingPublishVisibility(visibility)
         setHandlePromptArtifactId(artifact.id)
-        return
+        return null
       }
       console.error("Failed to publish artifact:", error)
       toast.error(getErrorMessage(error))
+      return null
     }
   }
 
@@ -4810,19 +5222,21 @@ ${instruction}`
     }
   }
 
-  const toggleArtifactShare = async (artifact: AgentArtifact) => {
+  const publishArtifactAs = async (
+    artifact: AgentArtifact,
+    visibility: ShareVisibility
+  ): Promise<AgentArtifactShareState | null> => {
     // For web apps with a live service URL, just copy the link
     const meta = artifact.metadata as Record<string, unknown> | undefined
     if (meta?.serviceUrl) {
-      await navigator.clipboard.writeText(meta.serviceUrl as string)
-      toast.success("App link copied to clipboard")
-      return
+      if (await copyTextToClipboard(meta.serviceUrl as string)) {
+        toast.success("App link copied to clipboard")
+      } else {
+        toast.error("Failed to copy app link")
+      }
+      return null
     }
-    if (selectedShare()?.published) {
-      await unpublishArtifact(artifact)
-      return
-    }
-    await publishArtifact(artifact)
+    return await publishArtifact(artifact, { visibility })
   }
 
   const handlePromptPopover = (artifact: AgentArtifact) => (
@@ -4838,7 +5252,10 @@ ${instruction}`
           initialHandle={currentHandle()}
           submitLabel="Claim and publish"
           onSaved={async () => {
-            await publishArtifact(artifact, { skipHandleCheck: true })
+            await publishArtifact(artifact, {
+              skipHandleCheck: true,
+              visibility: pendingPublishVisibility(),
+            })
           }}
         />
       </div>
@@ -5008,6 +5425,7 @@ ${instruction}`
                   fallback={
                     <ProjectCardList
                       artifacts={loadedArtifacts()}
+                      namespaceByAgent={isAllConversationsList()}
                       onSelectArtifact={(artifact) => {
                         selectSavedItem({
                           id: artifact.id,
@@ -5288,17 +5706,19 @@ ${instruction}`
               )
             }
             return (
-              isMarkdownArtifact(artifact) &&
-              canReadArtifactContent(artifact) &&
+              artifact.editable &&
+              canReadArtifactContent(artifact, draftContent()) &&
               !selectedIsTruncated() &&
               !readQuery.error
             )
           }
           const artifactAssistantDisabled = () =>
-            (isMarkdownArtifact(artifact) &&
-              (readQuery.isLoading || readQuery.isFetching)) ||
+            (canReadArtifactContent(artifact, draftContent()) &&
+              readQuery.isLoading) ||
             isSaving() ||
             artifactAssistantApplying()
+          const artifactBodyReadLoading = () =>
+            readQuery.isLoading || (readQuery.isFetching && !selectedRead())
           const artifactAssistantEmptyText = () =>
             isImageArtifact(artifact)
               ? "Ask Ditto to edit this image"
@@ -5337,7 +5757,11 @@ ${instruction}`
                           <span>Back</span>
                         </Button>
                       </Show>
-                      <Show when={!shouldShowDocumentChrome(artifact)}>
+                      <Show
+                        when={
+                          !shouldShowDocumentChrome(artifact, draftContent())
+                        }
+                      >
                         <ArtifactIcon class="hidden h-4 w-4 text-primary md:block" />
                         <h3
                           class={cn(
@@ -5358,12 +5782,22 @@ ${instruction}`
                         <Show
                           when={artifact.editable}
                           fallback={
-                            <Show when={shouldShowDocumentChrome(artifact)}>
+                            <Show
+                              when={shouldShowDocumentChrome(
+                                artifact,
+                                draftContent()
+                              )}
+                            >
                               <div class="hidden min-w-0 md:block">
                                 <h3 class="max-w-[48rem] truncate font-mono text-sm font-semibold leading-5">
                                   {artifact.title || artifact.path}
                                 </h3>
-                                <Show when={shouldShowViewerPath(artifact)}>
+                                <Show
+                                  when={shouldShowViewerPath(
+                                    artifact,
+                                    draftContent()
+                                  )}
+                                >
                                   <p class="truncate font-mono text-[11px] leading-4 text-muted-foreground">
                                     {artifact.path}
                                   </p>
@@ -5377,16 +5811,29 @@ ${instruction}`
                               <Show
                                 when={editingArtifactPath()}
                                 fallback={
-                                  <button
-                                    type="button"
-                                    class="block min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                    onClick={() => setEditingArtifactPath(true)}
-                                    aria-label="Rename file"
+                                  <Show
+                                    when={
+                                      !isAppProjectArtifact(selectedArtifact()!)
+                                    }
+                                    fallback={
+                                      <span class="block min-h-9 max-w-full truncate px-2 py-1.5 font-mono text-sm font-semibold text-foreground">
+                                        {displayArtifactPath()}
+                                      </span>
+                                    }
                                   >
-                                    <span class="block truncate">
-                                      {displayArtifactPath()}
-                                    </span>
-                                  </button>
+                                    <button
+                                      type="button"
+                                      class="block min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      onClick={() =>
+                                        setEditingArtifactPath(true)
+                                      }
+                                      aria-label="Rename file"
+                                    >
+                                      <span class="block truncate">
+                                        {displayArtifactPath()}
+                                      </span>
+                                    </button>
+                                  </Show>
                                 }
                               >
                                 <Input
@@ -5455,7 +5902,7 @@ ${instruction}`
                   </div>
 
                   <Show
-                    when={shouldShowDocumentChrome(artifact)}
+                    when={shouldShowDocumentChrome(artifact, draftContent())}
                     fallback={
                       <div
                         class={cn(
@@ -5510,152 +5957,181 @@ ${instruction}`
                           </Button>
                         </Show>
                         {(() => {
-                          const fresh = () => selectedArtifact() ?? artifact
-                          const freshMeta = () =>
-                            (fresh().metadata as
-                              | Record<string, unknown>
-                              | undefined) ?? undefined
-                          const systemFolders = new Set([
-                            "messages",
-                            "bookmarks",
-                            "notes",
-                            "memories",
-                            "docs",
-                            "workspace",
-                            "generated-images",
-                          ])
-                          // Detect project file by metadata OR by non-system folder path
-                          const projDir = () => {
-                            const fromMeta = freshMeta()?.projectDir as
-                              | string
-                              | undefined
-                            if (fromMeta) return fromMeta
-                            const parts = fresh().path.split("/")
-                            if (
-                              parts.length >= 2 &&
-                              !systemFolders.has(parts[0].toLowerCase())
+                          const target = () =>
+                            deployableArtifactProjectTarget(
+                              selectedArtifact() ?? artifact
                             )
-                              return parts[0]
-                            return undefined
-                          }
-                          const projUrl = () =>
-                            freshMeta()?.serviceUrl as string | undefined
-                          const isCodeProject = () =>
-                            freshMeta()?.projectType === "code"
 
                           return (
                             <Show
-                              when={projDir() && !isCodeProject()}
+                              when={target()}
                               fallback={
                                 <Show when={canPublishArtifact(artifact)}>
-                                  <Button
-                                    size="sm"
-                                    variant={
-                                      selectedShare()?.published
-                                        ? "outline"
-                                        : "ghost"
+                                  <ShareVisibilityControl
+                                    canPublish={true}
+                                    busy={shareIsBusy()}
+                                    published={!!selectedShare()?.published}
+                                    visibility={
+                                      selectedShare()?.visibility ?? ""
                                     }
-                                    class={cn(
-                                      "h-7 min-w-0 px-1 text-xs md:shrink-0 md:px-2",
-                                      "h-8 md:h-7",
-                                      selectedShare()?.published &&
-                                        "border-primary/40 bg-primary/10 text-primary"
-                                    )}
-                                    onClick={() => {
-                                      const url = selectedPublicUrl()
-                                      if (
-                                        usesMobilePublishedCopyAction() &&
-                                        url
-                                      ) {
-                                        void handleCopy(url, "Public link")
-                                        return
-                                      }
-                                      void toggleArtifactShare(artifact)
-                                    }}
-                                    disabled={shareIsBusy()}
-                                  >
-                                    <Show
-                                      when={shareIsBusy()}
-                                      fallback={
-                                        <Globe
-                                          class={cn(
-                                            "h-4 w-4",
-                                            selectedShare()?.published
-                                              ? "text-emerald-500"
-                                              : "text-primary"
-                                          )}
-                                        />
-                                      }
-                                    >
-                                      <Loader2 class="h-4 w-4 animate-spin" />
-                                    </Show>
-                                    <span class="hidden md:inline">
-                                      {selectedShare()?.published
-                                        ? "Unpublish"
-                                        : "Publish"}
-                                    </span>
-                                  </Button>
+                                    publicUrl={selectedPublicUrl()}
+                                    shareId={selectedShare()?.shareId ?? ""}
+                                    copyOnTrigger={usesMobilePublishedCopyAction()}
+                                    class="h-8 min-w-0 px-1 text-xs md:h-7 md:shrink-0 md:px-2"
+                                    onPublish={(visibility) =>
+                                      publishArtifactAs(artifact, visibility)
+                                    }
+                                    onUnpublish={() =>
+                                      unpublishArtifact(artifact)
+                                    }
+                                    onCopyLink={(url) =>
+                                      void handleCopy(url, "Public link")
+                                    }
+                                  />
                                 </Show>
                               }
                             >
-                              <Show when={projUrl()}>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  class="h-8 min-w-0 px-2 text-xs md:h-7"
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(projUrl()!)
-                                    toast.success("App URL copied")
-                                  }}
-                                >
-                                  <Link2 class="h-4 w-4" />
-                                  <span class="hidden md:inline">
-                                    Copy link
-                                  </span>
-                                </Button>
-                              </Show>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                class={cn(
-                                  "h-8 min-w-0 px-2 text-xs md:h-7",
-                                  projUrl()
-                                    ? "border-green-500/40 bg-green-500/10 text-green-400"
-                                    : "border-muted-foreground/30 text-muted-foreground"
-                                )}
-                                onClick={async () => {
-                                  const dir = projDir()
-                                  if (!dir) return
-                                  const uid = authUser()?.uid
-                                  if (!uid) return
-                                  try {
-                                    const result = await redeployAgentApp(
-                                      uid,
-                                      dir
-                                    )
-                                    toast.success(
-                                      `Published! ${result.serviceUrl}`
-                                    )
-                                    invalidateAllArtifactQueries()
-                                  } catch (err) {
-                                    toast.error(
-                                      `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                    )
-                                  }
-                                }}
-                              >
-                                <Globe
-                                  class={cn(
-                                    "h-4 w-4",
-                                    projUrl()
-                                      ? "text-green-400"
-                                      : "text-muted-foreground"
-                                  )}
-                                />
-                                <span class="hidden md:inline">
-                                  {projUrl() ? "Live" : "Publish"}
-                                </span>
-                              </Button>
+                              {(project) => (
+                                <>
+                                  <Show
+                                    when={project().serviceUrl}
+                                    fallback={
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
+                                        onClick={async () => {
+                                          const uid = authUser()?.uid
+                                          if (!uid) return
+                                          try {
+                                            const result =
+                                              await redeployAgentApp(
+                                                uid,
+                                                project().projectDir
+                                              )
+                                            updateProjectServiceUrlInArtifactCaches(
+                                              project().projectDir,
+                                              result.serviceUrl
+                                            )
+                                            toast.success(
+                                              `Published! ${result.serviceUrl}`
+                                            )
+                                            invalidateAllArtifactQueries()
+                                          } catch (err) {
+                                            toast.error(
+                                              `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                            )
+                                          }
+                                        }}
+                                      >
+                                        <Globe class="h-4 w-4 text-muted-foreground" />
+                                        <span class="hidden md:inline">
+                                          Publish
+                                        </span>
+                                      </Button>
+                                    }
+                                  >
+                                    {(url) => (
+                                      <>
+                                        <span class="flex items-center gap-1 rounded-md border border-green-500/40 bg-green-500/10 px-2 py-1 text-xs text-green-400">
+                                          <Globe class="h-3.5 w-3.5 text-green-400" />
+                                          <span class="hidden md:inline">
+                                            Live
+                                          </span>
+                                        </span>
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                          onClick={() =>
+                                            void handleCopy(url(), "App URL", {
+                                              success: "App URL copied",
+                                              failure: "Could not copy app URL",
+                                            })
+                                          }
+                                        >
+                                          <Link2 class="h-4 w-4" />
+                                          <span class="hidden md:inline">
+                                            Copy link
+                                          </span>
+                                        </Button>
+                                        <DropdownMenu>
+                                          <DropdownMenuTrigger
+                                            as="button"
+                                            class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground md:h-7 md:w-7"
+                                          >
+                                            <MoreHorizontal class="h-3.5 w-3.5" />
+                                          </DropdownMenuTrigger>
+                                          <DropdownMenuContent>
+                                            <DropdownMenuItem
+                                              onSelect={async () => {
+                                                const uid = authUser()?.uid
+                                                if (!uid) return
+                                                try {
+                                                  const result =
+                                                    await redeployAgentApp(
+                                                      uid,
+                                                      project().projectDir
+                                                    )
+                                                  updateProjectServiceUrlInArtifactCaches(
+                                                    project().projectDir,
+                                                    result.serviceUrl
+                                                  )
+                                                  toast.success(
+                                                    `Re-published! ${result.serviceUrl}`
+                                                  )
+                                                  invalidateAllArtifactQueries()
+                                                } catch (err) {
+                                                  toast.error(
+                                                    `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                                  )
+                                                }
+                                              }}
+                                            >
+                                              <RefreshCw class="h-4 w-4" />
+                                              Publish changes
+                                            </DropdownMenuItem>
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuItem
+                                              variant="destructive"
+                                              onSelect={async () => {
+                                                const uid = authUser()?.uid
+                                                if (!uid) return
+                                                const match = url().match(
+                                                  /(ditto-app-[a-f0-9]+)/
+                                                )
+                                                if (!match) {
+                                                  toast.error(
+                                                    "Could not extract service name from URL"
+                                                  )
+                                                  return
+                                                }
+                                                try {
+                                                  await deleteAgentApp(
+                                                    uid,
+                                                    match[1]
+                                                  )
+                                                  toast.success(
+                                                    "App taken offline"
+                                                  )
+                                                  invalidateAllArtifactQueries()
+                                                } catch (err) {
+                                                  toast.error(
+                                                    `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                                  )
+                                                }
+                                              }}
+                                            >
+                                              <X class="h-4 w-4" />
+                                              Take offline
+                                            </DropdownMenuItem>
+                                          </DropdownMenuContent>
+                                        </DropdownMenu>
+                                      </>
+                                    )}
+                                  </Show>
+                                </>
+                              )}
                             </Show>
                           )
                         })()}
@@ -5730,7 +6206,7 @@ ${instruction}`
                             <Button
                               size="icon"
                               variant="ghost"
-                              class="h-8 w-8"
+                              class="hidden h-8 w-8 md:inline-flex"
                               onClick={() => setConfirmDeleteId(null)}
                               aria-label="Cancel delete"
                             >
@@ -5759,24 +6235,16 @@ ${instruction}`
                                 Unpublish
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={!isReaderMode()}>
+                            <Show when={canDeleteArtifactFile(artifact)}>
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
-                                onSelect={() => handleDelete(artifact)}
+                                onSelect={() =>
+                                  setDeleteDialogArtifact(artifact)
+                                }
                               >
                                 <Trash2 class="h-4 w-4" />
-                                {confirmDeleteId() === artifact.id
-                                  ? "Confirm delete"
-                                  : "Delete"}
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={confirmDeleteId() === artifact.id}>
-                              <DropdownMenuItem
-                                onSelect={() => setConfirmDeleteId(null)}
-                              >
-                                <X class="h-4 w-4" />
-                                Cancel delete
+                                Delete
                               </DropdownMenuItem>
                             </Show>
                           </DropdownMenuContent>
@@ -5836,7 +6304,9 @@ ${instruction}`
                             <Redo2 class="h-4 w-4" />
                           </ArtifactHeaderAction>
                         </Show>
-                        <Show when={canCopyArtifactValue(artifact)}>
+                        <Show
+                          when={canCopyArtifactValue(artifact, draftContent())}
+                        >
                           <ArtifactHeaderAction
                             label="Copy markdown"
                             onClick={() =>
@@ -5848,7 +6318,12 @@ ${instruction}`
                             <Copy class="h-4 w-4" />
                           </ArtifactHeaderAction>
                         </Show>
-                        <Show when={canDownloadMarkdownArtifact(artifact)}>
+                        <Show
+                          when={canDownloadMarkdownArtifact(
+                            artifact,
+                            draftContent()
+                          )}
+                        >
                           <div class="relative hidden md:block">
                             <Tooltip>
                               <TooltipTrigger asChild>
@@ -5908,94 +6383,77 @@ ${instruction}`
                             </Show>
                           </div>
                         </Show>
+                        <Show
+                          when={
+                            (isGeneratedPdfArtifact(artifact) ||
+                              isHtmlArtifact(artifact) ||
+                              isHtmlWrappedArtifact(
+                                artifact,
+                                draftContent()
+                              )) &&
+                            artifact.editable &&
+                            !isReaderMode() &&
+                            !isAppProjectArtifact(artifact)
+                          }
+                        >
+                          <ArtifactHeaderAction
+                            label={
+                              viewMode() === "edit"
+                                ? isGeneratedPdfArtifact(artifact)
+                                  ? "Show PDF preview"
+                                  : "Show HTML preview"
+                                : isGeneratedPdfArtifact(artifact)
+                                  ? "Edit PDF source"
+                                  : "Edit HTML source"
+                            }
+                            onClick={() => {
+                              const next =
+                                viewMode() === "edit" ? "preview" : "edit"
+                              setViewMode(next)
+                              if (next === "edit") {
+                                setEditorFocusToken((token) => token + 1)
+                              }
+                            }}
+                            disabled={readQuery.isLoading && !draftContent()}
+                          >
+                            <PencilLine class="h-4 w-4" />
+                          </ArtifactHeaderAction>
+                        </Show>
                       </div>
                       {(() => {
-                        const fresh2 = () => selectedArtifact() ?? artifact
-                        const meta2 = () =>
-                          (fresh2().metadata as
-                            | Record<string, unknown>
-                            | undefined) ?? undefined
-                        const systemFolders2 = new Set([
-                          "messages",
-                          "bookmarks",
-                          "notes",
-                          "memories",
-                          "docs",
-                          "workspace",
-                          "generated-images",
-                        ])
-                        const pDir2 = () => {
-                          const d = meta2()?.projectDir as string | undefined
-                          if (d) return d
-                          const parts = fresh2().path.split("/")
-                          if (
-                            parts.length >= 2 &&
-                            !systemFolders2.has(parts[0].toLowerCase())
+                        const target = () =>
+                          deployableArtifactProjectTarget(
+                            selectedArtifact() ?? artifact
                           )
-                            return parts[0]
-                          return undefined
-                        }
-                        const pUrl2 = () =>
-                          meta2()?.serviceUrl as string | undefined
-                        const isCodeProject2 = () =>
-                          meta2()?.projectType === "code"
 
                         return (
                           <Show
-                            when={pDir2() && !isCodeProject2()}
+                            when={target()}
                             fallback={
                               <>
-                                <Button
-                                  size="sm"
-                                  variant={
-                                    selectedShare()?.published
-                                      ? "outline"
-                                      : "ghost"
-                                  }
+                                <ShareVisibilityControl
+                                  canPublish={canPublishArtifact(artifact)}
+                                  busy={shareIsBusy()}
+                                  published={!!selectedShare()?.published}
+                                  visibility={selectedShare()?.visibility ?? ""}
+                                  publicUrl={selectedPublicUrl()}
+                                  shareId={selectedShare()?.shareId ?? ""}
+                                  copyOnTrigger={usesMobilePublishedCopyAction()}
                                   class={cn(
                                     "h-8 min-w-0 shrink-0 px-1.5 text-xs md:h-7 md:px-2",
                                     !canPublishArtifact(artifact) &&
-                                      "opacity-45",
-                                    selectedShare()?.published &&
-                                      "border-primary/40 bg-primary/10 text-primary"
+                                      "opacity-45"
                                   )}
-                                  onClick={() => {
-                                    const url = selectedPublicUrl()
-                                    if (
-                                      usesMobilePublishedCopyAction() &&
-                                      url
-                                    ) {
-                                      void handleCopy(url, "Public link")
-                                      return
-                                    }
-                                    void toggleArtifactShare(artifact)
-                                  }}
-                                  disabled={
-                                    !canPublishArtifact(artifact) ||
-                                    shareIsBusy()
+                                  onPublish={(visibility) =>
+                                    publishArtifactAs(artifact, visibility)
                                   }
-                                >
-                                  <Show
-                                    when={shareIsBusy()}
-                                    fallback={
-                                      <Globe
-                                        class={cn(
-                                          "h-4 w-4",
-                                          selectedShare()?.published
-                                            ? "text-emerald-500"
-                                            : "text-primary"
-                                        )}
-                                      />
-                                    }
-                                  >
-                                    <Loader2 class="h-4 w-4 animate-spin" />
-                                  </Show>
-                                  <span class="hidden md:inline">
-                                    {selectedShare()?.published
-                                      ? "Unpublish"
-                                      : "Publish"}
-                                  </span>
-                                </Button>
+                                  onUnpublish={() =>
+                                    unpublishArtifact(artifact)
+                                  }
+                                  onCopyLink={(url) =>
+                                    void handleCopy(url, "Public link")
+                                  }
+                                />
                                 <Show when={selectedPublicUrl()}>
                                   {(url) => (
                                     <Button
@@ -6014,66 +6472,155 @@ ${instruction}`
                               </>
                             }
                           >
-                            <Show when={pUrl2()}>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                class="h-8 min-w-0 px-2 text-xs md:h-7"
-                                onClick={() => {
-                                  navigator.clipboard.writeText(pUrl2()!)
-                                  toast.success("App URL copied")
-                                }}
-                              >
-                                <Link2 class="h-4 w-4" />
-                                <span class="hidden md:inline">Copy link</span>
-                              </Button>
-                            </Show>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              class={cn(
-                                "h-8 min-w-0 px-2 text-xs md:h-7",
-                                pUrl2()
-                                  ? "border-green-500/40 bg-green-500/10 text-green-400"
-                                  : "border-muted-foreground/30 text-muted-foreground"
-                              )}
-                              onClick={async () => {
-                                const dir = pDir2()
-                                if (!dir) return
-                                const uid = authUser()?.uid
-                                if (!uid) return
-                                try {
-                                  const result = await redeployAgentApp(
-                                    uid,
-                                    dir
-                                  )
-                                  toast.success(
-                                    `Published! ${result.serviceUrl}`
-                                  )
-                                  invalidateAllArtifactQueries()
-                                } catch (err) {
-                                  toast.error(
-                                    `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                  )
-                                }
-                              }}
-                            >
-                              <Globe
-                                class={cn(
-                                  "h-4 w-4",
-                                  pUrl2()
-                                    ? "text-green-400"
-                                    : "text-muted-foreground"
-                                )}
-                              />
-                              <span class="hidden md:inline">
-                                {pUrl2() ? "Live" : "Publish"}
-                              </span>
-                            </Button>
+                            {(project) => (
+                              <>
+                                <Show
+                                  when={project().serviceUrl}
+                                  fallback={
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
+                                      onClick={async () => {
+                                        const uid = authUser()?.uid
+                                        if (!uid) return
+                                        try {
+                                          const result = await redeployAgentApp(
+                                            uid,
+                                            project().projectDir
+                                          )
+                                          updateProjectServiceUrlInArtifactCaches(
+                                            project().projectDir,
+                                            result.serviceUrl
+                                          )
+                                          toast.success(
+                                            `Published! ${result.serviceUrl}`
+                                          )
+                                          invalidateAllArtifactQueries()
+                                        } catch (err) {
+                                          toast.error(
+                                            `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                          )
+                                        }
+                                      }}
+                                    >
+                                      <Globe class="h-4 w-4 text-muted-foreground" />
+                                      <span class="hidden md:inline">
+                                        Publish
+                                      </span>
+                                    </Button>
+                                  }
+                                >
+                                  {(url) => (
+                                    <>
+                                      <span class="flex items-center gap-1 rounded-md border border-green-500/40 bg-green-500/10 px-2 py-1 text-xs text-green-400">
+                                        <Globe class="h-3.5 w-3.5 text-green-400" />
+                                        <span class="hidden md:inline">
+                                          Live
+                                        </span>
+                                      </span>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        class="h-8 min-w-0 px-2 text-xs md:h-7"
+                                        onClick={() =>
+                                          void handleCopy(url(), "App URL", {
+                                            success: "App URL copied",
+                                            failure: "Could not copy app URL",
+                                          })
+                                        }
+                                      >
+                                        <Link2 class="h-4 w-4" />
+                                        <span class="hidden md:inline">
+                                          Copy link
+                                        </span>
+                                      </Button>
+                                      <DropdownMenu>
+                                        <DropdownMenuTrigger
+                                          as="button"
+                                          class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground md:h-7 md:w-7"
+                                        >
+                                          <MoreHorizontal class="h-3.5 w-3.5" />
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent>
+                                          <DropdownMenuItem
+                                            onSelect={async () => {
+                                              const uid = authUser()?.uid
+                                              if (!uid) return
+                                              try {
+                                                const result =
+                                                  await redeployAgentApp(
+                                                    uid,
+                                                    project().projectDir
+                                                  )
+                                                updateProjectServiceUrlInArtifactCaches(
+                                                  project().projectDir,
+                                                  result.serviceUrl
+                                                )
+                                                toast.success(
+                                                  `Re-published! ${result.serviceUrl}`
+                                                )
+                                                invalidateAllArtifactQueries()
+                                              } catch (err) {
+                                                toast.error(
+                                                  `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                                )
+                                              }
+                                            }}
+                                          >
+                                            <RefreshCw class="h-4 w-4" />
+                                            Publish changes
+                                          </DropdownMenuItem>
+                                          <DropdownMenuSeparator />
+                                          <DropdownMenuItem
+                                            variant="destructive"
+                                            onSelect={async () => {
+                                              const uid = authUser()?.uid
+                                              if (!uid) return
+                                              const match = url().match(
+                                                /(ditto-app-[a-f0-9]+)/
+                                              )
+                                              if (!match) {
+                                                toast.error(
+                                                  "Could not extract service name from URL"
+                                                )
+                                                return
+                                              }
+                                              try {
+                                                await deleteAgentApp(
+                                                  uid,
+                                                  match[1]
+                                                )
+                                                toast.success(
+                                                  "App taken offline"
+                                                )
+                                                invalidateAllArtifactQueries()
+                                              } catch (err) {
+                                                toast.error(
+                                                  `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
+                                                )
+                                              }
+                                            }}
+                                          >
+                                            <X class="h-4 w-4" />
+                                            Take offline
+                                          </DropdownMenuItem>
+                                        </DropdownMenuContent>
+                                      </DropdownMenu>
+                                    </>
+                                  )}
+                                </Show>
+                              </>
+                            )}
                           </Show>
                         )
                       })()}
-                      <Show when={canDownloadMarkdownArtifact(artifact)}>
+                      <Show
+                        when={canDownloadMarkdownArtifact(
+                          artifact,
+                          draftContent()
+                        )}
+                      >
                         <div class="relative md:hidden">
                           <Tooltip>
                             <TooltipTrigger asChild>
@@ -6179,6 +6726,7 @@ ${instruction}`
                           <ArtifactHeaderAction
                             label="Cancel delete"
                             onClick={() => setConfirmDeleteId(null)}
+                            class="hidden md:inline-flex"
                           >
                             <X class="h-4 w-4" />
                           </ArtifactHeaderAction>
@@ -6194,7 +6742,12 @@ ${instruction}`
                             <MoreHorizontal class="h-4 w-4 text-primary" />
                           </DropdownMenuTrigger>
                           <DropdownMenuContent class="w-44" align="end">
-                            <Show when={canCopyArtifactValue(artifact)}>
+                            <Show
+                              when={canCopyArtifactValue(
+                                artifact,
+                                draftContent()
+                              )}
+                            >
                               <DropdownMenuItem
                                 disabled={
                                   readQuery.isLoading && !draftContent()
@@ -6217,24 +6770,16 @@ ${instruction}`
                                 Unpublish
                               </DropdownMenuItem>
                             </Show>
-                            <Show when={!isReaderMode()}>
+                            <Show when={canDeleteArtifactFile(artifact)}>
                               <DropdownMenuItem
                                 variant="destructive"
                                 disabled={deleteArtifact.isPending}
-                                onSelect={() => handleDelete(artifact)}
+                                onSelect={() =>
+                                  setDeleteDialogArtifact(artifact)
+                                }
                               >
                                 <Trash2 class="h-4 w-4" />
-                                {confirmDeleteId() === artifact.id
-                                  ? "Confirm delete"
-                                  : "Delete"}
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={confirmDeleteId() === artifact.id}>
-                              <DropdownMenuItem
-                                onSelect={() => setConfirmDeleteId(null)}
-                              >
-                                <X class="h-4 w-4" />
-                                Cancel delete
+                                Delete
                               </DropdownMenuItem>
                             </Show>
                           </DropdownMenuContent>
@@ -6282,10 +6827,14 @@ ${instruction}`
                   <div class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
                     <ArtifactBody
                       artifact={artifact}
-                      readLoading={readQuery.isLoading || readQuery.isFetching}
+                      readLoading={artifactBodyReadLoading()}
                       readError={readQuery.error}
                       viewMode={
-                        artifact.editable && !isReaderMode()
+                        artifact.editable &&
+                        !isReaderMode() &&
+                        !isGeneratedPdfArtifact(artifact) &&
+                        !isHtmlArtifact(artifact) &&
+                        !isHtmlWrappedArtifact(artifact, draftContent())
                           ? "edit"
                           : viewMode()
                       }
@@ -6302,7 +6851,7 @@ ${instruction}`
                       selectedImageVersionId={selectedArtifactId() ?? ""}
                       onSelectImageVersion={(version) => {
                         setFilter("image_generation")
-                        setSelectedArtifactId(version.id)
+                        setSelectedArtifactId(version.id, version.agentId)
                       }}
                       canEdit={
                         artifact.editable &&
@@ -6508,6 +7057,54 @@ ${instruction}`
           </Show>
         </div>
       </Show>
+      <Dialog
+        open={deleteDialogArtifact() !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteDialogArtifact(null)
+        }}
+      >
+        <DialogContent class="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete file</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to delete{" "}
+              <strong>
+                {deleteDialogArtifact()?.title ||
+                  titleFromPath(
+                    deleteDialogArtifact()?.path ?? "",
+                    "this file"
+                  )}
+              </strong>
+              ? This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter class="flex gap-2">
+            <Button
+              variant="outline"
+              onClick={() => setDeleteDialogArtifact(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleteArtifact.isPending}
+              onClick={async () => {
+                const target = deleteDialogArtifact()
+                if (!target) return
+                try {
+                  await performDelete(target)
+                  setDeleteDialogArtifact(null)
+                } catch {
+                  // performDelete surfaces its own error toast; keep the dialog
+                  // open so the user can retry.
+                }
+              }}
+            >
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
@@ -6515,7 +7112,7 @@ const ArtifactsModal: Component = () => {
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
   const threadTitle = () => {
     const activeId = activeThreadId()
-    if (!activeId) return "Main Agent"
+    if (!activeId) return "All conversations"
     return (
       sessions().find((session) => session.id === activeId)?.title || "Agent"
     )
@@ -6623,10 +7220,10 @@ const ArtifactTreeList: Component<{
   nodes: ArtifactTreeNode[]
   selectedId: string | null
   depth?: number
-  isExpanded: (path: string) => boolean
+  isExpanded: (path: string, fallbackPath?: string) => boolean
   onToggle: (path: string) => void
   onSelect: (item: SavedItem) => void
-  onDeleteFolder?: (folderPath: string) => void
+  onDeleteFolder?: (target: ArtifactFolderTarget) => void
   confirmDeleteFolder?: string | null
   onConfirmDeleteFolder?: (folderPath: string | null) => void
 }> = (props) => {
@@ -6661,7 +7258,7 @@ const ArtifactTreeList: Component<{
                 ArtifactTreeNode,
                 { type: "folder" }
               >
-              const expanded = () => props.isExpanded(folder.path)
+              const expanded = () => props.isExpanded(folder.id, folder.path)
               return (
                 <div>
                   <div
@@ -6674,7 +7271,7 @@ const ArtifactTreeList: Component<{
                       type="button"
                       class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 pr-2 text-left"
                       aria-expanded={expanded()}
-                      onClick={() => props.onToggle(folder.path)}
+                      onClick={() => props.onToggle(folder.id)}
                     >
                       <Show
                         when={expanded()}
@@ -6702,22 +7299,25 @@ const ArtifactTreeList: Component<{
                         type="button"
                         class={cn(
                           "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all",
-                          props.confirmDeleteFolder === folder.path
+                          props.confirmDeleteFolder === folder.id
                             ? "bg-red-500/20 text-red-400"
                             : "text-muted-foreground/0 hover:bg-red-500/10 hover:text-red-400 group-hover/folder:text-muted-foreground/50"
                         )}
                         title={
-                          props.confirmDeleteFolder === folder.path
+                          props.confirmDeleteFolder === folder.id
                             ? "Click again to confirm"
                             : "Delete folder"
                         }
                         onClick={(e) => {
                           e.stopPropagation()
-                          if (props.confirmDeleteFolder === folder.path) {
-                            props.onDeleteFolder?.(folder.path)
+                          if (props.confirmDeleteFolder === folder.id) {
+                            props.onDeleteFolder?.({
+                              path: folder.canonicalPath,
+                              agentId: folder.agentId,
+                            })
                             props.onConfirmDeleteFolder?.(null)
                           } else {
-                            props.onConfirmDeleteFolder?.(folder.path)
+                            props.onConfirmDeleteFolder?.(folder.id)
                           }
                         }}
                       >
@@ -6828,7 +7428,9 @@ const SavedItemListItem: Component<{
               fallback={
                 <>
                   <span>{getArtifactKindLabel(artifact())}</span>
-                  <Show when={shouldShowLineCount(artifact())}>
+                  <Show
+                    when={shouldShowLineCount(artifact(), artifact().content)}
+                  >
                     <span>{artifact().totalLines} lines</span>
                   </Show>
                   <span>{formatTimestamp(artifact().updatedAt)}</span>
@@ -7087,6 +7689,119 @@ const ArtifactAudioPreview: Component<{
   )
 }
 
+const sourceEditorTheme = EditorView.theme({
+  "&": {
+    backgroundColor: "hsl(var(--background))",
+    color: "hsl(var(--foreground))",
+    height: "100%",
+    fontSize: "0.75rem",
+  },
+  ".cm-scroller": {
+    fontFamily:
+      'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
+    lineHeight: "1.625",
+    overflow: "auto",
+  },
+  ".cm-content": {
+    minHeight: "100%",
+    padding: "1rem",
+  },
+  ".cm-gutters": {
+    backgroundColor: "hsl(var(--muted) / 0.3)",
+    borderRight: "1px solid hsl(var(--border))",
+    color: "hsl(var(--muted-foreground))",
+  },
+  ".cm-activeLineGutter, .cm-activeLine": {
+    backgroundColor: "hsl(var(--muted) / 0.45)",
+  },
+  ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
+    backgroundColor: "hsl(var(--primary) / 0.22)",
+  },
+  ".cm-cursor": {
+    borderLeftColor: "hsl(var(--foreground))",
+  },
+  "&.cm-focused": {
+    outline: "none",
+  },
+})
+
+const SourceCodeEditor: Component<{
+  label: string
+  value: string
+  setValue: (value: string) => void
+  onSave: () => void | Promise<void>
+}> = (props) => {
+  let hostRef: HTMLDivElement | undefined
+  let editorView: EditorView | undefined
+
+  onMount(() => {
+    if (!hostRef) return
+    editorView = new EditorView({
+      parent: hostRef,
+      state: EditorState.create({
+        doc: props.value,
+        extensions: [
+          basicSetup,
+          html(),
+          sourceEditorTheme,
+          keymap.of([
+            {
+              key: "Mod-s",
+              run: () => {
+                void props.onSave()
+                return true
+              },
+            },
+          ]),
+          EditorView.domEventHandlers({
+            blur: () => {
+              void props.onSave()
+            },
+          }),
+          EditorView.updateListener.of((update) => {
+            if (!update.docChanged) return
+            props.setValue(update.state.doc.toString())
+          }),
+        ],
+      }),
+    })
+  })
+
+  createEffect(() => {
+    const nextValue = props.value
+    if (!editorView) return
+    const currentValue = editorView.state.doc.toString()
+    if (currentValue === nextValue) return
+    editorView.dispatch({
+      changes: {
+        from: 0,
+        to: currentValue.length,
+        insert: nextValue,
+      },
+    })
+  })
+
+  onCleanup(() => {
+    editorView?.destroy()
+  })
+
+  return (
+    <div class="flex h-full min-h-0 flex-col bg-background">
+      <div class="shrink-0 border-b border-border bg-muted/30 px-4 py-2">
+        <span class="text-[11px] font-medium text-muted-foreground">
+          {props.label}
+        </span>
+      </div>
+      <div
+        ref={(element) => {
+          hostRef = element
+        }}
+        class="min-h-0 flex-1 overflow-hidden bg-background"
+      />
+    </div>
+  )
+}
+
 const ArtifactBody: Component<{
   artifact: AgentArtifact
   readLoading: boolean
@@ -7109,6 +7824,12 @@ const ArtifactBody: Component<{
   readerMode?: boolean
 }> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
+  const displayKind = createMemo(() =>
+    artifactDisplayKind(props.artifact, {
+      attachment: props.attachment,
+      content: props.content,
+    })
+  )
   const previewURL = () =>
     getArtifactPreviewURL(props.artifact, props.attachment)
   const openURL = () => getArtifactOpenURL(props.artifact, props.attachment)
@@ -7121,33 +7842,22 @@ const ArtifactBody: Component<{
   const audioOpenURL = () =>
     getAttachmentOpenURL(props.attachment) || openURL() || audioURL()
   const audioFilename = () => props.attachment?.filename || filename()
+  const generatedPdfSource = createMemo(() =>
+    isGeneratedPdfArtifact(props.artifact)
+  )
 
   return (
     <Switch>
       <Match when={isBookmarkArtifact(props.artifact)}>
         <BookmarkArtifactBody artifact={props.artifact} />
       </Match>
-      <Match
-        when={
-          (props.artifact.editable ||
-            props.artifact.artifactType === "markdown" ||
-            props.artifact.fileType === "markdown") &&
-          props.readLoading
-        }
-      >
+      <Match when={displayKind() === "markdown" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
           Loading artifact content
         </div>
       </Match>
-      <Match
-        when={
-          (props.artifact.editable ||
-            props.artifact.artifactType === "markdown" ||
-            props.artifact.fileType === "markdown") &&
-          props.readError
-        }
-      >
+      <Match when={displayKind() === "markdown" && props.readError}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <AlertCircle class="h-8 w-8 text-destructive" />
           <div>
@@ -7159,8 +7869,35 @@ const ArtifactBody: Component<{
           </div>
         </div>
       </Match>
-      {/* HTML preview for .html.md artifacts */}
-      <Match when={isHtmlWrappedArtifact(props.artifact, props.content)}>
+      <Match
+        when={
+          displayKind() === "html" &&
+          props.readLoading &&
+          props.viewMode === "edit"
+        }
+      >
+        <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+          <Loader2 class="h-5 w-5 animate-spin" />
+          Loading HTML source
+        </div>
+      </Match>
+      <Match
+        when={
+          displayKind() === "html" &&
+          props.viewMode === "edit" &&
+          props.canEdit &&
+          !((props.artifact.metadata as Record<string, unknown> | undefined)
+            ?.serviceUrl as string | undefined)
+        }
+      >
+        <SourceCodeEditor
+          label="HTML Source"
+          value={props.content}
+          setValue={props.setContent}
+          onSave={props.onSave}
+        />
+      </Match>
+      <Match when={displayKind() === "html"}>
         {(() => {
           const { user: bodyAuthUser } = useAuth()
           // Memoize serviceUrl so iframe doesn't reload on every query refetch
@@ -7178,6 +7915,11 @@ const ArtifactBody: Component<{
                 <span class="text-[11px] font-medium text-muted-foreground">
                   {serviceUrl() ? "Live App" : "HTML Preview"}
                 </span>
+                <Show when={!serviceUrl() && meta()?.projectType === "app"}>
+                  <span class="flex items-center gap-1.5 rounded bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-400">
+                    Frontend only — publish to deploy the backend
+                  </span>
+                </Show>
                 <Show when={serviceUrl()}>
                   <div class="ml-auto">
                     <DropdownMenu>
@@ -7189,9 +7931,12 @@ const ArtifactBody: Component<{
                       </DropdownMenuTrigger>
                       <DropdownMenuContent>
                         <DropdownMenuItem
-                          onClick={() => {
-                            navigator.clipboard.writeText(serviceUrl()!)
-                            toast.success("App link copied")
+                          onClick={async () => {
+                            if (await copyTextToClipboard(serviceUrl()!)) {
+                              toast.success("App link copied")
+                            } else {
+                              toast.error("Failed to copy app link")
+                            }
                           }}
                         >
                           <ExternalLink class="h-4 w-4" />
@@ -7208,6 +7953,10 @@ const ArtifactBody: Component<{
                               const result = await redeployAgentApp(
                                 uid,
                                 projectDir
+                              )
+                              updateProjectServiceUrlInArtifactCaches(
+                                projectDir,
+                                result.serviceUrl
                               )
                               toast.success(`Published! ${result.serviceUrl}`)
                               queryClient.invalidateQueries({
@@ -7242,45 +7991,12 @@ const ArtifactBody: Component<{
                             try {
                               await deleteAgentApp(uid, match[1])
                               toast.success("App taken offline")
-                              // Clear serviceUrl from cache
-                              queryClient.setQueriesData<
-                                | AgentArtifactListResult
-                                | InfiniteData<AgentArtifactListResult>
-                              >(
-                                {
-                                  queryKey: ["agent-artifacts"],
-                                  exact: false,
-                                },
-                                (current) => {
-                                  if (!current) return current
-                                  const clear = (
-                                    page: AgentArtifactListResult
-                                  ) => ({
-                                    ...page,
-                                    items: page.items.map((a) => {
-                                      const m = a.metadata as
-                                        | Record<string, unknown>
-                                        | undefined
-                                      if (pDir && m?.projectDir !== pDir)
-                                        return a
-                                      if (!m?.serviceUrl) return a
-                                      const { serviceUrl: _removed, ...rest } =
-                                        m
-                                      return { ...a, metadata: rest }
-                                    }),
-                                  })
-                                  if ("pages" in current) {
-                                    return {
-                                      ...current,
-                                      pages: current.pages.map(clear),
-                                    }
-                                  }
-                                  return clear(current)
-                                }
-                              )
-                              queryClient.invalidateQueries({
-                                queryKey: ["agent-artifact"],
-                              })
+                              if (pDir) {
+                                updateProjectServiceUrlInArtifactCaches(
+                                  pDir,
+                                  null
+                                )
+                              }
                             } catch (err) {
                               toast.error(
                                 `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
@@ -7297,7 +8013,7 @@ const ArtifactBody: Component<{
                 </Show>
               </div>
               <iframe
-                sandbox="allow-scripts allow-same-origin allow-forms"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
                 class="flex-1 border-0 bg-white"
                 src={serviceUrl() || undefined}
                 srcdoc={
@@ -7311,13 +8027,7 @@ const ArtifactBody: Component<{
           )
         })()}
       </Match>
-      <Match
-        when={
-          props.artifact.editable ||
-          props.artifact.artifactType === "markdown" ||
-          props.artifact.fileType === "markdown"
-        }
-      >
+      <Match when={displayKind() === "markdown"}>
         <Show
           when={props.viewMode === "edit" && props.canEdit}
           fallback={
@@ -7369,9 +8079,7 @@ const ArtifactBody: Component<{
           />
         </Show>
       </Match>
-      <Match
-        when={isImageArtifact(props.artifact, props.attachment) && previewURL()}
-      >
+      <Match when={displayKind() === "image" && previewURL()}>
         <div class="flex h-full min-h-0 flex-col bg-background">
           <Show when={(props.imageVersions?.length ?? 0) > 1}>
             <div class="shrink-0 border-b border-border/60 bg-background px-3 py-2">
@@ -7436,27 +8144,55 @@ const ArtifactBody: Component<{
           </div>
         </div>
       </Match>
-      <Match when={isPdfArtifact(props.artifact) && openURL()}>
+      <Match
+        when={
+          displayKind() === "pdf" &&
+          generatedPdfSource() &&
+          props.readLoading &&
+          props.viewMode === "edit"
+        }
+      >
+        <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+          <Loader2 class="h-5 w-5 animate-spin" />
+          Loading PDF source
+        </div>
+      </Match>
+      <Match
+        when={
+          displayKind() === "pdf" &&
+          generatedPdfSource() &&
+          props.viewMode === "edit" &&
+          props.canEdit
+        }
+      >
+        <SourceCodeEditor
+          label="PDF HTML Source"
+          value={props.content}
+          setValue={props.setContent}
+          onSave={props.onSave}
+        />
+      </Match>
+      <Match when={displayKind() === "pdf" && openURL()}>
         <div class="flex h-full min-h-0 flex-col bg-background">
           <div class="min-h-0 flex-1 overflow-hidden bg-background">
             <PdfPreview url={openURL()} filename={filename()} />
           </div>
         </div>
       </Match>
-      <Match when={isAudioArtifact(props.artifact) && audioURL()}>
+      <Match when={displayKind() === "audio" && audioURL()}>
         <ArtifactAudioPreview
           url={audioURL()}
           openURL={audioOpenURL()}
           filename={audioFilename()}
         />
       </Match>
-      <Match when={isAudioArtifact(props.artifact) && props.readLoading}>
+      <Match when={displayKind() === "audio" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
           Loading audio attachment
         </div>
       </Match>
-      <Match when={isAudioArtifact(props.artifact) && props.readError}>
+      <Match when={displayKind() === "audio" && props.readError}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <AlertCircle class="h-8 w-8 text-destructive" />
           <div>
@@ -7509,15 +8245,61 @@ const ArtifactBody: Component<{
 
 function ProjectCardList(props: {
   artifacts: AgentArtifact[]
+  namespaceByAgent?: boolean
   onSelectArtifact: (artifact: AgentArtifact) => void
-  onDeleteProject?: (folderPath: string) => void
+  onDeleteProject?: (target: ArtifactFolderTarget) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
 }) {
-  const projects = createMemo(() => groupArtifactsByProject(props.artifacts))
+  const projects = createMemo(() =>
+    groupArtifactsByProject(props.artifacts, {
+      namespaceByAgent: props.namespaceByAgent,
+    })
+  )
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
+  const confirmDeleteProject = () =>
+    projects().find((project) => project.key === confirmDelete()) ?? null
   const [redeploying, setRedeploying] = createSignal<string | null>(null)
   const [unpublishing, setUnpublishing] = createSignal<string | null>(null)
+  const [downloading, setDownloading] = createSignal<string | null>(null)
+
+  const handleDownloadZip = async (project: ProjectGroup) => {
+    const targetAgentId = project.agentId
+      ? normalizeArtifactAgentId(project.agentId)
+      : ""
+    const files = props.artifacts.filter((artifact) => {
+      if (!artifact.path.startsWith(project.projectDir + "/")) return false
+      return (
+        !targetAgentId ||
+        normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+      )
+    })
+    if (files.length === 0) {
+      toast.error("No files found for this project")
+      return
+    }
+    setDownloading(project.key)
+    try {
+      const result = await downloadProjectAsZip({
+        projectName: project.name,
+        projectDir: project.projectDir,
+        artifacts: files,
+      })
+      if (result.skipped > 0) {
+        toast.warning(
+          `Downloaded ${result.fileCount} files (${result.skipped} could not be read)`
+        )
+      } else {
+        toast.success(`Downloaded ${result.fileCount} files as ZIP`)
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to download project"
+      )
+    } finally {
+      setDownloading(null)
+    }
+  }
 
   return (
     <Show
@@ -7540,18 +8322,22 @@ function ProjectCardList(props: {
               role="button"
               tabIndex={0}
               onClick={() => {
-                if (project.projectType === "code") {
-                  // Code projects: switch to Docs tab and expand the project folder
+                if (
+                  project.projectType !== "code" &&
+                  project.entrypointArtifact
+                ) {
+                  props.onSelectArtifact(project.entrypointArtifact)
+                } else {
+                  // Code projects or projects without an entrypoint:
+                  // switch to Docs tab and expand the project folder
                   window.dispatchEvent(
                     new CustomEvent("ditto:set-artifact-filter", {
                       detail: {
-                        filter: "docs",
-                        expandFolder: project.projectDir,
+                        filter: "markdown",
+                        expandFolder: project.folderKey,
                       },
                     })
                   )
-                } else if (project.entrypointArtifact) {
-                  props.onSelectArtifact(project.entrypointArtifact)
                 }
               }}
             >
@@ -7572,22 +8358,36 @@ function ProjectCardList(props: {
                   <Show when={project.created}>
                     <span>{project.created}</span>
                   </Show>
-                  <Show when={project.serviceUrl}>
+                  <Show
+                    when={project.serviceUrl}
+                    fallback={
+                      <Show when={project.projectType === "app"}>
+                        <span class="flex items-center gap-1 rounded bg-orange-500/10 px-1.5 py-0.5 text-orange-400">
+                          Not deployed
+                        </span>
+                      </Show>
+                    }
+                  >
                     <span class="flex items-center gap-1 rounded bg-green-500/10 px-1.5 py-0.5 text-green-400">
                       <Globe class="h-2.5 w-2.5" />
                       Live
                     </span>
                   </Show>
                   <Show
-                    when={
-                      project.projectType === "code" && project.repos.length > 0
-                    }
+                    when={project.repos.length > 0}
                     fallback={
                       <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
-                        {project.entrypoint}
+                        {project.projectType === "app"
+                          ? "app"
+                          : project.entrypoint}
                       </span>
                     }
                   >
+                    <Show when={project.projectType === "app"}>
+                      <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                        app
+                      </span>
+                    </Show>
                     <For each={project.repos}>
                       {(repo) => (
                         <a
@@ -7614,7 +8414,8 @@ function ProjectCardList(props: {
                   <Show
                     when={
                       redeploying() === project.projectDir ||
-                      unpublishing() === project.projectDir
+                      unpublishing() === project.projectDir ||
+                      downloading() === project.key
                     }
                     fallback={<MoreHorizontal class="h-3.5 w-3.5" />}
                   >
@@ -7633,8 +8434,8 @@ function ProjectCardList(props: {
                             window.dispatchEvent(
                               new CustomEvent("ditto:set-artifact-filter", {
                                 detail: {
-                                  filter: "docs",
-                                  expandFolder: project.projectDir,
+                                  filter: "markdown",
+                                  expandFolder: project.folderKey,
                                 },
                               })
                             )
@@ -7643,12 +8444,21 @@ function ProjectCardList(props: {
                           <FolderOpen class="h-4 w-4" />
                           View files
                         </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={downloading() !== null}
+                          onSelect={() => {
+                            void handleDownloadZip(project)
+                          }}
+                        >
+                          <Download class="h-4 w-4" />
+                          Download ZIP
+                        </DropdownMenuItem>
                         <Show when={props.onDeleteProject}>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
                             variant="destructive"
                             onSelect={() => {
-                              setConfirmDelete(project.projectDir)
+                              setConfirmDelete(project.key)
                             }}
                           >
                             <Trash2 class="h-4 w-4" />
@@ -7658,11 +8468,38 @@ function ProjectCardList(props: {
                       </>
                     }
                   >
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        window.dispatchEvent(
+                          new CustomEvent("ditto:set-artifact-filter", {
+                            detail: {
+                              filter: "markdown",
+                              expandFolder: project.folderKey,
+                            },
+                          })
+                        )
+                      }}
+                    >
+                      <FolderOpen class="h-4 w-4" />
+                      View project files
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={downloading() !== null}
+                      onSelect={() => {
+                        void handleDownloadZip(project)
+                      }}
+                    >
+                      <Download class="h-4 w-4" />
+                      Download ZIP
+                    </DropdownMenuItem>
                     <Show when={project.serviceUrl}>
                       <DropdownMenuItem
-                        onSelect={() => {
-                          navigator.clipboard.writeText(project.serviceUrl)
-                          toast.success("App URL copied")
+                        onSelect={async () => {
+                          if (await copyTextToClipboard(project.serviceUrl)) {
+                            toast.success("App URL copied")
+                          } else {
+                            toast.error("Failed to copy app URL")
+                          }
                         }}
                       >
                         <ExternalLink class="h-4 w-4" />
@@ -7714,7 +8551,7 @@ function ProjectCardList(props: {
                       <DropdownMenuItem
                         variant="destructive"
                         onSelect={() => {
-                          setConfirmDelete(project.projectDir)
+                          setConfirmDelete(project.key)
                         }}
                       >
                         <Trash2 class="h-4 w-4" />
@@ -7738,8 +8575,9 @@ function ProjectCardList(props: {
           <DialogHeader>
             <DialogTitle>Delete project</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete <strong>{confirmDelete()}</strong>{" "}
-              and all its files? This cannot be undone.
+              Are you sure you want to delete{" "}
+              <strong>{confirmDeleteProject()?.projectDir}</strong> and all its
+              files? This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter class="flex gap-2">
@@ -7749,9 +8587,12 @@ function ProjectCardList(props: {
             <Button
               variant="destructive"
               onClick={() => {
-                const dir = confirmDelete()
-                if (dir) {
-                  props.onDeleteProject?.(dir)
+                const project = confirmDeleteProject()
+                if (project) {
+                  props.onDeleteProject?.({
+                    path: project.projectDir,
+                    agentId: project.agentId,
+                  })
                 }
                 setConfirmDelete(null)
               }}

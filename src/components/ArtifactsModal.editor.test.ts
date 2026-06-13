@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
+  artifactPathExistsForAgent,
+  buildArtifactTree,
+  deployableArtifactProjectTarget,
   editableElementToMarkdown,
+  groupArtifactsByProject,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
   shouldIncludeArtifactInSavedList,
@@ -99,6 +103,173 @@ describe("shouldIncludeArtifactInSavedList", () => {
     expect(shouldIncludeArtifactInSavedList(artifact("original"), null)).toBe(
       true
     )
+  })
+})
+
+describe("all-conversations artifact grouping", () => {
+  const savedItem = (artifact: AgentArtifact) => ({
+    id: artifact.id,
+    artifact,
+    timestamp: 1,
+  })
+
+  it("keeps same-path folders separate by hidden agent namespace", () => {
+    const tree = buildArtifactTree(
+      [
+        savedItem(
+          artifact("agent-1-spec", {
+            agentId: "agent-1",
+            path: "shared/spec.md",
+          })
+        ),
+        savedItem(
+          artifact("agent-2-spec", {
+            agentId: "agent-2",
+            path: "shared/spec.md",
+          })
+        ),
+      ],
+      "",
+      { namespaceByAgent: true }
+    )
+
+    const folders = tree.filter((node) => node.type === "folder") as Array<
+      Extract<(typeof tree)[number], { type: "folder" }>
+    >
+    expect(folders.map((folder) => folder.name)).toEqual(["shared", "shared"])
+    expect(new Set(folders.map((folder) => folder.id)).size).toBe(2)
+    expect(new Set(folders.map((folder) => folder.agentId))).toEqual(
+      new Set(["agent-1", "agent-2"])
+    )
+  })
+
+  it("keeps canonical folder paths after hiding the docs root", () => {
+    const tree = buildArtifactTree(
+      [
+        savedItem(
+          artifact("agent-1-spec", {
+            path: "docs/shared/spec.md",
+          })
+        ),
+      ],
+      "docs"
+    )
+
+    const folder = tree.find((node) => node.type === "folder") as Extract<
+      (typeof tree)[number],
+      { type: "folder" }
+    >
+
+    expect(folder.name).toBe("shared")
+    expect(folder.path).toBe("shared")
+    expect(folder.canonicalPath).toBe("docs/shared")
+  })
+
+  it("keeps same-project folders separate by hidden agent namespace", () => {
+    const projects = groupArtifactsByProject(
+      [
+        artifact("agent-1-index", {
+          agentId: "agent-1",
+          path: "shared/index.html.md",
+          metadata: { projectDir: "shared", entrypoint: "index.html" },
+        }),
+        artifact("agent-1-readme", {
+          agentId: "agent-1",
+          path: "shared/README.md",
+          metadata: { projectDir: "shared" },
+        }),
+        artifact("agent-2-index", {
+          agentId: "agent-2",
+          path: "shared/index.html.md",
+          metadata: { projectDir: "shared", entrypoint: "index.html" },
+        }),
+        artifact("agent-2-readme", {
+          agentId: "agent-2",
+          path: "shared/README.md",
+          metadata: { projectDir: "shared" },
+        }),
+      ],
+      { namespaceByAgent: true }
+    )
+
+    expect(projects.map((project) => project.name)).toEqual([
+      "shared",
+      "shared",
+    ])
+    expect(new Set(projects.map((project) => project.key)).size).toBe(2)
+    expect(new Set(projects.map((project) => project.agentId))).toEqual(
+      new Set(["agent-1", "agent-2"])
+    )
+  })
+
+  it("scopes duplicate path checks to the target agent", () => {
+    const artifacts = [
+      artifact("agent-2-doc", {
+        agentId: "agent-2",
+        path: "docs/new-document.md",
+      }),
+    ]
+
+    expect(
+      artifactPathExistsForAgent(artifacts, "docs/new-document.md", "agent-1")
+    ).toBe(false)
+    expect(
+      artifactPathExistsForAgent(artifacts, "docs/new-document.md", "agent-2")
+    ).toBe(true)
+  })
+})
+
+describe("deployableArtifactProjectTarget", () => {
+  it("does not route regular foldered markdown artifacts through app deployment", () => {
+    const document = artifact("research-doc", {
+      path: "research/ditto-code-cloud-agent-stack.md",
+      title: "ditto-code-cloud-agent-stack.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+      editable: true,
+      metadata: {},
+    })
+
+    expect(deployableArtifactProjectTarget(document)).toBeNull()
+  })
+
+  it("keeps metadata-backed app projects deployable", () => {
+    const appFile = artifact("app-file", {
+      path: "spark-app/index.html.md",
+      title: "index.html.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+      editable: true,
+      metadata: {
+        projectDir: "spark-app",
+        projectType: "app",
+        serviceUrl: "https://spark.example.com",
+      },
+    })
+
+    expect(deployableArtifactProjectTarget(appFile)).toEqual({
+      projectDir: "spark-app",
+      serviceUrl: "https://spark.example.com",
+    })
+  })
+
+  it("keeps Ditto Code project files on the file-share publish path", () => {
+    const codeFile = artifact("code-file", {
+      path: "ditto-code/README.md",
+      title: "README.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+      editable: true,
+      metadata: {
+        projectDir: "ditto-code",
+        projectType: "code",
+      },
+    })
+
+    expect(deployableArtifactProjectTarget(codeFile)).toBeNull()
   })
 })
 

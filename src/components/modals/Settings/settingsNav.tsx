@@ -8,8 +8,8 @@ import {
   Palette,
   Skull,
   SlidersHorizontal,
-  UserCheck,
   UserCircle,
+  Users,
   Volume2,
 } from "lucide-solid"
 import { JSX } from "solid-js"
@@ -28,13 +28,18 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "general",
     label: "Account",
-    pageTitle: "Account controls",
+    pageTitle: "Account Controls",
     icon: <UserCircle size={16} />,
   },
   {
     id: "preferences",
     label: "Preferences",
     icon: <Palette size={16} />,
+  },
+  {
+    id: "friends",
+    label: "Friends",
+    icon: <Users size={16} />,
   },
   {
     id: "usage",
@@ -67,11 +72,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <Volume2 size={16} />,
   },
   {
-    id: "personality",
-    label: "Personality",
-    icon: <UserCheck size={16} />,
-  },
-  {
     id: "mcp",
     label: "MCP",
     icon: <KeyRound size={16} />,
@@ -101,5 +101,5 @@ export const settingsNavItems = (): SettingsNavItem[] => [
 
 export const settingsNavTitleForTab = (tab: SettingsSurfaceTab): string => {
   const item = settingsNavItems().find((navItem) => navItem.id === tab)
-  return item?.pageTitle ?? item?.label ?? "Account controls"
+  return item?.pageTitle ?? item?.label ?? "Account Controls"
 }

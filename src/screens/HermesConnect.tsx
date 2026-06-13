@@ -7,26 +7,23 @@ import ConnectShell, { ConnectBrand } from "@/screens/connect/ConnectShell"
 const INSTALL_CLI = `hermes skills tap add ditto-assistant/ditto-hermes
 hermes skills install ditto-assistant/ditto-hermes/ditto`
 
-const INSTALL_PROMPT = `Install the Ditto memory skill from the ditto-assistant/ditto-hermes tap.
-Skill repo: https://github.com/ditto-assistant/ditto-hermes
-Run:
+const INSTALL_PROMPT = `Install the Ditto memory skill from the ditto-assistant/ditto-hermes tap:
   hermes skills tap add ditto-assistant/ditto-hermes
   hermes skills install ditto-assistant/ditto-hermes/ditto
-After install, the skill's required_environment_variables prompt will ask for DITTO_API_KEY — paste the key from this page.
-Required CLI binary: ditto (npm install -g @heyditto/cli if missing)
-Verify with: ditto status --output json`
+Then create your own Ditto account (no API key needed):
+  npx -y @heyditto/cli init --agent --agent-caller "hermes" --json
+Send me the claimURL from the JSON response so I can claim the account.
+Never share the API key — only the claim link.
+Verify with: npx -y @heyditto/cli status`
 
 const HERMES_BRAND: ConnectBrand = {
   trackEvent: "connect_hermes",
-  trackContext: "connect_hermes",
-  routePath: "/connect/hermes",
   heroTitle: "Ditto for Hermes Agent",
-  defaultKeyName: "Hermes",
-  revokeMessage: (keyName) =>
-    `Are you sure you want to revoke "${keyName}"? Hermes will lose access to your Ditto memories immediately.`,
+  heroTagline:
+    "Hermes signs itself up — no API key to create or paste. You just claim the account.",
+  agentName: "Hermes",
   installCli: INSTALL_CLI,
   installPrompt: INSTALL_PROMPT,
-  showMcpEndpoint: false,
   links: [
     {
       href: "https://github.com/ditto-assistant/ditto-hermes",
@@ -39,9 +36,9 @@ const HERMES_BRAND: ConnectBrand = {
       context: "hermes_docs",
     },
     {
-      href: "https://hermes-agent.nousresearch.com/docs/user-guide/features/skills",
-      label: "Hermes skills system",
-      context: "hermes_skills_docs",
+      href: "https://heyditto.ai/docs/hermes-agent",
+      label: "Setup guide",
+      context: "setup_guide",
     },
   ],
 }

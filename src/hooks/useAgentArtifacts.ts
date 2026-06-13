@@ -14,6 +14,7 @@ import {
   deleteAgentArtifact,
   type ListAgentArtifactsOptions,
   listAgentArtifactsPage,
+  readAgentArtifact,
   renameAgentArtifact,
   type RenameAgentArtifactInput,
   updateAgentArtifactContent,
@@ -24,16 +25,23 @@ import {
   type AgentArtifactShareState,
   getAgentArtifactShareState,
   publishAgentArtifactShare,
+  type ShareVisibility,
   unpublishAgentArtifactShare,
 } from "@/api/artifactShares"
+import {
+  grantShareAccess,
+  listShareAccess,
+  revokeShareAccess,
+  type ShareAccessGrant,
+} from "@/api/shareAccess"
 import { useAuth } from "@/hooks/useAuth"
-import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
   type AgentArtifact,
   type AgentArtifactListResult,
   type AgentArtifactReadResult,
-  AgentArtifactReadResultSchema,
 } from "@/api/agentArtifacts"
+
+export const ALL_AGENT_ARTIFACTS_ID = "__all_agent_artifacts__"
 
 export const agentArtifactKeys = {
   list: (agentId: string) => ["agent-artifacts", agentId] as const,
@@ -41,7 +49,8 @@ export const agentArtifactKeys = {
     agentId: string,
     userId: string | undefined,
     filters: AgentArtifactListFilters,
-    pageSize: number
+    pageSize: number,
+    scopeKey = ""
   ) =>
     [
       "agent-artifacts",
@@ -53,14 +62,61 @@ export const agentArtifactKeys = {
       filters.contentType ?? "",
       filters.path ?? "",
       pageSize,
+      scopeKey,
     ] as const,
   detail: (agentId: string, artifactId: string | null) =>
     ["agent-artifact", agentId, artifactId] as const,
   share: (agentId: string, artifactId: string | null, userId?: string) =>
     ["agent-artifact-share", agentId, artifactId, userId ?? ""] as const,
+  shareAccess: (shareId: string, userId?: string) =>
+    ["share-access", shareId, userId ?? ""] as const,
 }
 
 const normalizedAgentId = (agentId: string) => agentId.trim() || "main"
+
+const normalizeAllAgentIds = (agentIds: readonly string[]) => {
+  const ids = new Set<string>()
+  ids.add("main")
+  for (const agentId of agentIds) ids.add(normalizedAgentId(agentId))
+  return [...ids].sort((a, b) => a.localeCompare(b))
+}
+
+const artifactTimestamp = (artifact: AgentArtifact) =>
+  Date.parse(artifact.updatedAt || artifact.createdAt || "") || 0
+
+export const mergeAgentArtifactListPages = (
+  pages: AgentArtifactListResult[],
+  page: number,
+  pageSize: number
+): AgentArtifactListResult => {
+  const itemsByKey = new Map<string, AgentArtifact>()
+
+  for (const listPage of pages) {
+    for (const artifact of listPage.items) {
+      itemsByKey.set(`${artifact.agentId}:${artifact.id}`, artifact)
+    }
+  }
+
+  const items = [...itemsByKey.values()].sort((a, b) => {
+    const timeDiff = artifactTimestamp(b) - artifactTimestamp(a)
+    if (timeDiff !== 0) return timeDiff
+    return `${a.agentId}:${a.id}`.localeCompare(`${b.agentId}:${b.id}`)
+  })
+
+  const nextPage = pages.some(
+    (listPage) => listPage.nextPage && listPage.nextPage > listPage.page
+  )
+    ? page + 1
+    : undefined
+
+  return {
+    items,
+    page,
+    ...(nextPage ? { nextPage } : {}),
+    pageSize,
+    total: pages.reduce((total, listPage) => total + listPage.total, 0),
+  }
+}
 
 const agentArtifactDetailQueryKey = (
   agentId: string,
@@ -108,11 +164,32 @@ const replaceArtifactInPage = (
 ) => {
   let changed = false
   const items = page.items.map((item) => {
-    if (item.id !== artifact.id) return item
+    if (
+      item.id !== artifact.id ||
+      normalizedAgentId(item.agentId) !== normalizedAgentId(artifact.agentId)
+    ) {
+      return item
+    }
     changed = true
     return { ...item, ...artifact }
   })
   return changed ? { ...page, items } : page
+}
+
+const removeArtifactFromPage = (
+  page: AgentArtifactListResult,
+  artifactId: string,
+  agentId?: string
+) => {
+  const normalized = agentId ? normalizedAgentId(agentId) : ""
+  const items = page.items.filter((item) => {
+    if (item.id !== artifactId) return true
+    if (!normalized) return false
+    return normalizedAgentId(item.agentId) !== normalized
+  })
+  const removedCount = page.items.length - items.length
+  if (removedCount === 0) return page
+  return { ...page, items, total: Math.max(0, page.total - removedCount) }
 }
 
 const updateArtifactListCaches = (
@@ -121,21 +198,52 @@ const updateArtifactListCaches = (
 ) => {
   queryClient.setQueriesData<
     AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
-  >(
-    { queryKey: agentArtifactKeys.list(artifact.agentId), exact: false },
-    (current) => {
-      if (!current) return current
-      if ("pages" in current) {
-        return {
-          ...current,
-          pages: current.pages.map((page) =>
-            replaceArtifactInPage(page, artifact)
-          ),
-        }
+  >({ queryKey: ["agent-artifacts"], exact: false }, (current) => {
+    if (!current) return current
+    if ("pages" in current) {
+      return {
+        ...current,
+        pages: current.pages.map((page) =>
+          replaceArtifactInPage(page, artifact)
+        ),
       }
-      return replaceArtifactInPage(current, artifact)
     }
-  )
+    return replaceArtifactInPage(current, artifact)
+  })
+}
+
+const removeArtifactFromListCaches = (
+  queryClient: QueryClient,
+  agentId: string,
+  artifactId: string
+) => {
+  queryClient.setQueriesData<
+    AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
+  >({ queryKey: ["agent-artifacts"], exact: false }, (current) => {
+    if (!current) return current
+    if (!("pages" in current))
+      return removeArtifactFromPage(current, artifactId, agentId)
+
+    let removedCount = 0
+    const pages = current.pages.map((page) => {
+      const items = page.items.filter((item) => {
+        if (item.id !== artifactId) return true
+        return normalizedAgentId(item.agentId) !== normalizedAgentId(agentId)
+      })
+      removedCount += page.items.length - items.length
+      return items.length === page.items.length ? page : { ...page, items }
+    })
+
+    if (removedCount === 0) return current
+
+    return {
+      ...current,
+      pages: pages.map((page) => ({
+        ...page,
+        total: Math.max(0, page.total - removedCount),
+      })),
+    }
+  })
 }
 
 export type AgentArtifactListFilters = Pick<
@@ -182,7 +290,10 @@ export function useAgentArtifactsInfinite(
   agentId: Accessor<string>,
   filters: Accessor<AgentArtifactListFilters> = () => ({}),
   pageSize: Accessor<number> = () => 10,
-  options: { enabled?: Accessor<boolean> } = {}
+  options: {
+    enabled?: Accessor<boolean>
+    allAgentIds?: Accessor<readonly string[]>
+  } = {}
 ) {
   const { user: authUser } = useAuth()
 
@@ -191,20 +302,40 @@ export function useAgentArtifactsInfinite(
     const userId = authUser()?.uid
     const currentFilters = filters()
     const currentPageSize = pageSize()
+    const isAllAgents = normalized === ALL_AGENT_ARTIFACTS_ID
+    const currentAllAgentIds = normalizeAllAgentIds(
+      options.allAgentIds?.() ?? []
+    )
 
     return {
       queryKey: agentArtifactKeys.infiniteList(
         normalized,
         userId,
         currentFilters,
-        currentPageSize
+        currentPageSize,
+        isAllAgents ? currentAllAgentIds.join("|") : ""
       ),
-      queryFn: async ({ pageParam = 1 }) =>
-        listAgentArtifactsPage(normalized, {
+      queryFn: async ({ pageParam = 1 }) => {
+        const page = Number(pageParam) || 1
+        if (isAllAgents) {
+          const pages = await Promise.all(
+            currentAllAgentIds.map((currentAgentId) =>
+              listAgentArtifactsPage(currentAgentId, {
+                ...currentFilters,
+                page,
+                pageSize: currentPageSize,
+              })
+            )
+          )
+          return mergeAgentArtifactListPages(pages, page, currentPageSize)
+        }
+
+        return listAgentArtifactsPage(normalized, {
           ...currentFilters,
-          page: Number(pageParam) || 1,
+          page,
           pageSize: currentPageSize,
-        }),
+        })
+      },
       initialPageParam: 1,
       getNextPageParam: (
         lastPage: AgentArtifactListResult,
@@ -223,7 +354,10 @@ export function useAgentArtifactsInfinite(
         }
         return undefined
       },
-      enabled: !!userId && (options.enabled?.() ?? true),
+      enabled:
+        !!userId &&
+        (options.enabled?.() ?? true) &&
+        (!isAllAgents || currentAllAgentIds.length > 0),
       staleTime: 30 * 1000,
       refetchOnWindowFocus: false,
     }
@@ -233,23 +367,59 @@ export function useAgentArtifactsInfinite(
 export function useAgentArtifactRead(
   agentId: Accessor<string>,
   artifactId: Accessor<string | null>,
-  enabled: Accessor<boolean>
+  enabled: Accessor<boolean>,
+  options: {
+    allAgentIds?: Accessor<readonly string[]>
+  } = {}
 ) {
-  return useDittoQuery({
-    get queryKey() {
-      return agentArtifactKeys.detail(
-        normalizedAgentId(agentId()),
-        artifactId()
-      )
-    },
-    url: () =>
-      `/api/v5/agents/${encodeURIComponent(
-        normalizedAgentId(agentId())
-      )}/artifacts/${encodeURIComponent(artifactId() ?? "")}`,
-    schema: AgentArtifactReadResultSchema,
-    enabled: () => enabled() && !!artifactId(),
-    staleTime: 0,
-    refetchOnMount: "always",
+  const { user: authUser } = useAuth()
+
+  return useQuery<AgentArtifactReadResult, Error>(() => {
+    const normalized = normalizedAgentId(agentId())
+    const currentArtifactId = artifactId()
+    const userId = authUser()?.uid
+    const isAllAgents = normalized === ALL_AGENT_ARTIFACTS_ID
+    const candidateAgentIds = isAllAgents
+      ? normalizeAllAgentIds(options.allAgentIds?.() ?? [])
+      : [normalized]
+
+    return {
+      queryKey: isAllAgents
+        ? [
+            ...agentArtifactKeys.detail(normalized, currentArtifactId),
+            userId,
+            candidateAgentIds.join("|"),
+          ]
+        : [...agentArtifactKeys.detail(normalized, currentArtifactId), userId],
+      queryFn: async () => {
+        if (!currentArtifactId) {
+          throw new Error("Missing artifact id")
+        }
+
+        if (!isAllAgents) {
+          return readAgentArtifact(normalized, currentArtifactId)
+        }
+
+        let lastError: unknown
+        for (const candidateAgentId of candidateAgentIds) {
+          try {
+            return await readAgentArtifact(candidateAgentId, currentArtifactId)
+          } catch (error) {
+            lastError = error
+          }
+        }
+        throw lastError instanceof Error
+          ? lastError
+          : new Error("Artifact not found")
+      },
+      enabled:
+        !!userId &&
+        enabled() &&
+        !!currentArtifactId &&
+        (!isAllAgents || candidateAgentIds.length > 0),
+      staleTime: 0,
+      refetchOnMount: "always" as const,
+    }
   })
 }
 
@@ -269,7 +439,7 @@ export function useCreateAgentArtifact() {
         readResultFromArtifact(artifact)
       )
       queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.list(artifact.agentId),
+        queryKey: ["agent-artifacts"],
       })
     },
     onError: (error) => {
@@ -335,7 +505,7 @@ export function useUpdateAgentArtifactContent() {
       )
       updateArtifactListCaches(queryClient, artifactForContent)
       queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.list(artifactForContent.agentId),
+        queryKey: ["agent-artifacts"],
       })
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.detail(
@@ -404,7 +574,7 @@ export function useRenameAgentArtifact() {
       )
       updateArtifactListCaches(queryClient, artifact)
       queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.list(artifact.agentId),
+        queryKey: ["agent-artifacts"],
       })
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.detail(artifact.agentId, artifact.id),
@@ -428,19 +598,52 @@ export function useDeleteAgentArtifact() {
   return createMutation(() => ({
     mutationFn: (input: { agentId: string; artifactId: string }) =>
       deleteAgentArtifact(input.agentId, input.artifactId),
-    onSuccess: (_, input) => {
+    onMutate: async (input) => {
+      const agentId = normalizedAgentId(input.agentId)
+      await queryClient.cancelQueries({
+        queryKey: ["agent-artifacts"],
+      })
+      await queryClient.cancelQueries({
+        queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
+      })
+      const previousLists = queryClient.getQueriesData<
+        AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
+      >({
+        queryKey: ["agent-artifacts"],
+        exact: false,
+      })
+      const previousDetails =
+        queryClient.getQueriesData<AgentArtifactReadResult>({
+          queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
+          exact: false,
+        })
+
+      removeArtifactFromListCaches(queryClient, agentId, input.artifactId)
+      queryClient.removeQueries({
+        queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
+        exact: false,
+      })
+
+      return { agentId, previousLists, previousDetails }
+    },
+    onSuccess: (_, input, context) => {
+      const agentId = context?.agentId ?? normalizedAgentId(input.agentId)
+      removeArtifactFromListCaches(queryClient, agentId, input.artifactId)
       queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.list(normalizedAgentId(input.agentId)),
+        queryKey: ["agent-artifacts"],
       })
       queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.detail(
-          normalizedAgentId(input.agentId),
-          input.artifactId
-        ),
+        queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
       })
       toast.success("Artifact deleted")
     },
-    onError: (error) => {
+    onError: (error, _input, context) => {
+      for (const [queryKey, data] of context?.previousLists ?? []) {
+        queryClient.setQueryData(queryKey, data)
+      }
+      for (const [queryKey, data] of context?.previousDetails ?? []) {
+        queryClient.setQueryData(queryKey, data)
+      }
       console.error("Failed to delete artifact:", error)
       toast.error("Failed to delete artifact")
     },
@@ -478,8 +681,9 @@ export function usePublishAgentArtifactShare() {
   const { user: authUser } = useAuth()
 
   return createMutation(() => ({
-    mutationFn: (input: AgentArtifactShareInput) =>
-      publishAgentArtifactShare(input),
+    mutationFn: (
+      input: AgentArtifactShareInput & { visibility?: ShareVisibility }
+    ) => publishAgentArtifactShare(input, input.visibility),
     onSuccess: (share, input) => {
       queryClient.setQueryData(
         agentArtifactKeys.share(
@@ -512,6 +716,7 @@ export function useUnpublishAgentArtifactShare() {
           agentId: normalizedAgentId(input.agentId),
           shareId: "",
           published: false,
+          visibility: "",
           publicUrl: "",
           username: "",
           handle: "",
@@ -521,6 +726,64 @@ export function useUnpublishAgentArtifactShare() {
           updatedAt: "",
         }
       )
+    },
+  }))
+}
+
+/** Access grants on a share ("specific friends" visibility). */
+export function useShareAccessList(
+  shareId: Accessor<string>,
+  enabled: Accessor<boolean> = () => true
+) {
+  const { user: authUser } = useAuth()
+
+  return useQuery<ShareAccessGrant[], Error>(() => {
+    const currentShareId = shareId()
+    const userId = authUser()?.uid
+
+    return {
+      queryKey: agentArtifactKeys.shareAccess(currentShareId, userId),
+      queryFn: () => listShareAccess(currentShareId),
+      enabled: !!userId && !!currentShareId && enabled(),
+      staleTime: 10 * 1000,
+    }
+  })
+}
+
+export function useGrantShareAccess() {
+  const queryClient = useQueryClient()
+  const { user: authUser } = useAuth()
+
+  return createMutation(() => ({
+    mutationFn: (input: { shareId: string; username: string }) =>
+      grantShareAccess(input.shareId, input.username),
+    onSuccess: (_, input) => {
+      queryClient.invalidateQueries({
+        queryKey: agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid),
+      })
+    },
+    onError: (error) => {
+      console.error("Failed to grant share access:", error)
+      toast.error("Failed to share with friend")
+    },
+  }))
+}
+
+export function useRevokeShareAccess() {
+  const queryClient = useQueryClient()
+  const { user: authUser } = useAuth()
+
+  return createMutation(() => ({
+    mutationFn: (input: { shareId: string; accessId: string }) =>
+      revokeShareAccess(input.shareId, input.accessId),
+    onSuccess: (_, input) => {
+      queryClient.invalidateQueries({
+        queryKey: agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid),
+      })
+    },
+    onError: (error) => {
+      console.error("Failed to revoke share access:", error)
+      toast.error("Failed to remove friend access")
     },
   }))
 }

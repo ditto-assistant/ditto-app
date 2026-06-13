@@ -1,0 +1,355 @@
+/// <reference lib="dom" />
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { User } from "@/api/getUser"
+import AccountTabContent from "./AccountTabContent"
+
+const mocks = vi.hoisted(() => ({
+  authUser: {
+    uid: "user-123",
+    email: "test@example.com",
+    displayName: "Test User",
+    photoURL: null,
+    getIdToken: vi.fn(),
+  },
+  userQuery: {
+    data: undefined as unknown,
+    isLoading: false,
+  },
+  avatarURL: "https://example.com/avatar.png",
+  persistentAvatarURL: "blob:account-avatar",
+  persistentAvatarSource: undefined as
+    | (() => string | null | undefined)
+    | undefined,
+  deleteProfileAvatar: vi.fn(),
+  setDittoHandle: vi.fn(),
+  updateProfileDetails: vi.fn(),
+  updateUserName: vi.fn(),
+  uploadProfileAvatar: vi.fn(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => mocks.authUser,
+    isLoading: () => false,
+    error: () => null,
+    signOut: vi.fn(),
+    getToken: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => mocks.userQuery,
+  userQueryKey: (userId: string | undefined) => ["user", userId] as const,
+}))
+
+vi.mock("@/hooks/useUserAvatar", () => ({
+  useUserAvatar: () => () => mocks.avatarURL,
+}))
+
+vi.mock("@/hooks/usePersistentAvatarSrc", () => ({
+  usePersistentAvatarSrc: (source: () => string | null | undefined) => {
+    mocks.persistentAvatarSource = source
+    return () => mocks.persistentAvatarURL
+  },
+}))
+
+vi.mock("@/hooks/useAIDataConsent", () => ({
+  useAIDataConsent: () => ({
+    status: () => ({ accepted: true, version: "test", acceptedAt: null }),
+    isLoading: () => false,
+    hasAccepted: () => true,
+    ensureAIDataConsent: vi.fn(),
+  }),
+}))
+
+vi.mock("@/api/handle", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/handle")>()
+  return {
+    ...actual,
+    setDittoHandle: mocks.setDittoHandle,
+  }
+})
+
+vi.mock("@/api/profile", () => ({
+  deleteProfileAvatar: mocks.deleteProfileAvatar,
+  updateProfileDetails: mocks.updateProfileDetails,
+  uploadProfileAvatar: mocks.uploadProfileAvatar,
+}))
+
+vi.mock("@/api/updateUserName", () => ({
+  updateUserName: mocks.updateUserName,
+}))
+
+function makeUser(overrides: Partial<User> = {}): User {
+  return {
+    balance: 100,
+    email: "test@example.com",
+    firstName: "Test",
+    lastName: "User",
+    username: "test_user",
+    handle: "test_user",
+    avatarURL: "https://example.com/profile-avatar.png",
+    profileDescription: "Building useful tools.",
+    profileLinks: [{ title: "Website", url: "https://example.com" }],
+    subscriptionStatus: "active",
+    cancelAtPeriodEnd: false,
+    planTier: 1,
+    preferences: {
+      preferredModels: {
+        mainModel: "gpt-4o",
+        programmerModel: "claude-3-opus",
+        imageModel: "dall-e-3",
+        imageModelSize: "1024x1024",
+      },
+      theme: "dark",
+      tools: {
+        imageGeneration: true,
+        googleSearch: true,
+        readLinks: true,
+      },
+      memory: {
+        shortTermMemoryCount: 10,
+      },
+      reasoningEffort: "",
+    },
+    ...overrides,
+  }
+}
+
+describe("AccountTabContent", () => {
+  let queryClient: QueryClient
+
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    mocks.userQuery.data = makeUser()
+    mocks.userQuery.isLoading = false
+    mocks.avatarURL = "https://example.com/avatar.png"
+    mocks.persistentAvatarURL = "blob:account-avatar"
+    mocks.persistentAvatarSource = undefined
+    mocks.deleteProfileAvatar.mockReset()
+    mocks.deleteProfileAvatar.mockResolvedValue({ ok: makeUser() })
+    mocks.setDittoHandle.mockReset()
+    mocks.setDittoHandle.mockResolvedValue({ handle: "updated_user" })
+    mocks.updateProfileDetails.mockReset()
+    mocks.updateProfileDetails.mockResolvedValue({ ok: makeUser() })
+    mocks.updateUserName.mockReset()
+    mocks.updateUserName.mockResolvedValue({ ok: makeUser() })
+    mocks.uploadProfileAvatar.mockReset()
+    mocks.uploadProfileAvatar.mockResolvedValue({ ok: makeUser() })
+  })
+
+  afterEach(() => {
+    cleanup()
+    queryClient.clear()
+  })
+
+  function renderAccount() {
+    return render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountTabContent onLogout={vi.fn()} />
+      </QueryClientProvider>
+    ))
+  }
+
+  it("keeps profile controls read-only until display-name edit mode is active", () => {
+    renderAccount()
+
+    expect(screen.getAllByText("test@example.com")).toHaveLength(1)
+    expect(screen.getByText("@test_user")).toBeInTheDocument()
+    expect(screen.getByText("Building useful tools.")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Website" })).toHaveAttribute(
+      "href",
+      "https://example.com"
+    )
+    expect(screen.getByRole("button", { name: "Log Out" })).toHaveAttribute(
+      "type",
+      "button"
+    )
+    const editProfileButton = screen.getByRole("button", {
+      name: "Edit profile",
+    })
+    const websiteLink = screen.getByRole("link", { name: "Website" })
+    expect(
+      websiteLink.compareDocumentPosition(editProfileButton) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(editProfileButton).toHaveAttribute("title", "Edit profile")
+    expect(editProfileButton).toHaveClass(
+      "bg-primary",
+      "text-primary-foreground",
+      "min-h-11"
+    )
+    expect(screen.queryByText("Profile")).toBeNull()
+    expect(screen.queryByAltText("Profile picture")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Upload" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Save Profile" })).toBeNull()
+    expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull()
+
+    fireEvent.click(editProfileButton)
+
+    expect(screen.getByLabelText("Ditto handle")).toHaveValue("test_user")
+    expect(screen.getByRole("button", { name: "Upload" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Save Profile" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
+    expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+      "Building useful tools."
+    )
+    expect(screen.getByRole("button", { name: "Log Out" })).toHaveAttribute(
+      "type",
+      "button"
+    )
+    expect(screen.getByRole("button", { name: "Remove link 1" })).toHaveClass(
+      "h-11",
+      "min-w-11",
+      "px-3"
+    )
+  })
+
+  it("does not render profile links with unsafe URL schemes", () => {
+    mocks.userQuery.data = makeUser({
+      profileLinks: [
+        { title: "Website", url: "https://example.com" },
+        { title: "Unsafe", url: "javascript:alert(1)" },
+      ],
+    })
+
+    renderAccount()
+
+    expect(screen.getByRole("link", { name: "Website" })).toHaveAttribute(
+      "href",
+      "https://example.com"
+    )
+    expect(screen.queryByRole("link", { name: "Unsafe" })).toBeNull()
+  })
+
+  it("uses the persistent avatar source for the account header", () => {
+    renderAccount()
+
+    expect(mocks.persistentAvatarSource?.()).toBe(
+      "https://example.com/profile-avatar.png"
+    )
+    expect(screen.getByAltText("User avatar")).toHaveAttribute(
+      "src",
+      "blob:account-avatar"
+    )
+  })
+
+  it("updates avatar controls from current user data after upload", async () => {
+    mocks.userQuery.data = makeUser({ avatarURL: undefined })
+    mocks.uploadProfileAvatar.mockImplementation(async () => {
+      mocks.userQuery.data = makeUser({
+        avatarURL: "https://cdn.example.com/avatar.png",
+      })
+      return { ok: mocks.userQuery.data }
+    })
+    const { container } = renderAccount()
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+
+    const removeButton = screen.getByRole("button", { name: "Remove" })
+    expect(removeButton).toBeDisabled()
+
+    const fileInput =
+      container.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(fileInput).not.toBeNull()
+    fireEvent.change(fileInput!, {
+      target: {
+        files: [new File(["avatar"], "avatar.png", { type: "image/png" })],
+      },
+    })
+
+    await waitFor(() => expect(removeButton).not.toBeDisabled())
+  })
+
+  it("allows editing from cached user data during a profile refresh", () => {
+    mocks.userQuery.data = makeUser()
+    mocks.userQuery.isLoading = true
+
+    renderAccount()
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+
+    expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+      "Building useful tools."
+    )
+    expect(screen.getByLabelText("Link 1 title")).toHaveValue("Website")
+  })
+
+  it("preserves line breaks in the read-only profile description", () => {
+    mocks.userQuery.data = makeUser({
+      profileDescription: "First line\nSecond line",
+    })
+    const { container } = renderAccount()
+
+    const description = Array.from(container.querySelectorAll("p")).find(
+      (element) => element.textContent === "First line\nSecond line"
+    )
+
+    expect(description).toBeDefined()
+    expect(description).toHaveClass("whitespace-pre-wrap")
+    expect(description).toHaveClass("break-words")
+  })
+
+  it("saves editable profile fields from the bottom action", async () => {
+    renderAccount()
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    fireEvent.input(screen.getByLabelText("First name"), {
+      target: { value: "Updated" },
+    })
+    fireEvent.input(screen.getByLabelText("Last name"), {
+      target: { value: "Person" },
+    })
+    fireEvent.input(screen.getByLabelText("Ditto handle"), {
+      target: { value: "updated_user" },
+    })
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Updated description." },
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+
+    await waitFor(() => {
+      expect(mocks.updateUserName).toHaveBeenCalledWith({
+        firstName: "Updated",
+        lastName: "Person",
+      })
+    })
+    expect(mocks.setDittoHandle).toHaveBeenCalledWith("updated_user")
+    expect(mocks.updateProfileDetails).toHaveBeenCalledWith({
+      profileDescription: "Updated description.",
+      profileLinks: [{ title: "Website", url: "https://example.com" }],
+    })
+    expect(
+      screen.queryByRole("button", { name: "Save Profile" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Edit profile" })
+    ).toBeInTheDocument()
+    expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
+      firstName: "Updated",
+      lastName: "Person",
+      handle: "updated_user",
+      profileDescription: "Updated description.",
+      profileLinks: [{ title: "Website", url: "https://example.com" }],
+    })
+  })
+})

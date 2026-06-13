@@ -41,7 +41,7 @@ import {
 } from "@/hooks/useFilesSurfaceSelection"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
-import SubjectSurface from "@/components/SubjectSurface"
+import MemoriesSurface from "@/components/MemoriesSurface"
 import { LazyShow } from "@/lib/LazyShow"
 import {
   generateStarterPrompts,
@@ -50,6 +50,8 @@ import {
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
+import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
+import { useUser } from "@/hooks/useUser"
 import {
   type StreamingAssistant,
   useConversationHistory,
@@ -69,9 +71,13 @@ import {
   getChatStreamReaderSnapshot,
   rememberChatStreamReaderSnapshot,
   restoreReaderScrollAfterLayout,
-  scrollChatFeedToBottom,
+  scrollChatFeedToBottomAfterLayout,
   shouldPreserveChatScroll,
 } from "@/lib/chat-scroll"
+import {
+  installScrollResetGuard,
+  type ScrollResetGuard,
+} from "@/lib/scroll-reset-guard"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -101,10 +107,16 @@ interface ChatFeedProps {
 const ChatFeed: Component<ChatFeedProps> = (props) => {
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
-  const { isLoading: isAuthLoading } = useAuth()
+  const { isLoading: isAuthLoading, user: authUser } = useAuth()
+  const userQuery = useUser()
   const { activeThreadId, sessions } = useThreads()
   const liveMode = useLiveMode()
+  const userAvatarSource = createMemo(
+    () => userQuery.data?.avatarURL || authUser()?.photoURL
+  )
+  const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
   let pendingMessageScrollRun = 0
+  let cancelHomeDismissBottomPin: (() => void) | undefined
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
@@ -116,6 +128,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   onCleanup(() => {
     clearTimeout(switchTimer)
     clearTimeout(pendingScrollTimeout)
+    cancelHomeDismissBottomPin?.()
   })
 
   createEffect(
@@ -266,16 +279,21 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
-  const showSubject = createMemo(() => mainSurface() === "subject")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
+  const showMemories = createMemo(() => mainSurface() === "memories")
 
   // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
     on(showHome, (showing, prev) => {
       if (prev === true && showing === false) {
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => scrollChatFeedToBottom())
-        })
+        cancelHomeDismissBottomPin?.()
+        cancelHomeDismissBottomPin = scrollChatFeedToBottomAfterLayout(
+          DEFAULT_CHAT_SCROLL_SELECTOR,
+          {
+            frames: 8,
+            delaysMs: [50, 150, 320, 700, 1100],
+          }
+        )
       }
     })
   )
@@ -344,12 +362,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <SettingsSurface />
         </Match>
 
-        <Match when={showSubject()}>
-          <SubjectSurface />
-        </Match>
-
         <Match when={showAgentTasks()}>
           <AgentTasksSurface />
+        </Match>
+
+        <Match when={showMemories()}>
+          <MemoriesSurface />
         </Match>
 
         <Match when={true}>
@@ -397,6 +415,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 <MessagesList
                   messages={displayMessages()}
                   streamingAssistant={streamingAssistant()}
+                  userAvatarSrc={userAvatarSrc()}
                   isStreaming={!!streamingAssistant()}
                   isSummarizing={liveMode.isSummarizing()}
                 />
@@ -839,6 +858,7 @@ const LoadMoreButton: Component<LoadMoreButtonProps> = (props) => {
 interface MessagesListProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
+  userAvatarSrc: string
   isStreaming: boolean
   isSummarizing: boolean
 }
@@ -847,7 +867,9 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
+  let streamGuardResetTimer: ReturnType<typeof setTimeout> | undefined
   let collapseCleanup: (() => void) | undefined
+  let streamScrollResetGuard: ScrollResetGuard | undefined
   let streamReaderSnapshot: ChatScrollSnapshot | null = null
   let userScrollDuringStream = false
   let streamScrollGuardActive = false
@@ -893,6 +915,28 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   }
 
   const shouldTrackStreamReaderScroll = () => streamScrollGuardActive
+
+  const clearCollapseTimer = () => {
+    if (!collapseTimer) return
+    clearTimeout(collapseTimer)
+    collapseTimer = undefined
+  }
+
+  const clearStreamGuardResetTimer = () => {
+    if (!streamGuardResetTimer) return
+    clearTimeout(streamGuardResetTimer)
+    streamGuardResetTimer = undefined
+  }
+
+  const disposeStreamScrollResetGuard = () => {
+    streamScrollResetGuard?.dispose()
+    streamScrollResetGuard = undefined
+  }
+
+  const runCollapseCleanup = () => {
+    collapseCleanup?.()
+    collapseCleanup = undefined
+  }
 
   onMount(() => {
     const isFromChatScroll = (event: Event) => {
@@ -964,29 +1008,38 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         if (!containerRef) return
 
         if (isStreaming) {
+          clearStreamGuardResetTimer()
+          clearCollapseTimer()
+          runCollapseCleanup()
+          disposeStreamScrollResetGuard()
           streamReaderSnapshot = null
           userScrollDuringStream = false
           streamScrollGuardActive = true
-          if (collapseTimer) {
-            clearTimeout(collapseTimer)
-            collapseTimer = undefined
-          }
-          collapseCleanup?.()
-          collapseCleanup = undefined
+          const scrollContainer = getStreamScrollContainer()
+          streamScrollResetGuard = scrollContainer
+            ? installScrollResetGuard(scrollContainer, {
+                restoreFrames: 1,
+                restoreWindowFrames: 45,
+              })
+            : undefined
           expandGestureBuffer(containerRef)
         } else if (wasStreaming) {
+          clearCollapseTimer()
           collapseTimer = setTimeout(() => {
             collapseTimer = undefined
             if (!containerRef) return
-            collapseCleanup?.()
+            runCollapseCleanup()
             collapseCleanup = collapseGestureBuffer(containerRef, {
               instant: prefersReducedMotion() === true,
               preserveSnapshot: streamReaderSnapshot,
             })
             streamReaderSnapshot = null
             userScrollDuringStream = false
-            window.setTimeout(() => {
+            clearStreamGuardResetTimer()
+            streamGuardResetTimer = setTimeout(() => {
               streamScrollGuardActive = false
+              disposeStreamScrollResetGuard()
+              streamGuardResetTimer = undefined
             }, 1000)
           }, 600)
         }
@@ -1009,8 +1062,10 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   )
 
   onCleanup(() => {
-    if (collapseTimer) clearTimeout(collapseTimer)
-    collapseCleanup?.()
+    clearCollapseTimer()
+    clearStreamGuardResetTimer()
+    disposeStreamScrollResetGuard()
+    runCollapseCleanup()
   })
 
   return (
@@ -1018,6 +1073,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       <ServerMessages
         messages={props.messages}
         streamingAssistant={props.streamingAssistant}
+        userAvatarSrc={props.userAvatarSrc}
       />
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
@@ -1069,6 +1125,7 @@ const SummarizingIndicator: Component = () => {
 interface ServerMessagesProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
+  userAvatarSrc: string
 }
 
 // ----------------------------------------------------------------------------
@@ -1080,6 +1137,7 @@ interface ServerMessagesProps {
 interface MessageRowProps {
   message: Memory
   streamingAssistant: StreamingAssistant | null
+  userAvatarSrc: string
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
@@ -1141,6 +1199,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           inputParts={props.message.input}
           timestamp={props.message.timestamp}
           isUser={true}
+          userAvatarSrc={props.userAvatarSrc}
           menuProps={{
             id: props.message.id,
           }}
@@ -1227,6 +1286,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
               <MessageRow
                 message={resolvedMessage()}
                 streamingAssistant={props.streamingAssistant}
+                userAvatarSrc={props.userAvatarSrc}
               />
             )}
           </Show>

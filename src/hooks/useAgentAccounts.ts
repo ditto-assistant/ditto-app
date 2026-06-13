@@ -41,6 +41,8 @@ export function useClaimAgentAccount() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [AGENTS_QUERY_KEY] })
       toast.success("Agent account claimed")
+      // The claimed agent surfaces as an external session thread.
+      queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
     onError: (error: Error) => {
       toast.error(error.message || "Failed to claim agent account")

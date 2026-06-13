@@ -5,22 +5,20 @@ const INSTALL_CLI = `/plugin marketplace add ditto-assistant/ditto-claude-plugin
 npm i -g @heyditto/cli`
 
 const INSTALL_PROMPT = `Install the Ditto plugin for Claude Code from the marketplace "ditto-assistant/ditto-claude-plugins".
-Then run the Ditto CLI to authenticate: \`ditto init --agent\`.
-Keep the work scoped to installing and configuring the Ditto plugin only.
-After install, help me connect my Ditto API key so Claude Code can read and write my memory.
-Ask before making any broader environment changes.`
+Then create your own Ditto account (no API key needed):
+  npx -y @heyditto/cli init --agent --agent-caller "claude-code" --json
+Send me the claimURL from the JSON response so I can claim the account.
+Never share the API key — only the claim link.
+Verify with: npx -y @heyditto/cli status`
 
 const CLAUDE_BRAND: ConnectBrand = {
   trackEvent: "connect_claude",
-  trackContext: "connect_claude",
-  routePath: "/connect/claude",
   heroTitle: "Ditto for Claude Code",
-  defaultKeyName: "Claude Code",
-  revokeMessage: (keyName) =>
-    `Are you sure you want to revoke "${keyName}"? Claude Code will lose access to your Ditto memories immediately.`,
+  heroTagline:
+    "Claude Code signs itself up — no API key to create or paste. You just claim the account.",
+  agentName: "Claude Code",
   installCli: INSTALL_CLI,
   installPrompt: INSTALL_PROMPT,
-  showMcpEndpoint: false,
   links: [
     {
       href: "https://github.com/ditto-assistant/ditto-claude-plugins",

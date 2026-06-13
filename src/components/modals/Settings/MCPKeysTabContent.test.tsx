@@ -23,6 +23,7 @@ vi.mock("lucide-solid", () => {
     Key: Icon,
     Plus: Icon,
     Trash2: Icon,
+    X: Icon,
   }
 })
 
@@ -161,10 +162,35 @@ describe("MCPKeysTabContent", () => {
     const primaryCommand = cliBlocks[0].textContent ?? ""
 
     expect(primaryCommand).toContain("codex mcp add ditto --url")
-    expect(primaryCommand).toContain("codex mcp login ditto")
-    expect(primaryCommand).toContain("codex mcp list")
+    expect(primaryCommand).not.toContain("codex mcp login ditto")
+    expect(primaryCommand).not.toContain("codex mcp list")
     expect(primaryCommand).not.toContain("export")
     expect(primaryCommand).not.toContain("--bearer-token-env-var")
+  })
+
+  it("renders the Codex advanced token command with zsh/bash env var setup", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    fireEvent.click(screen.getByText("Advanced: bearer-token fallback"))
+
+    const advancedBlock = Array.from(
+      document.querySelectorAll("pre code")
+    ).find((el) => (el.textContent ?? "").includes("DITTO_MCP_API_KEY"))
+    expect(advancedBlock).toBeTruthy()
+    const advancedCommand = advancedBlock?.textContent ?? ""
+
+    expect(advancedCommand).toContain(".zshrc")
+    expect(advancedCommand).toContain(".bashrc")
+    expect(advancedCommand).toContain("export DITTO_MCP_API_KEY")
+    expect(advancedCommand).toContain("codex mcp add ditto --url")
+    expect(advancedCommand).toContain(
+      "--bearer-token-env-var DITTO_MCP_API_KEY"
+    )
+    expect(advancedCommand).toContain("codex mcp list")
+    expect(advancedCommand).toContain("YOUR_API_KEY")
+    expect(advancedCommand).not.toContain("bearer_token")
+    expect(advancedCommand).not.toContain("python3 -c")
   })
 
   it("shows the Authorization header in the Codex App primary view (no OAuth)", () => {
@@ -207,6 +233,29 @@ describe("MCPKeysTabContent", () => {
     fireEvent.click(createBtns[0])
 
     expect(mocks.createKey).toHaveBeenCalledWith("codex-app")
+  })
+
+  it("shows the new key confirmation inside the Manage API Keys card on manual create (#1509)", async () => {
+    renderTab({ autoOpenCreate: true })
+
+    // Submit the manual create form (input is auto-focused/open).
+    const input = screen.getByLabelText("API key name")
+    fireEvent.input(input, { target: { value: "my-key" } })
+    fireEvent.click(screen.getByRole("button", { name: /^Create$/ }))
+
+    // Confirmation banner renders with the freshly created key.
+    const banner = await screen.findByText("New API Key Created")
+    expect(banner).toBeInTheDocument()
+    expect(screen.getByText("ditto_mcp_test_key")).toBeInTheDocument()
+
+    // It lives in the Manage API Keys card — the container the user acted in —
+    // not the Setup Instructions card at the top of the page.
+    let node: HTMLElement | null = banner.parentElement
+    while (node && !node.textContent?.includes("Manage API Keys")) {
+      node = node.parentElement
+    }
+    expect(node).not.toBeNull()
+    expect(node?.textContent).not.toContain("Setup Instructions")
   })
 
   it("places provider tabs in OAuth-first order", () => {

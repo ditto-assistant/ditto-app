@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   Accessor,
+  batch,
   createContext,
   createSignal,
   JSX,
@@ -35,7 +36,13 @@ interface ConsentRequest {
 interface AIDataConsentContextValue {
   status: Accessor<AIDataConsentStatus>
   isLoading: Accessor<boolean>
+  isAccepting: Accessor<boolean>
+  isPromptOpen: Accessor<boolean>
   hasAccepted: Accessor<boolean>
+  acceptAIDataConsent: (
+    surface: AIDataConsentSurface,
+    options?: { passive?: boolean }
+  ) => Promise<AIDataConsentStatus>
   ensureAIDataConsent: (
     surface: AIDataConsentSurface,
     options?: { passive?: boolean }
@@ -67,9 +74,14 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
   let activePromise: Promise<boolean> | null = null
   let resolveActive: ((accepted: boolean) => void) | null = null
 
-  const status = () => statusQuery.data ?? EMPTY_AI_DATA_CONSENT_STATUS
-  const hasAccepted = () => hasAcceptedCurrentAIDataConsent(statusQuery.data)
+  const status = () =>
+    statusQuery.isLoading || statusQuery.isPending
+      ? EMPTY_AI_DATA_CONSENT_STATUS
+      : (statusQuery.data ?? EMPTY_AI_DATA_CONSENT_STATUS)
+  const hasAccepted = () => hasAcceptedCurrentAIDataConsent(status())
   const isLoading = () => statusQuery.isLoading || statusQuery.isPending
+  const isAccepting = () => acceptMutation.isPending
+  const isPromptOpen = () => request() !== null
 
   const acceptMutation = useMutation<
     AIDataConsentStatus,
@@ -104,9 +116,20 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
     },
   }))
 
+  const acceptAIDataConsentForSurface: AIDataConsentContextValue["acceptAIDataConsent"] =
+    (surface, options = {}) => {
+      setError(null)
+      return acceptMutation.mutateAsync({
+        surface,
+        passive: options.passive === true,
+      })
+    }
+
   const closeRequest = (accepted: boolean) => {
-    setRequest(null)
-    setError(null)
+    batch(() => {
+      setRequest(null)
+      setError(null)
+    })
     resolveActive?.(accepted)
     activePromise = null
     resolveActive = null
@@ -138,7 +161,9 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
     if (!currentRequest) return
     setError(null)
     try {
-      await acceptMutation.mutateAsync(currentRequest)
+      await acceptAIDataConsentForSurface(currentRequest.surface, {
+        passive: currentRequest.passive,
+      })
       closeRequest(true)
     } catch (err) {
       setError(
@@ -152,7 +177,10 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
   const value: AIDataConsentContextValue = {
     status,
     isLoading,
+    isAccepting,
+    isPromptOpen,
     hasAccepted,
+    acceptAIDataConsent: acceptAIDataConsentForSurface,
     ensureAIDataConsent,
   }
 
@@ -164,6 +192,9 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
         surface={request()?.surface ?? "chat_send"}
         isAccepting={acceptMutation.isPending}
         error={error()}
+        acceptLabel={
+          request()?.surface === "post_tos" ? "Agree and continue" : undefined
+        }
         onAccept={handleAccept}
         onCancel={() => closeRequest(false)}
       />

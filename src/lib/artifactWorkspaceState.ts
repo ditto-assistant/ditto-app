@@ -11,6 +11,7 @@ export type ArtifactWorkspaceScreen = "browser" | "viewer"
 
 export type ArtifactWorkspaceState = {
   selectedArtifactId: string | null
+  selectedArtifactAgentId: string | null
   workspaceScreen: ArtifactWorkspaceScreen
   filter: ArtifactWorkspaceFilter
   viewMode: ArtifactWorkspaceViewMode
@@ -41,6 +42,7 @@ const viewModes = new Set<ArtifactWorkspaceViewMode>(["preview", "edit"])
 
 export const defaultArtifactWorkspaceState = (): ArtifactWorkspaceState => ({
   selectedArtifactId: null,
+  selectedArtifactAgentId: null,
   workspaceScreen: "browser",
   filter: "all",
   viewMode: "preview",
@@ -51,6 +53,7 @@ export const artifactWorkspaceStateEquals = (
   right: ArtifactWorkspaceState
 ) =>
   left.selectedArtifactId === right.selectedArtifactId &&
+  left.selectedArtifactAgentId === right.selectedArtifactAgentId &&
   left.workspaceScreen === right.workspaceScreen &&
   left.filter === right.filter &&
   left.viewMode === right.viewMode
@@ -79,6 +82,10 @@ export const normalizeArtifactWorkspaceState = (
     typeof value.selectedArtifactId === "string"
       ? value.selectedArtifactId.trim() || null
       : null
+  const selectedArtifactAgentId =
+    selectedArtifactId && typeof value.selectedArtifactAgentId === "string"
+      ? value.selectedArtifactAgentId.trim() || null
+      : null
   const workspaceScreen = workspaceScreens.has(
     value.workspaceScreen as ArtifactWorkspaceScreen
   )
@@ -95,6 +102,7 @@ export const normalizeArtifactWorkspaceState = (
 
   return {
     selectedArtifactId,
+    selectedArtifactAgentId,
     workspaceScreen,
     filter,
     viewMode,

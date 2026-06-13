@@ -1,5 +1,14 @@
 import { toast } from "sonner-solid"
-import { For, JSX, Match, Show, Switch } from "solid-js"
+import {
+  createEffect,
+  For,
+  JSX,
+  Match,
+  on,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
 import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
@@ -7,13 +16,13 @@ import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
+import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
-import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 // Settings Components
 import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
@@ -24,6 +33,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { track } from "@/lib/analytics"
+import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
 import { settingsNavItems } from "./settingsNav"
@@ -134,6 +144,8 @@ function useSettingsContent() {
         return generalTabContent
       case "preferences":
         return <PreferencesTabContent />
+      case "friends":
+        return <FriendsTabContent />
       case "usage":
         return <UsageTabContent />
       case "apps":
@@ -146,8 +158,6 @@ function useSettingsContent() {
         return <MemoryControlsModal />
       case "voice":
         return <VoiceSettingsContent />
-      case "personality":
-        return <PersonalitySidebarContent />
       case "mcp":
         return mcpTabContent
       case "dev":
@@ -175,6 +185,30 @@ export function SettingsSurfaceContent(props: {
   showDesktopSidebar?: boolean
 }) {
   const content = useSettingsContent()
+  let settingsScrollRef: HTMLDivElement | undefined
+  let settingsScrollGuard:
+    | ReturnType<typeof installScrollResetGuard>
+    | undefined
+
+  createEffect(() => {
+    const element = settingsScrollRef
+    if (!element) return
+    settingsScrollGuard = installScrollResetGuard(element)
+    onCleanup(() => {
+      settingsScrollGuard?.dispose()
+      settingsScrollGuard = undefined
+    })
+  })
+
+  createEffect(
+    on(
+      settingsSurfaceTab,
+      () => {
+        settingsScrollGuard?.reset(0)
+      },
+      { defer: true }
+    )
+  )
 
   const selectTab = (
     tabId: ReturnType<typeof settingsNavItems>[number]["id"]
@@ -216,13 +250,21 @@ export function SettingsSurfaceContent(props: {
         </nav>
       </ShowDesktopSettingsSidebar>
       <div class="settings-surface-panel flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div class="settings-surface-scroll min-h-0 flex-1 overflow-auto">
+        <div
+          ref={(element) => {
+            settingsScrollRef = element
+          }}
+          class="settings-surface-scroll min-h-0 flex-1 overflow-auto"
+        >
           <Switch fallback={content.tabContent("general")}>
             <Match when={settingsSurfaceTab() === "general"}>
               {content.tabContent("general")}
             </Match>
             <Match when={settingsSurfaceTab() === "preferences"}>
               {content.tabContent("preferences")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "friends"}>
+              {content.tabContent("friends")}
             </Match>
             <Match when={settingsSurfaceTab() === "usage"}>
               {content.tabContent("usage")}
@@ -241,9 +283,6 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "voice"}>
               {content.tabContent("voice")}
-            </Match>
-            <Match when={settingsSurfaceTab() === "personality"}>
-              {content.tabContent("personality")}
             </Match>
             <Match when={settingsSurfaceTab() === "mcp"}>
               {content.tabContent("mcp")}

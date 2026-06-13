@@ -110,7 +110,9 @@ export function useModelsSync() {
     }
   })
 
-  const allModels = createMemo(() => query.data?.models ?? [])
+  const allModels = createMemo(() =>
+    query.isPending ? [] : (query.data?.models ?? [])
+  )
 
   const filteredModels = createMemo(() => {
     const models = allModels()
@@ -226,7 +228,7 @@ export function useModelsSync() {
   return {
     allModels,
     filteredModels: sortedModels,
-    syncedAt: () => query.data?.syncedAt ?? 0,
+    syncedAt: () => (query.isPending ? 0 : (query.data?.syncedAt ?? 0)),
 
     isLoading: () => query.isPending,
     isSyncing: () => query.isFetching,

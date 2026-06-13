@@ -21,6 +21,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { GitHubRepo } from "@/api/github"
 import type { EnterKeyBehavior } from "@/api/getUser"
 
 // ============================================================================
@@ -55,6 +56,9 @@ const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
 const mockUpdateOptimisticResponse = vi.fn()
 const mockFinalizeOptimisticMessage = vi.fn()
+const mockCompleteOptimisticMessageWithoutPair = vi.fn(() => false)
+const mockInvalidateConversation = vi.fn()
+const mockInvalidateAllConversations = vi.fn()
 const mockRollbackOptimisticMessage = vi.fn(
   (): {
     messageText: string
@@ -72,6 +76,8 @@ const mockAddToolResult = vi.fn()
 const mockAddReasoningContent = vi.fn()
 const mockSetReasoningComplete = vi.fn()
 const mockAddSeedMemories = vi.fn()
+const mockIsSessionStreaming = vi.fn((_sessionId?: string | null) => false)
+const mockRefetchConversationHistory = vi.fn()
 
 const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
@@ -151,7 +157,12 @@ const mockAgentChatSocket = {
   close: vi.fn(),
 }
 const mockConnectAgentChat = vi.fn(async () => mockAgentChatSocket)
-const mockSubscribeAgentChat = vi.fn()
+const mockSubscribeAgentChat = vi.fn(
+  (socket: { send: (value: string) => boolean }, agentId: string) =>
+    socket.send(JSON.stringify({ type: "subscribe", agentID: agentId }))
+)
+const mockReadAgentChatLastEventID = vi.fn(() => "")
+const mockWriteAgentChatLastEventID = vi.fn()
 const mockListAgentChatMessages = vi.fn(async () => ({ items: [] }))
 const mockListAgentChatQueueSummaries = vi.fn(async () => ({ items: [] }))
 let mockAgentChatMessagesData: {
@@ -234,6 +245,11 @@ const mockUploadFile = vi.fn(
   })
 )
 
+type PromptCallbackArgs = {
+  textCallback: (chunk: string) => void
+  onPairID: (id: string) => void
+}
+
 // ============================================================================
 // Module Mocks
 // ============================================================================
@@ -279,6 +295,10 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     addOptimisticMessage: mockAddOptimisticMessage,
     updateOptimisticResponse: mockUpdateOptimisticResponse,
     finalizeOptimisticMessage: mockFinalizeOptimisticMessage,
+    completeOptimisticMessageWithoutPair:
+      mockCompleteOptimisticMessageWithoutPair,
+    invalidateConversation: mockInvalidateConversation,
+    invalidateAllConversations: mockInvalidateAllConversations,
     rollbackOptimisticMessage: mockRollbackOptimisticMessage,
     setImagePartial: mockSetImagePartial,
     setImageCompleted: mockSetImageCompleted,
@@ -289,6 +309,8 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     addReasoningContent: mockAddReasoningContent,
     setReasoningComplete: mockSetReasoningComplete,
     addSeedMemories: mockAddSeedMemories,
+    isSessionStreaming: mockIsSessionStreaming,
+    refetch: mockRefetchConversationHistory,
   }),
 }))
 
@@ -413,6 +435,12 @@ vi.mock("@/api/agentChat", () => ({
   agentChatQueueReadsEnabled: () => true,
   connectAgentChat: (...args: Parameters<typeof mockConnectAgentChat>) =>
     mockConnectAgentChat(...args),
+  readAgentChatLastEventID: (
+    ...args: Parameters<typeof mockReadAgentChatLastEventID>
+  ) => mockReadAgentChatLastEventID(...args),
+  writeAgentChatLastEventID: (
+    ...args: Parameters<typeof mockWriteAgentChatLastEventID>
+  ) => mockWriteAgentChatLastEventID(...args),
   subscribeAgentChat: (...args: Parameters<typeof mockSubscribeAgentChat>) =>
     mockSubscribeAgentChat(...args),
   listAgentChatMessages: (
@@ -495,12 +523,35 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 // Mock child components to avoid deep dependency chains
+type MockUseGitHubReposOptions = {
+  enabled?: () => boolean
+}
+type MockUseGitHubReposResult = {
+  data: GitHubRepo[] | undefined
+  isLoading: boolean
+}
+type MockRepoMentionPopoverProps = {
+  repos: GitHubRepo[]
+  isLoading: boolean
+}
+const mockUseGitHubRepos = vi.hoisted(() =>
+  vi.fn(
+    (_: MockUseGitHubReposOptions = {}): MockUseGitHubReposResult => ({
+      data: [],
+      isLoading: false,
+    })
+  )
+)
+const mockRepoMentionPopover = vi.hoisted(() =>
+  vi.fn((_: MockRepoMentionPopoverProps) => null)
+)
+
 vi.mock("@/hooks/useGitHub", () => ({
-  useGitHubRepos: () => ({ data: [], isLoading: false }),
+  useGitHubRepos: mockUseGitHubRepos,
 }))
 
 vi.mock("@/components/RepoMentionPopover", () => ({
-  RepoMentionPopover: () => null,
+  RepoMentionPopover: mockRepoMentionPopover,
 }))
 
 vi.mock("@/components/AudioControlsOverlay", () => ({
@@ -539,8 +590,8 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
   ),
 }))
 
-// Mock @tanstack/solid-query — SendMessage uses useQuery for queue state and
-// stream status polling.
+// Mock @tanstack/solid-query — SendMessage observes query cache state that is
+// hydrated by the agent chat WebSocket in production.
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => mockQueryClient,
   useQuery: (
@@ -707,6 +758,7 @@ vi.mock("lucide-solid", () => ({
   AudioLines: () => <span data-testid="icon-audio" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
+  Coins: () => <span data-testid="icon-coins" />,
   Expand: () => <span data-testid="icon-expand" />,
   FileText: () => <span data-testid="icon-filetext" />,
   Image: () => <span data-testid="icon-image" />,
@@ -716,6 +768,7 @@ vi.mock("lucide-solid", () => ({
   Paperclip: () => <span data-testid="icon-paperclip" />,
   Pencil: () => <span data-testid="icon-pencil" />,
   SendHorizonal: () => <span data-testid="icon-send" />,
+  Sparkles: () => <span data-testid="icon-sparkles" />,
   Square: () => <span data-testid="icon-square" />,
   Trash2: () => <span data-testid="icon-trash" />,
   X: () => <span data-testid="icon-x" />,
@@ -726,7 +779,8 @@ vi.mock("lucide-solid", () => ({
 // ============================================================================
 
 import { toast } from "sonner-solid"
-import { ErrorPaymentRequired } from "@/types/errors"
+import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
+import { ErrorPaymentRequired, ModerationBlockedError } from "@/types/errors"
 import SendMessage from "./SendMessage"
 
 // ============================================================================
@@ -820,7 +874,12 @@ beforeEach(() => {
   mockIsNativePlatform = false
 
   // Reset mock implementations
+  mockUseGitHubRepos.mockReturnValue({ data: [], isLoading: false })
+  mockRepoMentionPopover.mockReturnValue(null)
   mockRollbackOptimisticMessage.mockReturnValue(null)
+  mockCompleteOptimisticMessageWithoutPair.mockReturnValue(false)
+  mockIsSessionStreaming.mockReturnValue(false)
+  mockReadAgentChatLastEventID.mockReturnValue("")
   mockBeforeSubmit.mockReturnValue(undefined)
   mockIsThreadWaitingForResponse.mockImplementation(
     (_threadId?: string | null) => mockIsWaitingForResponse[0]()
@@ -867,6 +926,32 @@ describe("SendMessage", () => {
       const textarea = screen.getByTestId("message-textarea")
       expect(textarea).toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+    })
+
+    it("keeps GitHub repo lookup lazy until an @ repo mention starts", () => {
+      renderSendMessage()
+
+      const options = mockUseGitHubRepos.mock.calls[0]?.[0]
+      expect(options?.enabled).toBeDefined()
+      expect(options!.enabled!()).toBe(false)
+
+      fireEvent.input(screen.getByTestId("message-textarea"), {
+        target: { value: "please check @ditto" },
+      })
+
+      expect(options!.enabled!()).toBe(true)
+    })
+
+    it("isolates GitHub repo loading to the mention popover", () => {
+      mockUseGitHubRepos.mockReturnValue({ data: undefined, isLoading: true })
+
+      renderSendMessage()
+
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props).toMatchObject({
+        repos: [],
+        isLoading: true,
+      })
     })
 
     it("autofocuses installed mobile PWA composers", () => {
@@ -938,6 +1023,27 @@ describe("SendMessage", () => {
       })
 
       focusSpy.mockRestore()
+    })
+
+    it("does not steal focus from another editable element during delayed autofocus", () => {
+      vi.useFakeTimers()
+      const otherInput = document.createElement("input")
+      otherInput.type = "text"
+      document.body.appendChild(otherInput)
+
+      try {
+        renderSendMessage()
+        otherInput.focus()
+
+        expect(document.activeElement).toBe(otherInput)
+
+        vi.advanceTimersByTime(1000)
+
+        expect(document.activeElement).toBe(otherInput)
+      } finally {
+        otherInput.remove()
+        vi.useRealTimers()
+      }
     })
 
     it("renders the send button", () => {
@@ -1228,6 +1334,33 @@ describe("SendMessage", () => {
   // Message Submission — Validation
   // --------------------------------------------------------------------------
   describe("handleSubmit — validation", () => {
+    it("blocks unsafe native Android requests before calling prompt", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("Write an explicit sex story")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockSetRollbackData).not.toHaveBeenCalled()
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(true)
+      expect(mockTrack).toHaveBeenCalledWith("moderation_blocked", {
+        context: "send_message_preflight",
+        platform: "android",
+        categories: "sexual",
+      })
+    })
+
     it("does not submit when message is empty and no attachments", async () => {
       mockMessage[1]("")
       renderSendMessage()
@@ -1291,6 +1424,38 @@ describe("SendMessage", () => {
   // Message Submission — Success Flow
   // --------------------------------------------------------------------------
   describe("handleSubmit — success", () => {
+    it("buffers safe native Android response text until prompt completes", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("hello")
+      mockPrompt.mockImplementation(async (opts: PromptCallbackArgs) => {
+        opts.textCallback("Safe ")
+        opts.textCallback("reply.")
+        opts.onPairID("pair-safe")
+        expect(mockUpdateOptimisticResponse).not.toHaveBeenCalled()
+        return "Safe reply."
+      })
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith(
+          "Safe reply.",
+          null
+        )
+      })
+
+      expect(mockUpdateOptimisticResponse).toHaveBeenCalledTimes(1)
+      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith(
+        "pair-safe",
+        null
+      )
+    })
+
     it("submits a text message successfully", async () => {
       mockMessage[1]("Hello Ditto!")
       renderSendMessage()
@@ -1409,7 +1574,7 @@ describe("SendMessage", () => {
       )
       expect(mockQueryClient.setQueryData).toHaveBeenCalledWith(
         ["agent-chat-messages", "agent-b"],
-        expect.any(Function)
+        expect.objectContaining({ items: expect.any(Array) })
       )
       expect(mockSetMessage).toHaveBeenCalledWith("")
       expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
@@ -1448,6 +1613,374 @@ describe("SendMessage", () => {
         "queued follow-up 6",
         "queued follow-up 7",
       ])
+    })
+
+    it("shares an in-flight websocket connection across queued follow-ups", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockIsThreadWaitingForResponse.mockImplementation(
+        (threadId?: string | null) => threadId === "agent-b"
+      )
+      const socket = {
+        send: vi.fn(() => true),
+        close: vi.fn(),
+      }
+      const deferredSocket = createDeferred<typeof socket>()
+      mockConnectAgentChat.mockReturnValueOnce(deferredSocket.promise)
+
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockConnectAgentChat).toHaveBeenCalledTimes(1)
+      })
+      const submit = mockRegisterSubmitCallback.mock.calls.at(-1)?.[0] as
+        | (() => Promise<void>)
+        | undefined
+      expect(submit).toBeDefined()
+
+      mockMessage[1]("queued while connecting 1")
+      const firstSubmit = submit?.()
+      mockMessage[1]("queued while connecting 2")
+      const secondSubmit = submit?.()
+
+      expect(mockConnectAgentChat).toHaveBeenCalledTimes(1)
+      deferredSocket.resolve(socket)
+      await Promise.all([firstSubmit, secondSubmit])
+
+      expect(mockConnectAgentChat).toHaveBeenCalledTimes(1)
+      expect(
+        mockEnqueueAgentChatMessageOverSocket.mock.calls.map(
+          ([, , input]) => input.content
+        )
+      ).toEqual(["queued while connecting 1", "queued while connecting 2"])
+    })
+
+    it("reopens and retries when a cached websocket closes before queue send", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockIsThreadWaitingForResponse.mockImplementation(
+        (threadId?: string | null) => threadId === "agent-b"
+      )
+      const staleSocket = {
+        send: vi.fn(() => false),
+        close: vi.fn(),
+      }
+      const freshSocket = {
+        send: vi.fn(() => true),
+        close: vi.fn(),
+      }
+      mockConnectAgentChat
+        .mockResolvedValueOnce(staleSocket)
+        .mockResolvedValueOnce(freshSocket)
+      mockMessage[1]("queued after reconnect")
+
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockConnectAgentChat).toHaveBeenCalledTimes(1)
+      })
+      const submit = mockRegisterSubmitCallback.mock.calls.at(-1)?.[0] as
+        | (() => Promise<void>)
+        | undefined
+      await submit?.()
+
+      expect(staleSocket.close).toHaveBeenCalled()
+      expect(mockConnectAgentChat).toHaveBeenCalledTimes(2)
+      expect(mockEnqueueAgentChatMessageOverSocket).toHaveBeenCalledTimes(2)
+      expect(mockEnqueueAgentChatMessageOverSocket).toHaveBeenLastCalledWith(
+        freshSocket,
+        "agent-b",
+        expect.objectContaining({ content: "queued after reconnect" })
+      )
+      expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
+    })
+
+    it("streams queued follow-up output from agent chat WebSocket events", async () => {
+      mockActiveThreadId[1]("agent-b")
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockConnectAgentChat).toHaveBeenCalled()
+      })
+
+      const connectCall = mockConnectAgentChat.mock.calls.at(-1) as
+        | [
+            unknown,
+            unknown,
+            (event: {
+              type: string
+              agentID?: string
+              content?: string
+              metadata?: Record<string, unknown>
+              data?: unknown
+            }) => void,
+          ]
+        | undefined
+      const onEvent = connectCall?.[2]
+      expect(onEvent).toBeDefined()
+
+      const input = [{ type: "text", content: "queued follow-up" }]
+      onEvent?.({
+        type: "stream.start",
+        agentID: "agent-b",
+        content: "queued follow-up",
+        metadata: { input },
+      })
+      onEvent?.({
+        type: "stream.chat.content",
+        agentID: "agent-b",
+        content: "streamed chunk",
+        data: { data: "streamed chunk" },
+      })
+      onEvent?.({
+        type: "stream.pair.created",
+        agentID: "agent-b",
+        data: { id: "queued-pair-1" },
+      })
+      onEvent?.({ type: "stream.done", agentID: "agent-b", data: {} })
+
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(input, "agent-b")
+      expect(mockSetThreadWaitingForResponse).toHaveBeenCalledWith(
+        "agent-b",
+        true
+      )
+      expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith(
+        "streamed chunk",
+        "agent-b"
+      )
+      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith(
+        "queued-pair-1",
+        "agent-b"
+      )
+      expect(mockSetThreadWaitingForResponse).toHaveBeenCalledWith(
+        "agent-b",
+        false
+      )
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        action: "created",
+      })
+    })
+
+    it("routes user-wide websocket stream events by event agent id", async () => {
+      mockActiveThreadId[1](null)
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockConnectAgentChat).toHaveBeenCalled()
+      })
+
+      const connectCall = mockConnectAgentChat.mock.calls.at(-1) as
+        | [
+            unknown,
+            unknown,
+            (event: {
+              type: string
+              eventID?: string
+              agentID?: string
+              content?: string
+              metadata?: Record<string, unknown>
+              data?: unknown
+            }) => void,
+          ]
+        | undefined
+      const onEvent = connectCall?.[2]
+      const input = [{ type: "text", content: "background queued follow-up" }]
+
+      onEvent?.({
+        type: "stream.start",
+        eventID: "10",
+        agentID: "agent-b",
+        content: "background queued follow-up",
+        metadata: { input },
+      })
+      onEvent?.({
+        type: "stream.chat.content",
+        eventID: "11",
+        agentID: "agent-b",
+        content: "background chunk",
+        data: { data: "background chunk" },
+      })
+
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(input, "agent-b")
+      expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith(
+        "background chunk",
+        "agent-b"
+      )
+      expect(mockSetThreadWaitingForResponse).toHaveBeenCalledWith(
+        "agent-b",
+        true
+      )
+    })
+
+    it("releases a stale pending stream before starting the next queued message", async () => {
+      mockActiveThreadId[1](null)
+      mockIsSessionStreaming
+        .mockReturnValueOnce(true)
+        .mockReturnValueOnce(false)
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockConnectAgentChat).toHaveBeenCalled()
+      })
+
+      const connectCall = mockConnectAgentChat.mock.calls.at(-1) as
+        | [
+            unknown,
+            unknown,
+            (event: {
+              type: string
+              eventID?: string
+              agentID?: string
+              id?: string
+              messageID?: string
+              content?: string
+              metadata?: Record<string, unknown>
+              data?: unknown
+            }) => void,
+          ]
+        | undefined
+      const onEvent = connectCall?.[2]
+      const input = [{ type: "text", content: "queued follow-up 2" }]
+
+      onEvent?.({
+        type: "stream.start",
+        eventID: "2",
+        agentID: "main",
+        messageID: "queued-message-2",
+        content: "queued follow-up 2",
+        metadata: { input },
+      })
+
+      expect(mockCompleteOptimisticMessageWithoutPair).toHaveBeenCalledWith(
+        "main"
+      )
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(input, "main")
+    })
+
+    it("deduplicates replayed agent chat events by event id", async () => {
+      mockActiveThreadId[1]("agent-b")
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockConnectAgentChat).toHaveBeenCalled()
+      })
+
+      const connectCall = mockConnectAgentChat.mock.calls.at(-1) as
+        | [
+            unknown,
+            unknown,
+            (event: {
+              type: string
+              eventID?: string
+              agentID?: string
+              content?: string
+              metadata?: Record<string, unknown>
+            }) => void,
+          ]
+        | undefined
+      const onEvent = connectCall?.[2]
+      const input = [{ type: "text", content: "queued follow-up" }]
+      const event = {
+        type: "stream.start",
+        eventID: "1",
+        agentID: "agent-b",
+        content: "queued follow-up",
+        metadata: { input },
+      }
+
+      onEvent?.(event)
+      onEvent?.(event)
+
+      expect(mockAddOptimisticMessage).toHaveBeenCalledTimes(1)
+      expect(mockWriteAgentChatLastEventID).toHaveBeenCalledWith(
+        "test-user-123",
+        "1"
+      )
+    })
+
+    it("refetches a completed queued message when no stream pair was finalized", async () => {
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockConnectAgentChat).toHaveBeenCalled()
+      })
+
+      const connectCall = mockConnectAgentChat.mock.calls.at(-1) as
+        | [
+            unknown,
+            unknown,
+            (event: {
+              type: string
+              eventID?: string
+              agentID?: string
+              messageID?: string
+              status?: string
+            }) => void,
+          ]
+        | undefined
+      const onEvent = connectCall?.[2]
+
+      onEvent?.({
+        type: "message",
+        eventID: "12",
+        agentID: "main",
+        messageID: "queued-message-3",
+        status: "completed",
+      })
+
+      expect(mockCompleteOptimisticMessageWithoutPair).toHaveBeenCalledWith(
+        "main"
+      )
+      expect(mockInvalidateConversation).toHaveBeenCalledWith("main")
+    })
+
+    it("requests replay from the last stored agent chat event id", async () => {
+      mockReadAgentChatLastEventID.mockReturnValue("42")
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockConnectAgentChat).toHaveBeenCalled()
+      })
+
+      expect(mockConnectAgentChat).toHaveBeenCalledWith(
+        "main",
+        "test-token",
+        expect.any(Function),
+        expect.any(Function),
+        {
+          sinceEventID: "42",
+          replayActiveStreams: true,
+        }
+      )
+    })
+
+    it("invalidates realtime state when the websocket reports a replay gap", async () => {
+      renderSendMessage()
+
+      await vi.waitFor(() => {
+        expect(mockConnectAgentChat).toHaveBeenCalled()
+      })
+
+      const connectCall = mockConnectAgentChat.mock.calls.at(-1) as
+        | [
+            unknown,
+            unknown,
+            (event: {
+              type: string
+              eventID?: string
+              agentID?: string
+            }) => void,
+          ]
+        | undefined
+      const onEvent = connectCall?.[2]
+
+      onEvent?.({ type: "sync.required", agentID: "main" })
+
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["agent-chat-queue-summary"],
+      })
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["agent-chat-messages"],
+      })
+      expect(mockInvalidateAllConversations).toHaveBeenCalled()
     })
 
     it("shows queued follow-up text and lets users edit it", async () => {
@@ -1509,7 +2042,7 @@ describe("SendMessage", () => {
       })
       expect(mockQueryClient.setQueryData).toHaveBeenCalledWith(
         ["agent-chat-messages", "agent-b"],
-        expect.any(Function)
+        expect.objectContaining({ items: expect.any(Array) })
       )
       expect(toast.success).toHaveBeenCalledWith("Queued message updated")
     })
@@ -1559,7 +2092,7 @@ describe("SendMessage", () => {
       })
       expect(mockQueryClient.setQueryData).toHaveBeenCalledWith(
         ["agent-chat-messages", "agent-b"],
-        expect.any(Function)
+        expect.objectContaining({ items: expect.any(Array) })
       )
       expect(toast.success).toHaveBeenCalledWith("Queued message canceled")
     })
@@ -1579,6 +2112,42 @@ describe("SendMessage", () => {
         expect(mockPrompt).toHaveBeenCalled()
         expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
       })
+
+      focusSpy.mockRestore()
+    })
+
+    it("does not refocus the composer after streaming finishes on mobile", async () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+        isPWA: true,
+      })
+      mockMessage[1]("Read this response")
+      renderSendMessage()
+
+      // Let mount-time autofocus scheduling (delays up to 1000ms) settle
+      // before isolating the post-stream behavior we actually care about.
+      await new Promise((resolve) => setTimeout(resolve, 1100))
+
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+      focusSpy.mockClear()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      // Give any (incorrect) post-stream focus scheduling a chance to run.
+      await new Promise((resolve) => setTimeout(resolve, 400))
+
+      // On mobile the soft keyboard must stay dismissed so the user can read
+      // the streamed response without it popping back up.
+      expect(focusSpy).not.toHaveBeenCalled()
 
       focusSpy.mockRestore()
     })
@@ -1678,6 +2247,99 @@ describe("SendMessage", () => {
   // Message Submission — Error Handling
   // --------------------------------------------------------------------------
   describe("handleSubmit — error handling", () => {
+    it("blocks unsafe native Android generated text before rendering it", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("continue the story")
+      mockPrompt.mockImplementation(async (opts: PromptCallbackArgs) => {
+        opts.textCallback("He made her come twice before he fucked her.")
+        opts.onPairID("pair-unsafe")
+        return "unsafe response"
+      })
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockUpdateOptimisticResponse).not.toHaveBeenCalled()
+      expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+      expect(mockSetMessage).toHaveBeenCalledWith("continue the story")
+    })
+
+    it("handles Android moderation-blocked errors by restoring the composer", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("retry after edit")
+      mockPrompt.mockRejectedValue(
+        new ModerationBlockedError({
+          blockedCategories: ["self-harm/instructions"],
+        })
+      )
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+      expect(mockSetMessage).toHaveBeenCalledWith("retry after edit")
+      expect(mockTrack).toHaveBeenCalledWith("moderation_blocked", {
+        context: "send_message",
+        platform: "android",
+        categories: "self-harm/instructions",
+      })
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+    })
+
+    it("refreshes stored messages when backend blocks persisted Ditto output", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("continue the story")
+      mockPrompt.mockRejectedValue(
+        new ModerationBlockedError({
+          pairID: "pair-blocked-output",
+          blockedCategories: ["sexual"],
+        })
+      )
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+      expect(mockSetMessage).not.toHaveBeenCalledWith("continue the story")
+      expect(mockSetRollbackData).toHaveBeenLastCalledWith(null, null)
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        action: "created",
+      })
+      expect(mockRefetchConversationHistory).toHaveBeenCalled()
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+    })
+
     it("handles payment required error", async () => {
       mockMessage[1]("hello")
       // Import the mock ErrorPaymentRequired to use the same reference
@@ -2641,19 +3303,21 @@ describe("SendMessage", () => {
   // --------------------------------------------------------------------------
   // BYOK Required
   // --------------------------------------------------------------------------
-  describe("BYOK required card", () => {
-    it("shows API key card when balance is zero", () => {
+  describe("out-of-tokens card", () => {
+    it("shows the out-of-tokens card when balance is zero", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Add an API Key")).toBeInTheDocument()
+      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
     })
 
-    it("shows API Keys action for users without BYOK", () => {
+    it("offers upgrade, buy tokens, and BYOK CTAs for users without BYOK", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("API Keys")).toBeInTheDocument()
+      expect(screen.getByText("Upgrade subscription")).toBeInTheDocument()
+      expect(screen.getByText("Buy tokens")).toBeInTheDocument()
+      expect(screen.getByText("Add your own API key")).toBeInTheDocument()
     })
 
     it("does not block composer when OpenRouter BYOK is enabled", () => {
@@ -2668,11 +3332,11 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.queryByText("Add an API Key")).not.toBeInTheDocument()
+      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
       expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
     })
 
-    it("hides the message input when API key card is shown", () => {
+    it("hides the message input when the out-of-tokens card is shown", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
@@ -2851,6 +3515,36 @@ describe("SendMessage", () => {
       )
     })
 
+    it("onToolCallProgress ignores image_preview while native Android fallback is active", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("hello")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const promptArgs = mockPrompt.mock.calls[0]![0] as unknown as Record<
+        string,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- vi.fn mock calls need any for dynamic callback invocation
+        any
+      >
+      promptArgs.onToolCallProgress({
+        type: "image_preview",
+        id: "tc-img-1",
+        index: 0,
+        b64: "base64data",
+      })
+
+      expect(mockSetImagePartial).not.toHaveBeenCalled()
+    })
+
     it("onToolCallProgress routes non-image data to addToolCallProgress", async () => {
       mockMessage[1]("hello")
       renderSendMessage()
@@ -2916,6 +3610,12 @@ describe("SendMessage", () => {
         }),
         null
       )
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["agent-artifacts"],
+      })
+      expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["agent-artifact", "main", "artifact-1"],
+      })
     })
 
     it("onReasoningContent delegates to addReasoningContent", async () => {

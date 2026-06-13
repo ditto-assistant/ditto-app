@@ -38,7 +38,7 @@ import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { withScrollPreservation } from "@/lib/scroll-preservation"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 import "./WidescreenLayout.css"
 
@@ -64,6 +64,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   let resizeHandleRef!: HTMLDivElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let chatContentRef!: HTMLElement
+  let agentTasksContainerRef: HTMLDivElement | undefined
 
   const [frozenChatWidth, setFrozenChatWidth] = createSignal<number | null>(
     null
@@ -76,6 +77,34 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   const showRightSidebarFullscreen = () =>
     showRightSidebar() && rightSidebarFullscreen()
 
+  // Reveal the Agent Tasks surface: switch the files center-pane tab if it's
+  // open there, otherwise point the right pane at agent-tasks and open it
+  // (preserving the chat scroll position). Used by the running-jobs auto-open
+  // when a job transitions 0 → running.
+  const openAgentTasksPanel = () => {
+    const filesInCenter = document.querySelector('[data-main-surface="files"]')
+    if (filesInCenter) {
+      window.dispatchEvent(
+        new CustomEvent("ditto:set-files-tab", {
+          detail: { tab: "agent-tasks" },
+        })
+      )
+      return
+    }
+    // Opening the sidebar starts a 300ms CSS width transition and the tab
+    // switch swaps <Show> subtrees — both reflow the chat continuously, so a
+    // one-shot RAF restore isn't enough: the frame-guard in
+    // withScrollPreservationSync is what keeps the chat from jumping to top
+    // (this fires from a background poll, e.g. a job approved on another
+    // device, so the user is often mid-read when it triggers).
+    withScrollPreservationSync(() => {
+      setRightPaneTab("agent-tasks")
+      if (!rightSidebarOpen()) {
+        setRightSidebarOpen(true)
+      }
+    })
+  }
+
   // Auto-open agent tasks only when count transitions from 0 → positive.
   // Avoids re-triggering on every poll cycle while jobs are already running.
   let prevRunningCount = 0
@@ -86,30 +115,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       return
     }
     if (count > 0 && prevRunningCount === 0) {
-      const filesInCenter = document.querySelector(
-        '[data-main-surface="files"]'
-      )
-      if (filesInCenter) {
-        window.dispatchEvent(
-          new CustomEvent("ditto:set-files-tab", {
-            detail: { tab: "agent-tasks" },
-          })
-        )
-      } else {
-        setRightPaneTab("agent-tasks")
-        if (!rightSidebarOpen()) {
-          const scrollEl = document.querySelector(
-            ".messages-scroll-view"
-          ) as HTMLElement | null
-          const savedScroll = scrollEl?.scrollTop ?? 0
-          setRightSidebarOpen(true)
-          if (scrollEl) {
-            requestAnimationFrame(() => {
-              scrollEl.scrollTop = savedScroll
-            })
-          }
-        }
-      }
+      openAgentTasksPanel()
     }
     prevRunningCount = count
   })
@@ -129,7 +135,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         } else {
           requestArtifactWorkspaceMode("artifacts")
         }
-        withScrollPreservation(() => {
+        withScrollPreservationSync(() => {
           modal.createCloseHandler(ModalId.artifacts)()
           setRightSidebarFullscreen(false)
           setFrozenChatWidth(null)
@@ -190,7 +196,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   })
 
   const toggleCollapse = () => {
-    withScrollPreservation(() => {
+    withScrollPreservationSync(() => {
       setRightSidebarFullscreen(false)
       setFrozenChatWidth(null)
       setRightSidebarOpen((prev) => !prev)
@@ -199,7 +205,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
   const toggleFullscreen = (): void => {
     triggerHaptic(HapticPattern.Light)
-    withScrollPreservation(() => {
+    withScrollPreservationSync(() => {
       setRightSidebarFullscreen((isFullscreen) => {
         const next = !isFullscreen
         if (next) {
@@ -219,7 +225,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       action: "close",
       entry: "widescreen_sidebar",
     })
-    withScrollPreservation(() => {
+    withScrollPreservationSync(() => {
       setRightSidebarFullscreen(false)
       setFrozenChatWidth(null)
       setRightSidebarOpen(false)
@@ -353,7 +359,11 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                             ? "bg-muted text-foreground"
                             : "text-muted-foreground hover:text-foreground"
                         )}
-                        onClick={() => setRightPaneTab("files")}
+                        onClick={() =>
+                          withScrollPreservationSync(() =>
+                            setRightPaneTab("files")
+                          )
+                        }
                       >
                         <Briefcase class="h-3.5 w-3.5" />
                         Files
@@ -366,7 +376,17 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                             ? "bg-muted text-foreground"
                             : "text-muted-foreground hover:text-foreground"
                         )}
-                        onClick={() => setRightPaneTab("agent-tasks")}
+                        onClick={() => {
+                          withScrollPreservationSync(() => {
+                            setRightPaneTab("agent-tasks")
+                          })
+                          requestAnimationFrame(() => {
+                            agentTasksContainerRef?.scrollTo({
+                              top: 0,
+                              behavior: "smooth",
+                            })
+                          })
+                        }}
                       >
                         <Terminal class="h-3.5 w-3.5" />
                         Agent Tasks
@@ -422,7 +442,10 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                     </SidebarErrorBoundary>
                   </Show>
                   <Show when={rightPaneTab() === "agent-tasks"}>
-                    <div class="min-h-0 flex-1 overflow-y-auto bg-background">
+                    <div
+                      ref={agentTasksContainerRef}
+                      class="min-h-0 flex-1 overflow-y-auto bg-background"
+                    >
                       <AgentJobsList />
                     </div>
                   </Show>

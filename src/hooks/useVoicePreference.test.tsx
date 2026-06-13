@@ -37,6 +37,8 @@ function makeUser(readAloudVoice?: string): User {
     lastName: "Lovelace",
     username: "ada",
     handle: "ada",
+    profileDescription: "",
+    profileLinks: [],
     subscriptionStatus: "free",
     cancelAtPeriodEnd: false,
     planTier: 0,

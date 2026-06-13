@@ -1,0 +1,392 @@
+import { Check, Loader2, Mail, UserPlus, Users, X } from "lucide-solid"
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
+import {
+  friendDisplayName,
+  type Friendship,
+  friendshipCounterpart,
+  type FriendUser,
+} from "@/api/friends"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import {
+  useAcceptFriendRequest,
+  useFriendRequests,
+  useFriends,
+  useRemoveFriend,
+  useSendFriendRequest,
+  useUserSearch,
+} from "@/hooks/useFriends"
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const SEARCH_DEBOUNCE_MS = 250
+const LISTBOX_ID = "friend-search-listbox"
+
+type SearchOption =
+  | { kind: "user"; user: FriendUser }
+  | { kind: "email"; email: string }
+
+function FriendName(props: { user: FriendUser | null; email?: string | null }) {
+  return (
+    <div class="min-w-0 flex-1">
+      <p class="truncate text-sm font-medium">
+        {friendDisplayName(props.user) || props.email || "Unknown user"}
+      </p>
+      <Show when={props.user?.username}>
+        <p class="truncate text-xs text-muted-foreground">
+          @{props.user?.username}
+        </p>
+      </Show>
+    </div>
+  )
+}
+
+function AddFriendCombobox() {
+  const [inputValue, setInputValue] = createSignal("")
+  const [debouncedTerm, setDebouncedTerm] = createSignal("")
+  const [isOpen, setIsOpen] = createSignal(false)
+  const [activeIndex, setActiveIndex] = createSignal(0)
+
+  let debounceTimer: ReturnType<typeof setTimeout> | undefined
+  onCleanup(() => clearTimeout(debounceTimer))
+
+  const search = useUserSearch(debouncedTerm)
+  const sendRequest = useSendFriendRequest()
+
+  const results = createMemo<FriendUser[]>(() => {
+    if (debouncedTerm().trim().length < 2) return []
+    if (search.isLoading || search.isPending) return []
+    return search.data ?? []
+  })
+
+  const options = createMemo<SearchOption[]>(() => {
+    const userOptions: SearchOption[] = results().map((user) => ({
+      kind: "user",
+      user,
+    }))
+    const trimmed = inputValue().trim()
+    if (userOptions.length === 0 && EMAIL_PATTERN.test(trimmed)) {
+      return [{ kind: "email", email: trimmed }]
+    }
+    return userOptions
+  })
+
+  const showListbox = () =>
+    isOpen() && inputValue().trim().length >= 2 && options().length > 0
+
+  const optionId = (index: number) => `${LISTBOX_ID}-option-${index}`
+
+  const handleInput = (value: string) => {
+    setInputValue(value)
+    setActiveIndex(0)
+    setIsOpen(true)
+    clearTimeout(debounceTimer)
+    debounceTimer = setTimeout(
+      () => setDebouncedTerm(value),
+      SEARCH_DEBOUNCE_MS
+    )
+  }
+
+  const reset = () => {
+    setInputValue("")
+    setDebouncedTerm("")
+    setIsOpen(false)
+    setActiveIndex(0)
+  }
+
+  const selectOption = (option: SearchOption) => {
+    if (sendRequest.isPending) return
+    if (option.kind === "user") {
+      const username = option.user.username ?? ""
+      if (!username) return
+      sendRequest.mutate({ username })
+    } else {
+      sendRequest.mutate({ email: option.email })
+    }
+    reset()
+  }
+
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      setIsOpen(false)
+      return
+    }
+    if (!showListbox()) return
+    if (event.key === "ArrowDown") {
+      event.preventDefault()
+      setActiveIndex((index) => Math.min(index + 1, options().length - 1))
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault()
+      setActiveIndex((index) => Math.max(index - 1, 0))
+    } else if (event.key === "Enter") {
+      event.preventDefault()
+      const option = options()[activeIndex()]
+      if (option) selectOption(option)
+    }
+  }
+
+  return (
+    <div class="relative w-full max-w-md">
+      <label for="friend-search-input" class="mb-1.5 block text-sm font-medium">
+        Add a friend
+      </label>
+      <Input
+        id="friend-search-input"
+        role="combobox"
+        aria-expanded={showListbox()}
+        aria-controls={LISTBOX_ID}
+        aria-autocomplete="list"
+        aria-activedescendant={
+          showListbox() ? optionId(activeIndex()) : undefined
+        }
+        autocomplete="off"
+        placeholder="Search by username, name, or email"
+        value={inputValue()}
+        onInput={(event) => handleInput(event.currentTarget.value)}
+        onKeyDown={handleKeyDown}
+        onFocus={() => setIsOpen(true)}
+        onBlur={() => setIsOpen(false)}
+      />
+      <Show when={showListbox()}>
+        <ul
+          id={LISTBOX_ID}
+          role="listbox"
+          aria-label="User search results"
+          class="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md"
+        >
+          <For each={options()}>
+            {(option, index) => (
+              <li
+                id={optionId(index())}
+                role="option"
+                aria-selected={activeIndex() === index()}
+                class="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setActiveIndex(index())}
+                onClick={() => selectOption(option)}
+              >
+                <Show
+                  when={option.kind === "user" ? option : null}
+                  fallback={
+                    <>
+                      <Mail class="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span class="truncate">
+                        Invite {option.kind === "email" ? option.email : ""}
+                      </span>
+                    </>
+                  }
+                >
+                  {(userOption) => (
+                    <>
+                      <UserPlus class="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <span class="truncate">
+                        @{userOption().user.username}
+                        <Show when={friendDisplayName(userOption().user)}>
+                          <span class="text-muted-foreground">
+                            {" "}
+                            — {friendDisplayName(userOption().user)}
+                          </span>
+                        </Show>
+                      </span>
+                    </>
+                  )}
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <p class="mt-1.5 text-xs text-muted-foreground">
+        Friends can see memories you share with them.
+      </p>
+    </div>
+  )
+}
+
+function RequestRow(props: { request: Friendship }) {
+  const accept = useAcceptFriendRequest()
+  const remove = useRemoveFriend()
+  const counterpart = () => friendshipCounterpart(props.request)
+  const isIncoming = () => props.request.direction === "incoming"
+  const busy = () => accept.isPending || remove.isPending
+
+  return (
+    <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
+      <FriendName user={counterpart()} email={props.request.friendEmail} />
+      <Show
+        when={isIncoming()}
+        fallback={
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy()}
+            onClick={() =>
+              remove.mutate({
+                friendshipId: props.request.id,
+                successMessage: "Friend request canceled",
+              })
+            }
+          >
+            <X class="h-4 w-4" />
+            Cancel
+          </Button>
+        }
+      >
+        <Button
+          size="sm"
+          disabled={busy()}
+          onClick={() => accept.mutate(props.request.id)}
+        >
+          <Check class="h-4 w-4" />
+          Accept
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy()}
+          onClick={() =>
+            remove.mutate({
+              friendshipId: props.request.id,
+              successMessage: "Friend request declined",
+            })
+          }
+        >
+          <X class="h-4 w-4" />
+          Decline
+        </Button>
+      </Show>
+    </li>
+  )
+}
+
+export default function FriendsTabContent() {
+  const friendsQuery = useFriends()
+  const requestsQuery = useFriendRequests()
+  const remove = useRemoveFriend()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const friends = createMemo<Friendship[]>(() =>
+    friendsQuery.isLoading || friendsQuery.isPending
+      ? []
+      : (friendsQuery.data ?? [])
+  )
+  const requests = createMemo<Friendship[]>(() =>
+    requestsQuery.isLoading || requestsQuery.isPending
+      ? []
+      : (requestsQuery.data ?? [])
+  )
+  const incomingRequests = createMemo(() =>
+    requests().filter((request) => request.direction === "incoming")
+  )
+  const outgoingRequests = createMemo(() =>
+    requests().filter((request) => request.direction !== "incoming")
+  )
+
+  const confirmRemoveFriend = (friendship: Friendship) => {
+    const name =
+      friendDisplayName(friendshipCounterpart(friendship)) ||
+      friendship.friendEmail ||
+      "this friend"
+    showConfirmationDialog({
+      title: "Remove friend",
+      content: `Remove ${name} from your friends? They will lose access to memories you shared with friends.`,
+      confirmLabel: "Remove",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: () => remove.mutate({ friendshipId: friendship.id }),
+    })
+  }
+
+  return (
+    <div class="space-y-8 p-4">
+      <section aria-labelledby="friends-add-heading">
+        <h3 id="friends-add-heading" class="sr-only">
+          Add a friend
+        </h3>
+        <AddFriendCombobox />
+      </section>
+
+      <Show when={requests().length > 0}>
+        <section aria-labelledby="friends-requests-heading" class="space-y-3">
+          <h3 id="friends-requests-heading" class="text-sm font-semibold">
+            Requests
+          </h3>
+          <Show when={incomingRequests().length > 0}>
+            <ul class="space-y-2" aria-label="Incoming friend requests">
+              <For each={incomingRequests()}>
+                {(request) => <RequestRow request={request} />}
+              </For>
+            </ul>
+          </Show>
+          <Show when={outgoingRequests().length > 0}>
+            <ul class="space-y-2" aria-label="Outgoing friend requests">
+              <For each={outgoingRequests()}>
+                {(request) => <RequestRow request={request} />}
+              </For>
+            </ul>
+          </Show>
+        </section>
+      </Show>
+
+      <section aria-labelledby="friends-list-heading" class="space-y-3">
+        <h3 id="friends-list-heading" class="text-sm font-semibold">
+          Friends
+        </h3>
+        <Switch>
+          <Match when={friendsQuery.isError && friends().length === 0}>
+            <p class="text-sm text-destructive">
+              Could not load your friends. Please try again.
+            </p>
+          </Match>
+          <Match when={friendsQuery.isLoading || friendsQuery.isPending}>
+            <div
+              class="flex items-center gap-2 text-sm text-muted-foreground"
+              role="status"
+            >
+              <Loader2 class="h-4 w-4 animate-spin" />
+              Loading friends…
+            </div>
+          </Match>
+          <Match when={friends().length === 0}>
+            <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center">
+              <Users class="h-6 w-6 text-muted-foreground" />
+              <p class="text-sm text-muted-foreground">
+                No friends yet. Search for someone above to send a request.
+              </p>
+            </div>
+          </Match>
+          <Match when={friends().length > 0}>
+            <ul class="space-y-2" aria-label="Friends">
+              <For each={friends()}>
+                {(friendship) => (
+                  <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
+                    <FriendName
+                      user={friendshipCounterpart(friendship)}
+                      email={friendship.friendEmail}
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={remove.isPending}
+                      onClick={() => confirmRemoveFriend(friendship)}
+                    >
+                      Remove
+                    </Button>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Match>
+        </Switch>
+      </section>
+    </div>
+  )
+}

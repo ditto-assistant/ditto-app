@@ -31,16 +31,55 @@ const VoicePreferencesSchema = z.object({
   readAloudVoice: z.string().optional(),
 })
 
+// Per-role chat typography (user bubbles vs agent messages): font family + style.
+const ChatFontSchema = z.object({
+  family: z.enum(["system", "serif", "mono"]).optional(),
+  style: z.enum(["normal", "italic"]).optional(),
+})
+
+// Comprehensive appearance/styling preferences. `theme` is the merged scheme
+// axis (light/dark/system + named presets); `accent` is a separate hue axis.
+// All fields optional so partial backend payloads validate cleanly.
+const AppearanceSchema = z.object({
+  theme: z
+    .enum([
+      "system",
+      "light",
+      "dark",
+      "sepia",
+      "high-contrast",
+      "midnight",
+      "custom",
+    ])
+    .optional(),
+  accent: z.object({ hue: z.number() }).nullable().optional(),
+  fontFamily: z.enum(["system", "serif", "mono"]).optional(),
+  fontSize: z.enum(["small", "medium", "large"]).optional(),
+  textSpacing: z.enum(["tight", "normal", "relaxed"]).optional(),
+  density: z.enum(["compact", "comfortable"]).optional(),
+  radius: z.enum(["sharp", "default", "rounded"]).optional(),
+  userChat: ChatFontSchema.optional(),
+  agentChat: ChatFontSchema.optional(),
+  customPalette: z.record(z.string(), z.string()).nullable().optional(),
+})
+
 const BYOKKeyStatusSchema = z.object({
   configured: z.boolean(),
   enabled: z.boolean(),
   keyHint: z.string().optional(),
 })
 
+export const ProfileLinkSchema = z.object({
+  title: z.string(),
+  url: z.string().url(),
+})
+
 // Define the preferences schema
 const UserPreferencesSchema = z.object({
   preferredModels: PreferredModelsSchema,
+  // Legacy top-level theme; kept for back-compat. New code reads `appearance`.
   theme: z.enum(["light", "dark", "system"]),
+  appearance: AppearanceSchema.optional(),
   tools: ToolPreferencesSchema,
   memory: MemoryPreferencesSchema,
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
@@ -59,6 +98,9 @@ export const UserSchema = z.object({
   lastName: z.string().optional(),
   username: z.string().optional().default(""),
   handle: z.string().optional().default(""),
+  avatarURL: z.string().url().optional(),
+  profileDescription: z.string().optional().default(""),
+  profileLinks: z.array(ProfileLinkSchema).optional().default([]),
   subscriptionStatus: z.enum([
     "free",
     "active",
@@ -90,6 +132,7 @@ export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
 export type VoicePreferences = z.infer<typeof VoicePreferencesSchema>
+export type ProfileLink = z.infer<typeof ProfileLinkSchema>
 export type User = z.infer<typeof UserSchema>
 
 export function normalizeUserHandle(user: User): User {

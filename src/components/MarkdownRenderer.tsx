@@ -4,6 +4,7 @@ import { toast } from "sonner-solid"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { type DittoLinkKind, parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import "./MarkdownRenderer.css"
@@ -444,7 +445,9 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       artifactButton.classList.add("loading")
 
       try {
-        viewArtifact(artifactID)
+        const agentID = artifactButton.dataset.agentid
+        if (agentID) viewArtifact(artifactID, agentID)
+        else viewArtifact(artifactID)
       } finally {
         artifactButton.classList.remove("loading")
       }
@@ -514,24 +517,25 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       // Use appropriate icon size based on button type
       const iconSize = isInline ? "10" : "16"
 
-      navigator.clipboard
-        .writeText(code)
-        .then(() => {
-          triggerHaptic(HapticPattern.Light)
-          // Visual feedback - temporarily change icon to checkmark
-          const originalHTML = button.innerHTML
-          button.innerHTML = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
-          button.setAttribute("aria-label", "Copied!")
-          button.classList.add("copied")
-          setTimeout(() => {
-            button.innerHTML = originalHTML
-            button.setAttribute("aria-label", "Copy code to clipboard")
-            button.classList.remove("copied")
-          }, 2000)
-        })
-        .catch(() => {
+      // copyTextToClipboard falls back to execCommand on mobile WebViews
+      // where navigator.clipboard is unavailable (#1552).
+      copyTextToClipboard(code).then((success) => {
+        if (!success) {
           toast.error("Failed to copy to clipboard")
-        })
+          return
+        }
+        triggerHaptic(HapticPattern.Light)
+        // Visual feedback - temporarily change icon to checkmark
+        const originalHTML = button.innerHTML
+        button.innerHTML = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
+        button.setAttribute("aria-label", "Copied!")
+        button.classList.add("copied")
+        setTimeout(() => {
+          button.innerHTML = originalHTML
+          button.setAttribute("aria-label", "Copy code to clipboard")
+          button.classList.remove("copied")
+        }, 2000)
+      })
     }
   }
 
