@@ -92,6 +92,7 @@ import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { IOS_KEYBOARD_TARGET_ATTRIBUTE } from "@/lib/iosKeyboardViewport"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
@@ -1723,10 +1724,19 @@ export default function SendMessage(props: SendMessageProps) {
 
   const shouldAutoFocusTextarea = () => !isMobile || isPWA || isNativeApp
   const shouldUseMobileAutofocus = () =>
-    (isMobile || isTablet) && (isPWA || isNativeApp)
+    (isMobile || isTablet) && !isIOS && (isPWA || isNativeApp)
+
+  const isIOSPhoneComposer = () => isIOS && isPhoneComposer()
+
+  const shouldScrollTextareaIntoView = () => {
+    if (!isIOSPhoneComposer()) return true
+    if (isNativeApp) return false
+    return document.body.classList.contains("ios-keyboard-open")
+  }
 
   const scrollTextareaIntoView = () => {
     if (!textAreaRef) return
+    if (!shouldScrollTextareaIntoView()) return
     if (typeof textAreaRef.scrollIntoView !== "function") return
     textAreaRef.scrollIntoView({
       block: "nearest",
@@ -1921,8 +1931,9 @@ export default function SendMessage(props: SendMessageProps) {
       {/* Inner wrapper with safe area padding - gradient extends behind this */}
       <div
         style={{
-          "padding-bottom":
-            isPWA || isIOS
+          "padding-bottom": isIOS
+            ? "var(--ios-composer-bottom-padding, env(safe-area-inset-bottom, 0px))"
+            : isPWA
               ? `${safeAreaBottom}px`
               : "env(safe-area-inset-bottom)",
         }}
@@ -2044,6 +2055,9 @@ export default function SendMessage(props: SendMessageProps) {
                 <Textarea
                   ref={textAreaRef}
                   autofocus={shouldUseMobileAutofocus()}
+                  {...{
+                    [IOS_KEYBOARD_TARGET_ATTRIBUTE]: isIOS ? "true" : undefined,
+                  }}
                   onKeyDown={handleKeyDown}
                   value={message()}
                   onInput={handleTextareaChange}

@@ -113,10 +113,10 @@ const NewChat: Component = () => {
   })
 
   return (
-    <div class="flex-1 flex items-start justify-center px-5 pb-10 pt-[calc(22vh+10px)] sm:px-6 sm:pt-[24vh]">
+    <div class="new-chat-surface flex-1 flex items-start justify-center px-5 pb-10 pt-[calc(22vh+10px)] sm:px-6 sm:pt-[24vh]">
       <div class="w-full max-w-4xl space-y-7">
         {/* Greeting */}
-        <div class="flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
+        <div class="new-chat-greeting flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
           <img
             src="/assets/originals/paperditto.svg"
             alt="Ditto face"
@@ -128,7 +128,7 @@ const NewChat: Component = () => {
         </div>
 
         <div class="space-y-4">
-          <div class="flex justify-center">
+          <div class="new-chat-destination flex justify-center">
             <div class="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1.5 shadow-paper">
               <span class="pl-2.5 text-xs font-medium text-muted-foreground">
                 Send to

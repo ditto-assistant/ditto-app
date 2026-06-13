@@ -11,6 +11,10 @@ import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
+import {
+  computeIOSKeyboardViewportState,
+  isIOSKeyboardTargetFocused,
+} from "@/lib/iosKeyboardViewport"
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
@@ -116,24 +120,99 @@ function App() {
       window.visualViewport?.addEventListener("resize", updateHeight)
     }
 
+    const clearIOSKeyboardState = () => {
+      document.documentElement.style.setProperty("--ios-keyboard-height", "0px")
+      document.documentElement.style.setProperty(
+        "--ios-visual-viewport-height",
+        "100dvh"
+      )
+      document.documentElement.style.setProperty(
+        "--ios-visual-viewport-offset-top",
+        "0px"
+      )
+      document.body.classList.remove("ios-keyboard-open")
+    }
+
     // --- iOS keyboard handling ---
-    // Detects keyboard open/close for CSS targeting (ios-keyboard-open class)
-    let initialHeight = window.visualViewport?.height ?? 0
+    // Only enter keyboard-open layout after the composer has focus and
+    // visualViewport proves the soft keyboard actually contracted the viewport.
+    let iosKeyboardBaselineHeight =
+      (window.visualViewport?.offsetTop ?? 0) +
+      (window.visualViewport?.height ?? window.innerHeight)
+    let orientationTimer: ReturnType<typeof setTimeout> | undefined
     const handleKeyboard = () => {
       const vv = window.visualViewport
       if (!vv) return
 
-      const keyboardHeight = initialHeight - vv.height
-      const isKeyboardOpen = keyboardHeight > 150
+      const viewportBottom = vv.offsetTop + vv.height
+      if (!isIOSKeyboardTargetFocused(document.activeElement)) {
+        iosKeyboardBaselineHeight = Math.max(
+          iosKeyboardBaselineHeight,
+          viewportBottom
+        )
+        clearIOSKeyboardState()
+        return
+      }
+
+      iosKeyboardBaselineHeight = Math.max(
+        iosKeyboardBaselineHeight,
+        viewportBottom
+      )
+      const keyboardState = computeIOSKeyboardViewportState({
+        baselineHeight: iosKeyboardBaselineHeight,
+        visualViewportHeight: vv.height,
+        visualViewportOffsetTop: vv.offsetTop,
+        activeElement: document.activeElement,
+      })
 
       document.documentElement.style.setProperty(
-        "--ios-keyboard-height",
-        isKeyboardOpen ? `${keyboardHeight}px` : "0px"
+        "--ios-visual-viewport-height",
+        `${Math.round(vv.height)}px`
       )
-      document.body.classList.toggle("ios-keyboard-open", isKeyboardOpen)
+      document.documentElement.style.setProperty(
+        "--ios-visual-viewport-offset-top",
+        `${Math.round(vv.offsetTop)}px`
+      )
+      document.documentElement.style.setProperty(
+        "--ios-keyboard-height",
+        `${keyboardState.keyboardHeight}px`
+      )
+      document.body.classList.toggle(
+        "ios-keyboard-open",
+        keyboardState.isKeyboardOpen
+      )
     }
+
+    const handleKeyboardAfterFocusChange = () => {
+      requestAnimationFrame(handleKeyboard)
+    }
+
+    const handleIOSVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        clearIOSKeyboardState()
+        return
+      }
+      handleKeyboardAfterFocusChange()
+    }
+
+    const handleIOSOrientationChange = () => {
+      clearIOSKeyboardState()
+      if (orientationTimer) clearTimeout(orientationTimer)
+      orientationTimer = setTimeout(() => {
+        const vv = window.visualViewport
+        iosKeyboardBaselineHeight =
+          (vv?.offsetTop ?? 0) + (vv?.height ?? window.innerHeight)
+        handleKeyboard()
+      }, 350)
+    }
+
     if (isIOS && window.visualViewport) {
       window.visualViewport.addEventListener("resize", handleKeyboard)
+      window.visualViewport.addEventListener("scroll", handleKeyboard)
+      document.addEventListener("focusin", handleKeyboard)
+      document.addEventListener("focusout", handleKeyboardAfterFocusChange)
+      document.addEventListener("visibilitychange", handleIOSVisibilityChange)
+      window.addEventListener("orientationchange", handleIOSOrientationChange)
     }
 
     onCleanup(() => {
@@ -146,7 +225,19 @@ function App() {
 
       if (isIOS) {
         window.visualViewport?.removeEventListener("resize", handleKeyboard)
-        document.body.classList.remove("ios-keyboard-open")
+        window.visualViewport?.removeEventListener("scroll", handleKeyboard)
+        document.removeEventListener("focusin", handleKeyboard)
+        document.removeEventListener("focusout", handleKeyboardAfterFocusChange)
+        document.removeEventListener(
+          "visibilitychange",
+          handleIOSVisibilityChange
+        )
+        window.removeEventListener(
+          "orientationchange",
+          handleIOSOrientationChange
+        )
+        if (orientationTimer) clearTimeout(orientationTimer)
+        clearIOSKeyboardState()
       }
     })
   })

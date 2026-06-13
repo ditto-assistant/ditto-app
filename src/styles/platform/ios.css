@@ -145,6 +145,10 @@
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
   --safe-area-left: env(safe-area-inset-left, 0px);
   --safe-area-right: env(safe-area-inset-right, 0px);
+  --ios-keyboard-height: 0px;
+  --ios-visual-viewport-height: 100dvh;
+  --ios-visual-viewport-offset-top: 0px;
+  --ios-composer-bottom-padding: env(safe-area-inset-bottom, 0px);
 }
 
 /* Enhanced safe area utilities for PWA mode */
@@ -167,10 +171,58 @@
   }
 
   body.ios-keyboard-open .app {
-    /* DON'T subtract keyboard height - 100dvh already handles this!
-       Subtracting creates a double reduction and extra scrollable space.
-       See global.css: body.platform-ios .app { height: 100dvh; } */
     overscroll-behavior: none;
+  }
+
+  body.platform-ios.ios-keyboard-open {
+    --ios-composer-bottom-padding: 6px;
+  }
+
+  body.platform-ios.ios-keyboard-open .top-bar {
+    transform: translate3d(0, var(--ios-visual-viewport-offset-top, 0px), 0);
+    -webkit-transform: translate3d(
+      0,
+      var(--ios-visual-viewport-offset-top, 0px),
+      0
+    );
+  }
+
+  body.platform-ios.ios-keyboard-open .home-compose-floating {
+    position: fixed;
+    top: auto;
+    bottom: calc(var(--ios-keyboard-height, 0px) + 8px);
+    z-index: 40;
+  }
+
+  body.platform-ios.ios-keyboard-open .chat-compose-boundary {
+    bottom: calc(var(--ios-keyboard-height, 0px) + 8px);
+  }
+
+  body.platform-ios.ios-keyboard-open .new-chat-surface {
+    position: fixed;
+    top: calc(
+      var(--ios-visual-viewport-offset-top, 0px) + var(--safe-area-top) +
+        var(--header-height) + 12px
+    );
+    right: 0;
+    left: 0;
+    z-index: 30;
+    display: block;
+    padding: 0 1.25rem;
+    pointer-events: none;
+  }
+
+  body.platform-ios.ios-keyboard-open .new-chat-surface > div {
+    max-width: 46rem;
+    margin-inline: auto;
+  }
+
+  body.platform-ios.ios-keyboard-open .new-chat-greeting {
+    display: none;
+  }
+
+  body.platform-ios.ios-keyboard-open .new-chat-destination {
+    pointer-events: auto;
   }
 
   /* Ensure internal scroll containers still work when keyboard is open */

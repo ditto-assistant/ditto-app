@@ -562,6 +562,7 @@ vi.mock("@/components/ui/textarea", () => ({
     autofocus?: boolean
     class?: string
     style?: Record<string, string | number | undefined>
+    "data-ditto-ios-keyboard-target"?: string
   }) => {
     // Forward ref using a callback
     const setRef = (el: HTMLTextAreaElement) => {
@@ -581,6 +582,7 @@ vi.mock("@/components/ui/textarea", () => ({
         placeholder={props.placeholder}
         disabled={props.disabled}
         autofocus={props.autofocus}
+        data-ditto-ios-keyboard-target={props["data-ditto-ios-keyboard-target"]}
       />
     )
   },
@@ -714,6 +716,7 @@ beforeEach(() => {
     modKey: "Ctrl+",
   })
   mockIsNativePlatform = false
+  document.body.classList.remove("ios-keyboard-open")
 
   // Reset mock implementations
   mockUseGitHubRepos.mockReturnValue({ data: [], isLoading: false })
@@ -784,11 +787,27 @@ describe("SendMessage", () => {
       })
     })
 
-    it("autofocuses installed mobile PWA composers", () => {
+    it("uses scheduled focus instead of raw autofocus for installed iOS PWA composers", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
         isIOS: true,
+        isPWA: true,
+      })
+
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      expect(textarea).not.toHaveAttribute("autofocus")
+      expect(textarea).toHaveAttribute("data-ditto-ios-keyboard-target", "true")
+    })
+
+    it("keeps raw autofocus for non-iOS installed mobile composers", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: false,
+        isAndroid: true,
         isPWA: true,
       })
 
@@ -814,7 +833,7 @@ describe("SendMessage", () => {
       )
     })
 
-    it("autofocuses native mobile app composers", () => {
+    it("uses scheduled focus instead of raw autofocus for native iOS composers", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
@@ -825,9 +844,57 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
-        "autofocus"
-      )
+      const textarea = screen.getByTestId("message-textarea")
+      expect(textarea).not.toHaveAttribute("autofocus")
+      expect(textarea).toHaveAttribute("data-ditto-ios-keyboard-target", "true")
+    })
+
+    it("lets fixed native iOS composer positioning replace textarea scrollIntoView", async () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+        isPWA: false,
+      })
+      mockIsNativePlatform = true
+      document.body.classList.add("ios-keyboard-open")
+      const hadScrollIntoView =
+        "scrollIntoView" in HTMLTextAreaElement.prototype
+      const originalScrollIntoView =
+        HTMLTextAreaElement.prototype.scrollIntoView
+      const scrollSpy = vi.fn()
+      Object.defineProperty(HTMLTextAreaElement.prototype, "scrollIntoView", {
+        configurable: true,
+        writable: true,
+        value: scrollSpy,
+      })
+
+      try {
+        renderSendMessage()
+
+        fireEvent.focus(screen.getByTestId("message-textarea"))
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+
+        expect(scrollSpy).not.toHaveBeenCalled()
+      } finally {
+        if (hadScrollIntoView) {
+          Object.defineProperty(
+            HTMLTextAreaElement.prototype,
+            "scrollIntoView",
+            {
+              configurable: true,
+              writable: true,
+              value: originalScrollIntoView,
+            }
+          )
+        } else {
+          Reflect.deleteProperty(
+            HTMLTextAreaElement.prototype,
+            "scrollIntoView"
+          )
+        }
+        document.body.classList.remove("ios-keyboard-open")
+      }
     })
 
     it("registers a resilient return-focus callback for agent thread jumps", async () => {
