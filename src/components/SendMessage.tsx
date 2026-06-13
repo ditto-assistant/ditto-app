@@ -11,9 +11,11 @@ import {
   Loader2,
   Mic,
   Paperclip,
+  Pencil,
   SendHorizonal,
   Sparkles,
   Square,
+  Trash2,
   X,
 } from "lucide-solid"
 import {
@@ -31,14 +33,34 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
+import { getToken as getAuthToken } from "@/api/auth"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
+import {
+  type AgentChatEvent,
+  type AgentChatHistory,
+  type AgentChatQueueSummary,
+  type AgentChatQueueSummaryList,
+  type AgentChatSocket,
+  connectAgentChat,
+  enqueueAgentChatMessageOverSocket,
+  readAgentChatLastEventID,
+  subscribeAgentChat,
+  updateAgentChatMessageStatusOverSocket,
+  updateQueuedAgentChatMessageOverSocket,
+  writeAgentChatLastEventID,
+} from "@/api/agentChat"
 import {
   type ArtifactPresentedEventData,
   cancelPrompt,
-  getStreamStatus,
   prompt,
   type PromptV2Content,
+  type ToolCallInfo,
 } from "@/api/LLM"
+import type {
+  AgentJob,
+  AgentJobEvent,
+  AgentJobListResponse,
+} from "@/api/agentJobs"
 import { startTokenCheckout } from "@/api/buyTokens"
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { uploadFile, uploadImage } from "@/api/userContent"
@@ -312,8 +334,8 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
-  let submitInFlight = false
-  let submitCancelled = false
+  const submitInFlightAgentIds = new Set<string>()
+  const cancelledAgentIds = new Set<string>()
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   const { enterKeyBehavior } = useEnterKeyBehavior()
@@ -402,6 +424,9 @@ export default function SendMessage(props: SendMessageProps) {
     addOptimisticMessage,
     updateOptimisticResponse,
     finalizeOptimisticMessage,
+    completeOptimisticMessageWithoutPair,
+    invalidateConversation,
+    invalidateAllConversations,
     rollbackOptimisticMessage,
     setImagePartial,
     setImageCompleted,
@@ -412,6 +437,7 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    isSessionStreaming,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
   const { activeThreadId, setActiveThreadId } = useThreads()
@@ -421,8 +447,8 @@ export default function SendMessage(props: SendMessageProps) {
     setMessage,
     openComposeModal,
     registerReturnFocusCallback,
-    isWaitingForResponse,
-    setIsWaitingForResponse,
+    isThreadWaitingForResponse,
+    setThreadWaitingForResponse,
     registerSubmitCallback,
     beforeSubmit,
     appendToMessage,
@@ -539,7 +565,10 @@ export default function SendMessage(props: SendMessageProps) {
     setMentionQuery("")
   }
 
-  const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
+  const handleArtifactPresented = (
+    data: ArtifactPresentedEventData,
+    sessionId?: string | null
+  ) => {
     const rawArtifact =
       data.artifact && typeof data.artifact === "object"
         ? (data.artifact as Record<string, unknown>)
@@ -560,6 +589,7 @@ export default function SendMessage(props: SendMessageProps) {
       artifact?.agentId ||
       (typeof rawArtifact?.agentId === "string" ? rawArtifact.agentId : "") ||
       (parsedUri?.kind === "artifact" ? parsedUri.agentId : undefined) ||
+      sessionId ||
       activeThreadId() ||
       "main"
 
@@ -606,7 +636,8 @@ export default function SendMessage(props: SendMessageProps) {
               : undefined,
           instruction:
             typeof data.message === "string" ? data.message : undefined,
-        }
+        },
+        sessionId
       )
     }
 
@@ -617,62 +648,786 @@ export default function SendMessage(props: SendMessageProps) {
     viewArtifact(artifactId, agentId)
   }
 
-  // Track if THIS device has an active SSE stream
-  // Different from isWaitingForResponse which is UI state (loading indicator)
-  // Query polling should continue when !isLocalStreamActive (other device may be streaming)
-  const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
-  // Check stream status using query with placeholder data (non-blocking)
-  // Only disabled when THIS device is streaming (has SSE connection)
-  // Other devices need to keep polling to detect stream completion
-  const streamStatusQuery = useQuery(() => ({
-    queryKey: ["stream-status", authUser()?.uid],
-    queryFn: () => getStreamStatus(authUser()!.uid),
-    enabled: !!authUser()?.uid && !isLocalStreamActive(),
-    placeholderData: { isStreaming: false }, // Non-blocking fallback
-    refetchInterval: 4000, // Poll for cross-device stream detection
-    refetchIntervalInBackground: false, // Don't poll when tab is hidden
+  // Track if THIS device has an active SSE stream.
+  // Cross-device prompt status is pushed over the agent chat WebSocket.
+  const activeAgentId = () => activeThreadId() || "main"
+  const [, setLocalStreamAgentIds] = createSignal<Record<string, boolean>>({})
+  const setAgentLocalStreamActive = (agentId: string, isActive: boolean) => {
+    setLocalStreamAgentIds((prev) => {
+      if (isActive) return { ...prev, [agentId]: true }
+      const next = { ...prev }
+      delete next[agentId]
+      return next
+    })
+  }
+  const isActiveAgentWaiting = createMemo(() =>
+    isThreadWaitingForResponse(activeAgentId())
+  )
+  const [agentChatSocket, setAgentChatSocket] =
+    createSignal<AgentChatSocket | null>(null)
+  let agentChatSocketGeneration = 0
+  let agentChatSocketOpenPromise: Promise<AgentChatSocket | null> | undefined
+  let agentChatReconnectTimer: ReturnType<typeof setTimeout> | undefined
+  let agentChatReconnectStopped = false
+  let agentChatReconnectAttempts = 0
+  const AGENT_CHAT_RECONNECT_MAX_DELAY_MS = 30_000
+  const processedAgentChatEventIDs = new Set<string>()
+  const processedAgentChatEventIDOrder: string[] = []
+  const activeQueuedStreamMessageIDs = new Map<string, string>()
+  const finalizedAgentChatMessageIDs = new Set<string>()
+  const finalizedAgentChatMessageIDOrder: string[] = []
+  const agentQueueSummaryQuery = useQuery(() => ({
+    queryKey: ["agent-chat-queue-summary"],
+    queryFn: async (): Promise<AgentChatQueueSummaryList> => ({ items: [] }),
+    enabled: false,
+    initialData: { items: [] } satisfies AgentChatQueueSummaryList,
+    refetchOnWindowFocus: false,
+    retry: false,
   }))
+  const activeAgentQueueSummary = createMemo(() =>
+    agentQueueSummaryQuery.data?.items?.find(
+      (item) => item.agentID === activeAgentId()
+    )
+  )
+  const activeAgentQueueCount = createMemo(() => {
+    const summary = activeAgentQueueSummary()
+    return (summary?.queuedCount ?? 0) + (summary?.runningCount ?? 0)
+  })
+  const agentQueueMessagesQuery = useQuery(() => ({
+    queryKey: ["agent-chat-messages", activeAgentId()],
+    queryFn: async (): Promise<AgentChatHistory> => ({ items: [] }),
+    enabled: false,
+    initialData: { items: [] } satisfies AgentChatHistory,
+    refetchOnWindowFocus: false,
+    retry: false,
+  }))
+  const activeAgentQueuedMessages = createMemo(() =>
+    (agentQueueMessagesQuery.data?.items ?? []).filter(
+      (item) => item.status === "queued" || item.status === "running"
+    )
+  )
+  const [editingQueueMessageID, setEditingQueueMessageID] = createSignal("")
+  const [editingQueueMessageText, setEditingQueueMessageText] = createSignal("")
 
-  // Sync stream status from backend polling
-  // - Detects streams started on other devices
-  // - Handles completion for streams detected via polling
+  const setAgentQueueSummarySnapshot = (
+    snapshot: AgentChatQueueSummaryList
+  ) => {
+    queryClient.setQueryData(["agent-chat-queue-summary"], snapshot)
+  }
+
+  const updateAgentQueueSummaryForMessages = (
+    agentId: string,
+    messages: AgentChatEvent[],
+    agentTitle = ""
+  ) => {
+    const queuedCount = messages.filter(
+      (item) => item.status === "queued"
+    ).length
+    const runningCount = messages.filter(
+      (item) => item.status === "running"
+    ).length
+    const lastActivityAt =
+      messages.reduce((latest, item) => {
+        const value = item.updatedAt || item.createdAt
+        if (!value) return latest
+        if (!latest || value > latest) return value
+        return latest
+      }, "") || new Date().toISOString()
+
+    queryClient.setQueryData(
+      ["agent-chat-queue-summary"],
+      (oldData: AgentChatQueueSummaryList | undefined) => {
+        const existing = oldData?.items ?? []
+        const remaining = existing.filter((item) => item.agentID !== agentId)
+        if (queuedCount + runningCount === 0) {
+          return { items: remaining }
+        }
+        const previous = existing.find((item) => item.agentID === agentId)
+        const nextSummary: AgentChatQueueSummary = {
+          agentID: agentId,
+          agentTitle: agentTitle || previous?.agentTitle || "",
+          queuedCount,
+          runningCount,
+          lastActivityAt,
+        }
+        return {
+          items: [nextSummary, ...remaining].sort((a, b) =>
+            b.lastActivityAt.localeCompare(a.lastActivityAt)
+          ),
+        }
+      }
+    )
+  }
+
+  const setAgentQueueMessagesSnapshot = (
+    agentId: string,
+    snapshot: AgentChatHistory
+  ) => {
+    queryClient.setQueryData(["agent-chat-messages", agentId], snapshot)
+    updateAgentQueueSummaryForMessages(agentId, snapshot.items)
+  }
+
+  function upsertAgentQueueMessage(agentId: string, event: AgentChatEvent) {
+    const current = queryClient.getQueryData<AgentChatHistory>([
+      "agent-chat-messages",
+      agentId,
+    ])
+    const items = current?.items ?? []
+    const messageID = event.messageID || event.id
+    const nextItems = items
+      .filter((item) => {
+        const itemID = item.messageID || item.id
+        if (messageID && itemID === messageID) return false
+        return item.clientMessageID !== event.clientMessageID
+      })
+      .concat(event)
+      .sort((a, b) => a.sequence - b.sequence)
+    queryClient.setQueryData(["agent-chat-messages", agentId], {
+      items: nextItems,
+    } satisfies AgentChatHistory)
+    updateAgentQueueSummaryForMessages(agentId, nextItems, event.agentTitle)
+  }
+
+  const upsertAgentJob = (job: AgentJob) => {
+    queryClient.setQueryData(["agent-job", job.id], job)
+    queryClient.setQueryData(
+      ["agent-jobs", "all"],
+      (oldData: AgentJobListResponse | undefined) => {
+        const jobs = (oldData?.jobs ?? [])
+          .filter((item) => item.id !== job.id)
+          .concat(job)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        return { jobs, total: jobs.length }
+      }
+    )
+    queryClient.setQueryData(
+      ["agent-jobs", "running"],
+      (oldData: AgentJobListResponse | undefined) => {
+        const withoutJob = (oldData?.jobs ?? []).filter(
+          (item) => item.id !== job.id
+        )
+        const jobs =
+          job.status === "running"
+            ? [job, ...withoutJob].sort((a, b) =>
+                b.updatedAt.localeCompare(a.updatedAt)
+              )
+            : withoutJob
+        return { jobs, total: jobs.length }
+      }
+    )
+  }
+
+  const removeAgentJob = (jobID: string) => {
+    queryClient.removeQueries({ queryKey: ["agent-job", jobID] })
+    for (const status of ["all", "running"] as const) {
+      queryClient.setQueryData(
+        ["agent-jobs", status],
+        (oldData: AgentJobListResponse | undefined) => {
+          if (!oldData) return oldData
+          const jobs = oldData.jobs.filter((item) => item.id !== jobID)
+          return { jobs, total: jobs.length }
+        }
+      )
+    }
+  }
+
+  const appendAgentJobEvent = (event: AgentJobEvent) => {
+    queryClient.setQueryData(
+      ["agent-job-events", event.jobId],
+      (oldData: { events: AgentJobEvent[] } | undefined) => {
+        const events = oldData?.events ?? []
+        if (events.some((item) => item.id === event.id)) return oldData
+        return { events: [...events, event] }
+      }
+    )
+  }
+
+  const getAgentQueueMessage = (messageID: string) =>
+    (agentQueueMessagesQuery.data?.items ?? []).find(
+      (item) => item.id === messageID || item.messageID === messageID
+    )
+
+  const createOptimisticAgentChatMessage = (
+    agentId: string,
+    input: {
+      clientMessageID: string
+      content: string
+      metadata?: Record<string, unknown>
+    },
+    existing?: AgentChatEvent
+  ): AgentChatEvent => {
+    const timestamp = new Date().toISOString()
+    return {
+      type: "message",
+      eventID: existing?.eventID || "",
+      id: existing?.id || input.clientMessageID,
+      messageID: existing?.messageID || existing?.id || input.clientMessageID,
+      clientMessageID: existing?.clientMessageID || input.clientMessageID,
+      status: existing?.status || "queued",
+      sequence: existing?.sequence || Date.now(),
+      agentID: existing?.agentID || agentId,
+      agentTitle: existing?.agentTitle || "",
+      role: existing?.role || "user",
+      content: input.content,
+      metadata: input.metadata ?? existing?.metadata ?? null,
+      error: existing?.error || "",
+      createdAt: existing?.createdAt || timestamp,
+      updatedAt: timestamp,
+    }
+  }
+
+  const createCanceledAgentChatMessage = (
+    agentId: string,
+    messageID: string,
+    existing?: AgentChatEvent
+  ): AgentChatEvent => {
+    const timestamp = new Date().toISOString()
+    return {
+      type: "message",
+      eventID: existing?.eventID || "",
+      id: existing?.id || messageID,
+      messageID: existing?.messageID || messageID,
+      clientMessageID: existing?.clientMessageID || "",
+      status: "canceled",
+      sequence: existing?.sequence || Date.now(),
+      agentID: existing?.agentID || agentId,
+      agentTitle: existing?.agentTitle || "",
+      role: existing?.role || "user",
+      content: existing?.content || "",
+      metadata: existing?.metadata ?? null,
+      error: existing?.error || "",
+      createdAt: existing?.createdAt || timestamp,
+      updatedAt: timestamp,
+    }
+  }
+
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value)
+
+  const agentChatHistoryFromData = (
+    value: unknown
+  ): AgentChatHistory | null => {
+    if (!isRecord(value) || !Array.isArray(value.items)) return null
+    return { items: value.items as AgentChatEvent[] }
+  }
+
+  const agentChatQueueSummaryFromData = (
+    value: unknown
+  ): AgentChatQueueSummaryList | null => {
+    if (!isRecord(value) || !Array.isArray(value.items)) return null
+    return { items: value.items as AgentChatQueueSummary[] }
+  }
+
+  const isStreamingFromData = (value: unknown) =>
+    isRecord(value) && value.isStreaming === true
+
+  const agentJobFromData = (value: unknown): AgentJob | null => {
+    if (!isRecord(value) || typeof value.id !== "string") return null
+    return value as AgentJob
+  }
+
+  const agentJobEventFromData = (value: unknown): AgentJobEvent | null => {
+    if (!isRecord(value) || typeof value.jobId !== "string") return null
+    return {
+      id: typeof value.id === "number" ? value.id : Date.now(),
+      jobId: value.jobId,
+      eventType:
+        typeof value.eventType === "string" ? value.eventType : "message",
+      payload: isRecord(value.payload) ? value.payload : {},
+      createdAt:
+        typeof value.createdAt === "string"
+          ? value.createdAt
+          : new Date().toISOString(),
+    }
+  }
+
+  const queueEditMetadata = (
+    queuedMessage: AgentChatEvent | undefined,
+    content: string
+  ) => {
+    const metadata = isRecord(queuedMessage?.metadata)
+      ? { ...queuedMessage.metadata }
+      : {}
+    const input = Array.isArray(metadata.input) ? metadata.input : []
+    let replacedText = false
+    const nextInput = input.map((item) => {
+      if (replacedText || !isRecord(item) || item.type !== "text") return item
+      replacedText = true
+      return { ...item, content }
+    })
+    metadata.input = replacedText
+      ? nextInput
+      : [{ type: "text", content }, ...input]
+    return metadata
+  }
+
+  const streamPayload = (event: AgentChatEvent) =>
+    isRecord(event.data) ? event.data : {}
+
+  const streamPayloadData = (event: AgentChatEvent) => streamPayload(event).data
+
+  const firstString = (...values: unknown[]) => {
+    for (const value of values) {
+      if (typeof value === "string" && value.length > 0) return value
+    }
+    return ""
+  }
+
+  const agentChatEventMessageID = (event: AgentChatEvent) =>
+    firstString(event.messageID, event.id, event.clientMessageID)
+
+  const rememberAgentChatEvent = (event: AgentChatEvent) => {
+    if (!event.eventID) return true
+    if (processedAgentChatEventIDs.has(event.eventID)) return false
+    processedAgentChatEventIDs.add(event.eventID)
+    processedAgentChatEventIDOrder.push(event.eventID)
+    while (processedAgentChatEventIDOrder.length > 1000) {
+      const oldest = processedAgentChatEventIDOrder.shift()
+      if (oldest) processedAgentChatEventIDs.delete(oldest)
+    }
+    const uid = authUser()?.uid
+    if (uid) writeAgentChatLastEventID(uid, event.eventID)
+    return true
+  }
+
+  const rememberFinalizedAgentChatMessage = (messageID: string) => {
+    if (!messageID) return
+    finalizedAgentChatMessageIDs.add(messageID)
+    finalizedAgentChatMessageIDOrder.push(messageID)
+    while (finalizedAgentChatMessageIDOrder.length > 200) {
+      const oldest = finalizedAgentChatMessageIDOrder.shift()
+      if (oldest) finalizedAgentChatMessageIDs.delete(oldest)
+    }
+  }
+
+  const invalidateAgentChatRealtimeState = (agentId?: string) => {
+    queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
+    queryClient.invalidateQueries({ queryKey: ["agent-chat-messages"] })
+    // Agent job queries no longer poll (the websocket is their only update
+    // source), so a missed-events gap must refetch them too.
+    queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
+    queryClient.invalidateQueries({ queryKey: ["agent-job"] })
+    queryClient.invalidateQueries({ queryKey: ["agent-job-events"] })
+    if (agentId) {
+      invalidateConversation(agentId)
+      return
+    }
+    invalidateAllConversations()
+  }
+
+  const stringifyStreamValue = (value: unknown) => {
+    if (typeof value === "string") return value
+    if (value == null) return ""
+    try {
+      return JSON.stringify(value)
+    } catch {
+      return String(value)
+    }
+  }
+
+  const queuedInputForStreamEvent = (event: AgentChatEvent) => {
+    const payload = streamPayload(event)
+    const metadata = isRecord(payload.metadata)
+      ? payload.metadata
+      : isRecord(event.metadata)
+        ? event.metadata
+        : {}
+    const input = metadata.input
+    if (Array.isArray(input) && input.length > 0) {
+      return input as PromptV2Content[]
+    }
+    const content = firstString(payload.content, event.content)
+    return content ? [{ type: "text", content } as PromptV2Content] : []
+  }
+
+  const routeAgentChatToolProgress = (
+    value: unknown,
+    targetAgentId: string
+  ) => {
+    if (!isRecord(value)) return
+    if (value.type === "image_preview") {
+      const tcId = firstString(value.id)
+      const index = Number(value.index ?? 0)
+      const b64 = firstString(value.b64)
+      if (!Number.isNaN(index) && b64) {
+        setImagePartial(tcId, index, b64, targetAgentId)
+      }
+      return
+    }
+    addToolCallProgress(value, targetAgentId)
+  }
+
+  const handleAgentChatStreamEvent = (event: AgentChatEvent) => {
+    if (!event.type.startsWith("stream.")) return false
+    const targetAgentId = event.agentID || activeAgentId()
+    const messageID = agentChatEventMessageID(event)
+    const streamEventType = event.type.slice("stream.".length)
+    const payload = streamPayload(event)
+    const data = streamPayloadData(event)
+
+    const completeQueuedStream = () => {
+      if (messageID) activeQueuedStreamMessageIDs.delete(targetAgentId)
+      setAgentLocalStreamActive(targetAgentId, false)
+      setThreadWaitingForResponse(targetAgentId, false)
+      setRollbackData(null, targetAgentId)
+      if (!user.isLoading) {
+        user.refetch()
+      }
+    }
+
+    switch (streamEventType) {
+      case "start": {
+        const input = queuedInputForStreamEvent(event)
+        const activeMessageID = activeQueuedStreamMessageIDs.get(targetAgentId)
+        if (
+          (!activeMessageID || !messageID || activeMessageID !== messageID) &&
+          isSessionStreaming(targetAgentId)
+        ) {
+          completeOptimisticMessageWithoutPair(targetAgentId)
+        }
+        if (messageID)
+          activeQueuedStreamMessageIDs.set(targetAgentId, messageID)
+        if (input.length > 0 && !isSessionStreaming(targetAgentId)) {
+          setRollbackData(null, targetAgentId)
+          addOptimisticMessage(input, targetAgentId)
+        }
+        setThreadWaitingForResponse(targetAgentId, true)
+        setAgentLocalStreamActive(targetAgentId, true)
+        return true
+      }
+      case "chat.content": {
+        const content = firstString(data, event.content)
+        if (content) updateOptimisticResponse(content, targetAgentId)
+        return true
+      }
+      case "reasoning.content": {
+        const content = firstString(data)
+        if (content) addReasoningContent(content, targetAgentId)
+        return true
+      }
+      case "reasoning.complete":
+        setReasoningComplete(targetAgentId)
+        return true
+      case "tool.calls":
+        if (Array.isArray(data) && data.length > 0) {
+          addToolCalls(data as ToolCallInfo[], targetAgentId)
+        }
+        return true
+      case "tool.call.progress":
+        routeAgentChatToolProgress(data, targetAgentId)
+        return true
+      case "tool.call.completed":
+        if (isRecord(data)) {
+          const id = firstString(data.id)
+          if (id)
+            addToolCallCompleted(id, firstString(data.name), targetAgentId)
+        }
+        return true
+      case "tool.result":
+        if (isRecord(data)) {
+          const id = firstString(data.id, data.ID)
+          const output = stringifyStreamValue(data.output ?? data.Output)
+          if (id && output) addToolResult({ id, output }, targetAgentId)
+        }
+        return true
+      case "artifact.present":
+        if (isRecord(data)) {
+          handleArtifactPresented(
+            data as ArtifactPresentedEventData,
+            targetAgentId
+          )
+        }
+        return true
+      case "image.partial":
+        if (isRecord(data)) {
+          const index = Number(data.index ?? 0)
+          const b64 = firstString(data.b64)
+          if (!Number.isNaN(index) && b64) {
+            setImagePartial(firstString(data.id), index, b64, targetAgentId)
+          }
+        }
+        return true
+      case "image.completed":
+        if (isRecord(data)) {
+          const toolCallId = firstString(data.id, data.toolCallId)
+          const url = firstString(data.url, data.downloadURL, data.fileURL)
+          if (toolCallId && url) {
+            setImageCompleted(
+              toolCallId,
+              url,
+              firstString(data.alt, data.title),
+              {},
+              targetAgentId
+            )
+          }
+        }
+        return true
+      case "seed.memories":
+        if (isRecord(data)) {
+          addSeedMemories(
+            data as Parameters<typeof addSeedMemories>[0],
+            targetAgentId
+          )
+        }
+        return true
+      case "pair.created": {
+        const pairID = firstString(payload.id)
+        if (pairID) {
+          finalizeOptimisticMessage(pairID, targetAgentId)
+          rememberFinalizedAgentChatMessage(messageID)
+        }
+        if (messageID) activeQueuedStreamMessageIDs.delete(targetAgentId)
+        return true
+      }
+      case "done":
+      case "chat.done":
+        completeOptimisticMessageWithoutPair(targetAgentId)
+        completeQueuedStream()
+        dispatchMemoryUpdated({ action: "created" })
+        return true
+      case "error": {
+        completeQueuedStream()
+        if (messageID) activeQueuedStreamMessageIDs.delete(targetAgentId)
+        rollbackOptimisticMessage(targetAgentId)
+        toast.error(
+          firstString(payload.message, event.error) || "Queued message failed"
+        )
+        return true
+      }
+      default:
+        return true
+    }
+  }
+
+  const getWritableAgentChatSocket = async () => {
+    const socket = await openAgentChatSocket()
+    if (!socket) throw new Error("Agent chat WebSocket unavailable")
+    return socket
+  }
+
+  const sendAgentChatSocketCommand = async (
+    send: (socket: AgentChatSocket) => boolean
+  ) => {
+    const socket = await getWritableAgentChatSocket()
+    if (send(socket)) return
+
+    if (agentChatSocket() === socket) {
+      setAgentChatSocket(null)
+    }
+    socket.close()
+
+    const retrySocket = await openAgentChatSocket({ force: true })
+    if (retrySocket && send(retrySocket)) return
+
+    throw new Error("Agent chat WebSocket is closed")
+  }
+
+  const clearAgentChatReconnectTimer = () => {
+    if (!agentChatReconnectTimer) return
+    clearTimeout(agentChatReconnectTimer)
+    agentChatReconnectTimer = undefined
+  }
+
+  const scheduleAgentChatReconnect = () => {
+    if (agentChatReconnectStopped || !authUser()?.uid) return
+    clearAgentChatReconnectTimer()
+    // Exponential backoff so an unreachable backend is not hammered with
+    // ws-session requests every second; reset on successful connect.
+    const delay = Math.min(
+      1000 * 2 ** agentChatReconnectAttempts,
+      AGENT_CHAT_RECONNECT_MAX_DELAY_MS
+    )
+    agentChatReconnectAttempts++
+    agentChatReconnectTimer = setTimeout(() => {
+      agentChatReconnectTimer = undefined
+      if (agentChatReconnectStopped || agentChatSocket() || !authUser()?.uid) {
+        return
+      }
+      void openAgentChatSocket()
+    }, delay)
+  }
+
+  const openAgentChatSocket = async (options?: { force?: boolean }) => {
+    if (!options?.force) {
+      const existingSocket = agentChatSocket()
+      if (existingSocket) return existingSocket
+      if (agentChatSocketOpenPromise) return agentChatSocketOpenPromise
+    } else {
+      agentChatSocketGeneration++
+      agentChatSocketOpenPromise = undefined
+      const existingSocket = agentChatSocket()
+      setAgentChatSocket(null)
+      existingSocket?.close()
+    }
+
+    const uid = authUser()?.uid
+    if (!uid) return null
+    const tokenResult = await getAuthToken()
+    if (tokenResult.err) throw tokenResult.err
+    const token = tokenResult.ok?.token
+    if (!token) return null
+    const generation = agentChatSocketGeneration
+    const openPromise = (async () => {
+      let socket: AgentChatSocket | null = null
+      try {
+        socket = await connectAgentChat(
+          activeAgentId(),
+          token,
+          (event) => {
+            if (!rememberAgentChatEvent(event)) return
+            if (event.type === "keepalive" || event.type === "ready") {
+              return
+            }
+            if (event.type === "sync.required") {
+              invalidateAgentChatRealtimeState()
+              return
+            }
+            if (event.type === "queue.summary.snapshot") {
+              const snapshot = agentChatQueueSummaryFromData(event.data)
+              if (snapshot) setAgentQueueSummarySnapshot(snapshot)
+              return
+            }
+            if (event.type === "queue.messages.snapshot") {
+              const snapshot = agentChatHistoryFromData(event.data)
+              if (snapshot) {
+                setAgentQueueMessagesSnapshot(
+                  event.agentID || activeAgentId(),
+                  snapshot
+                )
+              }
+              return
+            }
+            if (event.type === "prompt.status") {
+              const targetAgentId = event.agentID || activeAgentId()
+              const isStreaming = isStreamingFromData(event.data)
+              if (!isArtifactAssistantStreamActive()) {
+                setThreadWaitingForResponse(targetAgentId, isStreaming)
+              }
+              if (!isStreaming) setAgentLocalStreamActive(targetAgentId, false)
+              return
+            }
+            if (event.type === "agent.job") {
+              const job = agentJobFromData(event.data)
+              if (job) upsertAgentJob(job)
+              return
+            }
+            if (event.type === "agent.job.event") {
+              const jobEvent = agentJobEventFromData(event.data)
+              if (jobEvent?.eventType === "deleted") {
+                removeAgentJob(jobEvent.jobId)
+                return
+              }
+              if (jobEvent) appendAgentJobEvent(jobEvent)
+              return
+            }
+            if (handleAgentChatStreamEvent(event)) {
+              return
+            }
+            if (event.type === "message") {
+              upsertAgentQueueMessage(event.agentID || activeAgentId(), event)
+            }
+            if (event.type === "message" || event.type === "subscribed") {
+              if (event.status === "running") {
+                const targetAgentId = event.agentID || activeAgentId()
+                setThreadWaitingForResponse(targetAgentId, true)
+              }
+              if (event.status === "completed") {
+                const targetAgentId = event.agentID || activeAgentId()
+                const messageID = agentChatEventMessageID(event)
+                setAgentLocalStreamActive(targetAgentId, false)
+                setThreadWaitingForResponse(targetAgentId, false)
+                if (
+                  !messageID ||
+                  !finalizedAgentChatMessageIDs.has(messageID)
+                ) {
+                  const completedLocal =
+                    completeOptimisticMessageWithoutPair(targetAgentId)
+                  if (!completedLocal) invalidateConversation(targetAgentId)
+                }
+                dispatchMemoryUpdated({ action: "created" })
+              }
+              if (event.status === "failed" || event.status === "canceled") {
+                const targetAgentId = event.agentID || activeAgentId()
+                setAgentLocalStreamActive(targetAgentId, false)
+                setThreadWaitingForResponse(targetAgentId, false)
+                rollbackOptimisticMessage(targetAgentId)
+              }
+            }
+          },
+          () => {
+            if (agentChatSocket() === socket) {
+              setAgentChatSocket(null)
+              scheduleAgentChatReconnect()
+            }
+          },
+          {
+            sinceEventID: readAgentChatLastEventID(uid),
+            replayActiveStreams: true,
+          }
+        )
+      } catch (error) {
+        if (import.meta.env.DEV) {
+          console.warn("[SendMessage] Agent chat socket unavailable:", error)
+        }
+        if (generation === agentChatSocketGeneration) {
+          scheduleAgentChatReconnect()
+        }
+        return null
+      }
+      if (generation !== agentChatSocketGeneration) {
+        socket.close()
+        return null
+      }
+      agentChatReconnectAttempts = 0
+      setAgentChatSocket(socket)
+      subscribeAgentChat(socket, activeAgentId())
+      return socket
+    })()
+    agentChatSocketOpenPromise = openPromise
+    try {
+      return await openPromise
+    } finally {
+      if (agentChatSocketOpenPromise === openPromise) {
+        agentChatSocketOpenPromise = undefined
+      }
+    }
+  }
+
   createEffect(
     on(
-      () => !streamStatusQuery.isLoading && streamStatusQuery.data,
-      (status) => {
-        if (!status) return
-        // Skip placeholder data - only react to real backend responses
-        if (streamStatusQuery.isPlaceholderData) return
-        if (isArtifactAssistantStreamActive()) return
-        // Detect active stream (started on this or another device)
-        if (status.isStreaming && !isWaitingForResponse()) {
-          setIsWaitingForResponse(true)
-        }
-        // Reset state when stream completes (for streams detected via polling)
-        // Local streams handle completion via SSE callback, but this also fires
-        // which is fine - idempotent state reset
-        if (
-          !status.isStreaming &&
-          isWaitingForResponse() &&
-          !isLocalStreamActive()
-        ) {
-          setIsWaitingForResponse(false)
-          // No invalidateQueries here — the message is already in cache via
-          // finalizeOptimisticMessage. A full refetch replaces all Memory
-          // object references, causing SolidJS For to recreate the entire
-          // DOM list and reset scrollTop to 0.
-        }
-      },
-      { defer: true } // Don't run on initial mount before query fetches
+      () => authUser()?.uid,
+      async (uid) => {
+        agentChatSocketGeneration++
+        agentChatSocketOpenPromise = undefined
+        clearAgentChatReconnectTimer()
+        agentChatSocket()?.close()
+        setAgentChatSocket(null)
+        if (!uid) return
+        agentChatReconnectStopped = false
+        await openAgentChatSocket()
+      }
     )
   )
 
+  createEffect(() => {
+    const socket = agentChatSocket()
+    if (!socket) return
+    subscribeAgentChat(socket, activeAgentId())
+  })
+
+  onCleanup(() => {
+    agentChatReconnectStopped = true
+    clearAgentChatReconnectTimer()
+    agentChatSocket()?.close()
+  })
+
   const handleStopGeneration = () => {
     if (isArtifactAssistantStreamActive()) return
-    if (isWaitingForResponse()) {
-      submitCancelled = true
-      cancelPrompt()
-      const restoredData = rollbackOptimisticMessage()
+    const agentId = activeAgentId()
+    if (isThreadWaitingForResponse(agentId)) {
+      cancelledAgentIds.add(agentId)
+      cancelPrompt(agentId)
+      const restoredData = rollbackOptimisticMessage(agentId)
       if (restoredData) {
         setMessage(restoredData.messageText)
         setImages(restoredData.images)
@@ -682,8 +1437,8 @@ export default function SendMessage(props: SendMessageProps) {
       } else {
         toast.info("Response generation stopped")
       }
-      setIsLocalStreamActive(false)
-      setIsWaitingForResponse(false)
+      setAgentLocalStreamActive(agentId, false)
+      setThreadWaitingForResponse(agentId, false)
       if (!user.isLoading) {
         user.refetch()
       }
@@ -860,9 +1615,172 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const queueFollowupMessage = async () => {
+    const userID = authUser()?.uid
+    if (!userID) {
+      toast.error("Please log in to send a message")
+      return
+    }
+    const targetAgentId = activeAgentId()
+    const messageText = message()
+    if (
+      messageText === "" &&
+      images().length === 0 &&
+      documents().length === 0 &&
+      audios().length === 0
+    )
+      return
+    // Same Android moderation preflight as the direct-send path; queued
+    // follow-ups must not bypass it.
+    if (shouldUseAndroidSafetyFallback()) {
+      const requestSafety = evaluateAndroidSafetyFallback(messageText)
+      if (requestSafety.blocked) {
+        track("moderation_blocked", {
+          context: "queue_followup_preflight",
+          platform: "android",
+          categories: requestSafety.categories.join(","),
+        })
+        toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
+        return
+      }
+    }
+    try {
+      const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
+        await uploadFiles({
+          images: images(),
+          documents: documents(),
+          audios: audios(),
+        })
+      const hasAttachments =
+        uploadedImageURIs.length > 0 ||
+        uploadedDocURIs.length > 0 ||
+        uploadedAudioURIs.length > 0
+      const defaultText = "Please see the attached files in this message"
+      const input: PromptV2Content[] = []
+      if (messageText.trim().length > 0) {
+        input.push({ type: "text", content: messageText })
+      } else if (hasAttachments) {
+        input.push({ type: "text", content: defaultText })
+      }
+      input.push(
+        ...uploadedImageURIs.map((u) => ({
+          type: "image" as const,
+          content: u,
+        })),
+        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType,
+          content: url,
+          originalFilename,
+        })),
+        ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType as AudioMimeType,
+          content: url,
+          originalFilename,
+        }))
+      )
+      const queuedInput = {
+        clientMessageID: crypto.randomUUID(),
+        content: input.find((item) => item.type === "text")?.content ?? "",
+        metadata: { input },
+      }
+      await sendAgentChatSocketCommand((socket) =>
+        enqueueAgentChatMessageOverSocket(socket, targetAgentId, queuedInput)
+      )
+      const queuedMessage = createOptimisticAgentChatMessage(
+        targetAgentId,
+        queuedInput
+      )
+      setMessage("")
+      blobUrlsRef.forEach((url) => {
+        URL.revokeObjectURL(url)
+      })
+      blobUrlsRef.clear()
+      setImages([])
+      setDocuments([])
+      setAudios([])
+      upsertAgentQueueMessage(targetAgentId, queuedMessage)
+      toast.success("Queued for this agent")
+    } catch (error) {
+      console.error("Failed to queue follow-up message:", error)
+      toast.error("Failed to queue message")
+    }
+  }
+
+  const startEditQueuedMessage = (messageID: string, content: string) => {
+    setEditingQueueMessageID(messageID)
+    setEditingQueueMessageText(content)
+  }
+
+  const saveQueuedMessageEdit = async (messageID: string) => {
+    const content = editingQueueMessageText().trim()
+    if (!content) {
+      toast.error("Queued message cannot be empty")
+      return
+    }
+    try {
+      const targetAgentId = activeAgentId()
+      const queuedMessage = getAgentQueueMessage(messageID)
+      const metadata = queueEditMetadata(queuedMessage, content)
+      await sendAgentChatSocketCommand((socket) =>
+        updateQueuedAgentChatMessageOverSocket(
+          socket,
+          targetAgentId,
+          messageID,
+          { content, metadata }
+        )
+      )
+      const updatedMessage = createOptimisticAgentChatMessage(
+        targetAgentId,
+        {
+          clientMessageID: queuedMessage?.clientMessageID || messageID,
+          content,
+          metadata,
+        },
+        queuedMessage
+      )
+      setEditingQueueMessageID("")
+      setEditingQueueMessageText("")
+      upsertAgentQueueMessage(targetAgentId, updatedMessage)
+      toast.success("Queued message updated")
+    } catch (error) {
+      console.error("Failed to update queued message:", error)
+      toast.error("Failed to update queued message")
+    }
+  }
+
+  const cancelQueuedMessage = async (messageID: string) => {
+    try {
+      const targetAgentId = activeAgentId()
+      const queuedMessage = getAgentQueueMessage(messageID)
+      await sendAgentChatSocketCommand((socket) =>
+        updateAgentChatMessageStatusOverSocket(
+          socket,
+          targetAgentId,
+          messageID,
+          "canceled"
+        )
+      )
+      const updatedMessage = createCanceledAgentChatMessage(
+        targetAgentId,
+        messageID,
+        queuedMessage
+      )
+      upsertAgentQueueMessage(targetAgentId, updatedMessage)
+      toast.success("Queued message canceled")
+    } catch (error) {
+      console.error("Failed to cancel queued message:", error)
+      toast.error("Failed to cancel queued message")
+    }
+  }
+
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
-    if (isWaitingForResponse() || submitInFlight) return
+    const sourceAgentId = activeAgentId()
+    if (isThreadWaitingForResponse(sourceAgentId)) {
+      await queueFollowupMessage()
+      return
+    }
+    if (submitInFlightAgentIds.has(sourceAgentId)) return
     if (
       message() === "" &&
       images().length === 0 &&
@@ -880,8 +1798,18 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
-    submitInFlight = true
-    submitCancelled = false
+    const reservedSubmitAgentIds = new Set<string>()
+    const reserveSubmitAgent = (agentId: string) => {
+      if (submitInFlightAgentIds.has(agentId)) return false
+      submitInFlightAgentIds.add(agentId)
+      reservedSubmitAgentIds.add(agentId)
+      return true
+    }
+
+    if (!reserveSubmitAgent(sourceAgentId)) return
+    let targetAgentId = sourceAgentId
+    let targetThreadId: string | null | undefined = activeThreadId()
+    cancelledAgentIds.delete(sourceAgentId)
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
@@ -903,16 +1831,25 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
 
-      setIsWaitingForResponse(true)
-      setIsLocalStreamActive(true)
-      blurTextareaOnMobile()
       const pendingThreadId = beforeSubmit()
-      const targetThreadId =
+      targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+      targetAgentId = targetThreadId || "main"
       const shouldActivateTargetThread = targetThreadId !== activeThreadId()
 
+      if (targetAgentId !== sourceAgentId) {
+        if (!reserveSubmitAgent(targetAgentId)) return
+        submitInFlightAgentIds.delete(sourceAgentId)
+        reservedSubmitAgentIds.delete(sourceAgentId)
+      }
+
+      cancelledAgentIds.delete(targetAgentId)
+      setThreadWaitingForResponse(targetAgentId, true)
+      setAgentLocalStreamActive(targetAgentId, true)
+      blurTextareaOnMobile()
+
       const restoreInputAfterError = (): "full" | "text" | "none" => {
-        const restoredData = rollbackOptimisticMessage()
+        const restoredData = rollbackOptimisticMessage(targetThreadId)
         if (restoredData) {
           setMessage(restoredData.messageText)
           setImages(restoredData.images)
@@ -931,12 +1868,15 @@ export default function SendMessage(props: SendMessageProps) {
 
       // Store rollback data IMMEDIATELY (before any async ops like upload)
       // This enables rollback even if user stops during upload phase
-      setRollbackData({
-        messageText,
-        images: [...images()],
-        documents: [...documents()],
-        audios: [...audios()],
-      })
+      setRollbackData(
+        {
+          messageText,
+          images: [...images()],
+          documents: [...documents()],
+          audios: [...audios()],
+        },
+        targetThreadId
+      )
 
       try {
         const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
@@ -946,9 +1886,9 @@ export default function SendMessage(props: SendMessageProps) {
             audios: audios(),
           })
 
-        if (submitCancelled) {
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+        if (cancelledAgentIds.has(targetAgentId)) {
+          setAgentLocalStreamActive(targetAgentId, false)
+          setThreadWaitingForResponse(targetAgentId, false)
           return
         }
 
@@ -1049,7 +1989,7 @@ export default function SendMessage(props: SendMessageProps) {
           sessionId: targetThreadId,
           textCallback: (chunk) => {
             if (!useAndroidSafetyFallback) {
-              updateOptimisticResponse(chunk)
+              updateOptimisticResponse(chunk, targetThreadId)
               return
             }
 
@@ -1066,17 +2006,17 @@ export default function SendMessage(props: SendMessageProps) {
               androidPendingPairId = id
               return
             }
-            finalizeOptimisticMessage(id)
+            finalizeOptimisticMessage(id, targetThreadId)
           },
           onImagePartial: (toolCallId, index, b64) => {
             if (useAndroidSafetyFallback) return
-            setImagePartial(toolCallId, index, b64)
+            setImagePartial(toolCallId, index, b64, targetThreadId)
           },
           onImageCompleted: (toolCallId, url, title) => {
             if (useAndroidSafetyFallback && androidBlockedOutput) return
-            setImageCompleted(toolCallId, url, title)
+            setImageCompleted(toolCallId, url, title, {}, targetThreadId)
           },
-          onToolCalls: addToolCalls,
+          onToolCalls: (toolCalls) => addToolCalls(toolCalls, targetThreadId),
           onToolCallProgress: (toolCallData) => {
             // Handle image previews from tool call progress
             if (toolCallData.type === "image_preview") {
@@ -1085,28 +2025,29 @@ export default function SendMessage(props: SendMessageProps) {
               const index = Number(toolCallData.index ?? 0)
               const b64 = String(toolCallData.b64 || "")
               if (!Number.isNaN(index) && b64) {
-                setImagePartial(tcId, index, b64)
+                setImagePartial(tcId, index, b64, targetThreadId)
               }
             } else {
               // Handle regular tool call argument streaming
-              addToolCallProgress(toolCallData)
+              addToolCallProgress(toolCallData, targetThreadId)
             }
           },
           onToolCallCompleted: (id, name) => {
-            addToolCallCompleted(id, name)
+            addToolCallCompleted(id, name, targetThreadId)
           },
           onToolResult: (toolResult) => {
-            addToolResult(toolResult)
+            addToolResult(toolResult, targetThreadId)
           },
-          onArtifactPresented: handleArtifactPresented,
+          onArtifactPresented: (data) =>
+            handleArtifactPresented(data, targetThreadId),
           onReasoningContent: (content) => {
-            addReasoningContent(content)
+            addReasoningContent(content, targetThreadId)
           },
           onReasoningComplete: () => {
-            setReasoningComplete()
+            setReasoningComplete(targetThreadId)
           },
           onSeedMemories: (seedMemories) => {
-            addSeedMemories(seedMemories)
+            addSeedMemories(seedMemories, targetThreadId)
           },
         })
 
@@ -1114,15 +2055,15 @@ export default function SendMessage(props: SendMessageProps) {
           throw androidBlockedOutput
         }
         if (useAndroidSafetyFallback && androidBufferedResponse) {
-          updateOptimisticResponse(androidBufferedResponse)
+          updateOptimisticResponse(androidBufferedResponse, targetThreadId)
         }
         if (useAndroidSafetyFallback && androidPendingPairId) {
-          finalizeOptimisticMessage(androidPendingPairId)
+          finalizeOptimisticMessage(androidPendingPairId, targetThreadId)
         }
 
         // Immediately reset waiting state when prompt completes
-        setIsLocalStreamActive(false)
-        setIsWaitingForResponse(false)
+        setAgentLocalStreamActive(targetAgentId, false)
+        setThreadWaitingForResponse(targetAgentId, false)
         // Refocus the textarea on desktop so the user can type their next
         // message without re-clicking. On mobile, refocusing pops the soft
         // keyboard back up over the freshly streamed response, which is
@@ -1130,7 +2071,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (!isMobile) {
           scheduleTextareaFocus()
         }
-        setRollbackData(null)
+        setRollbackData(null, targetThreadId)
 
         // Refetch user to update balance display after token spend
         if (!user.isLoading) {
@@ -1139,9 +2080,9 @@ export default function SendMessage(props: SendMessageProps) {
         // Invalidate conversation count so frontend stays in sync
         dispatchMemoryUpdated({ action: "created" })
       } catch (error) {
-        if (submitCancelled) {
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+        if (cancelledAgentIds.has(targetAgentId)) {
+          setAgentLocalStreamActive(targetAgentId, false)
+          setThreadWaitingForResponse(targetAgentId, false)
           return
         }
 
@@ -1164,15 +2105,15 @@ export default function SendMessage(props: SendMessageProps) {
           })
           toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
           if (blockedPairID) {
-            rollbackOptimisticMessage()
-            setRollbackData(null)
+            rollbackOptimisticMessage(targetThreadId)
+            setRollbackData(null, targetThreadId)
             dispatchMemoryUpdated({ action: "created" })
             void refetchConversationHistory()
           } else {
             restoreInputAfterError()
           }
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+          setAgentLocalStreamActive(targetAgentId, false)
+          setThreadWaitingForResponse(targetAgentId, false)
           if (!user.isLoading) {
             user.refetch()
           }
@@ -1187,8 +2128,8 @@ export default function SendMessage(props: SendMessageProps) {
           })
           setPaymentError(true)
           restoreInputAfterError()
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+          setAgentLocalStreamActive(targetAgentId, false)
+          setThreadWaitingForResponse(targetAgentId, false)
           if (!user.isLoading) {
             user.refetch()
           }
@@ -1242,16 +2183,18 @@ export default function SendMessage(props: SendMessageProps) {
 
           // Rollback optimistic message and restore the user's input
           restoreInputAfterError()
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+          setAgentLocalStreamActive(targetAgentId, false)
+          setThreadWaitingForResponse(targetAgentId, false)
           if (!user.isLoading) {
             user.refetch()
           }
         }
       }
     } finally {
-      submitInFlight = false
-      submitCancelled = false
+      for (const agentId of reservedSubmitAgentIds) {
+        submitInFlightAgentIds.delete(agentId)
+      }
+      cancelledAgentIds.delete(targetAgentId)
     }
   }
 
@@ -1517,7 +2460,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
-    if (isUploading() || isWaitingForResponse()) return
+    if (isUploading() || isActiveAgentWaiting()) return
     const pastedText = event.clipboardData?.getData("text/plain") ?? ""
     if (!pastedText.trim()) return
     const nextLength = nextTextareaValueLength(
@@ -1551,7 +2494,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
-    if (!isUploading() && !isWaitingForResponse()) {
+    if (!isUploading() && !isActiveAgentWaiting()) {
       setIsDragOver(true)
     }
   }
@@ -1564,7 +2507,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
-    if (!isUploading() && !isWaitingForResponse()) {
+    if (!isUploading() && !isActiveAgentWaiting()) {
       setIsDragOver(true)
     }
   }
@@ -1586,7 +2529,7 @@ export default function SendMessage(props: SendMessageProps) {
     event.stopPropagation()
     setIsDragOver(false)
 
-    if (isUploading() || isWaitingForResponse()) {
+    if (isUploading() || isActiveAgentWaiting()) {
       toast.error("Please wait for the current operation to complete")
       return
     }
@@ -2031,6 +2974,131 @@ export default function SendMessage(props: SendMessageProps) {
                 )}
               </Show>
 
+              <Show
+                when={
+                  activeAgentQueueCount() > 0 ||
+                  activeAgentQueuedMessages().length > 0
+                }
+              >
+                <div class="mb-2 rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm">
+                  <div class="mb-2 flex items-center justify-between gap-2">
+                    <span class="text-xs font-medium text-muted-foreground">
+                      {activeAgentQueueCount() ||
+                        activeAgentQueuedMessages().length}{" "}
+                      queued for this agent
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      class="h-7 px-2 text-xs"
+                      onClick={() => {
+                        void sendAgentChatSocketCommand((socket) =>
+                          subscribeAgentChat(socket, activeAgentId())
+                        ).catch(() => toast.error("Queue refresh unavailable"))
+                      }}
+                    >
+                      Refresh
+                    </Button>
+                  </div>
+                  <Show
+                    when={activeAgentQueuedMessages().length > 0}
+                    fallback={
+                      <div class="rounded border border-border/70 bg-background/70 px-2 py-1.5 text-sm text-muted-foreground">
+                        Loading queue
+                      </div>
+                    }
+                  >
+                    <div class="flex max-h-36 flex-col gap-1 overflow-y-auto">
+                      <For each={activeAgentQueuedMessages()}>
+                        {(queuedMessage) => (
+                          <div class="flex items-start gap-2 rounded border border-border/70 bg-background/70 px-2 py-1.5">
+                            <Show
+                              when={
+                                editingQueueMessageID() === queuedMessage.id &&
+                                queuedMessage.status === "queued"
+                              }
+                              fallback={
+                                <>
+                                  <div class="min-w-0 flex-1">
+                                    <div class="line-clamp-2 text-sm">
+                                      {queuedMessage.content}
+                                    </div>
+                                    <div class="text-[11px] text-muted-foreground">
+                                      {queuedMessage.status}
+                                    </div>
+                                  </div>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-7 w-7"
+                                    disabled={queuedMessage.status !== "queued"}
+                                    onClick={() =>
+                                      startEditQueuedMessage(
+                                        queuedMessage.id,
+                                        queuedMessage.content
+                                      )
+                                    }
+                                    aria-label="Edit queued message"
+                                  >
+                                    <Pencil class="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="h-7 w-7 text-destructive hover:text-destructive"
+                                    disabled={queuedMessage.status !== "queued"}
+                                    onClick={() =>
+                                      cancelQueuedMessage(queuedMessage.id)
+                                    }
+                                    aria-label="Cancel queued message"
+                                  >
+                                    <Trash2 class="h-3.5 w-3.5" />
+                                  </Button>
+                                </>
+                              }
+                            >
+                              <input
+                                class="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+                                value={editingQueueMessageText()}
+                                onInput={(event) =>
+                                  setEditingQueueMessageText(
+                                    event.currentTarget.value
+                                  )
+                                }
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter") {
+                                    event.preventDefault()
+                                    saveQueuedMessageEdit(queuedMessage.id)
+                                  }
+                                  if (event.key === "Escape") {
+                                    setEditingQueueMessageID("")
+                                    setEditingQueueMessageText("")
+                                  }
+                                }}
+                              />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                class="h-7 px-2"
+                                onClick={() =>
+                                  saveQueuedMessageEdit(queuedMessage.id)
+                                }
+                              >
+                                Save
+                              </Button>
+                            </Show>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </div>
+              </Show>
+
               <div class="relative w-full mb-2">
                 <RepoMentionPopover
                   query={mentionQuery()}
@@ -2053,8 +3121,12 @@ export default function SendMessage(props: SendMessageProps) {
                   }}
                   onBlur={() => setIsTextareaFocused(false)}
                   placeholder={
-                    isWaitingForResponse()
-                      ? "Ditto is typing..."
+                    isActiveAgentWaiting()
+                      ? message().trim().length > 0
+                        ? "Queue a follow-up..."
+                        : activeAgentQueueCount() > 0
+                          ? `${activeAgentQueueCount()} queued for this agent`
+                          : "Ditto is typing..."
                       : "Message Ditto"
                   }
                   disabled={isUploading()}
@@ -2064,7 +3136,7 @@ export default function SendMessage(props: SendMessageProps) {
                       effectiveTheme() === "light" ? "var(--card)" : undefined,
                     opacity: isUploading()
                       ? 0.6
-                      : isWaitingForResponse()
+                      : isActiveAgentWaiting()
                         ? 0.85
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
@@ -2287,7 +3359,7 @@ export default function SendMessage(props: SendMessageProps) {
                             if (isSimulator) return gate()
                             liveMode.startLiveMode()
                           }}
-                          disabled={isUploading() || isWaitingForResponse()}
+                          disabled={isUploading() || isActiveAgentWaiting()}
                           aria-label="Live mode"
                           class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
@@ -2298,7 +3370,7 @@ export default function SendMessage(props: SendMessageProps) {
                       <TooltipContent>
                         {isUploading()
                           ? "Uploading files..."
-                          : isWaitingForResponse()
+                          : isActiveAgentWaiting()
                             ? "Waiting for response..."
                             : "Live mode"}
                       </TooltipContent>
@@ -2335,7 +3407,9 @@ export default function SendMessage(props: SendMessageProps) {
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Show
-                          when={isWaitingForResponse()}
+                          when={
+                            isActiveAgentWaiting() && message().trim() === ""
+                          }
                           fallback={
                             <Button
                               variant="ghost"
@@ -2351,7 +3425,9 @@ export default function SendMessage(props: SendMessageProps) {
                                   ? "Signing in..."
                                   : isUploading()
                                     ? "Uploading files..."
-                                    : "Send message"
+                                    : isActiveAgentWaiting()
+                                      ? "Queue message"
+                                      : "Send message"
                               }
                               class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                               onPointerDown={handleSendPointerDown}
@@ -2379,8 +3455,15 @@ export default function SendMessage(props: SendMessageProps) {
                           </Match>
                           <Match when={isAuthLoading()}>Signing in...</Match>
                           <Match when={isUploading()}>Uploading files...</Match>
-                          <Match when={isWaitingForResponse()}>
+                          <Match
+                            when={
+                              isActiveAgentWaiting() && message().trim() === ""
+                            }
+                          >
                             Stop generation
+                          </Match>
+                          <Match when={isActiveAgentWaiting()}>
+                            Queue message
                           </Match>
                         </Switch>
                       </TooltipContent>

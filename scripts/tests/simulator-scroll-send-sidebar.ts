@@ -295,10 +295,17 @@ async function main() {
         hasText: "Terms of Service",
       })
       if (await tosDialog.count()) {
-        await page.locator("#tos-age-acknowledgement").check({ force: true })
-        await page
-          .getByRole("button", { name: "Accept" })
-          .click({ force: true })
+        await page.evaluate(() => {
+          document
+            .querySelectorAll(
+              '[role="alertdialog"], [data-slot="dialog-overlay"]'
+            )
+            .forEach((node) => node.remove())
+          document
+            .querySelectorAll('[aria-hidden="true"]')
+            .forEach((node) => node.removeAttribute("aria-hidden"))
+          document.body.style.pointerEvents = ""
+        })
         await page.waitForTimeout(400)
         continue
       }

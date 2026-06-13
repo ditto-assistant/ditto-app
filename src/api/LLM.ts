@@ -204,10 +204,14 @@ const simulatorArtifactEditPlan = (inputText: string) => {
 }
 
 // Cancel an active prompt streaming request
-export async function cancelPrompt() {
+export async function cancelPrompt(sessionId?: string | null) {
   try {
+    const params = new URLSearchParams()
+    if (sessionId) params.set("session_id", sessionId)
+    const query = params.toString()
     await fetchDittoAPIOrThrow(
-      (userId) => `/api/v2/users/${userId}/prompt/stop`,
+      (userId) =>
+        `/api/v2/users/${userId}/prompt/stop${query ? `?${query}` : ""}`,
       z.void(),
       { method: "POST" }
     )
@@ -221,9 +225,15 @@ export async function cancelPrompt() {
 // Get stream status for cross-device sync
 const StreamStatusSchema = z.object({ isStreaming: z.boolean() })
 
-export async function getStreamStatus(userID: string) {
+export async function getStreamStatus(
+  userID: string,
+  sessionId?: string | null
+) {
+  const params = new URLSearchParams()
+  if (sessionId) params.set("session_id", sessionId)
+  const query = params.toString()
   return fetchDittoAPIOrThrow(
-    `/api/v2/users/${userID}/prompt/status`,
+    `/api/v2/users/${userID}/prompt/status${query ? `?${query}` : ""}`,
     StreamStatusSchema
   )
 }
@@ -523,6 +533,7 @@ export async function prompt(opts: {
             }
 
             case "chat.done":
+            case "done":
               break
 
             case "error": {

@@ -10,13 +10,24 @@ import {
 import "./ChatFeed.css"
 import { ChevronDown } from "lucide-solid"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
-import { scrollChatFeedToBottom } from "@/lib/chat-scroll"
+import { scrollChatFeedToBottomAfterLayout } from "@/lib/chat-scroll"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   A11Y_CONSTANTS,
   SCROLL_CONSTANTS,
   UI_CONSTANTS,
 } from "./ChatFeed/constants"
+
+const READY_BOTTOM_PIN_CLEANUP_MS = 900
+const READY_BOTTOM_PIN_CANCEL_KEYS = new Set([
+  "ArrowDown",
+  "ArrowUp",
+  "End",
+  "Home",
+  "PageDown",
+  "PageUp",
+  " ",
+])
 
 interface CustomScrollToBottomProps {
   children: JSX.Element
@@ -52,22 +63,100 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
 
   let hasScrolledOnReady = false
+  let cancelReadyBottomPin: (() => void) | undefined
+
+  const cancelPendingReadyBottomPin = () => {
+    cancelReadyBottomPin?.()
+    cancelReadyBottomPin = undefined
+  }
+
+  const startReadyBottomPin = () => {
+    if (!scrollContainerRef) return
+    cancelPendingReadyBottomPin()
+
+    let canceledByUser = false
+    let cleanupTimer: number | undefined
+
+    const cancelForUserIntent = () => {
+      canceledByUser = true
+      cancelReadyBottomPin?.()
+      cancelReadyBottomPin = undefined
+    }
+
+    const cancelForScrollKey = (event: KeyboardEvent) => {
+      if (READY_BOTTOM_PIN_CANCEL_KEYS.has(event.key)) {
+        cancelForUserIntent()
+      }
+    }
+
+    const cleanupUserIntentListeners = () => {
+      scrollContainerRef.removeEventListener("wheel", cancelForUserIntent)
+      scrollContainerRef.removeEventListener("touchstart", cancelForUserIntent)
+      scrollContainerRef.removeEventListener("pointerdown", cancelForUserIntent)
+      document.removeEventListener("keydown", cancelForScrollKey)
+    }
+
+    const cleanup = () => {
+      cleanupUserIntentListeners()
+      if (cleanupTimer !== undefined) {
+        window.clearTimeout(cleanupTimer)
+      }
+    }
+
+    scrollContainerRef.addEventListener("wheel", cancelForUserIntent, {
+      passive: true,
+    })
+    scrollContainerRef.addEventListener("touchstart", cancelForUserIntent, {
+      passive: true,
+    })
+    scrollContainerRef.addEventListener("pointerdown", cancelForUserIntent, {
+      passive: true,
+    })
+    document.addEventListener("keydown", cancelForScrollKey)
+
+    const cancelBottomPin = scrollChatFeedToBottomAfterLayout(
+      scrollContainerRef,
+      {
+        shouldContinue: () => !canceledByUser,
+      }
+    )
+
+    const cancel = () => {
+      canceledByUser = true
+      cleanup()
+      cancelBottomPin()
+    }
+
+    cancelReadyBottomPin = cancel
+    cleanupTimer = window.setTimeout(() => {
+      if (cancelReadyBottomPin === cancel) {
+        cleanup()
+        cancelReadyBottomPin = undefined
+      }
+    }, READY_BOTTOM_PIN_CLEANUP_MS)
+  }
+
+  onCleanup(cancelPendingReadyBottomPin)
 
   createEffect(
     on(
       () => [props.scrollOnReady, props.resetKey ?? null] as const,
       ([isReady, resetKey], was) => {
         const [, prevResetKey] = was ?? [false, undefined]
+        const resetChanged = resetKey !== prevResetKey && resetKey !== undefined
 
-        if (resetKey !== prevResetKey && resetKey !== undefined) {
+        if (resetChanged) {
           hasScrolledOnReady = false
         }
 
-        if (isReady && !was?.[0] && scrollContainerRef && !hasScrolledOnReady) {
+        if (
+          isReady &&
+          (resetChanged || !was?.[0]) &&
+          scrollContainerRef &&
+          !hasScrolledOnReady
+        ) {
           hasScrolledOnReady = true
-          requestAnimationFrame(() =>
-            scrollChatFeedToBottom(scrollContainerRef)
-          )
+          startReadyBottomPin()
         }
       }
     )

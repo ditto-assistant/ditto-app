@@ -66,6 +66,7 @@ Read these together before editing ChatFeed scroll behavior:
 - `src/lib/scroll-reset-guard.ts` — Persistent scroll guard (Settings only, but useful reference)
 - `src/lib/message-height-preservation.ts` — Height freezing during width transitions
 - `src/components/agent-tasks/AgentJobsList.tsx` — Task select/deselect scroll preservation
+- `src/simulator/mockFetchDittoAPI.ts` — Simulator mocks; add coverage for new ChatFeed-adjacent queries
 
 ## Debugging Approach
 

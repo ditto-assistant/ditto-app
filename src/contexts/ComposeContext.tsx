@@ -3,11 +3,14 @@ import {
   Accessor,
   createContext,
   createEffect,
+  createMemo,
   createSignal,
   JSX,
+  on,
   useContext,
 } from "solid-js"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
+import { useThreads } from "@/hooks/useThreads"
 
 interface ComposeContextType {
   message: Accessor<string>
@@ -16,6 +19,11 @@ interface ComposeContextType {
   handleSubmit: () => void
   isWaitingForResponse: Accessor<boolean>
   setIsWaitingForResponse: (isWaiting: boolean) => void
+  isThreadWaitingForResponse: (threadId?: string | null) => boolean
+  setThreadWaitingForResponse: (
+    threadId: string | null | undefined,
+    isWaiting: boolean
+  ) => void
   registerSubmitCallback: (callback: () => void) => void
   registerBeforeSubmitCallback: (
     callback: (() => string | null | undefined) | null
@@ -31,18 +39,33 @@ interface ComposeContextType {
 
 const ComposeContext = createContext<ComposeContextType | undefined>(undefined)
 
+const normalizeComposeThreadID = (threadId?: string | null) =>
+  threadId || "main"
+
 export function ComposeProvider(props: { children: JSX.Element }) {
+  const { activeThreadId } = useThreads()
+  const draftAgentId = createMemo(() => activeThreadId() ?? "main")
   // Don't destructure promptData - access via object to maintain getter reactivity
-  const promptStorage = usePromptStorage()
+  const promptStorage = usePromptStorage(draftAgentId)
   const [isOpen, setIsOpen] = createSignal(false)
-  const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
+  const [waitingByAgentId, setWaitingByAgentId] = createSignal<
+    Record<string, boolean>
+  >({})
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
   const [isInitialized, setIsInitialized] = createSignal(false)
   // Track if user has typed - prevents draft API response from overwriting user input
   const [userHasTyped, setUserHasTyped] = createSignal(false)
 
-  // Initialize with saved prompt data only once when promptData first loads
+  createEffect(
+    on(draftAgentId, () => {
+      setLocalMessage("")
+      setUserHasTyped(false)
+      setIsInitialized(false)
+    })
+  )
+
+  // Initialize with saved prompt data when promptData first loads.
   // Use createEffect to reactively wait for promptData to be available
   createEffect(() => {
     const data = promptStorage.promptData
@@ -81,6 +104,28 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     }
     setLocalMessage(newMessage)
     debouncedSave(newMessage)
+  }
+
+  const isThreadWaitingForResponse = (threadId?: string | null) =>
+    !!waitingByAgentId()[normalizeComposeThreadID(threadId)]
+
+  const setThreadWaitingForResponse = (
+    threadId: string | null | undefined,
+    isWaiting: boolean
+  ) => {
+    const key = normalizeComposeThreadID(threadId)
+    setWaitingByAgentId((prev) => {
+      if (isWaiting) return { ...prev, [key]: true }
+      const next = { ...prev }
+      delete next[key]
+      return next
+    })
+  }
+
+  const isWaitingForResponse = () => isThreadWaitingForResponse(draftAgentId())
+
+  const setIsWaitingForResponse = (isWaiting: boolean) => {
+    setThreadWaitingForResponse(draftAgentId(), isWaiting)
   }
 
   // Store submit callback
@@ -123,6 +168,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         handleSubmit,
         isWaitingForResponse,
         setIsWaitingForResponse,
+        isThreadWaitingForResponse,
+        setThreadWaitingForResponse,
         registerSubmitCallback,
         registerBeforeSubmitCallback,
         beforeSubmit: () => beforeSubmitCallback?.(),

@@ -1,4 +1,4 @@
-import { Bot, Pencil, Plug2, Trash2 } from "lucide-solid"
+import { Bot, LoaderCircle, Pencil, Plug2, Trash2 } from "lucide-solid"
 import { Show } from "solid-js"
 import { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
@@ -16,12 +16,28 @@ interface ThreadItemProps {
   variant?: "chat" | "external"
   compact?: boolean
   disabled?: boolean
+  queuedCount?: number
+  runningCount?: number
+  isStreaming?: boolean
   onSwitch: () => void
   onEdit: () => void
   onDelete: () => void
 }
 
 export function ThreadItem(props: ThreadItemProps) {
+  const title = () => props.session.title || "Untitled Agent"
+  const queuedCount = () => props.queuedCount ?? 0
+  const isStreaming = () => !!props.isStreaming || (props.runningCount ?? 0) > 0
+  const statusLabel = () => {
+    if (isStreaming() && queuedCount() > 0) {
+      return `Streaming, ${queuedCount()} queued`
+    }
+    if (isStreaming()) return "Streaming"
+    if (queuedCount() > 0) return `${queuedCount()} queued`
+    return ""
+  }
+  const accessibleLabel = () =>
+    statusLabel() ? `${title()}, ${statusLabel()}` : title()
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
     const now = new Date()
@@ -61,28 +77,39 @@ export function ThreadItem(props: ThreadItemProps) {
       }}
       aria-current={props.isActive ? "true" : undefined}
       aria-disabled={props.disabled ? "true" : undefined}
-      aria-label={props.session.title || "Untitled Agent"}
+      aria-label={accessibleLabel()}
     >
-      <Show
-        when={props.variant === "external"}
-        fallback={
-          <Bot
+      <span class="relative flex shrink-0 items-center justify-center">
+        <Show
+          when={props.variant === "external"}
+          fallback={
+            <Bot
+              class={cn(
+                props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+                "text-muted-foreground",
+                props.isActive && "text-primary"
+              )}
+            />
+          }
+        >
+          <Plug2
             class={cn(
               props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
-              "flex-shrink-0 text-muted-foreground",
+              "text-primary/80",
               props.isActive && "text-primary"
             )}
           />
-        }
-      >
-        <Plug2
-          class={cn(
-            props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
-            "flex-shrink-0 text-primary/80",
-            props.isActive && "text-primary"
-          )}
-        />
-      </Show>
+        </Show>
+        <Show when={isStreaming()}>
+          <span
+            class="absolute -right-1 -bottom-1 grid h-3 w-3 place-items-center rounded-full bg-background text-primary"
+            aria-label={`${title()} streaming`}
+            title="Streaming"
+          >
+            <LoaderCircle class="h-2.5 w-2.5 animate-spin" />
+          </span>
+        </Show>
+      </span>
       <Show when={!props.compact}>
         <div class="flex-1 min-w-0">
           <div
@@ -91,12 +118,27 @@ export function ThreadItem(props: ThreadItemProps) {
               props.isActive && "font-medium text-foreground"
             )}
           >
-            {props.session.title || "Untitled Agent"}
+            {title()}
           </div>
           <div class="text-xs text-muted-foreground">
-            {formatDate(props.session.updatedAt)}
+            <Show
+              when={statusLabel()}
+              fallback={formatDate(props.session.updatedAt)}
+            >
+              {statusLabel()}
+            </Show>
           </div>
         </div>
+      </Show>
+      <Show when={props.compact && queuedCount() > 0}>
+        <span class="absolute right-0 top-0 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] font-medium leading-4 text-primary-foreground">
+          {queuedCount()}
+        </span>
+      </Show>
+      <Show when={!props.compact && queuedCount() > 0}>
+        <span class="rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-primary">
+          {queuedCount()}
+        </span>
       </Show>
       <div class={cn("flex gap-0.5 shrink-0", props.compact && "hidden")}>
         <Show when={props.variant !== "external"}>
@@ -138,7 +180,9 @@ export function ThreadItem(props: ThreadItemProps) {
       <Tooltip placement="right">
         <TooltipTrigger asChild>{renderItem()}</TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
-          {props.session.title || "Untitled Agent"}
+          <Show when={statusLabel()} fallback={title()}>
+            {title()} - {statusLabel()}
+          </Show>
         </TooltipContent>
       </Tooltip>
     </Show>

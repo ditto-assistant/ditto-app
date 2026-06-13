@@ -103,6 +103,17 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       return { ok: undefined as z.infer<TSchema> }
     }
 
+    const contentType = response.headers.get("content-type") ?? ""
+    if (contentType && !isJSONContentType(contentType)) {
+      return {
+        err: new DittoHTTPError(
+          response.status,
+          `Expected JSON response but received ${contentType}`,
+          { bodyText: text }
+        ),
+      }
+    }
+
     const rawData: unknown = JSON.parse(text)
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
@@ -132,6 +143,11 @@ function summarizeZodIssues(issues: ZodIssue[]) {
     code: issue.code,
     message: issue.message,
   }))
+}
+
+function isJSONContentType(contentType: string): boolean {
+  const normalized = contentType.toLowerCase().split(";")[0]?.trim() ?? ""
+  return normalized === "application/json" || normalized.endsWith("+json")
 }
 
 /**

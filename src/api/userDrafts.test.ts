@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 import { savePromptDraft } from "./userDrafts"
 
 // ============================================================================
@@ -129,5 +130,36 @@ describe("savePromptDraft", () => {
 
     const result = await savePromptDraft("test")
     expect(result).toEqual({ err: "User not logged in" })
+  })
+
+  it("uses the v5 agent draft endpoint for non-main agents", async () => {
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: { agentID: "agent-b", prompt: "test", metadata: {}, updatedAt: "" },
+    })
+
+    await savePromptDraft("test", "agent-b", { source: "test" })
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      "/api/v5/agents/agent-b/draft",
+      expect.anything(),
+      {
+        method: "PATCH",
+        body: { prompt: "test", metadata: { source: "test" } },
+      }
+    )
+  })
+
+  it("treats HTML agent draft fallbacks as a quiet no-op", async () => {
+    mockFetchDittoAPI.mockResolvedValue({
+      err: new DittoHTTPError(
+        200,
+        "Expected JSON response but received text/html; charset=utf-8",
+        { bodyText: "<!doctype html>" }
+      ),
+    })
+
+    const result = await savePromptDraft("test", "agent-c")
+
+    expect(result).toEqual({ ok: undefined })
   })
 })

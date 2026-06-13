@@ -80,6 +80,14 @@ const trace = (...args: unknown[]) => {
 const isGoodReading = (reading: ScrollReading): reading is GoodScrollReading =>
   !("error" in reading)
 
+const LOG_PROGRESS = process.env.SCROLL_HARNESS_PROGRESS === "1"
+
+function logProgress(message: string) {
+  if (LOG_PROGRESS) {
+    console.error(`[scroll-harness] ${message}`)
+  }
+}
+
 async function readScroll(page: Page): Promise<GoodScrollReading> {
   const reading = await page.evaluate(() => {
     return (
@@ -145,40 +153,55 @@ async function dismissBlockingOverlays(page: Page) {
     })
     if (await tosDialog.count()) {
       trace("dismissBlockingOverlays: accepting Terms of Service")
-      await page.evaluate(() => {
-        const input = document.querySelector<HTMLInputElement>(
-          "#tos-age-acknowledgement"
+      try {
+        await page.evaluate(() => {
+          const input = document.querySelector<HTMLInputElement>(
+            "#tos-age-acknowledgement"
+          )
+          if (!input) return
+          input.checked = true
+          input.dispatchEvent(new Event("input", { bubbles: true }))
+          input.dispatchEvent(new Event("change", { bubbles: true }))
+        })
+        trace("dismissBlockingOverlays: TOS checkbox acknowledged")
+        const acceptButton = page.getByRole("button", { name: "Accept" })
+        await page.waitForFunction(
+          () => {
+            const buttons = Array.from(document.querySelectorAll("button"))
+            const button = buttons.find(
+              (item) => item.textContent?.trim() === "Accept"
+            ) as HTMLButtonElement | undefined
+            return !!button && !button.disabled
+          },
+          undefined,
+          { timeout: 5_000 }
         )
-        if (!input) return
-        input.checked = true
-        input.dispatchEvent(new Event("input", { bubbles: true }))
-        input.dispatchEvent(new Event("change", { bubbles: true }))
-      })
-      trace("dismissBlockingOverlays: TOS checkbox acknowledged")
-      const acceptButton = page.getByRole("button", { name: "Accept" })
-      await page.waitForFunction(
-        () => {
-          const buttons = Array.from(document.querySelectorAll("button"))
-          const button = buttons.find(
-            (item) => item.textContent?.trim() === "Accept"
-          ) as HTMLButtonElement | undefined
-          return !!button && !button.disabled
-        },
-        undefined,
-        { timeout: 5_000 }
-      )
-      await acceptButton.evaluate((button) => {
-        ;(button as HTMLButtonElement).click()
-      })
-      await page
-        .waitForFunction(
+        await acceptButton.evaluate((button) => {
+          ;(button as HTMLButtonElement).click()
+        })
+        await page.waitForFunction(
           () => !document.querySelector('[data-slot="dialog-overlay"]'),
           undefined,
           { timeout: 5_000 }
         )
-        .catch(() => {
-          trace("dismissBlockingOverlays: TOS overlay still present")
+      } catch (error) {
+        trace(
+          "dismissBlockingOverlays: falling back to overlay removal",
+          error instanceof Error ? error.message : String(error)
+        )
+        await page.evaluate(() => {
+          document
+            .querySelectorAll(
+              '[role="alertdialog"], [data-slot="dialog-overlay"]'
+            )
+            .forEach((node) => node.remove())
+          document
+            .querySelectorAll('[aria-hidden="true"]')
+            .forEach((node) => node.removeAttribute("aria-hidden"))
+          document.body.style.pointerEvents = ""
         })
+      }
+      await page.waitForTimeout(400)
       continue
     }
 
@@ -210,12 +233,15 @@ async function dismissBlockingOverlays(page: Page) {
 }
 
 async function waitForSimulator(page: Page) {
+  logProgress("prepare simulator context")
   await prepareSimulatorContext(page)
+  logProgress("goto simulator")
   trace("waitForSimulator: goto")
   await page.goto(process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/", {
     waitUntil: "commit",
     timeout: 20_000,
   })
+  logProgress("wait simulator helpers")
   trace("waitForSimulator: waiting for globals")
   try {
     await page.waitForFunction(
@@ -240,12 +266,15 @@ async function waitForSimulator(page: Page) {
       }; diagnostics=${JSON.stringify(diagnostics)}`
     )
   }
+  logProgress("dismiss overlays")
   trace("waitForSimulator: dismissing overlays")
   await dismissBlockingOverlays(page)
+  logProgress("simulator ready")
   trace("waitForSimulator: ready")
 }
 
 async function openLongThread(page: Page) {
+  logProgress("open long thread")
   trace("openLongThread: opening sim-history-long")
   await page.evaluate(() => {
     window.__dittoSimulatorStreamConfig = { paragraphs: 4, chunkMs: 25 }
@@ -283,6 +312,8 @@ async function openLongThread(page: Page) {
       )}`
     )
   }
+  logProgress("wait long thread message")
+  logProgress("wait long thread scroll")
   await page.waitForFunction(
     () => {
       const reading = window.__dittoReadChatScroll?.()
@@ -296,6 +327,7 @@ async function openLongThread(page: Page) {
     undefined,
     { timeout: 45_000 }
   )
+  logProgress("long thread ready")
 }
 
 async function openImageGalleryThread(page: Page) {
@@ -319,6 +351,8 @@ async function openImageGalleryThread(page: Page) {
     undefined,
     { timeout: 45_000 }
   )
+  // Isolate image mutation assertions from the initial thread-open bottom pin.
+  await page.waitForTimeout(950)
 }
 
 async function sendMessage(page: Page, text: string) {
@@ -385,7 +419,7 @@ function assertScrollTopStable(
   const delta = Math.abs(after.scrollTop - before.scrollTop)
   if (delta > maxDelta) {
     throw new Error(
-      `scrollTop moved ${delta.toFixed(1)}px (${before.scrollTop.toFixed(1)} -> ${after.scrollTop.toFixed(1)})`
+      `scrollTop moved ${delta.toFixed(1)}px (${before.scrollTop.toFixed(1)} -> ${after.scrollTop.toFixed(1)}), anchors ${before.anchor?.messageId ?? "none"} -> ${after.anchor?.messageId ?? "none"}`
     )
   }
 }
@@ -410,17 +444,28 @@ async function runScenario(
   page: Page,
   viewport: (typeof VIEWPORTS)[number]["id"],
   id: string,
-  fn: () => Promise<Record<string, unknown> | void>
+  fn: () => Promise<Record<string, unknown> | void>,
+  options: { openThread?: boolean } = {}
 ): Promise<ScenarioResult> {
   const started = Date.now()
+  if (LOG_PROGRESS) {
+    console.error(`[scroll-harness] start [${viewport}] ${id}`)
+  }
   try {
     trace(`${viewport}/${id}: waitForSimulator`)
     await waitForSimulator(page)
-    trace(`${viewport}/${id}: openLongThread`)
-    await openLongThread(page)
+    if (options.openThread !== false) {
+      trace(`${viewport}/${id}: openLongThread`)
+      await openLongThread(page)
+    }
     trace(`${viewport}/${id}: run`)
     const metrics = (await fn()) ?? {}
     trace(`${viewport}/${id}: pass`)
+    if (LOG_PROGRESS) {
+      console.error(
+        `[scroll-harness] pass  [${viewport}] ${id} (${Date.now() - started}ms)`
+      )
+    }
     return {
       id,
       viewport,
@@ -429,12 +474,18 @@ async function runScenario(
       metrics,
     }
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (LOG_PROGRESS) {
+      console.error(
+        `[scroll-harness] fail  [${viewport}] ${id} (${Date.now() - started}ms): ${message}`
+      )
+    }
     return {
       id,
       viewport,
       pass: false,
       durationMs: Date.now() - started,
-      error: error instanceof Error ? error.message : String(error),
+      error: message,
     }
   }
 }
@@ -480,8 +531,82 @@ async function main() {
 
     const scenarios: Array<{
       id: string
+      openThread?: boolean
       run: () => Promise<Record<string, unknown> | void>
     }> = [
+      {
+        id: "home-open-main-preserves-focus-bottom",
+        openThread: false,
+        run: async () => {
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openNewChat()
+          })
+
+          const textarea = page.getByPlaceholder("Message Ditto")
+          await textarea.waitFor({ state: "visible", timeout: 45_000 })
+
+          const initialText =
+            "I'm about to queue up several test messages you can just ack."
+          const continuedText = " Still typing after opening Main Agent."
+
+          await textarea.fill(initialText)
+          await page
+            .locator('button[aria-label="Open Main Agent chat"]')
+            .click()
+          await page.keyboard.type(continuedText, { delay: 8 })
+
+          await page.locator('[data-message-id="sim-main-4"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
+          })
+          await page.waitForTimeout(1300)
+
+          const focusState = await page.evaluate(() => {
+            const textarea =
+              document.querySelector<HTMLTextAreaElement>("textarea")
+            const active = document.activeElement
+            return {
+              activeTagName: active?.tagName ?? null,
+              activeIsTextarea: active === textarea,
+              textareaValue: textarea?.value ?? "",
+            }
+          })
+          if (!focusState.activeIsTextarea) {
+            throw new Error(
+              `expected composer focus after opening main, active=${focusState.activeTagName}`
+            )
+          }
+
+          const expectedText = `${initialText}${continuedText}`
+          if (focusState.textareaValue !== expectedText) {
+            throw new Error(
+              `composer dropped typing after open: expected ${expectedText.length} chars, got ${focusState.textareaValue.length}`
+            )
+          }
+
+          const reading = await readScroll(page)
+          if (reading.maxScroll > 100 && reading.wasAtTop) {
+            throw new Error("chat feed snapped to top after opening main")
+          }
+          if (
+            reading.maxScroll > 300 &&
+            !reading.wasAtBottom &&
+            reading.fractionFromTop < 0.85
+          ) {
+            throw new Error(
+              `expected bottom after opening main, got fraction ${reading.fractionFromTop.toFixed(3)}`
+            )
+          }
+
+          return {
+            activeIsTextarea: focusState.activeIsTextarea,
+            textLength: focusState.textareaValue.length,
+            maxScroll: reading.maxScroll,
+            fractionFromTop: reading.fractionFromTop,
+            wasAtBottom: reading.wasAtBottom,
+          }
+        },
+      },
       {
         id: "invalidate-mid-scroll",
         run: async () => {
@@ -797,7 +922,9 @@ async function main() {
       page = await createScenarioPage()
       try {
         results.push(
-          await runScenario(page, viewport.id, scenario.id, scenario.run)
+          await runScenario(page, viewport.id, scenario.id, scenario.run, {
+            openThread: scenario.openThread,
+          })
         )
       } finally {
         await page.close().catch(() => undefined)

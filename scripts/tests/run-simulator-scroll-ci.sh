@@ -6,7 +6,7 @@ SIMULATOR_PORT="${SIMULATOR_PORT:-3001}"
 SIMULATOR_URL="${SIMULATOR_URL:-http://${SIMULATOR_HOST}:${SIMULATOR_PORT}/}"
 SIMULATOR_LOG_FILE="${SIMULATOR_LOG_FILE:-${TMPDIR:-/tmp}/ditto-simulator-scroll.log}"
 SCROLL_HARNESS_VIEWPORTS="${SCROLL_HARNESS_VIEWPORTS:-mobile,tablet,desktop}"
-SCROLL_HARNESS_SCENARIOS="${SCROLL_HARNESS_SCENARIOS:-initial-load-at-bottom,stream-end-reader-position,stream-invalidate-while-reading,sidebar-open-mid-scroll,sidebar-open-while-streaming,image-mutation-mid-scroll}"
+SCROLL_HARNESS_SCENARIOS="${SCROLL_HARNESS_SCENARIOS:-home-open-main-preserves-focus-bottom,initial-load-at-bottom,stream-end-reader-position,stream-invalidate-while-reading,sidebar-open-mid-scroll,sidebar-open-while-streaming,image-mutation-mid-scroll}"
 
 SIMULATOR_PID=""
 

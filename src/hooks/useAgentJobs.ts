@@ -25,13 +25,15 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
       return `/api/v2/users/${userId}/agent/jobs${qs ? `?${qs}` : ""}`
     },
     schema: AgentJobListResponseSchema,
-    refetchInterval: 15_000,
-    staleTime: 0,
+    // Job lifecycle updates arrive over the agent chat websocket
+    // (see SendMessage's upsertAgentJob/removeAgentJob), so no polling.
+    refetchInterval: false,
+    staleTime: Number.POSITIVE_INFINITY,
   })
   return query
 }
 
-/** Get a single agent job by ID, polling until it reaches a terminal state. */
+/** Get a single agent job by ID; updates arrive over the websocket. */
 export function useAgentJobDetail(jobId: () => string | undefined) {
   return useDittoQuery({
     // Reactive key: jobId() flips from "" to the real id when an approval card
@@ -41,16 +43,10 @@ export function useAgentJobDetail(jobId: () => string | undefined) {
     url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}`,
     schema: AgentJobSchema,
     enabled: () => !!jobId(),
-    // Poll while the job can still change, then stop — a
-    // completed/failed/cancelled job is immutable, so polling it forever (e.g.
-    // one poller per stale approval card in an open chat) is wasted refetches.
-    refetchInterval: (q) => {
-      const status = q.state.data?.status
-      const terminal =
-        status === "completed" || status === "failed" || status === "cancelled"
-      return terminal ? false : 5_000
-    },
-    staleTime: 0,
+    // Status changes are pushed over the agent chat websocket, so polling here
+    // (e.g. one poller per approval card in an open chat) is wasted refetches.
+    refetchInterval: false,
+    staleTime: Number.POSITIVE_INFINITY,
   })
 }
 
@@ -66,7 +62,7 @@ export function useRunningJobCount() {
   return { count, hasAnyJobs, isLoading: () => query.isPending }
 }
 
-/** Fetch events for an agent job, polling while the job is running. */
+/** Fetch events for an agent job; live events arrive over the websocket. */
 export function useAgentJobEvents(
   jobId: () => string | undefined,
   isRunning: () => boolean
@@ -76,8 +72,10 @@ export function useAgentJobEvents(
     url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}/events`,
     schema: AgentJobEventsResponseSchema,
     enabled: () => !!jobId(),
-    refetchInterval: () => (isRunning() ? 3_000 : false),
-    staleTime: 1_000,
+    // Events are appended over the agent chat websocket; keep a short
+    // staleTime while running so a remount refetches any gap.
+    refetchInterval: false,
+    staleTime: isRunning() ? 1_000 : Number.POSITIVE_INFINITY,
   })
 }
 

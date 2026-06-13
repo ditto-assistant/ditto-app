@@ -88,6 +88,23 @@ type SimulatorResponse =
   | { handled: true; status: number; body?: unknown }
   | { handled: false }
 
+type SimulatorAgentChatMessage = {
+  type: string
+  id: string
+  clientMessageID: string
+  messageID: string
+  status: string
+  sequence: number
+  agentID: string
+  agentTitle: string
+  role: string
+  content: string
+  metadata?: Record<string, unknown> | null
+  error: string
+  createdAt: string
+  updatedAt: string
+}
+
 const simulatorArtifactContent = `# Google Drive Access Rollout Memo
 
 ## Recommendation
@@ -225,6 +242,11 @@ let simulatorArtifacts = [
 ]
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
+let simulatorAgentChatMessageSequence = 0
+const simulatorAgentChatMessages = new Map<
+  string,
+  SimulatorAgentChatMessage[]
+>()
 let simulatorTOSAccepted = true
 const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
 let simulatorUserAcknowledgements: Array<{
@@ -239,6 +261,7 @@ let simulatorUserAcknowledgements: Array<{
       version: simulatorAIDataConsentVersion,
       acceptedAt: simulatorTimestamp,
       surface: "simulator",
+      passive: true,
     },
     createdAt: simulatorTimestamp,
     updatedAt: simulatorTimestamp,
@@ -268,6 +291,75 @@ const simulatorCollections = [
     updated_at: simulatorTimestamp,
   },
 ]
+
+const normalizeSimulatorAgentId = (agentId: string | undefined) =>
+  agentId ? decodeURIComponent(agentId) || "main" : "main"
+
+const simulatorAgentTitle = (agentId: string) => {
+  if (agentId === "main") return "Main Agent"
+  return (
+    listSimulatorSessions().items.find((session) => session.id === agentId)
+      ?.title || "Agent"
+  )
+}
+
+const simulatorAgentMessagesFor = (agentId: string) => {
+  const existing = simulatorAgentChatMessages.get(agentId)
+  if (existing) return existing
+  const messages: SimulatorAgentChatMessage[] = []
+  simulatorAgentChatMessages.set(agentId, messages)
+  return messages
+}
+
+const makeSimulatorAgentChatMessage = (
+  agentId: string,
+  body: {
+    clientMessageID?: string
+    content?: string
+    metadata?: Record<string, unknown>
+  } = {}
+): SimulatorAgentChatMessage => {
+  simulatorAgentChatMessageSequence += 1
+  const id = `sim-agent-chat-${agentId}-${simulatorAgentChatMessageSequence}`
+  return {
+    type: "message",
+    id,
+    clientMessageID: body.clientMessageID || id,
+    messageID: id,
+    status: "queued",
+    sequence: simulatorAgentChatMessageSequence,
+    agentID: agentId,
+    agentTitle: simulatorAgentTitle(agentId),
+    role: "user",
+    content: body.content || "",
+    metadata: body.metadata ?? null,
+    error: "",
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }
+}
+
+const simulatorAgentQueueSummaries = () => ({
+  items: Array.from(simulatorAgentChatMessages.entries())
+    .map(([agentID, items]) => {
+      const queuedCount = items.filter(
+        (item) => item.status === "queued"
+      ).length
+      const runningCount = items.filter(
+        (item) => item.status === "running"
+      ).length
+      const lastActivityAt =
+        items[items.length - 1]?.updatedAt || simulatorTimestamp
+      return {
+        agentID,
+        agentTitle: simulatorAgentTitle(agentID),
+        queuedCount,
+        runningCount,
+        lastActivityAt,
+      }
+    })
+    .filter((summary) => summary.queuedCount > 0 || summary.runningCount > 0),
+})
 
 const simulatorUser = {
   balance: 2500,
@@ -1875,6 +1967,14 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (/^\/api\/v2\/users\/[^/]+\/agent\/jobs\/[^/]+\/events/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: { events: [] },
+    }
+  }
+
   if (/^\/api\/v2\/users\/[^/]+\/conversations(?:\?|$)/.test(path)) {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     const sessionId = params.get("session_id") || "main"
@@ -1899,6 +1999,111 @@ const handleSimulatorRequest = (
       status: 200,
       body: { memory: simulatorMemoryForSourcePairID(sourcePairID) },
     }
+  }
+
+  if (path === "/api/v5/agents/chat/ws-session") {
+    return {
+      handled: true,
+      status: 200,
+      body: { ticket: "simulator-agent-chat-ticket" },
+    }
+  }
+
+  if (path === "/api/v5/agents/chat/queue-summary") {
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorAgentQueueSummaries(),
+    }
+  }
+
+  const agentDraftMatch = path.match(/^\/api\/v5\/agents\/([^/]+)\/draft$/)
+  if (agentDraftMatch) {
+    const agentID = normalizeSimulatorAgentId(agentDraftMatch[1])
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        agentID,
+        prompt: (options.body as { prompt?: string } | undefined)?.prompt ?? "",
+        metadata:
+          (options.body as { metadata?: Record<string, unknown> } | undefined)
+            ?.metadata ?? {},
+        updatedAt: new Date().toISOString(),
+      },
+    }
+  }
+
+  const agentChatMessagesMatch = path.match(
+    /^\/api\/v5\/agents\/([^/]+)\/chat\/messages(?:\/([^/?]+))?(?:\?|$)/
+  )
+  if (agentChatMessagesMatch) {
+    const agentId = normalizeSimulatorAgentId(agentChatMessagesMatch[1])
+    const messageId = agentChatMessagesMatch[2]
+      ? decodeURIComponent(agentChatMessagesMatch[2])
+      : ""
+    const messages = simulatorAgentMessagesFor(agentId)
+
+    if (messageId === "claim" && method === "POST") {
+      const nextMessage = messages.find((item) => item.status === "queued")
+      if (!nextMessage) {
+        return {
+          handled: true,
+          status: 404,
+          body: { error: "no queued messages" },
+        }
+      }
+      nextMessage.status = "running"
+      nextMessage.updatedAt = new Date().toISOString()
+      return { handled: true, status: 200, body: nextMessage }
+    }
+
+    if (!messageId && method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: { items: messages },
+      }
+    }
+
+    if (!messageId && method === "POST") {
+      const message = makeSimulatorAgentChatMessage(
+        agentId,
+        (options.body ?? {}) as {
+          clientMessageID?: string
+          content?: string
+          metadata?: Record<string, unknown>
+        }
+      )
+      messages.push(message)
+      return { handled: true, status: 201, body: message }
+    }
+
+    const message = messages.find(
+      (item) => item.id === messageId || item.messageID === messageId
+    )
+    if (!message) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "message not found" },
+      }
+    }
+
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as {
+        content?: string
+        metadata?: Record<string, unknown>
+        status?: "completed" | "failed" | "canceled"
+      }
+      if (body.content !== undefined) message.content = body.content
+      if (body.metadata !== undefined) message.metadata = body.metadata
+      if (body.status) message.status = body.status
+      message.updatedAt = new Date().toISOString()
+      return { handled: true, status: 200, body: message }
+    }
+
+    return { handled: true, status: 405 }
   }
 
   if (method === "GET" && path.startsWith("/api/v4/users/search")) {
