@@ -1,9 +1,19 @@
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js"
 import type { AgentJobEvent } from "@/api/agentJobs"
 
 interface AgentEventLogProps {
   events: AgentJobEvent[]
   isRunning: boolean
+  /** ISO timestamp of when the job was created — drives startup phase text. */
+  jobCreatedAt?: string
 }
 
 type StepKind = "tool" | "code" | "output" | "status" | "thinking" | "iteration"
@@ -57,7 +67,56 @@ const NOISE_PATTERNS = [
   "please finish the interaction",
 ]
 
+// Friendly, human-readable copy for lifecycle/system status changes. The
+// `reason` values come from the backend reconciler (pkg/services/agentjobs/
+// reconcile.go); keep them in sync. Anything unmapped falls back to a plain
+// "from → to" summary so new reasons still render legibly.
+const STATUS_CHANGE_REASONS: Record<string, string> = {
+  relaunch_no_heartbeat:
+    "Runner didn't report progress in time — automatically relaunching the job.",
+  reaped_no_heartbeat: "Runner stopped responding and was marked failed.",
+  reaped_timeout: "Reached its time limit and was stopped.",
+  reaped_pending: "Job was never dispatched to a runner.",
+  cloud_run_completed: "Confirmed completed via Cloud Run.",
+  cloud_run_failed: "Cloud Run reported the run failed.",
+  cloud_run_cancelled: "Cloud Run reported the run was cancelled.",
+}
+
+// statusChangeDisplay turns a status_change payload into a label + message.
+// Handles both reconciler events ({from,to,reason,source}) and runner lifecycle
+// events ({status,message}).
+function statusChangeDisplay(p: Record<string, unknown>): {
+  label: string
+  text: string
+} {
+  const reason = typeof p.reason === "string" ? p.reason : ""
+  const from = typeof p.from === "string" ? p.from : ""
+  const to = typeof p.to === "string" ? p.to : ""
+  const source = typeof p.source === "string" ? p.source : ""
+  const message = typeof p.message === "string" ? p.message : ""
+  const status = typeof p.status === "string" ? p.status : ""
+
+  const isSystem = source === "reconciler"
+  const label = isSystem ? "System" : "Status"
+
+  if (reason && STATUS_CHANGE_REASONS[reason]) {
+    return { label, text: STATUS_CHANGE_REASONS[reason] }
+  }
+  if (from && to) return { label, text: `Status changed: ${from} → ${to}` }
+  if (message) return { label, text: message }
+  if (status) return { label, text: `Status: ${status}` }
+  return { label, text: "Status updated" }
+}
+
+function isStatusChange(event: AgentJobEvent): boolean {
+  return event.eventType === "status_change" || event.eventType === "status"
+}
+
 function isNoiseEvent(event: AgentJobEvent): boolean {
+  // Status/lifecycle changes (job started, relaunched, reaped, completed) are
+  // exactly the signals users need to understand what happened — never noise,
+  // even though their payloads carry no `content` field.
+  if (isStatusChange(event)) return false
   const p = event.payload as Record<string, unknown>
   const content = ((p?.content as string) ?? "").trim()
   const label = ((p?.label as string) ?? "").trim()
@@ -110,6 +169,7 @@ function classifyEvent(event: AgentJobEvent): StepKind {
 
 function getEventContent(event: AgentJobEvent): string {
   const p = event.payload as Record<string, unknown>
+  if (isStatusChange(event)) return statusChangeDisplay(p).text
   if (p.content && typeof p.content === "string") return p.content
   if (p.message && typeof p.message === "string") return p.message
   if (p.action && typeof p.action === "string") return p.action
@@ -123,6 +183,7 @@ function getEventContent(event: AgentJobEvent): string {
 
 function getEventLabel(event: AgentJobEvent): string {
   const p = event.payload as Record<string, unknown>
+  if (isStatusChange(event)) return statusChangeDisplay(p).label
   if (p.label && typeof p.label === "string" && p.label.length > 0)
     return p.label
   const kind = classifyEvent(event)
@@ -332,6 +393,74 @@ function EventCard(props: {
   )
 }
 
+// ---------------------------------------------------------------------------
+// Startup progress phases — shown while the job is running but no agent
+// events have arrived yet. Times are rough Cloud Run cold-start milestones.
+// ---------------------------------------------------------------------------
+
+interface StartupPhase {
+  /** Minimum elapsed seconds before this phase shows. */
+  after: number
+  label: string
+}
+
+const STARTUP_PHASES: StartupPhase[] = [
+  { after: 0, label: "Preparing workspace…" },
+  { after: 30, label: "Starting agent…" },
+  { after: 75, label: "Agent is loading…" },
+]
+
+function StartupProgress(props: { createdAt: string }) {
+  const createdTime = new Date(props.createdAt).getTime()
+  if (isNaN(createdTime)) {
+    console.error("Invalid createdAt date:", props.createdAt)
+    return null
+  }
+
+  const [elapsed, setElapsed] = createSignal(
+    Math.max(0, (Date.now() - createdTime) / 1000)
+  )
+
+  const interval = setInterval(() => {
+    setElapsed(Math.max(0, (Date.now() - createdTime) / 1000))
+  }, 1000)
+
+  onCleanup(() => clearInterval(interval))
+
+  const phase = createMemo(() => {
+    const s = elapsed()
+    let current = STARTUP_PHASES[0]
+    for (const p of STARTUP_PHASES) {
+      if (s >= p.after) current = p
+    }
+    return current
+  })
+
+  return (
+    <div class="flex flex-col items-center justify-center gap-3 py-8">
+      {/* pulsing dots animation */}
+      <div class="flex items-center gap-1">
+        <span
+          class="inline-block h-1.5 w-1.5 rounded-full bg-primary animate-pulse"
+          style={{ "animation-delay": "0ms" }}
+        />
+        <span
+          class="inline-block h-1.5 w-1.5 rounded-full bg-primary animate-pulse"
+          style={{ "animation-delay": "300ms" }}
+        />
+        <span
+          class="inline-block h-1.5 w-1.5 rounded-full bg-primary animate-pulse"
+          style={{ "animation-delay": "600ms" }}
+        />
+      </div>
+      <span class="text-sm text-muted-foreground">{phase().label}</span>
+      <span class="text-[10px] tabular-nums text-muted-foreground/50">
+        {Math.floor(elapsed())}s
+      </span>
+    </div>
+  )
+}
+
 export function AgentEventLog(props: AgentEventLogProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
@@ -464,10 +593,17 @@ export function AgentEventLog(props: AgentEventLogProps) {
                   when={props.isRunning}
                   fallback={<span class="text-sm">No events yet</span>}
                 >
-                  <div class="flex items-center gap-2">
-                    <div class="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
-                    <span class="text-sm">Waiting for agent output...</span>
-                  </div>
+                  <Show
+                    when={props.jobCreatedAt}
+                    fallback={
+                      <div class="flex items-center gap-2">
+                        <div class="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
+                        <span class="text-sm">Waiting for agent output...</span>
+                      </div>
+                    }
+                  >
+                    {(createdAt) => <StartupProgress createdAt={createdAt()} />}
+                  </Show>
                 </Show>
               </div>
             }

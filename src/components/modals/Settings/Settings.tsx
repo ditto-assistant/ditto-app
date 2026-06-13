@@ -16,13 +16,13 @@ import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
+import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
-import PersonalitySidebarContent from "@/components/PersonalitySidebarContent"
 // Settings Components
 import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
@@ -144,6 +144,8 @@ function useSettingsContent() {
         return generalTabContent
       case "preferences":
         return <PreferencesTabContent />
+      case "friends":
+        return <FriendsTabContent />
       case "usage":
         return <UsageTabContent />
       case "apps":
@@ -156,8 +158,6 @@ function useSettingsContent() {
         return <MemoryControlsModal />
       case "voice":
         return <VoiceSettingsContent />
-      case "personality":
-        return <PersonalitySidebarContent />
       case "mcp":
         return mcpTabContent
       case "dev":
@@ -263,6 +263,9 @@ export function SettingsSurfaceContent(props: {
             <Match when={settingsSurfaceTab() === "preferences"}>
               {content.tabContent("preferences")}
             </Match>
+            <Match when={settingsSurfaceTab() === "friends"}>
+              {content.tabContent("friends")}
+            </Match>
             <Match when={settingsSurfaceTab() === "usage"}>
               {content.tabContent("usage")}
             </Match>
@@ -280,9 +283,6 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "voice"}>
               {content.tabContent("voice")}
-            </Match>
-            <Match when={settingsSurfaceTab() === "personality"}>
-              {content.tabContent("personality")}
             </Match>
             <Match when={settingsSurfaceTab() === "mcp"}>
               {content.tabContent("mcp")}

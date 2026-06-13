@@ -1,5 +1,5 @@
 import { createQuery, useQueryClient } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { type Accessor, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   disconnectGitHub,
@@ -20,13 +20,25 @@ export function useGitHubStatus() {
   }))
 }
 
-export function useGitHubRepos() {
+type UseGitHubReposOptions = {
+  enabled?: boolean | Accessor<boolean>
+}
+
+function resolveEnabled(enabled: UseGitHubReposOptions["enabled"]) {
+  return typeof enabled === "function" ? enabled() : (enabled ?? true)
+}
+
+export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
   const { user } = useAuth()
   const status = useGitHubStatus()
   return createQuery(() => ({
     queryKey: ["github-repos", user()?.uid],
     queryFn: () => listGitHubRepos(user()!.uid),
-    enabled: !!user()?.uid && !!status.data?.connected,
+    enabled:
+      resolveEnabled(options.enabled) &&
+      !!user()?.uid &&
+      !status.isLoading &&
+      !!status.data?.connected,
     staleTime: 60_000,
   }))
 }

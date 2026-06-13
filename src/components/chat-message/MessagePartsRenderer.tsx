@@ -57,6 +57,17 @@ import {
   parseSettingsProposal,
   SettingsProposalCard,
 } from "./SettingsProposalCard"
+import {
+  parseWorkflowApprovalProposal,
+  WorkflowApprovalCard,
+} from "./WorkflowApprovalCard"
+import { JobApprovalCard, parseJobApprovalProposal } from "./JobApprovalCard"
+import {
+  ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
+  ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
+  hasAndroidExplicitContentSafety,
+} from "@/lib/androidModeration"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -114,6 +125,13 @@ const TOOL_META: Record<
   set_reasoning_effort: settingsToolMeta("Reasoning"),
   set_enter_key_behavior: settingsToolMeta("Enter key"),
   set_chat_tool_preferences: settingsToolMeta("Capabilities"),
+  set_accent_color: settingsToolMeta("Accent color"),
+  set_interface_font: settingsToolMeta("Interface font"),
+  set_font_size: settingsToolMeta("Font size"),
+  set_text_spacing: settingsToolMeta("Text spacing"),
+  set_layout_density: settingsToolMeta("Density"),
+  set_corner_radius: settingsToolMeta("Corner radius"),
+  set_chat_font: settingsToolMeta("Chat font"),
 }
 
 /** Shared metadata for the natural-language settings tools (set_*). */
@@ -327,12 +345,39 @@ const ACTIVITY_PART_TYPES = new Set([
   "tool_result",
 ])
 
+const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) =>
+  isNativePlatform() &&
+  getPlatformInfo().isAndroid &&
+  hasAndroidExplicitContentSafety(parts)
+
+const AndroidExplicitContentPlaceholder: Component = () => (
+  <div
+    class="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-destructive"
+    data-testid="android-explicit-message-placeholder"
+  >
+    <div class="flex items-start gap-2">
+      <AlertCircle size={16} class="mt-0.5 shrink-0" />
+      <div class="min-w-0">
+        <div class="text-sm font-medium">
+          {ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE}
+        </div>
+        <div class="mt-1 text-sm leading-relaxed text-destructive/85">
+          {ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY}
+        </div>
+      </div>
+    </div>
+  </div>
+)
+
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
   const [collapsedStates, setCollapsedStates] = createSignal<
     Record<string, boolean>
   >({})
+  const hideExplicitContent = createMemo(() =>
+    shouldHideAndroidExplicitContent(props.parts)
+  )
 
   // Separate image parts from other parts for carousel rendering
   const imageParts = createMemo(() =>
@@ -854,6 +899,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseSettingsProposal(parsedOutput)
           if (proposal) {
             return <SettingsProposalCard proposal={proposal} />
+          }
+        }
+
+        if (
+          !isStringFallback &&
+          parsedOutput?.kind === "workflow_approval_proposal"
+        ) {
+          const proposal = parseWorkflowApprovalProposal(parsedOutput)
+          if (proposal) {
+            return <WorkflowApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (
+          !isStringFallback &&
+          parsedOutput?.kind === "job_approval_proposal"
+        ) {
+          const proposal = parseJobApprovalProposal(parsedOutput)
+          if (proposal) {
+            return <JobApprovalCard proposal={proposal} />
           }
         }
 
@@ -1502,8 +1567,23 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     items: ActivityPartItem[]
   }> = (groupProps) => {
     const [hasOpened, setHasOpened] = createSignal(false)
+    // A proposal that needs the user's Apply/Approve click (agent job, agent
+    // workflow, or a set_* settings change) defaults its activity group open —
+    // otherwise the card is buried in a collapsed "Worked" row and acting on it
+    // costs an extra expand click.
+    const hasApprovalProposal = createMemo(() =>
+      groupProps.items.some((item) => {
+        if (item.part.type !== "tool_result") return false
+        const kind = parseRecord(item.part.toolCallResponse?.output)?.kind
+        return (
+          kind === "job_approval_proposal" ||
+          kind === "workflow_approval_proposal" ||
+          kind === "settings_proposal"
+        )
+      })
+    )
     const getActivityOpen = () =>
-      collapsedStates()[groupProps.groupKey] ?? false
+      collapsedStates()[groupProps.groupKey] ?? hasApprovalProposal()
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
       let seedMemoryCount = 0
@@ -1709,37 +1789,48 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           border-radius: 2px;
         }
       `}</style>
-      <div class="mb-2 space-y-2">
-        {/* Render images: carousel for multiple, single image otherwise */}
-        <Show when={imageParts().length > 0}>
-          <Show
-            when={imageParts().length > 1}
-            fallback={renderSingleImage(imageParts()[0])}
-          >
-            <ImageCarousel
-              images={imageParts()}
-              keyPrefix={props.keyPrefix}
-              onImageClick={handleImageClick}
-            />
-          </Show>
-        </Show>
-
-        {/* Render non-image parts, grouping activity details into one compact row. */}
-        <For each={displayItems()}>
-          {(item) => (
+      <Show
+        when={!hideExplicitContent()}
+        fallback={
+          <div class="mb-2">
+            <AndroidExplicitContentPlaceholder />
+          </div>
+        }
+      >
+        <div class="mb-2 space-y-2">
+          {/* Render images: carousel for multiple, single image otherwise */}
+          <Show when={imageParts().length > 0}>
             <Show
-              when={item.type === "activity"}
-              fallback={
-                item.type === "part" ? renderPart(item.part, item.index) : null
-              }
+              when={imageParts().length > 1}
+              fallback={renderSingleImage(imageParts()[0])}
             >
-              {item.type === "activity" ? (
-                <ActivityGroup groupKey={item.key} items={item.items} />
-              ) : null}
+              <ImageCarousel
+                images={imageParts()}
+                keyPrefix={props.keyPrefix}
+                onImageClick={handleImageClick}
+              />
             </Show>
-          )}
-        </For>
-      </div>
+          </Show>
+
+          {/* Render non-image parts, grouping activity details into one compact row. */}
+          <For each={displayItems()}>
+            {(item) => (
+              <Show
+                when={item.type === "activity"}
+                fallback={
+                  item.type === "part"
+                    ? renderPart(item.part, item.index)
+                    : null
+                }
+              >
+                {item.type === "activity" ? (
+                  <ActivityGroup groupKey={item.key} items={item.items} />
+                ) : null}
+              </Show>
+            )}
+          </For>
+        </div>
+      </Show>
     </>
   )
 }

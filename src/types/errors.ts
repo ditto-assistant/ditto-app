@@ -1,6 +1,9 @@
 export interface BackendErrorPayload {
   status: number
   message: string
+  code?: string
+  blockedCategories?: string[]
+  categories?: string[]
 }
 
 export class DittoHTTPError extends Error {
@@ -114,6 +117,55 @@ export class ProblemDetailError extends DittoHTTPError {
   }
 }
 
+export const MODERATION_BLOCKED_CODE = "moderation_blocked"
+
+export const ANDROID_MODERATION_BLOCKED_CATEGORIES = [
+  "sexual",
+  "sexual/minors",
+  "violence",
+  "violence/graphic",
+  "self-harm",
+  "self-harm/intent",
+  "self-harm/instructions",
+] as const
+
+export type AndroidModerationBlockedCategory =
+  (typeof ANDROID_MODERATION_BLOCKED_CATEGORIES)[number]
+
+export interface ModerationBlockedPayload {
+  status?: number
+  message?: string
+  detail?: string
+  code?: string
+  pairID?: string
+  pairId?: string
+  blockedCategories?: string[]
+  categories?: string[] | Record<string, boolean>
+  moderationId?: string
+}
+
+export class ModerationBlockedError extends DittoHTTPError {
+  readonly blockedCategories: AndroidModerationBlockedCategory[]
+
+  constructor(
+    payload: ModerationBlockedPayload = {},
+    options: { bodyText?: string; cause?: unknown } = {}
+  ) {
+    const status = payload.status ?? 451
+    const message =
+      payload.message ??
+      payload.detail ??
+      "Request blocked by Android safety checks"
+    super(status, message, {
+      payload: { ...payload, code: MODERATION_BLOCKED_CODE, status },
+      bodyText: options.bodyText,
+      cause: options.cause,
+    })
+    this.name = "ModerationBlockedError"
+    this.blockedCategories = getModerationBlockedCategories(payload)
+  }
+}
+
 export function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
   return String(error)
@@ -159,4 +211,113 @@ export function isPaymentRequiredError(
     error instanceof Error &&
     error.message.toLowerCase().includes("payment required")
   )
+}
+
+export function isModerationBlockedError(error: unknown): boolean {
+  if (error instanceof ModerationBlockedError) return true
+
+  if (error instanceof DittoHTTPError) {
+    if (hasModerationBlockedCode(error.payload)) return true
+    const status = error.status
+    const message = error.message.toLowerCase()
+    return (
+      (status === 400 || status === 451) &&
+      (message.includes(MODERATION_BLOCKED_CODE) ||
+        message.includes("moderation blocked") ||
+        message.includes("blocked by android safety"))
+    )
+  }
+
+  if (error instanceof Error) {
+    const message = error.message.toLowerCase()
+    return (
+      message.includes(MODERATION_BLOCKED_CODE) ||
+      message.includes("moderation blocked") ||
+      message.includes("blocked by android safety")
+    )
+  }
+
+  return hasModerationBlockedCode(error)
+}
+
+export function getModerationBlockedCategories(
+  value: unknown
+): AndroidModerationBlockedCategory[] {
+  const record = asRecord(value)
+  if (!record) return []
+
+  const categoryCandidates = [
+    record.blockedCategories,
+    record.categories,
+    asRecord(record.error)?.blockedCategories,
+    asRecord(record.error)?.categories,
+    asRecord(record.problem)?.blockedCategories,
+    asRecord(record.problem)?.categories,
+  ]
+
+  const rawCategories = categoryCandidates.flatMap((candidate) => {
+    if (Array.isArray(candidate)) return candidate
+    const categoryRecord = asRecord(candidate)
+    if (!categoryRecord) return []
+    return Object.entries(categoryRecord)
+      .filter(([, flagged]) => flagged === true)
+      .map(([category]) => category)
+  })
+
+  return rawCategories.filter(
+    (category): category is AndroidModerationBlockedCategory =>
+      typeof category === "string" &&
+      ANDROID_MODERATION_BLOCKED_CATEGORIES.includes(
+        category as AndroidModerationBlockedCategory
+      )
+  )
+}
+
+export function getModerationBlockedPairID(value: unknown): string {
+  const record = asRecord(value)
+  if (!record) return ""
+
+  return firstString(
+    record.pairID,
+    record.pairId,
+    record.pair_id,
+    record.memoryID,
+    record.memoryId,
+    asRecord(record.error)?.pairID,
+    asRecord(record.error)?.pairId,
+    asRecord(record.error)?.pair_id,
+    asRecord(record.problem)?.pairID,
+    asRecord(record.problem)?.pairId,
+    asRecord(record.problem)?.pair_id
+  )
+}
+
+function hasModerationBlockedCode(value: unknown): boolean {
+  const record = asRecord(value)
+  if (!record) return false
+
+  const code = firstString(record.code, asRecord(record.error)?.code)
+  if (code.toLowerCase().replace(/-/g, "_") === MODERATION_BLOCKED_CODE) {
+    return true
+  }
+
+  const type = firstString(record.type, asRecord(record.error)?.type)
+  if (type.toLowerCase().replace(/-/g, "_").includes(MODERATION_BLOCKED_CODE)) {
+    return true
+  }
+
+  return false
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function firstString(...values: unknown[]): string {
+  for (const value of values) {
+    if (typeof value === "string") return value
+  }
+  return ""
 }

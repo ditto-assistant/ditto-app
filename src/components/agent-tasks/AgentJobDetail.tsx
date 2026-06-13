@@ -2,17 +2,21 @@ import {
   AlertTriangle,
   ArrowLeft,
   Briefcase,
+  Check,
   Clock,
   Coins,
   Cpu,
+  RefreshCw,
   StopCircle,
   Trash2,
 } from "lucide-solid"
-import { createSignal, Show } from "solid-js"
+import { createEffect, createSignal, on, Show } from "solid-js"
+import { toast } from "sonner-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import { useAgentJobEvents } from "@/hooks/useAgentJobs"
 import { rightSidebarOpen, setRightPaneTab } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
+import { queryClient } from "@/lib/queryClient"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
 import { AgentEventLog } from "./AgentEventLog"
@@ -20,6 +24,8 @@ import { AgentEventLog } from "./AgentEventLog"
 interface AgentJobDetailProps {
   job: AgentJob
   onBack: () => void
+  onApprove: (jobId: string) => Promise<void>
+  /** Opens a delete confirmation; deletion + closing this view happen on confirm. */
   onDelete: (jobId: string) => Promise<void>
   onCancel: (jobId: string) => Promise<void>
 }
@@ -36,12 +42,59 @@ function formatCost(millicents: number): string {
   return `$${(millicents / 100_000).toFixed(4)}`
 }
 
+// Friendly badge text for backend error codes. Unknown codes fall through to
+// the raw value so new server-side codes still render something sensible.
+const ERROR_CODE_LABELS: Record<string, string> = {
+  EXECUTION_START_FAILED: "Couldn't start",
+  EXECUTION_FAILED: "Execution failed",
+  RUNNER_DIED: "Runner stopped",
+  TIMEOUT: "Timed out",
+  DISPATCH_FAILED: "Never started",
+}
+
+function errorCodeLabel(code: string): string {
+  return ERROR_CODE_LABELS[code] ?? code
+}
+
 export function AgentJobDetail(props: AgentJobDetailProps) {
   const [acting, setActing] = createSignal(false)
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
+  const isAwaitingApproval = () => props.job.status === "awaiting_approval"
 
   const eventsQuery = useAgentJobEvents(() => props.job.id, isRunning)
+
+  createEffect(
+    on(
+      () => props.job.status,
+      (status, prevStatus) => {
+        if (
+          prevStatus &&
+          prevStatus !== status &&
+          (status === "completed" ||
+            status === "failed" ||
+            status === "cancelled")
+        ) {
+          queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+        }
+      }
+    )
+  )
+
+  const handleApprove = async () => {
+    if (acting()) return
+    setActing(true)
+    try {
+      await props.onApprove(props.job.id)
+    } catch (err) {
+      // Approve has an expected failure mode: the backend only claims from
+      // awaiting_approval, so losing the race (chat card / another device)
+      // errors. Surface it; the hook invalidated queries so the pane re-resolves.
+      toast.error(err instanceof Error ? err.message : "Failed to approve job")
+    } finally {
+      setActing(false)
+    }
+  }
 
   const handleCancel = async () => {
     if (acting()) return
@@ -57,8 +110,10 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     if (acting()) return
     setActing(true)
     try {
+      // Opens the confirmation dialog and returns; the parent deletes and
+      // closes this view only when the user confirms. Navigating here would
+      // kick the user back to the list even when they cancel the dialog.
       await props.onDelete(props.job.id)
-      props.onBack()
     } finally {
       setActing(false)
     }
@@ -80,9 +135,34 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
             Ditto Code
           </span>
+          {/* Shown only when the reconciler has auto-relaunched a startup
+              failure, so a retry is never silent. */}
+          <Show when={(props.job.attempt ?? 1) > 1}>
+            <span
+              class="flex items-center gap-1 rounded-md bg-blue-400/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400"
+              title="This job was automatically retried after its runner failed to start."
+            >
+              <RefreshCw class="h-3 w-3" />
+              Attempt {props.job.attempt} of {props.job.maxAttempts}
+            </span>
+          </Show>
         </div>
         <div class="flex items-center gap-1.5">
-          <Show when={isRunning()}>
+          {/* Durable, refresh-proof approve for a job stuck awaiting approval —
+              the same gate the inline chat card offers, but server-backed so it
+              survives reload / a lost chat card. */}
+          <Show when={isAwaitingApproval()}>
+            <button
+              type="button"
+              onClick={handleApprove}
+              disabled={acting()}
+              class="flex h-8 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-2.5 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 disabled:opacity-50"
+            >
+              <Check class="h-3.5 w-3.5" />
+              Approve &amp; run
+            </button>
+          </Show>
+          <Show when={isRunning() || isAwaitingApproval()}>
             <button
               type="button"
               onClick={handleCancel}
@@ -90,7 +170,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               class="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 disabled:opacity-50"
             >
               <StopCircle class="h-3.5 w-3.5" />
-              Stop
+              {isAwaitingApproval() ? "Cancel" : "Stop"}
             </button>
           </Show>
           <button
@@ -110,6 +190,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         <button
           type="button"
           onClick={() => {
+            queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
             // Open files view first, then set filter after it mounts
             const filesInCenter = document.querySelector(
               '[data-main-surface="files"]'
@@ -149,8 +230,9 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
       {/* Event Log */}
       <AgentEventLog
-        events={eventsQuery.data?.events ?? []}
+        events={eventsQuery.isLoading ? [] : (eventsQuery.data?.events ?? [])}
         isRunning={isRunning()}
+        jobCreatedAt={props.job.createdAt}
       />
 
       {/* Error */}
@@ -161,7 +243,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             Error
             <Show when={props.job.errorCode}>
               <span class="rounded bg-red-400/10 px-1.5 py-0.5 text-[10px]">
-                {props.job.errorCode}
+                {errorCodeLabel(props.job.errorCode!)}
               </span>
             </Show>
           </div>

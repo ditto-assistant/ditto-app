@@ -55,7 +55,7 @@ import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
-import { withScrollPreservation } from "@/lib/scroll-preservation"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
@@ -404,7 +404,7 @@ const TopBar: Component = () => {
                   })
                   if (isWidescreen()) {
                     requestArtifactWorkspaceMode("artifacts")
-                    withScrollPreservation(() => setRightSidebarOpen(true))
+                    withScrollPreservationSync(() => setRightSidebarOpen(true))
                   } else {
                     requestFiles()
                   }

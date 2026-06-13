@@ -1,0 +1,271 @@
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import Login from "@/components/Login"
+
+const mocks = vi.hoisted(() => ({
+  authUser: null as {
+    uid: string
+    email: string
+    emailVerified: boolean
+    providerData: unknown[]
+  } | null,
+  navigate: vi.fn(),
+  signOut: vi.fn(),
+  createUserWithEmailAndPassword: vi.fn(),
+  signInWithEmailAndPassword: vi.fn(),
+  sendEmailVerification: vi.fn(),
+  createUser: vi.fn(),
+}))
+
+vi.mock("@solidjs/router", () => ({
+  useNavigate: () => mocks.navigate,
+  useSearchParams: () => [{}],
+}))
+
+vi.mock("@capacitor/core", () => ({
+  Capacitor: {
+    getPlatform: () => "web",
+    isNativePlatform: () => false,
+  },
+}))
+
+vi.mock("@capacitor-firebase/authentication", () => ({
+  FirebaseAuthentication: {
+    signInWithApple: vi.fn(),
+    signInWithGithub: vi.fn(),
+    signInWithGoogle: vi.fn(),
+    signInWithTwitter: vi.fn(),
+  },
+}))
+
+vi.mock("firebase/auth", () => ({
+  GithubAuthProvider: class {
+    static credentialFromError() {
+      return null
+    }
+  },
+  GoogleAuthProvider: class {
+    static credential() {
+      return {}
+    }
+    static credentialFromError() {
+      return null
+    }
+  },
+  OAuthProvider: class {
+    static credentialFromError() {
+      return null
+    }
+    addScope() {}
+    credential() {
+      return {}
+    }
+  },
+  TwitterAuthProvider: class {
+    static credential() {
+      return {}
+    }
+    static credentialFromError() {
+      return null
+    }
+  },
+  createUserWithEmailAndPassword: (...args: unknown[]) =>
+    mocks.createUserWithEmailAndPassword(...args),
+  linkWithCredential: vi.fn(),
+  sendEmailVerification: (...args: unknown[]) =>
+    mocks.sendEmailVerification(...args),
+  sendPasswordResetEmail: vi.fn(),
+  signInWithCredential: vi.fn(),
+  signInWithEmailAndPassword: (...args: unknown[]) =>
+    mocks.signInWithEmailAndPassword(...args),
+  signInWithPopup: vi.fn(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => mocks.authUser,
+    signOut: mocks.signOut,
+  }),
+}))
+
+vi.mock("@/lib/firebase", () => ({
+  auth: {
+    get currentUser() {
+      return mocks.authUser
+    },
+  },
+}))
+
+vi.mock("@/api/createUser", () => ({
+  createUser: (...args: unknown[]) => mocks.createUser(...args),
+}))
+
+vi.mock("@/api/getUser", () => ({
+  getUser: vi.fn(),
+}))
+
+vi.mock("@/components/ui/TermsOfServiceDialog", () => ({
+  default: (props: { open: boolean | (() => boolean) }) => {
+    const isOpen = () =>
+      typeof props.open === "function" ? props.open() : props.open
+
+    return isOpen() ? (
+      <div role="dialog" aria-label="Terms of Service">
+        Terms of Service
+      </div>
+    ) : null
+  },
+}))
+
+function fillInput(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(new RegExp(`^${label}$`, "i")), {
+    target: { value },
+  })
+}
+
+describe("Login", () => {
+  beforeEach(() => {
+    mocks.authUser = null
+    mocks.navigate.mockReset()
+    mocks.signOut.mockReset()
+    mocks.createUserWithEmailAndPassword.mockReset()
+    mocks.signInWithEmailAndPassword.mockReset()
+    mocks.sendEmailVerification.mockReset()
+    mocks.createUser.mockReset()
+    mocks.signOut.mockImplementation(() => {
+      mocks.authUser = null
+      return Promise.resolve()
+    })
+    mocks.createUserWithEmailAndPassword.mockImplementation(() => {
+      mocks.authUser = {
+        uid: "new-user-1",
+        email: "new@example.com",
+        emailVerified: false,
+        providerData: [],
+      }
+
+      return Promise.resolve({ user: mocks.authUser })
+    })
+    mocks.signInWithEmailAndPassword.mockImplementation(() => {
+      mocks.authUser = {
+        uid: "new-user-1",
+        email: "new@example.com",
+        emailVerified: false,
+        providerData: [],
+      }
+
+      return Promise.resolve({ user: mocks.authUser })
+    })
+    mocks.sendEmailVerification.mockResolvedValue(undefined)
+    mocks.createUser.mockResolvedValue({ ok: { userID: "new-user-1" } })
+  })
+
+  afterEach(() => {
+    cleanup()
+  })
+
+  it("shows a verification screen after email signup instead of opening terms", async () => {
+    render(() => <Login />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Create one here" }))
+    fillInput("First Name", "New")
+    fillInput("Last Name", "User")
+    fillInput("Email", "new@example.com")
+    fillInput("Password", "secret123")
+    fillInput("Confirm password", "secret123")
+
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+
+    expect(
+      await screen.findByRole("heading", { name: "Account created" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Verify your email before signing in to Ditto.", {
+        exact: false,
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Back to login" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Try again in a minute" })
+    ).toBeDisabled()
+    expect(
+      screen.queryByRole("dialog", { name: "Terms of Service" })
+    ).not.toBeInTheDocument()
+    expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
+    expect(mocks.sendEmailVerification).toHaveBeenCalledWith(mocks.authUser, {
+      url: `${window.location.origin}/login`,
+      handleCodeInApp: false,
+    })
+    expect(mocks.createUser).toHaveBeenCalledWith({
+      userID: "new-user-1",
+      email: "new@example.com",
+      firstName: "New",
+      lastName: "User",
+    })
+  })
+
+  it("keeps the login surface scrollable on mobile-sized screens", () => {
+    render(() => <Login />)
+
+    const scrollRoot = document.querySelector("[data-login-scroll-root]")
+
+    expect(scrollRoot).toHaveClass("h-dvh")
+    expect(scrollRoot).toHaveClass("overflow-y-auto")
+    expect(scrollRoot).toHaveClass("[-webkit-overflow-scrolling:touch]")
+    expect(scrollRoot).toHaveClass("[touch-action:pan-y]")
+  })
+
+  it("signs out the unverified signup session when returning to login", async () => {
+    render(() => <Login />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Create one here" }))
+    fillInput("First Name", "New")
+    fillInput("Last Name", "User")
+    fillInput("Email", "new@example.com")
+    fillInput("Password", "secret123")
+    fillInput("Confirm password", "secret123")
+
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+
+    await screen.findByRole("heading", { name: "Account created" })
+    fireEvent.click(screen.getByRole("button", { name: "Back to login" }))
+
+    expect(mocks.signOut).toHaveBeenCalledOnce()
+    expect(
+      await screen.findByRole("heading", { name: "Sign in to Ditto" })
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText<HTMLInputElement>(/^Email$/i).value).toBe(
+      "new@example.com"
+    )
+  })
+
+  it("keeps the unverified-login resend button on cooldown after signup", async () => {
+    render(() => <Login />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Create one here" }))
+    fillInput("First Name", "New")
+    fillInput("Last Name", "User")
+    fillInput("Email", "new@example.com")
+    fillInput("Password", "secret123")
+    fillInput("Confirm password", "secret123")
+
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+
+    await screen.findByRole("heading", { name: "Account created" })
+    fireEvent.click(screen.getByRole("button", { name: "Back to login" }))
+
+    await screen.findByRole("heading", { name: "Sign in to Ditto" })
+    fillInput("Password", "secret123")
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+
+    expect(
+      await screen.findByText("Please verify your email before signing in.")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Try again in a minute" })
+    ).toBeDisabled()
+    expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
+  })
+})

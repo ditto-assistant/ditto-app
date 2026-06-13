@@ -4,6 +4,7 @@ import {
   AudioLines,
   Bot,
   Camera,
+  Coins,
   FileText,
   Image,
   KeyRound,
@@ -12,6 +13,7 @@ import {
   Paperclip,
   Pencil,
   SendHorizonal,
+  Sparkles,
   Square,
   Trash2,
   X,
@@ -59,6 +61,8 @@ import type {
   AgentJobEvent,
   AgentJobListResponse,
 } from "@/api/agentJobs"
+import { startTokenCheckout } from "@/api/buyTokens"
+import { getSubscriptionTiers } from "@/api/subscriptions"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
@@ -104,8 +108,11 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
 import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
+import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
+import { evaluateAndroidSafetyFallback } from "@/lib/androidSafetyFallback"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import { parseDittoLink } from "@/lib/ditto-links"
+import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
@@ -124,8 +131,12 @@ import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
   getErrorStatus,
+  getModerationBlockedCategories,
+  getModerationBlockedPairID,
   hasErrorStatus,
+  isModerationBlockedError,
   isPaymentRequiredError,
+  ModerationBlockedError,
 } from "@/types/errors"
 import type { Model, Vendor } from "@/types/llm"
 
@@ -407,6 +418,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { effectiveTheme } = useTheme()
   const { isMobile, isTablet, isIOS, isAndroid, isPWA, safeAreaBottom } =
     getPlatformInfo()
+  const shouldUseAndroidSafetyFallback = () => isNativePlatform() && isAndroid
   const {
     setRollbackData,
     addOptimisticMessage,
@@ -426,6 +438,7 @@ export default function SendMessage(props: SendMessageProps) {
     setReasoningComplete,
     addSeedMemories,
     isSessionStreaming,
+    refetch: refetchConversationHistory,
   } = useConversationHistory()
   const { activeThreadId, setActiveThreadId } = useThreads()
   const { viewArtifact } = useArtifactViewer()
@@ -472,18 +485,65 @@ export default function SendMessage(props: SendMessageProps) {
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
     )
   })
+
+  // Subscription tiers — only needed to know whether the user is already on the
+  // highest tier (so we can hide the "Upgrade subscription" CTA). Public
+  // endpoint; gate the fetch on the sales pitch actually being visible.
+  const tiersQuery = useQuery(() => ({
+    queryKey: ["subscriptionTiers"],
+    queryFn: getSubscriptionTiers,
+    staleTime: 5 * 60 * 1000,
+    enabled: showSalesPitch(),
+  }))
+  // Highest available paid tier. Defaults to Infinity while loading/unknown so
+  // the upgrade CTA shows by default rather than being hidden prematurely.
+  const maxPlanTier = createMemo(() => {
+    if (tiersQuery.isLoading) return Number.POSITIVE_INFINITY
+    const tiers = tiersQuery.data?.tiers ?? []
+    if (tiers.length === 0) return Number.POSITIVE_INFINITY
+    return Math.max(...tiers.map((tier) => tier.planTier))
+  })
+  const currentPlanTier = createMemo(() =>
+    user.isLoading ? 0 : effectivePlanTier(user.data)
+  )
+  // Hide "Upgrade subscription" once the user is already on the highest tier.
+  const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
+
+  const handleUpgradeSubscription = () => openUsageTab()
+  const handleAddApiKey = () => openUsageTab()
+  const handleBuyTokens = async () => {
+    // Native builds must keep billing in the external browser — hand off to the
+    // Usage surface (which links out to heyditto.ai) instead of in-app Stripe.
+    if (isNativeApp) {
+      openUsageTab()
+      return
+    }
+    try {
+      await startTokenCheckout()
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to start token checkout"
+      )
+    }
+  }
+
   const pendingFocusTimeouts = new Set<number>()
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
 
   // @ repo mention popover state
-  const githubRepos = useGitHubRepos()
   const [mentionActive, setMentionActive] = createSignal(false)
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
+  const githubRepos = useGitHubRepos({ enabled: mentionActive })
+  const mentionRepos = createMemo(() =>
+    githubRepos.isLoading ? [] : (githubRepos.data ?? [])
+  )
 
   const mentionFiltered = createMemo(() => {
-    const allRepos = githubRepos.data ?? []
+    const allRepos = mentionRepos()
     const q = mentionQuery().toLowerCase()
     if (!q) return allRepos.slice(0, 8)
     return allRepos
@@ -1729,6 +1789,19 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const messageText = message()
+      if (shouldUseAndroidSafetyFallback()) {
+        const requestSafety = evaluateAndroidSafetyFallback(messageText)
+        if (requestSafety.blocked) {
+          track("moderation_blocked", {
+            context: "send_message_preflight",
+            platform: "android",
+            categories: requestSafety.categories.join(","),
+          })
+          toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
+          return
+        }
+      }
+
       const pendingThreadId = beforeSubmit()
       targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
@@ -1871,24 +1944,54 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
 
+        const useAndroidSafetyFallback = shouldUseAndroidSafetyFallback()
+        let androidBufferedResponse = ""
+        let androidPendingPairId: string | null = null
+        let androidBlockedOutput: ModerationBlockedError | null = null
+        const markAndroidOutputBlocked = (categories: readonly string[]) => {
+          if (androidBlockedOutput) return
+          androidBlockedOutput = new ModerationBlockedError({
+            blockedCategories: [...categories],
+          })
+        }
+
         await prompt({
           input,
           sessionId: targetThreadId,
-          textCallback: (chunk) =>
-            updateOptimisticResponse(chunk, targetThreadId),
+          textCallback: (chunk) => {
+            if (!useAndroidSafetyFallback) {
+              updateOptimisticResponse(chunk, targetThreadId)
+              return
+            }
+
+            androidBufferedResponse += chunk
+            const responseSafety = evaluateAndroidSafetyFallback(
+              androidBufferedResponse
+            )
+            if (responseSafety.blocked) {
+              markAndroidOutputBlocked(responseSafety.categories)
+            }
+          },
           onPairID: (id) => {
+            if (useAndroidSafetyFallback) {
+              androidPendingPairId = id
+              return
+            }
             finalizeOptimisticMessage(id, targetThreadId)
           },
           onImagePartial: (toolCallId, index, b64) => {
+            if (useAndroidSafetyFallback) return
             setImagePartial(toolCallId, index, b64, targetThreadId)
           },
           onImageCompleted: (toolCallId, url, title) => {
+            if (useAndroidSafetyFallback && androidBlockedOutput) return
             setImageCompleted(toolCallId, url, title, {}, targetThreadId)
           },
           onToolCalls: (toolCalls) => addToolCalls(toolCalls, targetThreadId),
           onToolCallProgress: (toolCallData) => {
             // Handle image previews from tool call progress
             if (toolCallData.type === "image_preview") {
+              if (useAndroidSafetyFallback) return
               const tcId = String(toolCallData.id || "")
               const index = Number(toolCallData.index ?? 0)
               const b64 = String(toolCallData.b64 || "")
@@ -1919,10 +2022,26 @@ export default function SendMessage(props: SendMessageProps) {
           },
         })
 
+        if (androidBlockedOutput) {
+          throw androidBlockedOutput
+        }
+        if (useAndroidSafetyFallback && androidBufferedResponse) {
+          updateOptimisticResponse(androidBufferedResponse, targetThreadId)
+        }
+        if (useAndroidSafetyFallback && androidPendingPairId) {
+          finalizeOptimisticMessage(androidPendingPairId, targetThreadId)
+        }
+
         // Immediately reset waiting state when prompt completes
         setAgentLocalStreamActive(targetAgentId, false)
         setThreadWaitingForResponse(targetAgentId, false)
-        scheduleTextareaFocus()
+        // Refocus the textarea on desktop so the user can type their next
+        // message without re-clicking. On mobile, refocusing pops the soft
+        // keyboard back up over the freshly streamed response, which is
+        // jarring while the user is still reading it — so skip it there.
+        if (!isMobile) {
+          scheduleTextareaFocus()
+        }
         setRollbackData(null, targetThreadId)
 
         // Refetch user to update balance display after token spend
@@ -1938,7 +2057,38 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
 
-        if (isPaymentRequiredError(error)) {
+        if (isModerationBlockedError(error)) {
+          const moderationPayload =
+            error instanceof Error && "payload" in error
+              ? (error as { payload?: unknown }).payload
+              : error
+          const blockedCategories =
+            getModerationBlockedCategories(moderationPayload)
+          const blockedPairID = getModerationBlockedPairID(moderationPayload)
+          track("moderation_blocked", {
+            context: "send_message",
+            platform: getPlatformInfo().isAndroid
+              ? isNativePlatform()
+                ? "android"
+                : "android_web"
+              : "other",
+            categories: blockedCategories.join(","),
+          })
+          toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
+          if (blockedPairID) {
+            rollbackOptimisticMessage(targetThreadId)
+            setRollbackData(null, targetThreadId)
+            dispatchMemoryUpdated({ action: "created" })
+            void refetchConversationHistory()
+          } else {
+            restoreInputAfterError()
+          }
+          setAgentLocalStreamActive(targetAgentId, false)
+          setThreadWaitingForResponse(targetAgentId, false)
+          if (!user.isLoading) {
+            user.refetch()
+          }
+        } else if (isPaymentRequiredError(error)) {
           track("payment_required", { context: "send_message" })
           toast.error("Add an OpenRouter key to continue", {
             action: {
@@ -2711,25 +2861,48 @@ export default function SendMessage(props: SendMessageProps) {
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
-                    Add an API Key
+                    You're out of tokens
                   </CardTitle>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
-                  Connect OpenRouter to keep using{" "}
+                  Keep using{" "}
                   <Badge variant="outline" class="font-medium ml-1">
                     {preferences.preferences?.mainModel || ""}
-                  </Badge>
+                  </Badge>{" "}
+                  with one of the options below.
                 </CardContent>
-                <CardFooter class="p-3 pt-0">
+                <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
+                  <Show when={showUpgradeCta()}>
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      class="w-full justify-start"
+                      onClick={handleUpgradeSubscription}
+                    >
+                      <Sparkles class="mr-2 h-4 w-4" />
+                      Upgrade subscription
+                    </Button>
+                  </Show>
                   <Button
                     type="button"
-                    variant="default"
+                    variant={showUpgradeCta() ? "outline" : "default"}
                     size="sm"
                     class="w-full justify-start"
-                    onClick={openUsageTab}
+                    onClick={handleBuyTokens}
+                  >
+                    <Coins class="mr-2 h-4 w-4" />
+                    Buy tokens
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="w-full justify-start"
+                    onClick={handleAddApiKey}
                   >
                     <KeyRound class="mr-2 h-4 w-4" />
-                    API Keys
+                    Add your own API key
                   </Button>
                 </CardFooter>
               </Card>
@@ -2900,7 +3073,8 @@ export default function SendMessage(props: SendMessageProps) {
               <div class="relative w-full mb-2">
                 <RepoMentionPopover
                   query={mentionQuery()}
-                  repos={githubRepos.data ?? []}
+                  repos={mentionRepos()}
+                  isLoading={githubRepos.isLoading}
                   visible={mentionActive()}
                   selectedIndex={mentionIndex()}
                   onSelect={handleMentionSelect}

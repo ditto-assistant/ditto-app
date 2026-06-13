@@ -41,7 +41,7 @@ import {
 } from "@/hooks/useFilesSurfaceSelection"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
-import SubjectSurface from "@/components/SubjectSurface"
+import MemoriesSurface from "@/components/MemoriesSurface"
 import { LazyShow } from "@/lib/LazyShow"
 import {
   generateStarterPrompts,
@@ -74,6 +74,10 @@ import {
   scrollChatFeedToBottomAfterLayout,
   shouldPreserveChatScroll,
 } from "@/lib/chat-scroll"
+import {
+  installScrollResetGuard,
+  type ScrollResetGuard,
+} from "@/lib/scroll-reset-guard"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -275,8 +279,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
-  const showSubject = createMemo(() => mainSurface() === "subject")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
+  const showMemories = createMemo(() => mainSurface() === "memories")
 
   // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
@@ -358,12 +362,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <SettingsSurface />
         </Match>
 
-        <Match when={showSubject()}>
-          <SubjectSurface />
-        </Match>
-
         <Match when={showAgentTasks()}>
           <AgentTasksSurface />
+        </Match>
+
+        <Match when={showMemories()}>
+          <MemoriesSurface />
         </Match>
 
         <Match when={true}>
@@ -865,6 +869,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
   let streamGuardResetTimer: ReturnType<typeof setTimeout> | undefined
   let collapseCleanup: (() => void) | undefined
+  let streamScrollResetGuard: ScrollResetGuard | undefined
   let streamReaderSnapshot: ChatScrollSnapshot | null = null
   let userScrollDuringStream = false
   let streamScrollGuardActive = false
@@ -921,6 +926,11 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     if (!streamGuardResetTimer) return
     clearTimeout(streamGuardResetTimer)
     streamGuardResetTimer = undefined
+  }
+
+  const disposeStreamScrollResetGuard = () => {
+    streamScrollResetGuard?.dispose()
+    streamScrollResetGuard = undefined
   }
 
   const runCollapseCleanup = () => {
@@ -1001,9 +1011,17 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           clearStreamGuardResetTimer()
           clearCollapseTimer()
           runCollapseCleanup()
+          disposeStreamScrollResetGuard()
           streamReaderSnapshot = null
           userScrollDuringStream = false
           streamScrollGuardActive = true
+          const scrollContainer = getStreamScrollContainer()
+          streamScrollResetGuard = scrollContainer
+            ? installScrollResetGuard(scrollContainer, {
+                restoreFrames: 1,
+                restoreWindowFrames: 45,
+              })
+            : undefined
           expandGestureBuffer(containerRef)
         } else if (wasStreaming) {
           clearCollapseTimer()
@@ -1020,6 +1038,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             clearStreamGuardResetTimer()
             streamGuardResetTimer = setTimeout(() => {
               streamScrollGuardActive = false
+              disposeStreamScrollResetGuard()
               streamGuardResetTimer = undefined
             }, 1000)
           }, 600)
@@ -1045,6 +1064,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   onCleanup(() => {
     clearCollapseTimer()
     clearStreamGuardResetTimer()
+    disposeStreamScrollResetGuard()
     runCollapseCleanup()
   })
 

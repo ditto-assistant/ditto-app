@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { withScrollPreservation } from "@/lib/scroll-preservation"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 
 const [requestedArtifact, setRequestedArtifact] = createSignal<{
   id: string | null
@@ -71,7 +71,7 @@ export function useArtifactViewer() {
       if (!id) {
         requestArtifactWorkspaceMode("artifacts")
       }
-      withScrollPreservation(() => {
+      withScrollPreservationSync(() => {
         setRightSidebarOpen(true)
       })
       return

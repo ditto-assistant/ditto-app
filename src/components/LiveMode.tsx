@@ -1,6 +1,7 @@
-import { Mic, MicOff, Phone } from "lucide-solid"
+import { Camera, CameraOff, Mic, MicOff, Phone } from "lucide-solid"
 import { createEffect, createMemo, For, Show } from "solid-js"
 import AudioWaveVisualizer from "@/components/AudioWaveVisualizer"
+import VideoPreview from "@/components/VideoPreview"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useLiveMode } from "@/contexts/LiveModeContext"
@@ -103,6 +104,12 @@ export default function LiveMode() {
           )}
         </Show>
 
+        {/* Video preview */}
+        <VideoPreview
+          cameraOn={liveMode.cameraOn()}
+          getVideoElement={liveMode.getVideoElement}
+        />
+
         {/* Controls */}
         <div class="flex items-center justify-center gap-4 p-6 pb-safe">
           <Button
@@ -127,6 +134,28 @@ export default function LiveMode() {
             class="rounded-full h-16 w-16 shadow-lg"
           >
             <Phone class="h-6 w-6 rotate-[135deg]" />
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={liveMode.toggleCamera}
+            aria-label={
+              liveMode.cameraOn() ? "Turn off camera" : "Turn on camera"
+            }
+            class={cn(
+              "h-12 w-12 rounded-full ring-1 transition-all",
+              liveMode.cameraOn()
+                ? "ring-green-500/50 bg-green-500/10 hover:bg-green-500/20"
+                : "ring-border hover:ring-foreground/50"
+            )}
+          >
+            <Show
+              when={liveMode.cameraOn()}
+              fallback={<CameraOff class="h-5 w-5" />}
+            >
+              <Camera class="h-5 w-5 text-green-400" />
+            </Show>
           </Button>
         </div>
       </div>
