@@ -1,10 +1,18 @@
 import { useNavigate } from "@solidjs/router"
 import { Bot, CheckCircle, KeyRound, Loader2, XCircle } from "lucide-solid"
-import { createSignal, Match, onMount, Show, Switch } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  Match,
+  onMount,
+  Show,
+  Switch,
+} from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useClaimAgentAccount } from "@/hooks/useAgentAccounts"
+import { useAuth } from "@/hooks/useAuth"
 
 type ClaimState = "idle" | "claiming" | "success" | "error"
 
@@ -36,6 +44,7 @@ function tokenFromInput(input: string) {
 
 export default function AgentClaim() {
   const navigate = useNavigate()
+  const { user, isLoading } = useAuth()
   const claimMutation = useClaimAgentAccount()
 
   const [claimInput, setClaimInput] = createSignal("")
@@ -66,12 +75,23 @@ export default function AgentClaim() {
     }
   }
 
+  let autoClaimAttempted = false
+
   onMount(() => {
     const token = tokenFromSearch(window.location.search)
-    if (token) {
-      setClaimInput(token)
-      void claim(token)
-    }
+    if (token) setClaimInput(token)
+  })
+
+  // Firebase restores the session asynchronously after a fresh page load, so
+  // auto-claiming in onMount races the restore and fails with "User not
+  // authenticated" even for signed-in users. Wait for auth to resolve first;
+  // AuthenticatedRoute handles the signed-out redirect.
+  createEffect(() => {
+    if (autoClaimAttempted || isLoading() || !user()) return
+    const token = tokenFromSearch(window.location.search)
+    if (!token) return
+    autoClaimAttempted = true
+    void claim(token)
   })
 
   const handleSubmit = (e: Event) => {
