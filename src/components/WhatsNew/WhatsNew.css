@@ -67,9 +67,9 @@
       transparent 34%
     ),
     var(--glass-sheen), color-mix(in oklch, var(--background) 44%, transparent);
-  backdrop-filter: blur(calc(var(--glass-blur) * 0.45))
-    saturate(var(--glass-saturation));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.45))
+    saturate(var(--glass-saturation));
+  backdrop-filter: blur(calc(var(--glass-blur) * 0.45))
     saturate(var(--glass-saturation));
 }
 
@@ -82,9 +82,9 @@
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
     0 18px 48px color-mix(in oklch, var(--foreground) 14%, transparent);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   -webkit-backdrop-filter: blur(var(--glass-blur))
     saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
 }
 
 .whats-new-release-summary {
@@ -215,9 +215,9 @@
   box-shadow:
     inset 0 1px 0 var(--glass-highlight),
     0 10px 28px -24px color-mix(in oklch, var(--foreground) 28%, transparent);
-  backdrop-filter: blur(calc(var(--glass-blur) * 0.5))
-    saturate(var(--glass-saturation));
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.5))
+    saturate(var(--glass-saturation));
+  backdrop-filter: blur(calc(var(--glass-blur) * 0.5))
     saturate(var(--glass-saturation));
 }
 
