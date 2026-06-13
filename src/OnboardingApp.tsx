@@ -7,6 +7,7 @@ const Login = lazy(() => import("@/components/Login"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
+const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 
 /**
  * Hard-reload fallback for routes that aren't part of this onboarding tree.
@@ -61,6 +62,14 @@ const OnboardingApp = () => (
       component={() => (
         <Suspense fallback={<FullScreenSpinner />}>
           <HermesConnect />
+        </Suspense>
+      )}
+    />
+    <Route
+      path="/connect/claude"
+      component={() => (
+        <Suspense fallback={<FullScreenSpinner />}>
+          <ClaudeConnect />
         </Suspense>
       )}
     />
