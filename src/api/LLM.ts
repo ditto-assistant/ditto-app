@@ -5,6 +5,7 @@ import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getNativeIOSEventSourceFetch } from "@/lib/nativeIOSStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
@@ -368,6 +369,8 @@ export async function prompt(opts: {
       body.outputSummary = opts.outputSummary
     }
 
+    const nativeIOSEventSourceFetch = getNativeIOSEventSourceFetch()
+
     await fetchEventSource(routes.promptV2, {
       method: "POST",
       headers: {
@@ -378,6 +381,7 @@ export async function prompt(opts: {
         "X-Platform": getPlatformString(),
         "X-Email": tok.ok.email ?? "",
       },
+      fetch: nativeIOSEventSourceFetch,
       openWhenHidden: true,
       body: JSON.stringify(body),
       onopen: async (response) => {

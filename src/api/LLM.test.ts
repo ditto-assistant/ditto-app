@@ -42,6 +42,13 @@ vi.mock("@/lib/fetch-event-source", () => ({
   fetchEventSource: (...args: unknown[]) => mockFetchEventSource(...args),
 }))
 
+const mockGetNativeIOSEventSourceFetch = vi.fn(
+  (): typeof fetch | undefined => undefined
+)
+vi.mock("@/lib/nativeIOSStreamingFetch", () => ({
+  getNativeIOSEventSourceFetch: () => mockGetNativeIOSEventSourceFetch(),
+}))
+
 vi.mock("@/lib/fetch", () => ({
   fetchWithDittoHeaders: vi.fn(),
 }))
@@ -265,6 +272,7 @@ describe("prompt", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks()
+    mockGetNativeIOSEventSourceFetch.mockReturnValue(undefined)
     mockGetToken.mockResolvedValue(tokenSuccess())
     simulateSSE([])
     const mod = await import("./LLM")
@@ -358,6 +366,16 @@ describe("prompt", () => {
 
     const [, init] = mockFetchEventSource.mock.calls[0]
     expect(init.openWhenHidden).toBe(true)
+  })
+
+  it("uses the native iOS streaming fetch adapter when available", async () => {
+    const nativeFetch = vi.fn() as unknown as typeof fetch
+    mockGetNativeIOSEventSourceFetch.mockReturnValue(nativeFetch)
+
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.fetch).toBe(nativeFetch)
   })
 
   it("sends method POST", async () => {
