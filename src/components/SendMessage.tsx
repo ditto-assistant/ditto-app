@@ -101,11 +101,7 @@ import {
   ALLOWED_DOCUMENT_TYPES,
   ALLOWED_IMAGE_TYPES,
   cn,
-  devLog,
-  isAudioFile,
-  isImageFile,
   isMarkdownFile,
-  isPDFFile,
   validateFile,
   validateFileSizeCallback,
   validateTotalUploadSize,
@@ -1380,9 +1376,13 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    // Validate file size and MIME type before adding
+    // Validate file size and MIME type before adding. Markdown is a
+    // supported document type (advertised by the input's accept list) but
+    // isn't in ALLOWED_DOCUMENT_TYPES, so size-check it directly.
     const validFiles = Array.from(files).filter((f) =>
-      validateFile(f, ALLOWED_DOCUMENT_TYPES, "PDF document")
+      isMarkdownFile(f)
+        ? validateFileSizeCallback(f)
+        : validateFile(f, ALLOWED_DOCUMENT_TYPES, "PDF document")
     )
     if (validFiles.length > 0) {
       track("compose", { action: "attach", context: "document" })
@@ -1647,6 +1647,7 @@ export default function SendMessage(props: SendMessageProps) {
           unsupportedImageCount += 1
         }
       } else if (
+        isMarkdownFile(file) ||
         validateFile(file, ALLOWED_DOCUMENT_TYPES, "PDF document", false)
       ) {
         documentFiles.push(file)
