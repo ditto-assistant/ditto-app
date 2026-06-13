@@ -29,11 +29,13 @@ import { Input } from "@/components/ui/input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
+import { appendAuthAPIBaseOverride } from "@/lib/authGateLoginPath"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { auth } from "@/lib/firebase"
 import { getPlatformInfo } from "@/lib/platform"
+import { cn } from "@/lib/utils"
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: "Please verify your email before signing in.",
@@ -48,6 +50,15 @@ type AuthErrorDetails = {
   message: string
   copyText: string
 }
+
+const authInputClass =
+  "h-12 rounded-xl border-border/55 bg-[color:var(--glass-control)] px-4 text-foreground shadow-[inset_0_1px_0_var(--glass-highlight)] backdrop-blur-md transition-colors placeholder:text-muted-foreground/75 focus:border-primary/70 focus:ring-2 focus:ring-primary/20"
+
+const authPrimaryButtonClass =
+  "h-12 w-full rounded-xl text-base font-semibold shadow-lg shadow-primary/10 transition-all duration-200 hover:bg-primary/90 hover:shadow-primary/20"
+
+const authSecondaryButtonClass =
+  "glass-card h-12 w-full rounded-xl border-border/55 bg-[color:var(--glass-control)] text-base font-medium shadow-sm transition-all duration-200 hover:bg-muted/55 hover:text-foreground hover:shadow-md"
 
 const copyToClipboard = async (value: string) => {
   if (!(await copyTextToClipboard(value))) {
@@ -108,7 +119,7 @@ const PasswordInput = (props: PasswordInputProps) => (
       placeholder={props.placeholder}
       value={props.value}
       onChange={props.onChange}
-      class="h-12 rounded-lg bg-background/50 pl-4 pr-10 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
+      class={cn(authInputClass, "pr-10")}
       required={props.required}
     />
     <button
@@ -154,7 +165,7 @@ const Login = () => {
   // `next` is accepted as an alias for `redirect` so externally-documented URLs
   // like /login?next=/mcp/newkey work without changes here.
   const redirectTo = (): string =>
-    searchParams.redirect ?? searchParams.next ?? "/"
+    appendAuthAPIBaseOverride(searchParams.redirect ?? searchParams.next ?? "/")
 
   // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
   createEffect(() => {
@@ -600,7 +611,7 @@ const Login = () => {
     setResendingVerification(true)
     try {
       const actionCodeSettings = {
-        url: `${window.location.origin}/login`,
+        url: appendAuthAPIBaseOverride(`${window.location.origin}/login`),
         handleCodeInApp: false,
       }
       await sendEmailVerification(auth.currentUser, actionCodeSettings)
@@ -642,7 +653,7 @@ const Login = () => {
 
     try {
       const actionCodeSettings = {
-        url: `${window.location.origin}/login`,
+        url: appendAuthAPIBaseOverride(`${window.location.origin}/login`),
         handleCodeInApp: false,
       }
       await sendPasswordResetEmail(auth, email(), actionCodeSettings)
@@ -699,7 +710,7 @@ const Login = () => {
 
       // Send email verification with continue URL back to login
       const actionCodeSettings = {
-        url: `${window.location.origin}/login`,
+        url: appendAuthAPIBaseOverride(`${window.location.origin}/login`),
         handleCodeInApp: false,
       }
       await sendEmailVerification(user, actionCodeSettings)
@@ -746,8 +757,19 @@ const Login = () => {
   }
 
   return (
-    <div class="flex h-dvh w-full justify-center overflow-y-auto bg-background bg-linear-to-b from-background to-primary/10 p-4">
-      <div class="relative my-auto w-full max-w-md overflow-hidden rounded-xl border bg-card/95 backdrop-blur-sm shadow-2xl transition-all duration-300 hover:shadow-lg hover:shadow-primary/15">
+    <div
+      class="relative flex min-h-dvh w-full justify-center overflow-y-auto bg-background p-4 text-foreground"
+      style={{
+        background:
+          "radial-gradient(circle at 50% -15%, color-mix(in oklch, var(--primary) 20%, transparent) 0, transparent 42%), radial-gradient(circle at 14% 18%, color-mix(in oklch, var(--accent) 18%, transparent) 0, transparent 32%), var(--background)",
+      }}
+    >
+      <div
+        class="pointer-events-none fixed inset-0"
+        style={{ background: "var(--glass-sheen)" }}
+        aria-hidden="true"
+      />
+      <div class="glass-panel relative z-10 my-auto w-full max-w-md overflow-hidden rounded-2xl border shadow-2xl transition-all duration-300 hover:shadow-primary/15">
         <div
           class="absolute inset-x-0 -top-40 -z-10 transform-gpu overflow-hidden blur-3xl"
           aria-hidden="true"
@@ -755,7 +777,7 @@ const Login = () => {
           <div class="relative left-[calc(50%-11rem)] aspect-[1155/678] w-[36.125rem] -translate-x-1/2 rotate-[30deg] bg-linear-to-tr from-primary to-primary-foreground/30 opacity-20 sm:left-[calc(50%-30rem)] sm:w-[72.1875rem]"></div>
         </div>
 
-        <div class="border-b border-border/40 bg-primary/5 px-8 py-7">
+        <div class="glass-chrome border-b px-8 py-7">
           <h1 class="text-center text-3xl font-bold tracking-tight text-foreground">
             {isPasswordReset()
               ? "Reset Password"
@@ -800,7 +822,7 @@ const Login = () => {
                     setResetEmailSent(false)
                     setEmail("")
                   }}
-                  class="w-full"
+                  class={authSecondaryButtonClass}
                 >
                   Back to Sign In
                 </Button>
@@ -819,14 +841,11 @@ const Login = () => {
                   placeholder="Email"
                   value={email()}
                   onChange={(e) => setEmail(e.currentTarget.value)}
-                  class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
+                  class={authInputClass}
                   required
                 />
                 <div class="pt-2">
-                  <Button
-                    type="submit"
-                    class="h-12 w-full rounded-lg text-base font-semibold shadow-md transition-all duration-200 hover:bg-primary/90 hover:shadow-lg"
-                  >
+                  <Button type="submit" class={authPrimaryButtonClass}>
                     Send Reset Email
                   </Button>
                 </div>
@@ -834,7 +853,7 @@ const Login = () => {
               <Button
                 variant="ghost"
                 onClick={() => setIsPasswordReset(false)}
-                class="w-full"
+                class="w-full text-muted-foreground hover:text-foreground"
               >
                 Back to Sign In
               </Button>
@@ -854,7 +873,7 @@ const Login = () => {
                       placeholder="First Name"
                       value={firstName()}
                       onChange={(e) => setFirstName(e.currentTarget.value)}
-                      class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
+                      class={authInputClass}
                       required
                     />
                     <Input
@@ -862,7 +881,7 @@ const Login = () => {
                       placeholder="Last Name"
                       value={lastName()}
                       onChange={(e) => setLastName(e.currentTarget.value)}
-                      class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
+                      class={authInputClass}
                       required
                     />
                   </div>
@@ -874,7 +893,7 @@ const Login = () => {
                     placeholder="Email"
                     value={email()}
                     onChange={(e) => setEmail(e.currentTarget.value)}
-                    class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
+                    class={authInputClass}
                     required
                   />
 
@@ -899,10 +918,7 @@ const Login = () => {
                   </Show>
 
                   <div class="pt-2">
-                    <Button
-                      type="submit"
-                      class="h-12 w-full rounded-lg text-base font-semibold shadow-md transition-all duration-200 hover:bg-primary/90 hover:shadow-lg"
-                    >
+                    <Button type="submit" class={authPrimaryButtonClass}>
                       {isCreatingAccount() ? "Sign Up" : "Sign In"}
                     </Button>
                   </div>
@@ -929,7 +945,7 @@ const Login = () => {
                 <div class="w-full border-t border-border/50"></div>
               </div>
               <div class="relative flex justify-center text-xs uppercase">
-                <span class="bg-card px-2 text-muted-foreground">
+                <span class="bg-transparent px-3 text-muted-foreground">
                   or continue with
                 </span>
               </div>
@@ -942,7 +958,7 @@ const Login = () => {
                 {(option) => (
                   <Button
                     variant="outline"
-                    class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
+                    class={authSecondaryButtonClass}
                     onClick={option.onClick}
                     aria-label={option.ariaLabel}
                   >
@@ -972,7 +988,7 @@ const Login = () => {
           </Show>
 
           <Show when={verificationMessage()}>
-            <div class="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
+            <div class="glass-card rounded-xl border border-destructive/25 bg-destructive/10 p-4 text-sm text-destructive">
               <div class="flex items-center gap-3 mb-3">
                 <AlertCircle class="h-5 w-5 flex-shrink-0" />
                 <span>{verificationMessage()}</span>
@@ -988,7 +1004,7 @@ const Login = () => {
                   size="sm"
                   onClick={handleResendVerification}
                   disabled={resendingVerification()}
-                  class="w-full bg-background/50 hover:bg-background/80"
+                  class={authSecondaryButtonClass}
                 >
                   {resendingVerification()
                     ? "Sending..."

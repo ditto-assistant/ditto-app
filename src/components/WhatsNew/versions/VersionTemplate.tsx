@@ -1,3 +1,4 @@
+import { Sparkles, Wrench, Zap } from "lucide-solid"
 import { For, Match, Switch } from "solid-js"
 
 // Feature types
@@ -21,13 +22,13 @@ const FeatureIcon = (props: { type: FeatureType }) => {
   return (
     <Switch fallback={null}>
       <Match when={props.type === "new"}>
-        <span>✨</span>
+        <Sparkles class="h-4 w-4" aria-hidden="true" />
       </Match>
       <Match when={props.type === "improved"}>
-        <span>⚡️</span>
+        <Zap class="h-4 w-4" aria-hidden="true" />
       </Match>
       <Match when={props.type === "fixed"}>
-        <span>🐛</span>
+        <Wrench class="h-4 w-4" aria-hidden="true" />
       </Match>
     </Switch>
   )

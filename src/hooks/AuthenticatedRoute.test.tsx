@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { buildAuthGateLoginPath } from "@/lib/authGateLoginPath"
+import {
+  appendAuthAPIBaseOverride,
+  buildAuthGateLoginPath,
+} from "@/lib/authGateLoginPath"
 
 describe("buildAuthGateLoginPath", () => {
   it("preserves the Staging 4 backend override during signed-out redirects", () => {
@@ -23,5 +26,17 @@ describe("buildAuthGateLoginPath", () => {
     expect(
       buildAuthGateLoginPath("signed-out", "?stagingApi=https://example.com")
     ).toBe("/login?authReason=signed-out")
+  })
+
+  it("preserves backend overrides on post-login redirect targets", () => {
+    expect(appendAuthAPIBaseOverride("/", "?stagingApi=staging-api-4")).toBe(
+      "/?stagingApi=staging-api-4"
+    )
+    expect(
+      appendAuthAPIBaseOverride(
+        "/mcp/newkey?provider=openclaw",
+        "?stagingApi=staging-api-4"
+      )
+    ).toBe("/mcp/newkey?provider=openclaw&stagingApi=staging-api-4")
   })
 })

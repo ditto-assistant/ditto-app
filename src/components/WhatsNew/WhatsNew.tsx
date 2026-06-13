@@ -202,22 +202,37 @@ const WhatsNew = (rawProps: WhatsNewProps) => {
   const VersionComponent = () => versionComponents[props.version]
 
   return (
-    <Modal id={ModalId.whatsNew} title={`What's New in v${props.version}`}>
+    <Modal
+      id={ModalId.whatsNew}
+      title="Product updates"
+      fullScreen={false}
+      fixedCentered
+      notResizable
+      initialSize={{ width: 920, height: 720 }}
+      useGradientTitle={false}
+    >
       <div class="whats-new-content">
-        <Show
-          when={VersionComponent()}
-          fallback={
-            <div class="whats-new-generic">
-              <p>Welcome to Ditto version {props.version}!</p>
-              <p>Check back later for detailed release notes.</p>
-            </div>
-          }
-        >
-          {(Component) => {
-            const Comp = Component()
-            return <Comp />
-          }}
-        </Show>
+        <aside class="whats-new-release-summary" aria-label="Release summary">
+          <div class="whats-new-kicker">Patch notes</div>
+          <h3>Ditto v{props.version}</h3>
+          <p>Recent product changes, grouped by the surfaces they affect.</p>
+        </aside>
+        <section class="whats-new-release-reader">
+          <Show
+            when={VersionComponent()}
+            fallback={
+              <div class="whats-new-generic">
+                <p>Welcome to Ditto version {props.version}!</p>
+                <p>Check back later for detailed release notes.</p>
+              </div>
+            }
+          >
+            {(Component) => {
+              const Comp = Component()
+              return <Comp />
+            }}
+          </Show>
+        </section>
       </div>
     </Modal>
   )
