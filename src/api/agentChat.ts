@@ -200,7 +200,14 @@ export async function connectAgentChat(
     }
   }
   socket.onmessage = (message) => {
-    const parsed = AgentChatEventSchema.safeParse(JSON.parse(message.data))
+    let raw: unknown
+    try {
+      raw = JSON.parse(message.data)
+    } catch {
+      // Ignore malformed frames; the next well-formed event resyncs state.
+      return
+    }
+    const parsed = AgentChatEventSchema.safeParse(raw)
     if (parsed.success) onEvent(parsed.data)
   }
   socket.onerror = (error) => onError?.(error)

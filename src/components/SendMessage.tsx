@@ -669,6 +669,8 @@ export default function SendMessage(props: SendMessageProps) {
   let agentChatSocketOpenPromise: Promise<AgentChatSocket | null> | undefined
   let agentChatReconnectTimer: ReturnType<typeof setTimeout> | undefined
   let agentChatReconnectStopped = false
+  let agentChatReconnectAttempts = 0
+  const AGENT_CHAT_RECONNECT_MAX_DELAY_MS = 30_000
   const processedAgentChatEventIDs = new Set<string>()
   const processedAgentChatEventIDOrder: string[] = []
   const activeQueuedStreamMessageIDs = new Map<string, string>()
@@ -1001,6 +1003,11 @@ export default function SendMessage(props: SendMessageProps) {
   const invalidateAgentChatRealtimeState = (agentId?: string) => {
     queryClient.invalidateQueries({ queryKey: ["agent-chat-queue-summary"] })
     queryClient.invalidateQueries({ queryKey: ["agent-chat-messages"] })
+    // Agent job queries no longer poll (the websocket is their only update
+    // source), so a missed-events gap must refetch them too.
+    queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
+    queryClient.invalidateQueries({ queryKey: ["agent-job"] })
+    queryClient.invalidateQueries({ queryKey: ["agent-job-events"] })
     if (agentId) {
       invalidateConversation(agentId)
       return
@@ -1224,13 +1231,20 @@ export default function SendMessage(props: SendMessageProps) {
   const scheduleAgentChatReconnect = () => {
     if (agentChatReconnectStopped || !authUser()?.uid) return
     clearAgentChatReconnectTimer()
+    // Exponential backoff so an unreachable backend is not hammered with
+    // ws-session requests every second; reset on successful connect.
+    const delay = Math.min(
+      1000 * 2 ** agentChatReconnectAttempts,
+      AGENT_CHAT_RECONNECT_MAX_DELAY_MS
+    )
+    agentChatReconnectAttempts++
     agentChatReconnectTimer = setTimeout(() => {
       agentChatReconnectTimer = undefined
       if (agentChatReconnectStopped || agentChatSocket() || !authUser()?.uid) {
         return
       }
       void openAgentChatSocket()
-    }, 1000)
+    }, delay)
   }
 
   const openAgentChatSocket = async (options?: { force?: boolean }) => {
@@ -1364,6 +1378,7 @@ export default function SendMessage(props: SendMessageProps) {
         socket.close()
         return null
       }
+      agentChatReconnectAttempts = 0
       setAgentChatSocket(socket)
       subscribeAgentChat(socket, activeAgentId())
       return socket
@@ -1615,6 +1630,20 @@ export default function SendMessage(props: SendMessageProps) {
       audios().length === 0
     )
       return
+    // Same Android moderation preflight as the direct-send path; queued
+    // follow-ups must not bypass it.
+    if (shouldUseAndroidSafetyFallback()) {
+      const requestSafety = evaluateAndroidSafetyFallback(messageText)
+      if (requestSafety.blocked) {
+        track("moderation_blocked", {
+          context: "queue_followup_preflight",
+          platform: "android",
+          categories: requestSafety.categories.join(","),
+        })
+        toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
+        return
+      }
+    }
     try {
       const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
         await uploadFiles({
