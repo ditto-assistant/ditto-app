@@ -100,10 +100,21 @@ const ReadableThreadsPicker: Component<{
 
   const selectedSet = createMemo(() => new Set(selectedIds()))
 
+  // The picker lists the top-50 active sessions. Threads granted earlier but
+  // missing from that list must stay visible so they can be deselected;
+  // fall back to the raw thread id as the label.
+  const allOptions = createMemo<SessionOption[]>(() => {
+    const listed = new Set(props.sessions.map((s) => s.id))
+    const extras = selectedIds()
+      .filter((id) => !listed.has(id))
+      .map((id) => ({ id, title: id }))
+    return [...extras, ...props.sessions]
+  })
+
   const filteredSessions = createMemo(() => {
     const term = filter().trim().toLowerCase()
-    if (!term) return props.sessions
-    return props.sessions.filter((s) =>
+    if (!term) return allOptions()
+    return allOptions().filter((s) =>
       (s.title || "Untitled thread").toLowerCase().includes(term)
     )
   })
