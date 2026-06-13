@@ -1,7 +1,10 @@
-import { For } from "solid-js"
-import { Section, VersionSection } from "./VersionTemplate"
+import {
+  ReleaseNotesContent,
+  type Section,
+  withReleaseSections,
+} from "./VersionTemplate"
 
-const sections: Section[] = [
+export const sections: Section[] = [
   {
     title: "Memory Hub",
     features: [
@@ -68,10 +71,9 @@ const sections: Section[] = [
   },
 ]
 
-const V0_39_0 = () => (
-  <div>
-    <For each={sections}>{(section) => <VersionSection {...section} />}</For>
-  </div>
+const V0_39_0 = withReleaseSections(
+  () => <ReleaseNotesContent sections={sections} version="0.39.0" />,
+  sections
 )
 
 export default V0_39_0

@@ -48,6 +48,10 @@ interface ModalProps {
   backgroundInteractive?: boolean
   /** Render tabs as a persistent sidebar when viewport allows it. */
   sidebarTabs?: boolean
+  /** Additional class for the modal root. */
+  modalClass?: string
+  /** Additional class for the backdrop used by fixed centered modals. */
+  backdropClass?: string
 }
 
 const MIN_WIDTH = 280
@@ -94,6 +98,8 @@ export default function Modal({
   dockBackgroundInteractive = false,
   backgroundInteractive = false,
   sidebarTabs = false,
+  modalClass,
+  backdropClass,
 }: ModalProps) {
   const {
     createBringToFrontHandler,
@@ -449,7 +455,7 @@ export default function Modal({
       {/* Backdrop overlay for fixedCentered modals */}
       <Show when={fixedCentered}>
         <div
-          class="fixed inset-0"
+          class={cn("fixed inset-0", backdropClass)}
           style={{
             "z-index": zIndex - 1,
             background: "var(--glass-sheen), var(--glass-backdrop)",
@@ -474,7 +480,8 @@ export default function Modal({
             (mobileDock === "top"
               ? "rounded-t-none rounded-b-xl"
               : "rounded-b-none rounded-t-xl"),
-          fixedCentered && "shadow-2xl"
+          fixedCentered && "shadow-2xl",
+          modalClass
         )}
         style={modalStyle()}
         role="dialog"
