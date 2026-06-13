@@ -31,8 +31,7 @@
 
 - **src/App.tsx**: Main application component with router configuration
 - **src/components/ChatFeed.tsx**: Main conversation display component
-- **src/components/ComposeModal.tsx**: Modal for composing longer messages
-- **src/components/SendMessage.jsx**: Primary user input component
+- **src/components/SendMessage.tsx**: Primary user input component
 - **src/components/ui/modals/Modal.tsx**: Core resizable modal component with tab support, draggable and resizable windows
 - **src/hooks/useModal.tsx**: Central hook for managing modal state throughout the app
 - **src/control/agent.js**: Core agent logic and orchestration

@@ -13,7 +13,6 @@ import { Component, lazy, onMount, Suspense } from "solid-js"
 import { Toaster } from "sonner-solid"
 import { Portal } from "solid-js/web"
 import LiveMode from "@/components/LiveMode"
-import ComposeModal from "@/components/modals/ComposeModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
 import SubjectModal from "@/components/modals/SubjectModal"
@@ -153,7 +152,6 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                           <SimulatorGateProvider>
                                             <SimulatorController />
                                             <MemoryLinkHandler />
-                                            <ComposeModal />
                                             <Suspense
                                               fallback={<AppSkeleton />}
                                             >

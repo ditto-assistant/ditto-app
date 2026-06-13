@@ -9,7 +9,6 @@ import {
   Show,
   Suspense,
 } from "solid-js"
-import ComposeModal from "@/components/modals/ComposeModal"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
@@ -221,7 +220,6 @@ const FullApp = () => (
                       <BookmarkProvider>
                         <SimulatorSnapshotController />
                         <MemoryLinkHandler />
-                        <ComposeModal />
                         <Router>
                           <Route
                             path="/"

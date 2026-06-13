@@ -21,10 +21,6 @@ interface ComposeContextType {
     callback: (() => string | null | undefined) | null
   ) => void
   beforeSubmit: () => string | null | undefined
-  isOpen: Accessor<boolean>
-  setIsOpen: (isOpen: boolean) => void
-  openComposeModal: () => void
-  closeComposeModal: () => void
   registerReturnFocusCallback: (callback: () => void) => void
   focusMainInput: () => void
 }
@@ -34,7 +30,6 @@ const ComposeContext = createContext<ComposeContextType | undefined>(undefined)
 export function ComposeProvider(props: { children: JSX.Element }) {
   // Don't destructure promptData - access via object to maintain getter reactivity
   const promptStorage = usePromptStorage()
-  const [isOpen, setIsOpen] = createSignal(false)
   const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
@@ -108,8 +103,6 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     }
   }
 
-  const openComposeModal = () => setIsOpen(true)
-  const closeComposeModal = () => setIsOpen(false)
   const focusMainInput = () => {
     returnFocusCallback?.()
   }
@@ -126,10 +119,6 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         registerSubmitCallback,
         registerBeforeSubmitCallback,
         beforeSubmit: () => beforeSubmitCallback?.(),
-        isOpen,
-        setIsOpen,
-        openComposeModal,
-        closeComposeModal,
         registerReturnFocusCallback,
         focusMainInput,
       }}

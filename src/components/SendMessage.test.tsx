@@ -30,7 +30,6 @@ import type { EnterKeyBehavior } from "@/api/getUser"
 
 const mockMessage = createSignal("")
 const mockIsWaitingForResponse = createSignal(false)
-const mockIsOpen = createSignal(false)
 
 const mockSetMessage = vi.fn((msg: string) => mockMessage[1](msg))
 const mockAppendToMessage = vi.fn((text: string) =>
@@ -38,8 +37,6 @@ const mockAppendToMessage = vi.fn((text: string) =>
 )
 const mockRegisterSubmitCallback = vi.fn()
 const mockBeforeSubmit = vi.fn((): string | null | undefined => undefined)
-const mockOpenComposeModal = vi.fn()
-const mockCloseComposeModal = vi.fn()
 const mockRegisterReturnFocusCallback = vi.fn()
 const mockSetIsWaitingForResponse = vi.fn((v: boolean) =>
   mockIsWaitingForResponse[1](v)
@@ -192,10 +189,6 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
     registerSubmitCallback: mockRegisterSubmitCallback,
     beforeSubmit: mockBeforeSubmit,
-    isOpen: mockIsOpen[0],
-    setIsOpen: mockIsOpen[1],
-    openComposeModal: mockOpenComposeModal,
-    closeComposeModal: mockCloseComposeModal,
     registerReturnFocusCallback: mockRegisterReturnFocusCallback,
     focusMainInput: vi.fn(),
   }),
@@ -684,7 +677,6 @@ beforeEach(() => {
   // Reset signals to defaults
   mockMessage[1]("")
   mockIsWaitingForResponse[1](false)
-  mockIsOpen[1](false)
   mockAuthUser[1]({ uid: "test-user-123" })
   mockIsAuthLoading[1](false)
   mockCameraHasCamera[1](false)
@@ -1889,17 +1881,6 @@ describe("SendMessage", () => {
       // Should not submit or append — browser handles Shift+Enter natively
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockAppendToMessage).not.toHaveBeenCalled()
-    })
-
-    it("opens compose modal on Shift+ArrowUp", () => {
-      mockMessage[1]("Hello")
-      renderSendMessage()
-
-      const textarea = screen.getByTestId("message-textarea")
-      fireEvent.keyDown(textarea, { key: "ArrowUp", shiftKey: true })
-
-      expect(mockOpenComposeModal).toHaveBeenCalled()
-      expect(mockPrompt).not.toHaveBeenCalled()
     })
 
     it("adds a newline on Enter when newline mode is enabled", () => {

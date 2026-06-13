@@ -79,7 +79,7 @@ with voice typing / IME — not normal typing.
   still composed/forwarded, so behavior is otherwise unchanged.
 
 This fixes voice typing for **every** consumer of `Textarea` (the main composer
-in `SendMessage.tsx` and the `ComposeModal`).
+in `SendMessage.tsx` and any other text inputs built on it).
 
 ### 2. `src/components/SendMessage.tsx` — suppress scroll side effects while composing
 
