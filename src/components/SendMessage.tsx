@@ -311,6 +311,9 @@ export default function SendMessage(props: SendMessageProps) {
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
+  // True while an IME / OS voice-dictation composition is in progress. Used to
+  // suppress focus/scroll side effects that would otherwise interrupt dictation.
+  let isComposingInput = false
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
   let submitCancelled = false
@@ -1872,6 +1875,10 @@ export default function SendMessage(props: SendMessageProps) {
     if (!viewport) return
 
     const handleViewportChange = () => {
+      // Don't scroll the textarea into view while dictation is composing — the
+      // dictation bar resizes the visual viewport, and scrolling mid-session
+      // fights the user's position (and can jump the chat feed).
+      if (isComposingInput) return
       if (isTextareaFocused()) {
         requestAnimationFrame(scrollTextareaIntoView)
       }
@@ -2047,6 +2054,12 @@ export default function SendMessage(props: SendMessageProps) {
                   onKeyDown={handleKeyDown}
                   value={message()}
                   onInput={handleTextareaChange}
+                  onCompositionStart={() => {
+                    isComposingInput = true
+                  }}
+                  onCompositionEnd={() => {
+                    isComposingInput = false
+                  }}
                   onFocus={() => {
                     setIsTextareaFocused(true)
                     requestAnimationFrame(scrollTextareaIntoView)
