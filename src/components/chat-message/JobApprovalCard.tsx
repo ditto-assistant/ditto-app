@@ -183,6 +183,14 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
         <span>
           agent: <span class="font-mono text-foreground">Ditto Code</span>
         </span>
+        <Show when={props.proposal.model}>
+          <span>
+            model:{" "}
+            <span class="font-mono text-foreground">
+              {props.proposal.model}
+            </span>
+          </span>
+        </Show>
         <span>
           timeout:{" "}
           <span class="font-mono text-foreground">
