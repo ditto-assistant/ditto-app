@@ -37,6 +37,7 @@ import { queryClient } from "@/lib/queryClient"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection } from "./CollapsibleSection"
 import { AgentEventLog } from "./AgentEventLog"
+import { JobQAPanel } from "./JobQAPanel"
 
 interface AgentJobDetailProps {
   job: AgentJob
@@ -369,6 +370,11 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           View project in Files
         </button>
       </Show>
+
+      {/* Q&A — your /ask questions paired with the agent's answers */}
+      <JobQAPanel
+        events={eventsQuery.isLoading ? [] : (eventsQuery.data?.events ?? [])}
+      />
 
       {/* Event Log */}
       <AgentEventLog

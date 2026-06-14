@@ -133,6 +133,8 @@ function isNoiseEvent(event: AgentJobEvent): boolean {
   // The user's own steer/ask messages are never noise — they carry their text
   // in `message`, not `content`, so the empty-content check below would drop them.
   if (event.eventType === "user_message") return false
+  // agent_answer is surfaced in the dedicated Q&A panel, not the raw activity log.
+  if (event.eventType === "agent_answer") return true
   const p = event.payload as Record<string, unknown>
   const content = ((p?.content as string) ?? "").trim()
   const label = ((p?.label as string) ?? "").trim()
