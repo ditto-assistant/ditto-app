@@ -55,6 +55,10 @@ export const AgentJobSchema = z.object({
   workspaceArchiveUrl: z.string().nullable().optional(),
   createdAt: z.string(),
   startedAt: z.string().nullable().optional(),
+  // Stamped when the agent emits its first work event — i.e. it has actually
+  // booted and started producing output. Used to gate the steer/ask input so a
+  // message can't be sent (and lost) before the agent's event store exists.
+  firstEventAt: z.string().nullable().optional(),
   completedAt: z.string().nullable().optional(),
   updatedAt: z.string(),
 })

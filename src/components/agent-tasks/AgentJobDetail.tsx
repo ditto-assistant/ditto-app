@@ -124,6 +124,10 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     props.job.status === "running" || props.job.status === "pending"
   // Live controls (message/pause) need an actually-running agent.
   const isLive = () => props.job.status === "running"
+  // The agent can only receive a steer/ask message once it has booted and
+  // started producing events (its OpenHands event store exists). Before that,
+  // firstEventAt is null and a message would be lost — so gate the input on it.
+  const agentReady = () => isLive() && !!props.job.firstEventAt
   const startISO = () => props.job.startedAt ?? props.job.createdAt
   const isAwaitingApproval = () => props.job.status === "awaiting_approval"
 
@@ -146,7 +150,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const handleSend = async () => {
     const uid = user()?.uid
     const text = message().trim()
-    if (!uid || !text || sending()) return
+    if (!uid || !text || sending() || !agentReady()) return
     setSending(true)
     try {
       await sendAgentJobMessage(
@@ -456,23 +460,26 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             <input
               type="text"
               value={message()}
+              disabled={!agentReady()}
               onInput={(e) => setMessage(e.currentTarget.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") handleSend()
               }}
               placeholder={
-                askMode()
-                  ? "Ask the agent a question…"
-                  : "Message the agent to steer it…"
+                !agentReady()
+                  ? "Agent is starting up…"
+                  : askMode()
+                    ? "Ask the agent a question…"
+                    : "Message the agent to steer it…"
               }
-              class="h-10 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-primary"
+              class="h-10 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
             />
             <button
               type="button"
               onClick={handleSend}
-              disabled={sending() || !message().trim()}
+              disabled={!agentReady() || sending() || !message().trim()}
               class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
-              title="Send"
+              title={agentReady() ? "Send" : "Agent is still starting up"}
             >
               <Send class="h-4 w-4" />
             </button>
