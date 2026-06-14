@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   AudioLines,
   BookmarkCheck,
+  Bot,
   Briefcase,
   Check,
   ChevronDown,
@@ -5487,6 +5488,7 @@ ${instruction}`
                         items={filteredItems()}
                         selectedId={selectedArtifactId()}
                         onSelect={selectSavedItem}
+                        showAgentBadge={isAllConversationsList()}
                       />
                     }
                   >
@@ -5499,6 +5501,7 @@ ${instruction}`
                       onDeleteFolder={handleDeleteFolder}
                       confirmDeleteFolder={confirmDeleteFolder()}
                       onConfirmDeleteFolder={setConfirmDeleteFolder}
+                      showAgentBadge={isAllConversationsList()}
                     />
                   </Show>
                 </Show>
@@ -7299,10 +7302,39 @@ const ArtifactsModal: Component = () => {
   )
 }
 
+// AgentBadge shows which agent a file/folder came from. It only renders in the
+// merged "All conversations" (Main Agent) view, where artifacts from every agent
+// are combined and provenance would otherwise be ambiguous.
+const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
+  const { sessions } = useThreads()
+  const label = () => {
+    const normalized = normalizeArtifactAgentId(props.agentId)
+    if (normalized === "main") return "Main Agent"
+    return (
+      sessions()
+        .find((session) => session.id === normalized)
+        ?.title?.trim() || "Agent"
+    )
+  }
+  return (
+    <span
+      class={cn(
+        "inline-flex max-w-[9rem] shrink-0 items-center gap-1 rounded-full border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground",
+        props.class
+      )}
+      title={`From ${label()}`}
+    >
+      <Bot class="h-2.5 w-2.5 shrink-0" />
+      <span class="truncate">{label()}</span>
+    </span>
+  )
+}
+
 const SavedItemFlatList: Component<{
   items: SavedItem[]
   selectedId: string | null
   onSelect: (item: SavedItem) => void
+  showAgentBadge?: boolean
 }> = (props) => (
   <div class="space-y-1">
     <For each={props.items}>
@@ -7311,6 +7343,7 @@ const SavedItemFlatList: Component<{
           item={item}
           selected={props.selectedId === item.id}
           onSelect={() => props.onSelect(item)}
+          showAgentBadge={props.showAgentBadge}
         />
       )}
     </For>
@@ -7327,6 +7360,7 @@ const ArtifactTreeList: Component<{
   onDeleteFolder?: (target: ArtifactFolderTarget) => void
   confirmDeleteFolder?: string | null
   onConfirmDeleteFolder?: (folderPath: string | null) => void
+  showAgentBadge?: boolean
 }> = (props) => {
   const depth = () => props.depth ?? 0
 
@@ -7346,6 +7380,7 @@ const ArtifactTreeList: Component<{
                   (node as Extract<ArtifactTreeNode, { type: "file" }>).id
                 }
                 indent={depth()}
+                showAgentBadge={props.showAgentBadge}
                 onSelect={() =>
                   props.onSelect(
                     (node as Extract<ArtifactTreeNode, { type: "file" }>).item
@@ -7391,6 +7426,9 @@ const ArtifactTreeList: Component<{
                         <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
                       </Show>
                       <span class="min-w-0 flex-1 truncate">{folder.name}</span>
+                      <Show when={props.showAgentBadge && folder.agentId}>
+                        <AgentBadge agentId={folder.agentId} />
+                      </Show>
                       <span class="text-xs font-normal text-muted-foreground">
                         {folder.count}
                       </span>
@@ -7437,6 +7475,7 @@ const ArtifactTreeList: Component<{
                       onDeleteFolder={props.onDeleteFolder}
                       confirmDeleteFolder={props.confirmDeleteFolder}
                       onConfirmDeleteFolder={props.onConfirmDeleteFolder}
+                      showAgentBadge={props.showAgentBadge}
                     />
                   </Show>
                 </div>
@@ -7454,6 +7493,7 @@ const SavedItemListItem: Component<{
   selected: boolean
   indent?: number
   onSelect: () => void
+  showAgentBadge?: boolean
 }> = (props) => {
   const artifact = () => props.item.artifact
   const isRepoPlaceholder = () =>
@@ -7542,6 +7582,9 @@ const SavedItemListItem: Component<{
                 <ExternalLink class="h-3 w-3" />
                 Open on GitHub
               </span>
+            </Show>
+            <Show when={props.showAgentBadge}>
+              <AgentBadge agentId={artifact().agentId} />
             </Show>
           </div>
         </div>
