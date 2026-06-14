@@ -1,13 +1,26 @@
-import { ArchiveRestore, ArrowRight, LoaderCircle, Search } from "lucide-solid"
+import {
+  ArchiveRestore,
+  ArrowRight,
+  Check,
+  LoaderCircle,
+  Rocket,
+  Search,
+  Unlink,
+} from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { createQuery, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import hermesAgentIcon from "@/assets/integrations/hermesagent.jpg"
 import openClawIcon from "@/assets/integrations/openclaw.svg"
+import { disconnectFly, getFlyStatus, saveFlyToken } from "@/api/flyio"
 import { SessionListSchema } from "@/api/sessions"
 import type { Session } from "@/api/sessions"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   mainSurface,
   returnFromSettings,
@@ -224,6 +237,176 @@ const AgentArchiveSection: Component = () => {
   )
 }
 
+const FlyIoSection: Component = () => {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const [token, setToken] = createSignal("")
+  const [isSaving, setIsSaving] = createSignal(false)
+  const [isDisconnecting, setIsDisconnecting] = createSignal(false)
+
+  const status = createQuery(() => ({
+    queryKey: ["fly-status", user()?.uid],
+    queryFn: () => getFlyStatus(user()!.uid),
+    enabled: !!user()?.uid,
+    staleTime: 30_000,
+  }))
+
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ["fly-status", user()?.uid] })
+
+  const handleSave = async () => {
+    const value = token().trim()
+    const uid = user()?.uid
+    if (!value || !uid) return
+    setIsSaving(true)
+    try {
+      await saveFlyToken(uid, value)
+      setToken("")
+      await refresh()
+      track("agent_integrations", { action: "connect", context: "connect_fly" })
+      toast.success("Fly.io connected")
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to save Fly.io token"
+      )
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const handleDisconnect = () => {
+    showConfirmationDialog({
+      title: "Disconnect Fly.io",
+      content:
+        "This removes your saved Fly.io token. Ditto Code will no longer be able to deploy your projects to Fly.io.",
+      confirmLabel: "Disconnect",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: async () => {
+        const uid = user()?.uid
+        if (!uid) return
+        setIsDisconnecting(true)
+        try {
+          await disconnectFly(uid)
+          await refresh()
+          track("agent_integrations", {
+            action: "disconnect",
+            context: "connect_fly",
+          })
+          toast.success("Fly.io disconnected")
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? err.message : "Failed to disconnect Fly.io"
+          )
+        } finally {
+          setIsDisconnecting(false)
+        }
+      },
+    })
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle class="flex items-center gap-2 text-base">
+          <Rocket class="h-5 w-5" />
+          Fly.io
+        </CardTitle>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <p class="text-sm text-muted-foreground">
+          Save a Fly.io API token so Ditto Code can deploy your projects to
+          Fly.io when you ask. Create one with{" "}
+          <code class="rounded bg-muted px-1 py-0.5 text-xs">
+            flyctl tokens create deploy
+          </code>{" "}
+          or in the Fly.io dashboard. Your token is encrypted at rest.
+        </p>
+
+        <Show
+          when={!status.isLoading}
+          fallback={
+            <div class="flex items-center gap-2 text-sm text-muted-foreground">
+              <LoaderCircle class="h-4 w-4 animate-spin" />
+              Checking connection...
+            </div>
+          }
+        >
+          <Show
+            when={status.data?.connected && status.data?.connection}
+            fallback={
+              <div class="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  type="password"
+                  value={token()}
+                  onInput={(e) => setToken(e.currentTarget.value)}
+                  placeholder="FlyV1 fm2_..."
+                  aria-label="Fly.io API token"
+                  autocomplete="off"
+                />
+                <Button
+                  onClick={handleSave}
+                  disabled={isSaving() || !token().trim()}
+                  variant="outline"
+                  class="gap-2 shrink-0"
+                >
+                  <Show when={isSaving()} fallback={<Rocket class="h-4 w-4" />}>
+                    <LoaderCircle class="h-4 w-4 animate-spin" />
+                  </Show>
+                  {isSaving() ? "Saving..." : "Connect Fly.io"}
+                </Button>
+              </div>
+            }
+          >
+            {(_) => {
+              const conn = () => status.data!.connection!
+              return (
+                <div class="flex items-center justify-between rounded-lg border border-green-500/20 bg-green-500/5 p-3">
+                  <div class="flex items-center gap-3">
+                    <Rocket class="h-8 w-8 text-muted-foreground" />
+                    <div>
+                      <div class="flex items-center gap-2">
+                        <span class="text-sm font-medium">Fly.io token</span>
+                        <Badge
+                          variant="default"
+                          class="text-[10px] px-1.5 py-0 gap-1"
+                        >
+                          <Check class="h-3 w-3" />
+                          Connected
+                        </Badge>
+                      </div>
+                      <p class="text-xs text-muted-foreground">
+                        Connected{" "}
+                        {new Date(conn().createdAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleDisconnect}
+                    disabled={isDisconnecting()}
+                    class="text-red-400 hover:text-red-300 hover:bg-red-400/10 min-w-[44px] min-h-[44px]"
+                    aria-label="Disconnect Fly.io"
+                  >
+                    <Show
+                      when={isDisconnecting()}
+                      fallback={<Unlink class="h-4 w-4" />}
+                    >
+                      <LoaderCircle class="h-4 w-4 animate-spin" />
+                    </Show>
+                  </Button>
+                </div>
+              )
+            }}
+          </Show>
+        </Show>
+      </CardContent>
+    </Card>
+  )
+}
+
 const AgentIntegrationsTabContent: Component = () => (
   <div class="space-y-4 p-4">
     <Card>
@@ -242,6 +425,7 @@ const AgentIntegrationsTabContent: Component = () => (
         </div>
       </CardContent>
     </Card>
+    <FlyIoSection />
     <AgentArchiveSection />
   </div>
 )
