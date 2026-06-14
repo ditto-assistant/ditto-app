@@ -20,8 +20,10 @@ const ToolPreferencesSchema = z.object({
   // Requires a connected GitHub account. ON by default once connected:
   // undefined means "never set" → treat as enabled (see useGitHubToolPreferences).
   githubTools: z.boolean().optional(),
-  // Restricts GitHub tools to read-only operations when enabled.
-  githubReadOnly: z.boolean().optional().default(false),
+  // Restricts GitHub tools to read-only operations when enabled. Optional with
+  // no default so parsing is shape-preserving (doesn't inject phantom fields);
+  // the effective default lives in useGitHubToolPreferences (?? false).
+  githubReadOnly: z.boolean().optional(),
 })
 
 // Define the memory preferences schema
