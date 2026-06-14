@@ -191,6 +191,20 @@ export const installScrollResetGuard = (
     characterData: true,
     subtree: true,
   })
+  const appRoot = element.closest("#root")
+  if (appRoot && appRoot !== element) {
+    mutationObserver.observe(appRoot, {
+      attributes: true,
+      attributeFilter: ["aria-hidden", "inert"],
+    })
+  }
+  const modalRoot = document.getElementById("modal-root")
+  if (modalRoot) {
+    mutationObserver.observe(modalRoot, {
+      attributes: true,
+      childList: true,
+    })
+  }
 
   const resizeObserver =
     typeof ResizeObserver !== "undefined"

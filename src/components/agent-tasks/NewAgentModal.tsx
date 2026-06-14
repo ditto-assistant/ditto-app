@@ -16,6 +16,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { queryClient } from "@/lib/queryClient"
 import { addRecentRepo, deriveRepoFullName } from "@/lib/recentRepos"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 
 // Three starter templates per mode. Small set: enough to teach the
 // distinction (write code vs orchestrate parallel work) without burying
@@ -63,7 +64,10 @@ export function NewAgentModal() {
   const { user } = useAuth()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
 
-  const close = modal.createCloseHandler(ModalId.newAgent)
+  const rawClose = modal.createCloseHandler(ModalId.newAgent)
+  const close = () => {
+    withScrollPreservationSync(rawClose, { durationMs: 1800 })
+  }
 
   return (
     <Modal
@@ -71,6 +75,7 @@ export function NewAgentModal() {
       title="New Agent Task"
       initialSize={{ width: 640, height: 720 }}
       fixedCentered={isWidescreen()}
+      onRequestClose={close}
       persistTabKey="new-agent-modal-tab"
       tabs={[
         {

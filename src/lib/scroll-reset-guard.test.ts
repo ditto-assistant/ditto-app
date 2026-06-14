@@ -147,6 +147,33 @@ describe("installScrollResetGuard", () => {
     guard.dispose()
   })
 
+  it("restores a delayed reset after a modal-root mutation", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+    const { element, state } = createScrollElement(240)
+    const guard = installScrollResetGuard(element, {
+      restoreFrames: 1,
+      restoreWindowFrames: 8,
+    })
+
+    element.dispatchEvent(new Event("scroll"))
+    modalRoot.appendChild(document.createElement("div"))
+    await Promise.resolve()
+    flushRaf()
+
+    state.scrollTop = 0
+    flushRaf()
+
+    expect(state.scrollTop).toBe(240)
+    guard.dispose()
+  })
+
   it("does not restore a settled intentional user scroll to the top", async () => {
     vi.useFakeTimers()
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {

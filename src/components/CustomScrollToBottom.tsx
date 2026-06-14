@@ -109,7 +109,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   onMount(() => {
     scrollResetGuard = installScrollResetGuard(scrollContainerRef, {
       restoreFrames: 1,
-      restoreWindowFrames: 60,
+      restoreWindowFrames: 180,
     })
   })
 

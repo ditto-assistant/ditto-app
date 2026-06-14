@@ -599,6 +599,41 @@ async function main() {
         },
       },
       {
+        id: "desktop-files-agent-task-cancel-preserves-chat-scroll",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop-only files-to-tasks modal path" }
+          }
+          const before = await setScrollFraction(page, 0.45)
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openFilesPreview()
+          })
+          await page
+            .locator(".widescreen-sidebar-view-header")
+            .getByRole("button", { name: /^Agent Tasks/ })
+            .click()
+          await page.getByRole("button", { name: "New Agent Task" }).click()
+          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+            state: "visible",
+            timeout: 45_000,
+          })
+          await page.getByRole("button", { name: "Cancel" }).click()
+          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+            state: "detached",
+            timeout: 45_000,
+          })
+          await page.waitForTimeout(600)
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 120)
+          return {
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            anchor: before.anchor?.messageId,
+          }
+        },
+      },
+      {
         id: "stream-end-reader-position",
         run: async () => {
           await sendMessage(page, `stream-end ${viewport.id}`)
