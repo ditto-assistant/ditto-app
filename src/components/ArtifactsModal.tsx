@@ -5422,7 +5422,7 @@ ${instruction}`
               scheduleListScrollRestore()
             }}
             onScroll={handleListScroll}
-            class="min-h-0 flex-1 overflow-auto p-2"
+            class="min-h-0 flex-1 select-none overflow-auto p-2"
           >
             <Show when={listHasError()}>
               <div class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
@@ -7398,7 +7398,7 @@ const ArtifactTreeList: Component<{
               return (
                 <div>
                   <div
-                    class="group/folder flex w-full items-center gap-1 rounded-md text-sm font-medium text-foreground transition-colors hover:bg-muted/50"
+                    class="group/folder flex w-full select-none items-center gap-1 rounded-md text-sm font-medium text-foreground transition-colors hover:bg-muted/50"
                     style={{
                       "padding-left": `${0.5 + depth() * 0.75}rem`,
                     }}
@@ -7512,7 +7512,7 @@ const SavedItemListItem: Component<{
       type="button"
       onClick={props.onSelect}
       class={cn(
-        "w-full min-w-0 overflow-hidden rounded-md border px-3 py-2.5 text-left transition-colors",
+        "w-full min-w-0 select-none overflow-hidden rounded-md border px-3 py-2.5 text-left transition-colors",
         props.selected
           ? "border-border bg-muted/45 shadow-sm"
           : "border-transparent hover:border-border hover:bg-muted/40"
