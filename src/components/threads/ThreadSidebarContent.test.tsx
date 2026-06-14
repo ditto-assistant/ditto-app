@@ -116,6 +116,7 @@ vi.mock("@/lib/analytics", () => ({
   track: (...args: Parameters<typeof mockTrack>) => mockTrack(...args),
 }))
 
+import { toast } from "sonner-solid"
 import { ThreadSidebarContent } from "@/components/threads/ThreadSidebarContent"
 
 describe("ThreadSidebarContent", () => {
@@ -134,6 +135,8 @@ describe("ThreadSidebarContent", () => {
     mockUpdateThread.mockReset()
     mockUpdateThread.mockResolvedValue(undefined)
     mockTrack.mockClear()
+    vi.mocked(toast.success).mockClear()
+    vi.mocked(toast.error).mockClear()
   })
 
   it("keeps the full empty-state guidance in expanded mode", () => {
@@ -212,6 +215,48 @@ describe("ThreadSidebarContent", () => {
       expect(mockUpdateThread).toHaveBeenCalledWith("agent-1", {
         status: "archived",
         pinned: false,
+      })
+    )
+  })
+
+  it("offers an undo action that restores the archived agent", async () => {
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        pinned: true,
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    fireEvent.click(screen.getByLabelText("Archive agent"))
+    await waitFor(() =>
+      expect(mockUpdateThread).toHaveBeenCalledWith("agent-1", {
+        status: "archived",
+        pinned: false,
+      })
+    )
+
+    // The success toast should expose an "Undo" action.
+    const successCalls = vi.mocked(toast.success).mock.calls
+    const archiveCall = successCalls.find(
+      ([message]) => message === "Agent archived"
+    )
+    expect(archiveCall?.[1]?.action?.label).toBe("Undo")
+
+    mockUpdateThread.mockClear()
+    archiveCall?.[1]?.action?.onClick?.(
+      new MouseEvent("click") as unknown as MouseEvent
+    )
+
+    // Undo restores the active status and the original pinned state.
+    await waitFor(() =>
+      expect(mockUpdateThread).toHaveBeenCalledWith("agent-1", {
+        status: "active",
+        pinned: true,
       })
     )
   })

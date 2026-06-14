@@ -114,13 +114,35 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const handleArchive = async (session: Session) => {
     if (isSwitchDisabled(session.id)) return
     props.onClose?.()
+    const wasPinned = session.pinned
     try {
       await updateThread(session.id, { status: "archived", pinned: false })
       if (activeThreadId() === session.id) setActiveThreadId(null)
       track("threads", { action: "archive", entry: "sidebar" })
-      toast.success("Agent archived")
+      toast.success("Agent archived", {
+        duration: 8_000,
+        action: {
+          label: "Undo",
+          onClick: () => {
+            void handleUnarchive(session, wasPinned)
+          },
+        },
+      })
     } catch {
       toast.error("Failed to archive agent")
+    }
+  }
+
+  const handleUnarchive = async (session: Session, restorePinned: boolean) => {
+    try {
+      await updateThread(session.id, {
+        status: "active",
+        pinned: restorePinned,
+      })
+      track("threads", { action: "archive_undo", entry: "sidebar" })
+      toast.success("Agent restored")
+    } catch {
+      toast.error("Failed to restore agent")
     }
   }
 
