@@ -16,7 +16,6 @@ import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Switch as ToggleSwitch } from "@/components/ui/switch"
 import {
   Dialog,
   DialogContent,
@@ -392,12 +391,21 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 </span>
               </Show>
             </div>
-            <div
+            <button
+              type="button"
+              role="switch"
+              aria-checked={fusion.enabled()}
+              aria-label="Toggle Fusion mode"
+              onClick={() => {
+                triggerHaptic(VibrationPatterns.Success)
+                fusion.setEnabled(!fusion.enabled())
+              }}
               class={cn(
-                "mt-3 flex items-center justify-between gap-3 rounded-lg border px-3 py-2 transition-colors",
+                "mt-3 flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors",
+                "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                 fusion.enabled()
                   ? "border-primary/40 bg-linear-to-r from-primary/10 to-primary/5"
-                  : "border-border bg-muted/30"
+                  : "border-border bg-muted/30 hover:bg-muted/50"
               )}
             >
               <div class="flex min-w-0 items-center gap-2.5">
@@ -418,16 +426,24 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   </div>
                 </div>
               </div>
-              <ToggleSwitch
-                checked={fusion.enabled()}
-                onChange={(value) => {
-                  triggerHaptic(VibrationPatterns.Success)
-                  fusion.setEnabled(value)
-                }}
-                aria-label="Toggle Fusion mode"
-                class="shrink-0"
-              />
-            </div>
+              {/* Visual-only toggle — the whole rectangle is the hitbox. The
+                  off state uses muted-foreground (not bg-input) so it stays
+                  visible across all themes. */}
+              <span
+                aria-hidden="true"
+                class={cn(
+                  "inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
+                  fusion.enabled() ? "bg-primary" : "bg-muted-foreground/40"
+                )}
+              >
+                <span
+                  class={cn(
+                    "block h-4 w-4 rounded-full bg-background shadow-lg transition-transform",
+                    fusion.enabled() ? "translate-x-4" : "translate-x-0"
+                  )}
+                />
+              </span>
+            </button>
           </DialogHeader>
           <div class="border-b bg-background px-3 py-2">
             <div class="relative">
