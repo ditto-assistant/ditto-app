@@ -1,4 +1,4 @@
-import { Check, Loader2, RotateCcw, Search, Terminal } from "lucide-solid"
+import { Check, Loader2, RotateCcw, Search, Star, Terminal } from "lucide-solid"
 import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import type { LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
@@ -13,6 +13,29 @@ import { cn } from "@/lib/utils"
 // user has not selected one. Kept in sync with the backend constant.
 const DEFAULT_DITTO_CODE_MODEL = "google/gemini-3.5-flash"
 const MAX_CUSTOM_INSTRUCTIONS = 4000
+
+// Ditto's top picks for Ditto Code, biased to the very top of the list in this
+// order. Matched against the model's OpenRouter id (LLMModel.name). The Opus
+// matcher tolerates the `-` / `.` separator variants of the 4.8 slug.
+const BIASED_MODEL_MATCHERS: ((name: string) => boolean)[] = [
+  (n) => /claude-opus-4[.-]8/i.test(n), // Opus 4.8
+  (n) => n.toLowerCase() === "openai/gpt-5.5", // GPT-5.5
+]
+
+// Rank a model for the picker: biased picks first (in BIASED order), then
+// catalog-recommended models, then everything else. Lower = higher up.
+function modelRank(model: LLMModel): number {
+  const biasIndex = BIASED_MODEL_MATCHERS.findIndex((match) =>
+    match(model.name)
+  )
+  if (biasIndex >= 0) return biasIndex
+  if (model.recommended) return 100
+  return 1000
+}
+
+function isRecommendedPick(model: LLMModel): boolean {
+  return modelRank(model) < 1000
+}
 
 function SettingsGroup(props: { title: string; children: JSX.Element }) {
   return (
@@ -82,6 +105,12 @@ function ModelRow(props: {
           <span class="truncate text-sm font-medium text-foreground">
             {props.model.displayName}
           </span>
+          <Show when={isRecommendedPick(props.model)}>
+            <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+              <Star class="h-2.5 w-2.5" />
+              Recommended
+            </span>
+          </Show>
           <Show when={props.selected}>
             <Check class="h-3.5 w-3.5 shrink-0 text-primary" />
           </Show>
@@ -103,14 +132,20 @@ const DittoCodeTabContent: Component = () => {
   const [search, setSearch] = createSignal("")
 
   // Only tool-capable models can drive Ditto Code (an OpenHands tool-calling
-  // agent). Filter the OpenRouter catalog down to those, then apply search.
-  const toolCapableModels = createMemo(() =>
-    models.allModels().filter((m) => m.supportsTools)
-  )
+  // agent). Filter the OpenRouter catalog to those, then order Ditto's picks
+  // (Opus 4.8, GPT-5.5) and recommended models to the top — preserving the
+  // catalog order within each tier.
+  const rankedModels = createMemo(() => {
+    const list = models.allModels().filter((m) => m.supportsTools)
+    return list
+      .map((model, index) => ({ model, index, rank: modelRank(model) }))
+      .sort((a, b) => a.rank - b.rank || a.index - b.index)
+      .map((entry) => entry.model)
+  })
 
   const visibleModels = createMemo(() => {
     const q = search().trim().toLowerCase()
-    const list = toolCapableModels()
+    const list = rankedModels()
     if (!q) return list.slice(0, 60)
     return list
       .filter(
