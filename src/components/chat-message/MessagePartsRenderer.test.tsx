@@ -488,6 +488,25 @@ describe("MessagePartsRenderer attachments", () => {
     ).toBeInTheDocument()
   })
 
+  it("opens a Markdown attachment with an artifactId as an editable artifact", () => {
+    mockViewArtifact.mockClear()
+    const parts: ContentV2[] = [
+      {
+        type: "text/markdown",
+        content: "https://example.com/notes.md",
+        originalFilename: "notes.md",
+        artifactId: "art-123",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="markdown-editable" />
+    ))
+
+    fireEvent.click(screen.getByLabelText("Open Markdown file: notes.md"))
+    expect(mockViewArtifact).toHaveBeenCalledWith("art-123")
+  })
+
   it("reserves a fixed frame for single image attachments", () => {
     const parts: ContentV2[] = [
       {
