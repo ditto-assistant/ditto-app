@@ -17,9 +17,9 @@ const ToolPreferencesSchema = z.object({
   googleSearch: z.boolean(),
   readLinks: z.boolean(),
   // Enables the official GitHub MCP server tools for the main chat agent.
-  // Requires a connected GitHub account. Optional for backwards-compat with
-  // preferences saved before this field existed.
-  githubTools: z.boolean().optional().default(false),
+  // Requires a connected GitHub account. ON by default once connected:
+  // undefined means "never set" → treat as enabled (see useGitHubToolPreferences).
+  githubTools: z.boolean().optional(),
   // Restricts GitHub tools to read-only operations when enabled.
   githubReadOnly: z.boolean().optional().default(false),
 })

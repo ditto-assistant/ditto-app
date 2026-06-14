@@ -29,10 +29,27 @@ export function useGitHubToolPreferences(): {
   const userQuery = useUser()
   const queryClient = useQueryClient()
 
+  // GitHub tools are ON by default once an account is connected — `undefined`
+  // means "never set", which the backend treats as enabled. Only an explicit
+  // `false` disables them.
   const githubTools = () =>
-    userQuery.data?.preferences?.tools?.githubTools ?? false
+    userQuery.data?.preferences?.tools?.githubTools ?? true
   const githubReadOnly = () =>
     userQuery.data?.preferences?.tools?.githubReadOnly ?? false
+
+  // The backend persists `tools` wholesale, so always send the full object
+  // (current values + this patch) to avoid clobbering the other tool prefs.
+  const fullTools = (patch: GitHubToolPatch) => {
+    const t = userQuery.data?.preferences?.tools
+    return {
+      imageGeneration: t?.imageGeneration ?? true,
+      googleSearch: t?.googleSearch ?? true,
+      readLinks: t?.readLinks ?? true,
+      githubTools: t?.githubTools ?? true,
+      githubReadOnly: t?.githubReadOnly ?? false,
+      ...patch,
+    }
+  }
 
   const mutation = useMutation<
     User,
@@ -41,7 +58,7 @@ export function useGitHubToolPreferences(): {
     { previousUser: User | undefined; userId: string | undefined }
   >(() => ({
     scope: { id: "github-tool-preferences" },
-    mutationFn: (patch) => updateUserPreferences({ tools: patch }),
+    mutationFn: (patch) => updateUserPreferences({ tools: fullTools(patch) }),
     onMutate: async (patch) => {
       const userId = user()?.uid
       if (!userId) return { previousUser: undefined, userId }
