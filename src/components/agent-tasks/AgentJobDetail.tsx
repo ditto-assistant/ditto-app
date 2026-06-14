@@ -19,6 +19,7 @@ import {
 } from "lucide-solid"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
+import { Portal } from "solid-js/web"
 import { toast } from "sonner-solid"
 import {
   type AgentJob,
@@ -479,34 +480,37 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         </div>
       </Show>
 
-      {/* Full task, rendered as markdown */}
+      {/* Full task, rendered as markdown. Portalled to <body> so it isn't
+          trapped behind the chat composer's stacking context. */}
       <Show when={showTask()}>
-        <div
-          class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          onClick={() => setShowTask(false)}
-        >
+        <Portal>
           <div
-            class="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl"
-            onClick={(e) => e.stopPropagation()}
+            class="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4"
+            onClick={() => setShowTask(false)}
           >
-            <div class="flex items-center justify-between border-b border-border px-4 py-3">
-              <div class="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-foreground">
-                <FileText class="h-4 w-4 shrink-0 text-muted-foreground" />
-                <span class="truncate">{taskTitle()}</span>
+            <div
+              class="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div class="flex items-center justify-between border-b border-border px-4 py-3">
+                <div class="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-foreground">
+                  <FileText class="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span class="truncate">{taskTitle()}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTask(false)}
+                  class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <X class="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowTask(false)}
-                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-              >
-                <X class="h-4 w-4" />
-              </button>
-            </div>
-            <div class="overflow-auto px-4 py-3 text-[13px] leading-relaxed">
-              <MarkdownRenderer>{props.job.prompt}</MarkdownRenderer>
+              <div class="overflow-auto px-4 py-3 text-[13px] leading-relaxed">
+                <MarkdownRenderer>{props.job.prompt}</MarkdownRenderer>
+              </div>
             </div>
           </div>
-        </div>
+        </Portal>
       </Show>
     </div>
   )
