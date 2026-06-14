@@ -519,6 +519,121 @@ async function main() {
         },
       },
       {
+        id: "programmatic-top-reset-guard",
+        run: async () => {
+          const before = await setScrollFraction(page, 0.45)
+          const result = await page.evaluate(async () => {
+            return window.__dittoSimulateChatScrollReset?.()
+          })
+          if (!result || "error" in result.after) {
+            throw new Error("programmatic reset probe failed")
+          }
+          const after = result.after
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 120)
+          return {
+            beforeTop: before.scrollTop,
+            immediateTop:
+              "error" in result.immediate ? null : result.immediate.scrollTop,
+            afterTop: after.scrollTop,
+            anchor: before.anchor?.messageId,
+          }
+        },
+      },
+      {
+        id: "silent-top-reset-resume-guard",
+        run: async () => {
+          const before = await setScrollFraction(page, 0.45)
+          const immediate = await page.evaluate(() => {
+            return window.__dittoSilentlyResetChatScroll?.()
+          })
+          if (!immediate || "error" in immediate) {
+            throw new Error("silent reset probe failed")
+          }
+          await page.evaluate(() => {
+            document.dispatchEvent(new Event("visibilitychange"))
+            window.dispatchEvent(new Event("focus"))
+            window.dispatchEvent(new PageTransitionEvent("pageshow"))
+          })
+          await page.waitForTimeout(250)
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 120)
+          return {
+            beforeTop: before.scrollTop,
+            immediateTop: immediate.scrollTop,
+            afterTop: after.scrollTop,
+            anchor: before.anchor?.messageId,
+          }
+        },
+      },
+      {
+        id: "desktop-agent-task-modal-close-preserves-chat-scroll",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop-only right-pane modal path" }
+          }
+          const before = await setScrollFraction(page, 0.45)
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openAgentTasks()
+          })
+          await page.getByRole("button", { name: "New Agent Task" }).click()
+          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+            state: "visible",
+            timeout: 45_000,
+          })
+          await page.getByRole("button", { name: "Close" }).last().click()
+          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+            state: "detached",
+            timeout: 45_000,
+          })
+          await page.waitForTimeout(600)
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 120)
+          return {
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            anchor: before.anchor?.messageId,
+          }
+        },
+      },
+      {
+        id: "desktop-files-agent-task-cancel-preserves-chat-scroll",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop-only files-to-tasks modal path" }
+          }
+          const before = await setScrollFraction(page, 0.45)
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openFilesPreview()
+          })
+          await page
+            .locator(".widescreen-sidebar-view-header")
+            .getByRole("button", { name: /^Agent Tasks/ })
+            .click()
+          await page.getByRole("button", { name: "New Agent Task" }).click()
+          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+            state: "visible",
+            timeout: 45_000,
+          })
+          await page.getByRole("button", { name: "Cancel" }).click()
+          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+            state: "detached",
+            timeout: 45_000,
+          })
+          await page.waitForTimeout(600)
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 120)
+          return {
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            anchor: before.anchor?.messageId,
+          }
+        },
+      },
+      {
         id: "stream-end-reader-position",
         run: async () => {
           await sendMessage(page, `stream-end ${viewport.id}`)
@@ -658,6 +773,137 @@ async function main() {
           if (!after.wasAtBottom && after.fractionFromTop < 0.85) {
             throw new Error(
               `expected bottom after thread switch, got fraction ${after.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            fractionFromTop: after.fractionFromTop,
+            wasAtBottom: after.wasAtBottom,
+          }
+        },
+      },
+      {
+        id: "surface-return-thread-scrolls-to-bottom",
+        run: async () => {
+          await setScrollFraction(page, 0.35)
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openFilesSurface()
+          })
+          await page.waitForFunction(
+            () => !document.querySelector(".messages-scroll-view"),
+            undefined,
+            { timeout: 45_000 }
+          )
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openThread("sim-history-long")
+          })
+          await page.locator('[data-message-id="sim-long-40"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
+          })
+          await page.waitForTimeout(800)
+          const after = await readScroll(page)
+          if (!after.wasAtBottom && after.fractionFromTop < 0.85) {
+            throw new Error(
+              `expected bottom after returning from surface, got fraction ${after.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            fractionFromTop: after.fractionFromTop,
+            wasAtBottom: after.wasAtBottom,
+          }
+        },
+      },
+      {
+        id: "surface-return-same-thread-scrolls-to-bottom",
+        run: async () => {
+          await setScrollFraction(page, 0.35)
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openFilesSurfacePreservingThread()
+          })
+          await page.waitForFunction(
+            () => !document.querySelector(".messages-scroll-view"),
+            undefined,
+            { timeout: 45_000 }
+          )
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openThread("sim-history-long")
+          })
+          await page.locator('[data-message-id="sim-long-40"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
+          })
+          await page.waitForTimeout(800)
+          const after = await readScroll(page)
+          if (!after.wasAtBottom && after.fractionFromTop < 0.85) {
+            throw new Error(
+              `expected bottom after returning to same thread from surface, got fraction ${after.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            fractionFromTop: after.fractionFromTop,
+            wasAtBottom: after.wasAtBottom,
+          }
+        },
+      },
+      {
+        id: "surface-switch-thread-scrolls-to-bottom",
+        run: async () => {
+          await setScrollFraction(page, 0.35)
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openFilesSurfacePreservingThread()
+          })
+          await page.waitForFunction(
+            () => !document.querySelector(".messages-scroll-view"),
+            undefined,
+            { timeout: 45_000 }
+          )
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openThread("sim-images-gallery")
+          })
+          await page
+            .locator('[data-message-id="sim-image-gallery-8"]')
+            .waitFor({
+              state: "attached",
+              timeout: 45_000,
+            })
+          await page.waitForTimeout(800)
+          const after = await readScroll(page)
+          if (!after.wasAtBottom && after.fractionFromTop < 0.85) {
+            throw new Error(
+              `expected bottom after switching threads from surface, got fraction ${after.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            fractionFromTop: after.fractionFromTop,
+            wasAtBottom: after.wasAtBottom,
+          }
+        },
+      },
+      {
+        id: "mobile-drawer-surface-thread-scrolls-to-bottom",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            return { skipped: "mobile drawer is not present on desktop" }
+          }
+          await setScrollFraction(page, 0.35)
+          await page.locator('button[aria-label="Open menu"]').last().click()
+          await page.getByRole("button", { name: "Memories" }).click()
+          await page.waitForFunction(
+            () => !document.querySelector(".messages-scroll-view"),
+            undefined,
+            { timeout: 45_000 }
+          )
+          await page.locator('button[aria-label="Open menu"]').last().click()
+          await page.getByRole("button", { name: "Launch" }).click()
+          await page.locator('[data-message-id="sim-long-40"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
+          })
+          await page.waitForTimeout(800)
+          const after = await readScroll(page)
+          if (!after.wasAtBottom && after.fractionFromTop < 0.85) {
+            throw new Error(
+              `expected bottom after selecting thread from mobile drawer, got fraction ${after.fractionFromTop.toFixed(3)}`
             )
           }
           return {
