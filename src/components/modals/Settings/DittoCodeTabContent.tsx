@@ -22,14 +22,25 @@ const BIASED_MODEL_MATCHERS: ((name: string) => boolean)[] = [
   (n) => n.toLowerCase() === "openai/gpt-5.5", // GPT-5.5
 ]
 
+// Catalog-recommended models we intentionally keep OUT of the Ditto Code
+// recommended tier — they're lightweight chat models, not great coding agents.
+const DEMOTED_RECOMMENDED_MATCHERS: ((name: string) => boolean)[] = [
+  (n) => /gpt-5\.4-mini/i.test(n), // GPT-5.4 mini
+  (n) => /gemini[\w.-]*flash-lite/i.test(n), // Gemini Flash Lite
+]
+
 // Rank a model for the picker: biased picks first (in BIASED order), then
-// catalog-recommended models, then everything else. Lower = higher up.
+// catalog-recommended models (minus the demoted ones), then everything else.
+// Lower = higher up.
 function modelRank(model: LLMModel): number {
   const biasIndex = BIASED_MODEL_MATCHERS.findIndex((match) =>
     match(model.name)
   )
   if (biasIndex >= 0) return biasIndex
-  if (model.recommended) return 100
+  const demoted = DEMOTED_RECOMMENDED_MATCHERS.some((match) =>
+    match(model.name)
+  )
+  if (model.recommended && !demoted) return 100
   return 1000
 }
 
