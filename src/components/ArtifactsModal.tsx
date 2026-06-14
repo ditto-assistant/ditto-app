@@ -318,7 +318,6 @@ const sourceFilterOptions: Array<{
 ]
 
 const flatArtifactFilters = new Set<ArtifactFilter>([
-  "markdown",
   "image_generation",
   "audio",
   "projects",
