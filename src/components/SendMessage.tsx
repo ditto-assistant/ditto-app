@@ -8,6 +8,7 @@ import {
   FileText,
   Image,
   KeyRound,
+  Layers,
   Loader2,
   Mic,
   Paperclip,
@@ -72,6 +73,7 @@ import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { useFusionModels } from "@/hooks/useFusionModels"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
@@ -316,6 +318,7 @@ export default function SendMessage(props: SendMessageProps) {
   let submitCancelled = false
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
+  const fusion = useFusionModels()
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => {
@@ -347,17 +350,25 @@ export default function SendMessage(props: SendMessageProps) {
     return currentModelDetails()?.displayName ?? "Model"
   })
   const currentModelAriaLabel = createMemo(() => {
+    if (fusion.enabled() && fusion.count() > 0) {
+      return `Fusion mode: ${fusion.count()} models. Switch model`
+    }
     const state = currentModelButtonState()
     if (state === "loading") return "Loading selected model"
     if (state === "error") return "Selected model failed to load"
     return `Switch model: ${currentModelLabel()}`
   })
   const currentModelTooltip = createMemo(() => {
+    if (fusion.enabled() && fusion.count() > 0) {
+      return `Fusing ${fusion.count()} models`
+    }
     const state = currentModelButtonState()
     if (state === "loading") return "Loading selected model"
     if (state === "error") return "Model failed to load. Click to choose one"
     return "Switch model"
   })
+  // Fusion mode takes over the model button label when active with a selection.
+  const fusionActive = createMemo(() => fusion.enabled() && fusion.count() > 0)
   const supportsImageInput = createMemo(
     () => (currentModelDetails()?.attachableImageCount ?? 0) > 0
   )
@@ -2230,38 +2241,59 @@ export default function SendMessage(props: SendMessageProps) {
                             )}
                             onPointerDown={vibrateLight}
                           >
-                            <Switch>
-                              <Match
-                                when={currentModelButtonState() === "loading"}
-                              >
-                                <Loader2
-                                  class="h-5 w-5 shrink-0 animate-spin"
-                                  aria-hidden="true"
-                                />
-                              </Match>
-                              <Match
-                                when={currentModelButtonState() === "error"}
-                              >
-                                <AlertTriangle
-                                  class="h-5 w-5 shrink-0"
-                                  aria-hidden="true"
-                                />
-                              </Match>
-                              <Match
-                                when={currentModelButtonState() === "ready"}
-                              >
-                                {getModelIcon(
-                                  currentModelLabel(),
-                                  currentModelDetails()?.provider as
-                                    | Vendor
-                                    | undefined,
-                                  "h-5 w-5 shrink-0"
-                                ) ?? <Bot class="h-5 w-5 shrink-0" />}
-                              </Match>
-                            </Switch>
-                            <span class="min-w-0 truncate">
-                              {currentModelLabel()}
-                            </span>
+                            <Show
+                              when={fusionActive()}
+                              fallback={
+                                <>
+                                  <Switch>
+                                    <Match
+                                      when={
+                                        currentModelButtonState() === "loading"
+                                      }
+                                    >
+                                      <Loader2
+                                        class="h-5 w-5 shrink-0 animate-spin"
+                                        aria-hidden="true"
+                                      />
+                                    </Match>
+                                    <Match
+                                      when={
+                                        currentModelButtonState() === "error"
+                                      }
+                                    >
+                                      <AlertTriangle
+                                        class="h-5 w-5 shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                    </Match>
+                                    <Match
+                                      when={
+                                        currentModelButtonState() === "ready"
+                                      }
+                                    >
+                                      {getModelIcon(
+                                        currentModelLabel(),
+                                        currentModelDetails()?.provider as
+                                          | Vendor
+                                          | undefined,
+                                        "h-5 w-5 shrink-0"
+                                      ) ?? <Bot class="h-5 w-5 shrink-0" />}
+                                    </Match>
+                                  </Switch>
+                                  <span class="min-w-0 truncate">
+                                    {currentModelLabel()}
+                                  </span>
+                                </>
+                              }
+                            >
+                              <Layers
+                                class="h-5 w-5 shrink-0 text-primary"
+                                aria-hidden="true"
+                              />
+                              <span class="min-w-0 truncate font-medium">
+                                Fusion · {fusion.count()}
+                              </span>
+                            </Show>
                           </Button>
                         </TooltipTrigger>
                         <TooltipContent>
