@@ -156,6 +156,48 @@ export async function cancelAgentJob(
   )
 }
 
+/**
+ * sendAgentJobMessage sends a message to a running Ditto Code agent.
+ * kind "steer" (default) redirects the work; "ask" is answered inline as a
+ * question without derailing the task.
+ */
+export async function sendAgentJobMessage(
+  userId: string,
+  jobId: string,
+  message: string,
+  kind: "steer" | "ask" = "steer"
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/message`,
+    z.object({ status: z.string() }),
+    { method: "POST", body: { message, kind } }
+  )
+}
+
+/** pauseAgentJob halts the running agent's loop (the timeout keeps ticking). */
+export async function pauseAgentJob(
+  userId: string,
+  jobId: string
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/pause`,
+    z.object({ status: z.string() }),
+    { method: "POST" }
+  )
+}
+
+/** resumeAgentJob resumes a paused agent. */
+export async function resumeAgentJob(
+  userId: string,
+  jobId: string
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/resume`,
+    z.object({ status: z.string() }),
+    { method: "POST" }
+  )
+}
+
 export const ApproveAgentJobResponseSchema = z.object({
   jobId: z.string(),
   status: AgentJobStatusSchema,
