@@ -541,6 +541,64 @@ async function main() {
         },
       },
       {
+        id: "silent-top-reset-resume-guard",
+        run: async () => {
+          const before = await setScrollFraction(page, 0.45)
+          const immediate = await page.evaluate(() => {
+            return window.__dittoSilentlyResetChatScroll?.()
+          })
+          if (!immediate || "error" in immediate) {
+            throw new Error("silent reset probe failed")
+          }
+          await page.evaluate(() => {
+            document.dispatchEvent(new Event("visibilitychange"))
+            window.dispatchEvent(new Event("focus"))
+            window.dispatchEvent(new PageTransitionEvent("pageshow"))
+          })
+          await page.waitForTimeout(250)
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 120)
+          return {
+            beforeTop: before.scrollTop,
+            immediateTop: immediate.scrollTop,
+            afterTop: after.scrollTop,
+            anchor: before.anchor?.messageId,
+          }
+        },
+      },
+      {
+        id: "desktop-agent-task-modal-close-preserves-chat-scroll",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop-only right-pane modal path" }
+          }
+          const before = await setScrollFraction(page, 0.45)
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openAgentTasks()
+          })
+          await page.getByRole("button", { name: "New Agent Task" }).click()
+          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+            state: "visible",
+            timeout: 45_000,
+          })
+          await page.getByRole("button", { name: "Close" }).last().click()
+          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+            state: "detached",
+            timeout: 45_000,
+          })
+          await page.waitForTimeout(600)
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 120)
+          return {
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            anchor: before.anchor?.messageId,
+          }
+        },
+      },
+      {
         id: "stream-end-reader-position",
         run: async () => {
           await sendMessage(page, `stream-end ${viewport.id}`)

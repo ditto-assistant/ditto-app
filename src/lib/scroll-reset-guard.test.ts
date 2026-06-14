@@ -249,4 +249,22 @@ describe("installScrollResetGuard", () => {
     expect(state.scrollTop).toBe(240)
     guard.dispose()
   })
+
+  it("restores a silent reset when the tab resumes", () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element, state } = createScrollElement(240)
+    const guard = installScrollResetGuard(element, { restoreFrames: 1 })
+
+    element.dispatchEvent(new Event("scroll"))
+    state.scrollTop = 0
+    window.dispatchEvent(new Event("focus"))
+    flushRaf()
+
+    expect(state.scrollTop).toBe(240)
+    guard.dispose()
+  })
 })

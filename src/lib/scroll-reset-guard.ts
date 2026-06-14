@@ -163,11 +163,24 @@ export const installScrollResetGuard = (
     scheduleRestoreIfNeeded()
   }
 
+  const handleResume = () => {
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState === "hidden"
+    ) {
+      return
+    }
+    scheduleRestoreIfNeeded(true)
+  }
+
   const userInputEvents = ["wheel", "touchmove", "pointerdown", "keydown"]
   userInputEvents.forEach((eventName) => {
     element.addEventListener(eventName, markUserInput, { passive: true })
   })
   element.addEventListener("scroll", handleScroll, { passive: true })
+  window.addEventListener("focus", handleResume)
+  window.addEventListener("pageshow", handleResume)
+  document.addEventListener("visibilitychange", handleResume)
 
   const mutationObserver = new MutationObserver(() =>
     scheduleRestoreIfNeeded(true)
@@ -194,6 +207,9 @@ export const installScrollResetGuard = (
         element.removeEventListener(eventName, markUserInput)
       })
       element.removeEventListener("scroll", handleScroll)
+      window.removeEventListener("focus", handleResume)
+      window.removeEventListener("pageshow", handleResume)
+      document.removeEventListener("visibilitychange", handleResume)
       mutationObserver.disconnect()
       resizeObserver?.disconnect()
     },
