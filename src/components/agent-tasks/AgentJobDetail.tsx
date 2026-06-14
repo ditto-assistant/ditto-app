@@ -6,14 +6,25 @@ import {
   Clock,
   Coins,
   Cpu,
+  HelpCircle,
+  Pause,
+  Play,
   RefreshCw,
+  Send,
   StopCircle,
   Trash2,
 } from "lucide-solid"
-import { createEffect, createSignal, on, Show } from "solid-js"
+import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import type { AgentJob } from "@/api/agentJobs"
+import {
+  type AgentJob,
+  pauseAgentJob,
+  resumeAgentJob,
+  sendAgentJobMessage,
+} from "@/api/agentJobs"
+import { useAuth } from "@/hooks/useAuth"
 import { useAgentJobEvents } from "@/hooks/useAgentJobs"
+import { cn } from "@/lib/utils"
 import { rightSidebarOpen, setRightPaneTab } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
 import { queryClient } from "@/lib/queryClient"
@@ -56,11 +67,90 @@ function errorCodeLabel(code: string): string {
   return ERROR_CODE_LABELS[code] ?? code
 }
 
+// Live countdown of the agent's remaining run time. The wall-clock timeout keeps
+// ticking even while paused, so this always counts down for a running job.
+function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
+  const [now, setNow] = createSignal(Date.now())
+  const timer = setInterval(() => setNow(Date.now()), 1000)
+  onCleanup(() => clearInterval(timer))
+  const remaining = () =>
+    Math.max(
+      0,
+      props.timeoutSeconds -
+        Math.floor((now() - new Date(props.startISO).getTime()) / 1000)
+    )
+  const label = () => {
+    const r = remaining()
+    const m = Math.floor(r / 60)
+    const s = r % 60
+    return `${m}:${String(s).padStart(2, "0")}`
+  }
+  return (
+    <span
+      class={cn(
+        "flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
+        remaining() <= 60
+          ? "bg-amber-400/15 text-amber-400"
+          : "bg-muted text-muted-foreground"
+      )}
+      title="Time remaining"
+    >
+      <Clock class="h-3 w-3" />
+      {label()} left
+    </span>
+  )
+}
+
 export function AgentJobDetail(props: AgentJobDetailProps) {
+  const { user } = useAuth()
   const [acting, setActing] = createSignal(false)
+  const [paused, setPaused] = createSignal(false)
+  const [message, setMessage] = createSignal("")
+  const [askMode, setAskMode] = createSignal(false)
+  const [sending, setSending] = createSignal(false)
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
+  // Live controls (message/pause) need an actually-running agent.
+  const isLive = () => props.job.status === "running"
+  const startISO = () => props.job.startedAt ?? props.job.createdAt
   const isAwaitingApproval = () => props.job.status === "awaiting_approval"
+
+  const handlePauseResume = async () => {
+    const uid = user()?.uid
+    if (!uid || acting()) return
+    setActing(true)
+    const next = !paused()
+    try {
+      if (next) await pauseAgentJob(uid, props.job.id)
+      else await resumeAgentJob(uid, props.job.id)
+      setPaused(next)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to pause/resume")
+    } finally {
+      setActing(false)
+    }
+  }
+
+  const handleSend = async () => {
+    const uid = user()?.uid
+    const text = message().trim()
+    if (!uid || !text || sending()) return
+    setSending(true)
+    try {
+      await sendAgentJobMessage(
+        uid,
+        props.job.id,
+        text,
+        askMode() ? "ask" : "steer"
+      )
+      setMessage("")
+      toast.success(askMode() ? "Question sent" : "Guidance sent to the agent")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to send message")
+    } finally {
+      setSending(false)
+    }
+  }
 
   const eventsQuery = useAgentJobEvents(() => props.job.id, isRunning)
 
@@ -135,6 +225,17 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
             Ditto Code
           </span>
+          <Show when={isLive()}>
+            <TimeRemaining
+              startISO={startISO()}
+              timeoutSeconds={props.job.timeoutSeconds}
+            />
+            <Show when={paused()}>
+              <span class="rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-400">
+                Paused
+              </span>
+            </Show>
+          </Show>
           {/* Shown only when the reconciler has auto-relaunched a startup
               failure, so a retry is never silent. */}
           <Show when={(props.job.attempt ?? 1) > 1}>
@@ -162,6 +263,19 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               Approve &amp; run
             </button>
           </Show>
+          <Show when={isLive()}>
+            <button
+              type="button"
+              onClick={handlePauseResume}
+              disabled={acting()}
+              class="flex h-8 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-2.5 text-[11px] font-medium text-sky-400 transition-colors hover:bg-sky-400/20 disabled:opacity-50"
+            >
+              <Show when={paused()} fallback={<Pause class="h-3.5 w-3.5" />}>
+                <Play class="h-3.5 w-3.5" />
+              </Show>
+              {paused() ? "Resume" : "Pause"}
+            </button>
+          </Show>
           <Show when={isRunning() || isAwaitingApproval()}>
             <button
               type="button"
@@ -184,6 +298,55 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           </button>
         </div>
       </div>
+
+      {/* Live message + /ask controls for a running agent */}
+      <Show when={isLive()}>
+        <div class="rounded-xl border border-border bg-muted/20 p-2">
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setAskMode((v) => !v)}
+              class={cn(
+                "flex h-9 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium transition-colors",
+                askMode()
+                  ? "bg-primary/15 text-primary"
+                  : "bg-muted text-muted-foreground hover:text-foreground"
+              )}
+              title={
+                askMode()
+                  ? "Ask mode — answered inline without changing the task"
+                  : "Steer mode — redirects the agent's work"
+              }
+            >
+              <HelpCircle class="h-3.5 w-3.5" />
+              {askMode() ? "Ask" : "Steer"}
+            </button>
+            <input
+              type="text"
+              value={message()}
+              onInput={(e) => setMessage(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleSend()
+              }}
+              placeholder={
+                askMode()
+                  ? "Ask the agent a question…"
+                  : "Send guidance to steer the agent…"
+              }
+              class="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background/60 px-3 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-primary"
+            />
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={sending() || !message().trim()}
+              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
+              title="Send"
+            >
+              <Send class="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </Show>
 
       {/* View in Files */}
       <Show when={props.job.status === "completed"}>
