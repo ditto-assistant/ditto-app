@@ -337,6 +337,22 @@ async function sendMessage(page: Page, text: string) {
   trace("sendMessage: clicked send button")
 }
 
+async function clickSidebarAction(page: Page, label: string) {
+  await page
+    .locator("[data-menu-panel]")
+    .locator("button")
+    .filter({ hasText: label })
+    .first()
+    .click()
+}
+
+async function clickSidebarAgent(page: Page, name: string) {
+  await page
+    .locator("[data-menu-panel]")
+    .getByRole("button", { name, exact: true })
+    .click()
+}
+
 async function clickLoadOlderMessages(page: Page) {
   await page.evaluate(() => window.__dittoSetChatScrollTop?.(0))
   await page.waitForTimeout(200)
@@ -402,6 +418,14 @@ function assertAnchorPreserved(
   if (offsetDelta > maxOffsetDelta) {
     throw new Error(
       `anchor ${before.anchor.messageId} shifted ${offsetDelta.toFixed(1)}px`
+    )
+  }
+}
+
+function assertAtBottom(reading: GoodScrollReading, context: string) {
+  if (!reading.wasAtBottom && reading.fractionFromTop < 0.85) {
+    throw new Error(
+      `expected bottom ${context}, got fraction ${reading.fractionFromTop.toFixed(3)}`
     )
   }
 }
@@ -671,14 +695,179 @@ async function main() {
         run: async () => {
           await page.waitForTimeout(600)
           const reading = await readScroll(page)
-          if (!reading.wasAtBottom && reading.fractionFromTop < 0.85) {
-            throw new Error(
-              `expected initial bottom, got fraction ${reading.fractionFromTop.toFixed(3)}`
-            )
-          }
+          assertAtBottom(reading, "after initial load")
           return {
             fractionFromTop: reading.fractionFromTop,
             wasAtBottom: reading.wasAtBottom,
+          }
+        },
+      },
+      {
+        id: "chat-reentry-scrolls-to-bottom",
+        run: async () => {
+          const surfaces = [
+            {
+              id: "settings",
+              selector: '[data-main-surface="settings"]',
+            },
+            {
+              id: "files",
+              selector: '[data-main-surface="files"]',
+            },
+            {
+              id: "memories",
+              selector: '[data-main-surface="memories"]',
+            },
+            {
+              id: "agent-tasks",
+              selector: '[data-main-surface="agent-tasks"]',
+            },
+          ] as const
+          const metrics: Record<string, unknown> = {}
+
+          for (const surface of surfaces) {
+            const before = await setScrollFraction(page, 0.35)
+            await page.evaluate((surfaceId) => {
+              switch (surfaceId) {
+                case "settings":
+                  window.__dittoSimulator!.openSettingsSurface()
+                  break
+                case "files":
+                  window.__dittoSimulator!.openFilesSurface()
+                  break
+                case "memories":
+                  window.__dittoSimulator!.openMemoriesSurface()
+                  break
+                case "agent-tasks":
+                  window.__dittoSimulator!.openAgentTasksSurface()
+                  break
+              }
+            }, surface.id)
+            await page.locator(surface.selector).waitFor({
+              state: "attached",
+              timeout: 45_000,
+            })
+            await page.waitForTimeout(150)
+            await page.evaluate((surfaceId) => {
+              switch (surfaceId) {
+                case "settings":
+                case "agent-tasks":
+                  window.__dittoSimulator!.openChatSurface()
+                  break
+                case "files":
+                case "memories":
+                  window.__dittoSimulator!.openThread("sim-history-long")
+                  break
+              }
+            }, surface.id)
+            await page.locator('[data-message-id="sim-long-40"]').waitFor({
+              state: "attached",
+              timeout: 45_000,
+            })
+            await page.waitForTimeout(800)
+            const after = await readScroll(page)
+            assertAtBottom(after, `after returning from ${surface.id}`)
+            metrics[surface.id] = {
+              before: before.fractionFromTop,
+              after: after.fractionFromTop,
+              wasAtBottom: after.wasAtBottom,
+            }
+          }
+
+          return metrics
+        },
+      },
+      {
+        id: "chat-reentry-sidebar-clicks-scroll-to-bottom",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: true }
+          }
+
+          const metrics: Record<string, unknown> = {}
+          const launchSurfaces = ["Files", "Memories"] as const
+
+          for (const surface of launchSurfaces) {
+            await openLongThread(page)
+            const before = await setScrollFraction(page, 0.35)
+            await clickSidebarAction(page, surface)
+            await page.waitForTimeout(300)
+            await clickSidebarAgent(page, "Launch")
+            await page.locator('[data-message-id="sim-long-40"]').waitFor({
+              state: "attached",
+              timeout: 45_000,
+            })
+            await page.waitForTimeout(1200)
+            const after = await readScroll(page)
+            assertAtBottom(after, `after clicking Launch from ${surface}`)
+            metrics[surface] = {
+              before: before.fractionFromTop,
+              after: after.fractionFromTop,
+              wasAtBottom: after.wasAtBottom,
+              visibleMessageIds: after.visibleMessageIds,
+            }
+          }
+
+          await openLongThread(page)
+          const beforeSettings = await setScrollFraction(page, 0.35)
+          await clickSidebarAction(page, "Settings")
+          await page.locator('[data-main-surface="settings"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
+          })
+          await page.waitForTimeout(300)
+          await page
+            .locator("[data-menu-panel]")
+            .getByRole("button", {
+              name: "Back to previous screen",
+              exact: true,
+            })
+            .click()
+          await page.locator('[data-message-id="sim-long-40"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
+          })
+          await page.waitForTimeout(1200)
+          const afterSettings = await readScroll(page)
+          assertAtBottom(afterSettings, "after settings back")
+          metrics.Settings = {
+            before: beforeSettings.fractionFromTop,
+            after: afterSettings.fractionFromTop,
+            wasAtBottom: afterSettings.wasAtBottom,
+            visibleMessageIds: afterSettings.visibleMessageIds,
+          }
+
+          return metrics
+        },
+      },
+      {
+        id: "chat-reentry-user-scroll-cancels-bottom-pin",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: true }
+          }
+
+          await openLongThread(page)
+          await clickSidebarAction(page, "Files")
+          await page.waitForTimeout(300)
+          await clickSidebarAgent(page, "Launch")
+          await page.locator('[data-message-id="sim-long-40"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
+          })
+
+          const before = await setScrollFraction(page, 0.35)
+          await page.evaluate(() =>
+            window.__dittoSimulator!.invalidateConversations()
+          )
+          await page.waitForTimeout(900)
+          const after = await readScroll(page)
+          assertAnchorPreserved(before, after)
+
+          return {
+            before: before.fractionFromTop,
+            after: after.fractionFromTop,
+            anchor: before.anchor?.messageId,
           }
         },
       },

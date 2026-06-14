@@ -52,22 +52,106 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
 
   let hasScrolledOnReady = false
+  let stopReadyBottomPin: (() => void) | undefined
+
+  onCleanup(() => {
+    stopReadyBottomPin?.()
+  })
+
+  const startReadyBottomPin = () => {
+    const el = scrollContainerRef
+    if (!el) return
+
+    stopReadyBottomPin?.()
+
+    let stopped = false
+    let stableTimer: ReturnType<typeof setTimeout> | undefined
+    let maxTimer: ReturnType<typeof setTimeout> | undefined
+    let rafId = 0
+
+    const stop = () => {
+      if (stopped) return
+      stopped = true
+      if (stableTimer) clearTimeout(stableTimer)
+      if (maxTimer) clearTimeout(maxTimer)
+      cancelAnimationFrame(rafId)
+      mutationObserver.disconnect()
+      resizeObserver.disconnect()
+      el.removeEventListener("wheel", stop)
+      el.removeEventListener("touchstart", stop)
+      el.removeEventListener("pointerdown", stop)
+      el.removeEventListener("keydown", stop)
+      el.removeEventListener("ditto:simulated-user-scroll", stop)
+      if (stopReadyBottomPin === stop) {
+        stopReadyBottomPin = undefined
+      }
+    }
+
+    const pin = () => {
+      if (stopped || scrollContainerRef !== el) {
+        stop()
+        return
+      }
+      scrollChatFeedToBottom(el)
+    }
+
+    const markUnstable = () => {
+      pin()
+      if (stableTimer) clearTimeout(stableTimer)
+      stableTimer = setTimeout(stop, 320)
+    }
+
+    const mutationObserver = new MutationObserver(markUnstable)
+    const resizeObserver = new ResizeObserver(markUnstable)
+
+    stopReadyBottomPin = stop
+    mutationObserver.observe(el, { childList: true, subtree: true })
+    resizeObserver.observe(el)
+    if (el.firstElementChild) {
+      resizeObserver.observe(el.firstElementChild)
+    }
+
+    el.addEventListener("wheel", stop, { passive: true })
+    el.addEventListener("touchstart", stop, { passive: true })
+    el.addEventListener("pointerdown", stop)
+    el.addEventListener("keydown", stop)
+    el.addEventListener("ditto:simulated-user-scroll", stop)
+
+    pin()
+    queueMicrotask(pin)
+    rafId = requestAnimationFrame(() => {
+      if (scrollContainerRef !== el) return
+      pin()
+      rafId = requestAnimationFrame(() => {
+        if (scrollContainerRef === el) {
+          pin()
+        }
+      })
+    })
+    stableTimer = setTimeout(stop, 320)
+    maxTimer = setTimeout(stop, 1200)
+  }
 
   createEffect(
     on(
       () => [props.scrollOnReady, props.resetKey ?? null] as const,
       ([isReady, resetKey], was) => {
         const [, prevResetKey] = was ?? [false, undefined]
+        const resetChanged = resetKey !== prevResetKey
+        const readyChangedToTrue = isReady && !was?.[0]
 
-        if (resetKey !== prevResetKey && resetKey !== undefined) {
+        if (resetChanged && resetKey !== undefined) {
           hasScrolledOnReady = false
         }
 
-        if (isReady && !was?.[0] && scrollContainerRef && !hasScrolledOnReady) {
+        if (
+          isReady &&
+          (readyChangedToTrue || resetChanged) &&
+          scrollContainerRef &&
+          !hasScrolledOnReady
+        ) {
           hasScrolledOnReady = true
-          requestAnimationFrame(() =>
-            scrollChatFeedToBottom(scrollContainerRef)
-          )
+          startReadyBottomPin()
         }
       }
     )

@@ -5,9 +5,12 @@ import {
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import {
+  requestAgentTasks,
   requestFiles,
   requestMainAgent,
+  requestMemories,
   requestNewChat,
+  requestSettings,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
@@ -29,8 +32,12 @@ declare global {
     __dittoSimulator?: {
       openThread: (threadId: string | null) => void
       openMainThread: () => void
+      openChatSurface: () => void
       openNewChat: () => void
       openFilesSurface: () => void
+      openMemoriesSurface: () => void
+      openSettingsSurface: () => void
+      openAgentTasksSurface: () => void
       openFilesPreview: () => void
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
@@ -97,6 +104,10 @@ export function installSimulatorControls(
       requestMainAgent()
       threads.setActiveThreadId(null)
     },
+    openChatSurface: () => {
+      setRightSidebarOpen(false)
+      requestMainAgent()
+    },
     openNewChat: () => {
       setRightSidebarOpen(false)
       requestNewChat()
@@ -106,6 +117,19 @@ export function installSimulatorControls(
       setRightSidebarOpen(false)
       requestFiles()
       threads.setActiveThreadId(null, { invalidateConversations: false })
+    },
+    openMemoriesSurface: () => {
+      setRightSidebarOpen(false)
+      requestMemories()
+      threads.setActiveThreadId(null, { invalidateConversations: false })
+    },
+    openSettingsSurface: () => {
+      setRightSidebarOpen(false)
+      requestSettings()
+    },
+    openAgentTasksSurface: () => {
+      setRightSidebarOpen(false)
+      requestAgentTasks()
     },
     openFilesPreview: () => {
       requestArtifactWorkspaceMode("artifacts")

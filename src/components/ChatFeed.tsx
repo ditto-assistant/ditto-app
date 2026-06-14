@@ -399,7 +399,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <CustomScrollToBottom
             class="messages-container"
             scrollViewClassName="messages-scroll-view"
-            scrollOnReady={feedReadyLatch() && !showHome()}
+            scrollOnReady={
+              hasContent() && !showLoadingSkeleton() && !showHome()
+            }
             resetKey={activeThreadId() ?? "main"}
             style={{
               // opacity: messagesVisible() ? 1 : 0,
