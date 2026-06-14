@@ -31,6 +31,15 @@ const VoicePreferencesSchema = z.object({
   readAloudVoice: z.string().optional(),
 })
 
+// Ditto Code (agent execution) preferences: the OpenRouter model used for the
+// user's Ditto Code runs and free-form custom instructions appended to the
+// agent's system prompt. Empty strings mean "use the default model" / "no
+// custom instructions".
+const DittoCodePreferencesSchema = z.object({
+  model: z.string().optional().default(""),
+  customInstructions: z.string().optional().default(""),
+})
+
 // Per-role chat typography (user bubbles vs agent messages): font family + style.
 const ChatFontSchema = z.object({
   family: z.enum(["system", "serif", "mono"]).optional(),
@@ -84,6 +93,7 @@ const UserPreferencesSchema = z.object({
   memory: MemoryPreferencesSchema,
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
   voice: VoicePreferencesSchema.optional(),
+  dittoCode: DittoCodePreferencesSchema.optional(),
   reasoningEffort: z
     .enum(["", "minimal", "low", "medium", "high", "xhigh"])
     .optional()
@@ -132,6 +142,7 @@ export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
 export type VoicePreferences = z.infer<typeof VoicePreferencesSchema>
+export type DittoCodePreferences = z.infer<typeof DittoCodePreferencesSchema>
 export type ProfileLink = z.infer<typeof ProfileLinkSchema>
 export type User = z.infer<typeof UserSchema>
 

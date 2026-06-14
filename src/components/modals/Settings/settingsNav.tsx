@@ -8,6 +8,7 @@ import {
   Palette,
   Skull,
   SlidersHorizontal,
+  Terminal,
   UserCircle,
   Users,
   Volume2,
@@ -55,6 +56,12 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "agents",
     label: "Agents",
     icon: <Bot size={16} />,
+  },
+  {
+    id: "ditto-code",
+    label: "Ditto Code",
+    pageTitle: "Ditto Code",
+    icon: <Terminal size={16} />,
   },
   {
     id: "models",

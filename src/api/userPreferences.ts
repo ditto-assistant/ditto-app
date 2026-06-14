@@ -2,6 +2,7 @@ import { z } from "zod"
 import type { AppearancePatch } from "@/lib/appearance"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
+  DittoCodePreferences,
   EnterKeyBehavior,
   MemoryPreferences,
   PreferredModels,
@@ -65,6 +66,12 @@ export const UserPreferencesUpdateSchema = z
         readAloudVoice: z.string().optional(),
       })
       .optional(),
+    dittoCode: z
+      .object({
+        model: z.string(),
+        customInstructions: z.string(),
+      })
+      .optional(),
     tools: z
       .object({
         imageGeneration: z.boolean().optional(),
@@ -90,6 +97,7 @@ export type UserPreferencesUpdate = {
   memory?: Partial<MemoryPreferences>
   enterKeyBehavior?: EnterKeyBehavior
   voice?: Partial<VoicePreferences>
+  dittoCode?: DittoCodePreferences
   reasoningEffort?: ReasoningEffort
 }
 
