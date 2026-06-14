@@ -376,8 +376,8 @@ describe("shouldShowArtifactInDocsTab", () => {
 })
 
 describe("artifact list layout", () => {
-  it("shows Docs as a flat list so single documents are not buried in source folders", () => {
-    expect(shouldUseFlatArtifactList("markdown")).toBe(true)
+  it("shows Docs in the grouped tree layout so folder hierarchy is preserved", () => {
+    expect(shouldUseFlatArtifactList("markdown")).toBe(false)
   })
 
   it("keeps Bookmarks in the grouped tree layout", () => {
