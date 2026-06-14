@@ -231,4 +231,22 @@ describe("installScrollResetGuard", () => {
     expect(state.scrollTop).toBe(0)
     guard.dispose()
   })
+
+  it("can remember a programmatic non-top position without suppressing reset protection", () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element, state } = createScrollElement(0)
+    const guard = installScrollResetGuard(element, { restoreFrames: 1 })
+
+    state.scrollTop = 240
+    guard.remember()
+    state.scrollTop = 0
+    element.dispatchEvent(new Event("scroll"))
+
+    expect(state.scrollTop).toBe(240)
+    guard.dispose()
+  })
 })

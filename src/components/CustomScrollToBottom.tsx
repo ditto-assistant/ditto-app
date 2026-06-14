@@ -5,6 +5,7 @@ import {
   JSX,
   on,
   onCleanup,
+  onMount,
   Show,
 } from "solid-js"
 import "./ChatFeed.css"
@@ -12,6 +13,10 @@ import { ChevronDown } from "lucide-solid"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { scrollChatFeedToBottom } from "@/lib/chat-scroll"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import {
+  installScrollResetGuard,
+  type ScrollResetGuard,
+} from "@/lib/scroll-reset-guard"
 import {
   A11Y_CONSTANTS,
   SCROLL_CONSTANTS,
@@ -51,7 +56,68 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   const prefersReducedMotion = useReducedMotion()
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
 
+  // scrollOnReady can flicker false during surface/thread transitions before a
+  // queued RAF runs; only spend the guard after the ready scroll actually runs.
   let hasScrolledOnReady = false
+  let readyScrollPending = false
+  let readyScrollRun = 0
+  let readyScrollFrame: number | undefined
+  let scrollResetGuard: ScrollResetGuard | undefined
+
+  const cancelReadyScroll = () => {
+    readyScrollRun += 1
+    readyScrollPending = false
+    if (readyScrollFrame !== undefined) {
+      cancelAnimationFrame(readyScrollFrame)
+      readyScrollFrame = undefined
+    }
+  }
+
+  const scheduleReadyScrollToBottom = () => {
+    const runId = ++readyScrollRun
+    readyScrollPending = true
+    let attempts = 0
+
+    const run = () => {
+      if (runId !== readyScrollRun || !scrollContainerRef) return
+
+      scrollChatFeedToBottom(scrollContainerRef)
+      scrollResetGuard?.remember()
+
+      const maxScroll = Math.max(
+        0,
+        scrollContainerRef.scrollHeight - scrollContainerRef.clientHeight
+      )
+      const distanceFromBottom = maxScroll - scrollContainerRef.scrollTop
+      const reachedBottom =
+        distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
+
+      attempts += 1
+      if (attempts < 8 && (maxScroll === 0 || !reachedBottom)) {
+        readyScrollFrame = requestAnimationFrame(run)
+        return
+      }
+
+      hasScrolledOnReady = true
+      readyScrollPending = false
+      readyScrollFrame = undefined
+    }
+
+    readyScrollFrame = requestAnimationFrame(run)
+  }
+
+  onMount(() => {
+    scrollResetGuard = installScrollResetGuard(scrollContainerRef, {
+      restoreFrames: 1,
+      restoreWindowFrames: 60,
+    })
+  })
+
+  onCleanup(() => {
+    cancelReadyScroll()
+    scrollResetGuard?.dispose()
+    scrollResetGuard = undefined
+  })
 
   createEffect(
     on(
@@ -61,13 +127,21 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 
         if (resetKey !== prevResetKey && resetKey !== undefined) {
           hasScrolledOnReady = false
+          cancelReadyScroll()
+          scrollResetGuard?.reset(0)
         }
 
-        if (isReady && !was?.[0] && scrollContainerRef && !hasScrolledOnReady) {
-          hasScrolledOnReady = true
-          requestAnimationFrame(() =>
-            scrollChatFeedToBottom(scrollContainerRef)
-          )
+        if (!isReady) {
+          if (readyScrollPending) {
+            hasScrolledOnReady = false
+          }
+          cancelReadyScroll()
+          scrollResetGuard?.reset(0)
+          return
+        }
+
+        if (scrollContainerRef && !hasScrolledOnReady && !readyScrollPending) {
+          scheduleReadyScrollToBottom()
         }
       }
     )
@@ -119,6 +193,9 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       top: scrollContainerRef.scrollHeight,
       behavior,
     })
+    if (behavior === "auto") {
+      scrollResetGuard?.remember()
+    }
   }
 
   // Mobile scroll selection fix (#549)

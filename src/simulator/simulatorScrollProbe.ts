@@ -155,10 +155,18 @@ export function installSimulatorScrollProbe(): void {
   }
 
   window.__dittoSimulateChatScrollReset = async () => {
+    const el = getScrollView()
     const before = window.__dittoReadChatScroll?.() ?? {
       error: "no_scroll_view" as const,
     }
-    const immediate = window.__dittoSetChatScrollTop?.(0) ?? {
+    if (!el) {
+      const missing = { error: "no_scroll_view" as const }
+      return { before, immediate: missing, after: missing }
+    }
+
+    el.scrollTop = 0
+    el.dispatchEvent(new Event("scroll", { bubbles: true }))
+    const immediate = window.__dittoReadChatScroll?.() ?? {
       error: "no_scroll_view" as const,
     }
     await new Promise<void>((resolve) =>

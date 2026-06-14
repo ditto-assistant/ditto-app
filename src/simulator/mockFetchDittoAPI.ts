@@ -319,6 +319,11 @@ const simulatorUserResponse = () => ({
   avatarURL: getSimulatorProfileAvatarURL(),
 })
 
+let simulatorFusionSelection = {
+  models: [] as string[],
+  enabled: false,
+}
+
 // --- Friends + user search (Settings → Friends, share visibility) ---
 
 type SimulatorFriendUser = {
@@ -1344,6 +1349,38 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path === "/api/v5/models/fusion") {
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorFusionSelection,
+      }
+    }
+
+    if (method === "PUT") {
+      const selection =
+        (options.body as { models?: unknown; enabled?: unknown } | undefined) ??
+        {}
+      simulatorFusionSelection = {
+        models: Array.isArray(selection.models)
+          ? selection.models
+              .filter((model): model is string => typeof model === "string")
+              .slice(0, 5)
+          : [],
+        enabled:
+          typeof selection.enabled === "boolean" ? selection.enabled : false,
+      }
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorFusionSelection,
+      }
+    }
+
+    return { handled: true, status: 405 }
+  }
+
   if (
     (method === "PUT" || method === "DELETE") &&
     path.startsWith("/api/v5/models/stars")
@@ -1738,6 +1775,21 @@ const handleSimulatorRequest = (
             similarity: 0.72,
           },
         ],
+      },
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/atlas\/status(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        lastBuiltAt: simulatorTimestamp,
+        graphStale: false,
+        pendingCount: 0,
+        pendingSubjects: [],
+        totalSubjects: simulatorTopSubjects.length,
+        edgeCount: Math.max(0, simulatorTopSubjects.length - 1),
       },
     }
   }

@@ -31,6 +31,7 @@ declare global {
       openMainThread: () => void
       openNewChat: () => void
       openFilesSurface: () => void
+      openFilesSurfacePreservingThread: () => void
       openFilesPreview: () => void
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
@@ -106,6 +107,10 @@ export function installSimulatorControls(
       setRightSidebarOpen(false)
       requestFiles()
       threads.setActiveThreadId(null, { invalidateConversations: false })
+    },
+    openFilesSurfacePreservingThread: () => {
+      setRightSidebarOpen(false)
+      requestFiles()
     },
     openFilesPreview: () => {
       requestArtifactWorkspaceMode("artifacts")

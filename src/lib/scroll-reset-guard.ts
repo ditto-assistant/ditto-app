@@ -1,5 +1,6 @@
 export interface ScrollResetGuard {
   dispose: () => void
+  remember: (scrollTop?: number) => void
   reset: (scrollTop?: number) => void
 }
 
@@ -77,6 +78,13 @@ export const installScrollResetGuard = (
     if (disposed || !canTreatAsProgrammaticReset(ignoreUserInputGrace)) return
     clearPendingTopClear()
     element.scrollTop = lastNonTopScrollTop
+  }
+
+  const remember = (scrollTop = element.scrollTop) => {
+    if (scrollTop <= topTolerancePx) return
+    clearPendingTopClear()
+    lastNonTopScrollTop = scrollTop
+    lastUserInputAt = Number.NEGATIVE_INFINITY
   }
 
   const scheduleRestoreIfNeeded = (ignoreUserInputGrace = false) => {
@@ -189,6 +197,7 @@ export const installScrollResetGuard = (
       mutationObserver.disconnect()
       resizeObserver?.disconnect()
     },
+    remember,
     reset: (scrollTop = element.scrollTop) => {
       cancelScheduledRestore()
       clearPendingTopClear()
