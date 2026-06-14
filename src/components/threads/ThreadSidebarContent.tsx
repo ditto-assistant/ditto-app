@@ -1,7 +1,7 @@
 import { Bot, Home, LoaderCircle, Plus } from "lucide-solid"
 import { createMemo, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import { Session } from "@/api/sessions"
+import type { Session } from "@/api/sessions"
 import { ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -12,7 +12,6 @@ import {
 } from "@/components/ui/tooltip"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   mainSurface,
   requestMainAgent,
@@ -39,10 +38,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     isPending,
     isLoading,
     isFetching,
-    deleteThread,
+    updateThread,
   } = useThreads()
   const { streamingAssistant } = useConversationHistory()
-  const { showConfirmationDialog } = useConfirmationDialog()
   const modal = useModal()
   const navigationLocked = createMemo(() => !!streamingAssistant())
   const chatSurfaceIsSelected = createMemo(() => mainSurface() === "chat")
@@ -97,33 +95,33 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     if (!props.persistent) props.onClose?.()
   }
 
-  const handleEdit = (session: Session) => {
+  const handleTogglePinned = async (session: Session) => {
     if (isSwitchDisabled(session.id)) return
-    track("threads", { action: "open_edit", entry: "sidebar" })
-    setEditingSession(session)
-    focusMenuTrigger()
-    modal.createOpenHandler(ModalId.newThread)()
+    try {
+      await updateThread(session.id, { pinned: !session.pinned })
+      track("threads", {
+        action: session.pinned ? "unpin" : "pin",
+        entry: "sidebar",
+      })
+      toast.success(session.pinned ? "Agent unpinned" : "Agent pinned")
+    } catch {
+      toast.error(
+        session.pinned ? "Failed to unpin agent" : "Failed to pin agent"
+      )
+    }
   }
 
-  const handleDelete = (session: Session) => {
+  const handleArchive = async (session: Session) => {
     if (isSwitchDisabled(session.id)) return
     props.onClose?.()
-    showConfirmationDialog({
-      title: "Delete Agent",
-      content: `Delete "${session.title || "Untitled Agent"}"? This cannot be undone.`,
-      confirmLabel: "Delete",
-      cancelLabel: "Cancel",
-      variant: "destructive",
-      onConfirm: async () => {
-        try {
-          await deleteThread(session.id)
-          track("threads", { action: "delete", entry: "sidebar" })
-          toast.success("Agent deleted")
-        } catch {
-          toast.error("Failed to delete agent")
-        }
-      },
-    })
+    try {
+      await updateThread(session.id, { status: "archived", pinned: false })
+      if (activeThreadId() === session.id) setActiveThreadId(null)
+      track("threads", { action: "archive", entry: "sidebar" })
+      toast.success("Agent archived")
+    } catch {
+      toast.error("Failed to archive agent")
+    }
   }
 
   return (
@@ -239,8 +237,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                 compact={props.compact}
                 disabled={isSwitchDisabled(session.id)}
                 onSwitch={() => handleSwitch(session.id)}
-                onEdit={() => handleEdit(session)}
-                onDelete={() => handleDelete(session)}
+                onTogglePinned={() => handleTogglePinned(session)}
+                onArchive={() => handleArchive(session)}
               />
             )}
           </For>
@@ -283,8 +281,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                   compact={props.compact}
                   disabled={isSwitchDisabled(session.id)}
                   onSwitch={() => handleSwitch(session.id)}
-                  onEdit={() => handleEdit(session)}
-                  onDelete={() => handleDelete(session)}
+                  onTogglePinned={() => handleTogglePinned(session)}
+                  onArchive={() => handleArchive(session)}
                 />
               )}
             </For>
