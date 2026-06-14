@@ -33,6 +33,7 @@ import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
+  requestedFilesWorkspaceId,
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
@@ -148,6 +149,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
   let pendingMessageScrollRun = 0
+  let surfaceEntryScrollRun = 0
+  let surfaceEntryScrollFrame: number | undefined
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
@@ -159,7 +162,37 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   onCleanup(() => {
     clearTimeout(switchTimer)
     clearTimeout(pendingScrollTimeout)
+    surfaceEntryScrollRun += 1
+    if (surfaceEntryScrollFrame !== undefined) {
+      cancelAnimationFrame(surfaceEntryScrollFrame)
+    }
   })
+
+  const pinChatToBottomAfterSurfaceEntry = () => {
+    const runId = ++surfaceEntryScrollRun
+    let attempts = 0
+
+    const run = () => {
+      if (runId !== surfaceEntryScrollRun) return
+
+      const scrollContainer = document.querySelector(
+        DEFAULT_CHAT_SCROLL_SELECTOR
+      ) as HTMLElement | null
+      if (scrollContainer) {
+        scrollChatFeedToBottom(scrollContainer)
+      }
+
+      attempts += 1
+      if (attempts < 36) {
+        surfaceEntryScrollFrame = requestAnimationFrame(run)
+        return
+      }
+
+      surfaceEntryScrollFrame = undefined
+    }
+
+    surfaceEntryScrollFrame = requestAnimationFrame(run)
+  }
 
   createEffect(
     on(
@@ -311,6 +344,28 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
+  const filesInitialWorkspaceId = () => {
+    const requestedWorkspaceId = requestedFilesWorkspaceId()
+    return requestedWorkspaceId === undefined
+      ? activeThreadId()
+      : requestedWorkspaceId
+  }
+
+  createEffect(
+    on(
+      () => mainSurface(),
+      (surface, previousSurface) => {
+        if (
+          surface === "chat" &&
+          previousSurface !== undefined &&
+          previousSurface !== "chat" &&
+          previousSurface !== "new-chat"
+        ) {
+          pinChatToBottomAfterSurfaceEntry()
+        }
+      }
+    )
+  )
 
   // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
@@ -378,7 +433,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       <Switch>
         <Match when={showFiles()}>
           <FilesSurface
-            initialWorkspaceId={activeThreadId()}
+            initialWorkspaceId={filesInitialWorkspaceId()}
             sessions={sessions()}
           />
         </Match>
