@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   Coins,
+  Compass,
   Cpu,
   FileText,
   HelpCircle,
@@ -454,7 +455,9 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
                   : "Steer — redirects the agent's work"
               }
             >
-              <HelpCircle class="h-4 w-4" />
+              <Show when={askMode()} fallback={<Compass class="h-4 w-4" />}>
+                <HelpCircle class="h-4 w-4" />
+              </Show>
               {askMode() ? "Ask" : "Steer"}
             </button>
             <input
