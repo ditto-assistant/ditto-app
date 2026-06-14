@@ -16,6 +16,12 @@ const ToolPreferencesSchema = z.object({
   imageGeneration: z.boolean(),
   googleSearch: z.boolean(),
   readLinks: z.boolean(),
+  // Enables the official GitHub MCP server tools for the main chat agent.
+  // Requires a connected GitHub account. Optional for backwards-compat with
+  // preferences saved before this field existed.
+  githubTools: z.boolean().optional().default(false),
+  // Restricts GitHub tools to read-only operations when enabled.
+  githubReadOnly: z.boolean().optional().default(false),
 })
 
 // Define the memory preferences schema

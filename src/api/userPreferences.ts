@@ -77,6 +77,8 @@ export const UserPreferencesUpdateSchema = z
         imageGeneration: z.boolean().optional(),
         googleSearch: z.boolean().optional(),
         readLinks: z.boolean().optional(),
+        githubTools: z.boolean().optional(),
+        githubReadOnly: z.boolean().optional(),
       })
       .optional(),
     memory: z
