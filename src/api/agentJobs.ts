@@ -20,6 +20,8 @@ export const AgentJobSchema = z.object({
   workspaceId: z.string(),
   status: AgentJobStatusSchema,
   prompt: z.string(),
+  // Short flash-lite-generated title for the task header; absent/"" until generated.
+  title: z.string().optional(),
   model: z.string(),
   billingMode: z.string(),
   timeoutSeconds: z.number(),

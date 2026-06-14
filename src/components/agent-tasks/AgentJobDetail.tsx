@@ -3,9 +3,11 @@ import {
   ArrowLeft,
   Briefcase,
   Check,
+  ChevronRight,
   Clock,
   Coins,
   Cpu,
+  FileText,
   HelpCircle,
   Pause,
   Play,
@@ -13,7 +15,9 @@ import {
   Send,
   StopCircle,
   Trash2,
+  X,
 } from "lucide-solid"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
@@ -29,7 +33,7 @@ import { rightSidebarOpen, setRightPaneTab } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
 import { queryClient } from "@/lib/queryClient"
 import { StatusBadge } from "./StatusBadge"
-import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
+import { CollapsibleSection } from "./CollapsibleSection"
 import { AgentEventLog } from "./AgentEventLog"
 
 interface AgentJobDetailProps {
@@ -108,6 +112,13 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const [message, setMessage] = createSignal("")
   const [askMode, setAskMode] = createSignal(false)
   const [sending, setSending] = createSignal(false)
+  const [showTask, setShowTask] = createSignal(false)
+  // Title chip text: the flash-lite title, falling back to the prompt's first
+  // line while the title is still empty / generating.
+  const taskTitle = () =>
+    props.job.title?.trim() ||
+    props.job.prompt.split("\n")[0].trim().slice(0, 60) ||
+    "Task"
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
   // Live controls (message/pause) need an actually-running agent.
@@ -299,54 +310,21 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         </div>
       </div>
 
-      {/* Live message + /ask controls for a running agent */}
-      <Show when={isLive()}>
-        <div class="rounded-xl border border-border bg-muted/20 p-2">
-          <div class="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setAskMode((v) => !v)}
-              class={cn(
-                "flex h-9 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium transition-colors",
-                askMode()
-                  ? "bg-primary/15 text-primary"
-                  : "bg-muted text-muted-foreground hover:text-foreground"
-              )}
-              title={
-                askMode()
-                  ? "Ask mode — answered inline without changing the task"
-                  : "Steer mode — redirects the agent's work"
-              }
-            >
-              <HelpCircle class="h-3.5 w-3.5" />
-              {askMode() ? "Ask" : "Steer"}
-            </button>
-            <input
-              type="text"
-              value={message()}
-              onInput={(e) => setMessage(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleSend()
-              }}
-              placeholder={
-                askMode()
-                  ? "Ask the agent a question…"
-                  : "Send guidance to steer the agent…"
-              }
-              class="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background/60 px-3 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-primary"
-            />
-            <button
-              type="button"
-              onClick={handleSend}
-              disabled={sending() || !message().trim()}
-              class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
-              title="Send"
-            >
-              <Send class="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      </Show>
+      {/* Task chip — the task lives here now (not a separate card); click to
+          read the full prompt rendered as markdown. */}
+      <button
+        type="button"
+        onClick={() => setShowTask(true)}
+        class="flex items-center gap-2 self-start rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-muted/50"
+        title="View full task"
+      >
+        <FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <Show when={isLive()}>
+          <span class="text-muted-foreground">Working on</span>
+        </Show>
+        <span class="font-medium text-foreground/90">{taskTitle()}</span>
+        <ChevronRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      </button>
 
       {/* View in Files */}
       <Show when={props.job.status === "completed"}>
@@ -385,11 +363,6 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           View project in Files
         </button>
       </Show>
-
-      {/* Task (prompt) */}
-      <CollapsibleSection title="Task" defaultExpanded>
-        <CollapsibleText text={props.job.prompt} />
-      </CollapsibleSection>
 
       {/* Event Log */}
       <AgentEventLog
@@ -455,6 +428,85 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             />
           </div>
         </CollapsibleSection>
+      </Show>
+
+      {/* Chat message bar — pinned to the bottom for a running agent */}
+      <Show when={isLive()}>
+        <div class="sticky bottom-0 z-10 -mx-4 mt-auto border-t border-border bg-background/95 px-4 pb-4 pt-3 backdrop-blur">
+          <div class="mx-auto flex max-w-3xl items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setAskMode((v) => !v)}
+              class={cn(
+                "flex h-10 shrink-0 items-center gap-1 rounded-lg px-3 text-[12px] font-medium transition-colors",
+                askMode()
+                  ? "bg-primary/15 text-primary"
+                  : "bg-muted text-muted-foreground hover:text-foreground"
+              )}
+              title={
+                askMode()
+                  ? "Ask — answered inline without changing the task"
+                  : "Steer — redirects the agent's work"
+              }
+            >
+              <HelpCircle class="h-4 w-4" />
+              {askMode() ? "Ask" : "Steer"}
+            </button>
+            <input
+              type="text"
+              value={message()}
+              onInput={(e) => setMessage(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleSend()
+              }}
+              placeholder={
+                askMode()
+                  ? "Ask the agent a question…"
+                  : "Message the agent to steer it…"
+              }
+              class="h-10 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-primary"
+            />
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={sending() || !message().trim()}
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
+              title="Send"
+            >
+              <Send class="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </Show>
+
+      {/* Full task, rendered as markdown */}
+      <Show when={showTask()}>
+        <div
+          class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setShowTask(false)}
+        >
+          <div
+            class="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div class="flex items-center justify-between border-b border-border px-4 py-3">
+              <div class="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-foreground">
+                <FileText class="h-4 w-4 shrink-0 text-muted-foreground" />
+                <span class="truncate">{taskTitle()}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTask(false)}
+                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X class="h-4 w-4" />
+              </button>
+            </div>
+            <div class="overflow-auto px-4 py-3 text-[13px] leading-relaxed">
+              <MarkdownRenderer>{props.job.prompt}</MarkdownRenderer>
+            </div>
+          </div>
+        </div>
       </Show>
     </div>
   )

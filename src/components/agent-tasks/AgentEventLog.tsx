@@ -16,7 +16,14 @@ interface AgentEventLogProps {
   jobCreatedAt?: string
 }
 
-type StepKind = "tool" | "code" | "output" | "status" | "thinking" | "iteration"
+type StepKind =
+  | "tool"
+  | "code"
+  | "output"
+  | "status"
+  | "thinking"
+  | "iteration"
+  | "user"
 
 const STEP_STYLES: Record<
   StepKind,
@@ -57,6 +64,12 @@ const STEP_STYLES: Record<
     bg: "bg-blue-400/10",
     border: "border-blue-400/20",
     label: "Step",
+  },
+  user: {
+    color: "text-primary",
+    bg: "bg-primary/10",
+    border: "border-primary/25",
+    label: "You",
   },
 }
 
@@ -117,6 +130,9 @@ function isNoiseEvent(event: AgentJobEvent): boolean {
   // exactly the signals users need to understand what happened — never noise,
   // even though their payloads carry no `content` field.
   if (isStatusChange(event)) return false
+  // The user's own steer/ask messages are never noise — they carry their text
+  // in `message`, not `content`, so the empty-content check below would drop them.
+  if (event.eventType === "user_message") return false
   const p = event.payload as Record<string, unknown>
   const content = ((p?.content as string) ?? "").trim()
   const label = ((p?.label as string) ?? "").trim()
@@ -139,6 +155,7 @@ function classifyEvent(event: AgentJobEvent): StepKind {
     ((event.payload as Record<string, unknown>)?.content as string) ?? ""
 
   if (type === "iteration") return "iteration"
+  if (type === "user_message") return "user"
   if (type === "status_change" || type === "status") return "status"
   if (type === "agent_observation") return "output"
   if (type === "agent_action") {
