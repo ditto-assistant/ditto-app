@@ -397,6 +397,36 @@ body.platform-ios.ios-keyboard-open
   transition: opacity 200ms ease-in-out;
 }
 
+.empty-chat-message-cosmic {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  perspective: 1200px;
+}
+
+.empty-chat-message-cosmic .new-chat-cosmos {
+  z-index: 0;
+}
+
+.empty-chat-message-cosmic .new-chat-mannequin {
+  top: 61%;
+  width: clamp(34rem, 62vw, 68rem);
+  opacity: 0.68;
+  filter: drop-shadow(
+      0 34px 78px color-mix(in oklch, var(--foreground) 14%, transparent)
+    )
+    drop-shadow(0 0 60px color-mix(in oklch, var(--primary) 18%, transparent));
+}
+
+.empty-chat-message-cosmic > :not(.new-chat-cosmos) {
+  position: relative;
+  z-index: 1;
+}
+
+.dark .empty-chat-message-cosmic .new-chat-mannequin {
+  opacity: 0.58;
+}
+
 .home-compose-shell > div > div {
   border-top: 0;
   background: transparent !important;

@@ -72,7 +72,7 @@ import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import { Card, CardContent } from "@/components/ui/card"
 import CustomScrollToBottom from "./CustomScrollToBottom"
-import NewChat from "./NewChat"
+import NewChat, { NewChatCosmos } from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 
@@ -685,7 +685,8 @@ const ThreadEmptyState: Component = () => {
   }
 
   return (
-    <div class="empty-chat-message flex-1">
+    <div class="empty-chat-message empty-chat-message-cosmic flex-1">
+      <NewChatCosmos />
       <div class="onboarding-welcome">
         <h2 class="onboarding-title">{threadTitle()}</h2>
         <p class="onboarding-subtitle">

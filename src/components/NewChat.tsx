@@ -43,6 +43,16 @@ function formatRelativeTime(dateString: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
+export const NewChatCosmos: Component = () => (
+  <div class="new-chat-cosmos" aria-hidden="true">
+    <div class="new-chat-mannequin">
+      <div class="new-chat-mannequin-color" />
+      <div class="new-chat-mannequin-depth" />
+      <div class="new-chat-mannequin-sheen" />
+    </div>
+  </div>
+)
+
 const NewChat: Component = () => {
   const { user } = useAuth()
   const userQuery = useUser()
@@ -111,13 +121,7 @@ const NewChat: Component = () => {
 
   return (
     <div class="new-chat-surface flex-1 flex items-start justify-center px-5 pb-10 pt-[calc(22vh+10px)] sm:px-6 sm:pt-[24vh]">
-      <div class="new-chat-cosmos" aria-hidden="true">
-        <div class="new-chat-mannequin">
-          <div class="new-chat-mannequin-color" />
-          <div class="new-chat-mannequin-depth" />
-          <div class="new-chat-mannequin-sheen" />
-        </div>
-      </div>
+      <NewChatCosmos />
       <div class="new-chat-content w-full max-w-4xl space-y-7">
         {/* Greeting */}
         <div class="flex flex-col items-center justify-center gap-4 text-center">
