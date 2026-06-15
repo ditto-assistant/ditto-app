@@ -1,7 +1,8 @@
 import { type Component, For, lazy, Match, Switch } from "solid-js"
-import { ArrowLeft, Hash, Lightbulb, Network } from "lucide-solid"
+import { ArrowLeft, Hash, Lightbulb, Moon, Network } from "lucide-solid"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import AtlasPipeline from "@/components/memories/AtlasPipeline"
+import { DreamsSurface } from "@/components/memories/DreamsSurface"
 import InsightsView from "@/components/memories/InsightsView"
 import { SubjectBrowser } from "@/components/SubjectSurface"
 import {
@@ -25,6 +26,7 @@ const TABS: ReadonlyArray<{
 }> = [
   { id: "map", label: "Atlas", icon: Network },
   { id: "subjects", label: "Subjects", icon: Hash },
+  { id: "dreams", label: "Dreams", icon: Moon },
   { id: "insights", label: "Insights", icon: Lightbulb },
 ]
 
@@ -87,6 +89,11 @@ const MemoriesSurface: Component = () => {
           <Match when={memoriesTab() === "subjects"}>
             <SidebarErrorBoundary context="memories_subjects">
               <SubjectBrowser onBack={() => setActiveSubject(null)} />
+            </SidebarErrorBoundary>
+          </Match>
+          <Match when={memoriesTab() === "dreams"}>
+            <SidebarErrorBoundary context="memories_dreams">
+              <DreamsSurface />
             </SidebarErrorBoundary>
           </Match>
           <Match when={memoriesTab() === "insights"}>

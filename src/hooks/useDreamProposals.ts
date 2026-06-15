@@ -41,6 +41,11 @@ export function useDreamProposals(enabled: () => boolean) {
     void queryClient.invalidateQueries({ queryKey: ["dream-proposals", uid] })
     void queryClient.invalidateQueries({ queryKey: ["dream-status", uid] })
     void queryClient.invalidateQueries({ queryKey: ["top-subjects", uid] })
+    // Resolving a suggestion changes a run's pending count + its outcomes.
+    void queryClient.invalidateQueries({ queryKey: ["dream-runs", uid] })
+    void queryClient.invalidateQueries({
+      queryKey: ["dream-run-proposals", uid],
+    })
   }
 
   const act = async (

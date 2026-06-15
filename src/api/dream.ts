@@ -142,3 +142,58 @@ export function dismissDreamProposal(
     { method: "POST", body: {} }
   )
 }
+
+// --- Dreams log: current + past dream runs ---
+
+const DreamRunSchema = z.object({
+  id: z.string(),
+  source: z.enum(["manual", "sweep"]).catch("manual"),
+  status: z.enum(["running", "completed", "failed"]).catch("completed"),
+  mergeProposed: z.number().default(0),
+  pruneProposed: z.number().default(0),
+  /** Suggestions from this run still awaiting review. */
+  pending: z.number().default(0),
+  startedAt: z.string(),
+  finishedAt: z.string().optional(),
+})
+export type DreamRun = z.infer<typeof DreamRunSchema>
+
+const DreamRunsResponseSchema = z.object({
+  runs: z.array(DreamRunSchema).default([]),
+})
+export type DreamRuns = z.infer<typeof DreamRunsResponseSchema>
+
+/** One suggestion a run produced, with its current outcome. */
+const DreamRunProposalSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["merge", "prune"]).catch("merge"),
+  status: z.enum(["pending", "confirmed", "dismissed"]).catch("pending"),
+  reason: z.string().optional().default(""),
+  targetText: z.string().default(""),
+  sourceCount: z.number().default(0),
+})
+export type DreamRunProposal = z.infer<typeof DreamRunProposalSchema>
+
+const DreamRunProposalsResponseSchema = z.object({
+  proposals: z.array(DreamRunProposalSchema).default([]),
+})
+export type DreamRunProposals = z.infer<typeof DreamRunProposalsResponseSchema>
+
+/** GET the user's dreams (current + past), newest first. */
+export function getDreamRuns(): Promise<Result<DreamRuns>> {
+  return fetchDittoAPI(
+    (userId) => `/api/v4/users/${userId}/kg/subjects/dream/runs`,
+    DreamRunsResponseSchema
+  )
+}
+
+/** GET one dream's suggestions and their outcomes. */
+export function getDreamRunProposals(
+  runId: string
+): Promise<Result<DreamRunProposals>> {
+  return fetchDittoAPI(
+    (userId) =>
+      `/api/v4/users/${userId}/kg/subjects/dream/runs/${runId}/proposals`,
+    DreamRunProposalsResponseSchema
+  )
+}

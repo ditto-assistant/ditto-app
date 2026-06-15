@@ -1,8 +1,7 @@
-import { type Component, createMemo, createSignal, Show } from "solid-js"
-import { Clock, Inbox, Loader2, Moon, Sparkles } from "lucide-solid"
+import { type Component, createMemo, Show } from "solid-js"
+import { Clock, Loader2, Moon, Sparkles } from "lucide-solid"
 import { Button } from "@/components/ui/button"
 import { describeRateLimitReset } from "@/api/insights"
-import { DreamReviewModal } from "@/components/memories/DreamReviewModal"
 import { useDreamStatus } from "@/hooks/useDreamStatus"
 
 /**
@@ -14,7 +13,6 @@ import { useDreamStatus } from "@/hooks/useDreamStatus"
 export const DreamStatusPanel: Component = () => {
   const dream = useDreamStatus()
   const status = dream.status
-  const [reviewOpen, setReviewOpen] = createSignal(false)
 
   const eligible = createMemo(() => status()?.eligible === true)
   const reason = createMemo(() => status()?.reason)
@@ -23,7 +21,6 @@ export const DreamStatusPanel: Component = () => {
   )
   const newCount = createMemo(() => status()?.newSubjects ?? 0)
   const required = createMemo(() => status()?.requiredNewSubjects ?? 0)
-  const pending = createMemo(() => status()?.pendingProposals ?? 0)
 
   return (
     <div class="space-y-2.5 rounded-xl border border-border bg-muted/40 p-3">
@@ -49,11 +46,11 @@ export const DreamStatusPanel: Component = () => {
           size="sm"
           class="w-full"
           onClick={() => void dream.invoke()}
-          disabled={!eligible() || dream.invoking()}
+          disabled={!eligible() || dream.invoking() || dream.dreaming()}
           title={eligible() ? "Run a dream now" : "Not available yet"}
         >
           <Show
-            when={dream.invoking()}
+            when={dream.invoking() || dream.dreaming()}
             fallback={
               <>
                 <Sparkles class="mr-2 h-4 w-4" aria-hidden="true" />
@@ -62,11 +59,28 @@ export const DreamStatusPanel: Component = () => {
             }
           >
             <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-            Starting…
+            {dream.dreaming() ? "Dreaming…" : "Starting…"}
           </Show>
         </Button>
 
-        <Show when={!eligible()}>
+        {/* Active dream: scanning + proposing in the background. */}
+        <Show when={dream.dreaming()}>
+          <div
+            role="status"
+            class="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
+          >
+            <Loader2
+              class="mt-0.5 h-3 w-3 shrink-0 animate-spin text-primary"
+              aria-hidden="true"
+            />
+            <span>
+              Scanning your memory for duplicates and noise — suggestions will
+              appear here for you to review.
+            </span>
+          </div>
+        </Show>
+
+        <Show when={!dream.dreaming() && !eligible()}>
           <div
             role="status"
             class="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-foreground"
@@ -91,27 +105,13 @@ export const DreamStatusPanel: Component = () => {
           </div>
         </Show>
 
-        <Show when={eligible() && newCount() > 0}>
+        <Show when={!dream.dreaming() && eligible() && newCount() > 0}>
           <p class="text-[11px] text-muted-foreground">
             {newCount()} new {newCount() === 1 ? "subject" : "subjects"} ready
             to tidy.
           </p>
         </Show>
-
-        <Show when={pending() > 0}>
-          <Button
-            size="sm"
-            variant="outline"
-            class="w-full"
-            onClick={() => setReviewOpen(true)}
-          >
-            <Inbox class="mr-2 h-4 w-4" aria-hidden="true" />
-            Review {pending()} suggestion{pending() === 1 ? "" : "s"}
-          </Button>
-        </Show>
       </Show>
-
-      <DreamReviewModal open={reviewOpen()} onOpenChange={setReviewOpen} />
     </div>
   )
 }

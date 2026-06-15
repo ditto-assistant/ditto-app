@@ -13,7 +13,6 @@ import {
 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
-import { DreamStatusPanel } from "@/components/memories/DreamStatusPanel"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import {
   getComprehensivePairDetails,
@@ -179,11 +178,6 @@ const SubjectList: Component = () => {
 
   return (
     <div class="flex h-full flex-col">
-      {/* On-demand memory dream (prune + merge) availability + trigger. */}
-      <div class="shrink-0 px-3 pt-3">
-        <DreamStatusPanel />
-      </div>
-
       {/* Search filter + view toggle */}
       <div class="shrink-0 space-y-2 p-3">
         <div class="relative">
