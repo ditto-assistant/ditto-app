@@ -71,6 +71,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "codemirror": "^6.0.2",
+    "fflate": "^0.8.3",
     "firebase": "12.13.0",
     "graphology": "^0.26.0",
     "graphology-communities-louvain": "^2.0.2",
