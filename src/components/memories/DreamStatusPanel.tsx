@@ -1,7 +1,8 @@
-import { type Component, createMemo, Show } from "solid-js"
-import { Clock, Loader2, Moon, Sparkles } from "lucide-solid"
+import { type Component, createMemo, createSignal, Show } from "solid-js"
+import { Clock, Inbox, Loader2, Moon, Sparkles } from "lucide-solid"
 import { Button } from "@/components/ui/button"
 import { describeRateLimitReset } from "@/api/insights"
+import { DreamReviewModal } from "@/components/memories/DreamReviewModal"
 import { useDreamStatus } from "@/hooks/useDreamStatus"
 
 /**
@@ -13,6 +14,7 @@ import { useDreamStatus } from "@/hooks/useDreamStatus"
 export const DreamStatusPanel: Component = () => {
   const dream = useDreamStatus()
   const status = dream.status
+  const [reviewOpen, setReviewOpen] = createSignal(false)
 
   const eligible = createMemo(() => status()?.eligible === true)
   const reason = createMemo(() => status()?.reason)
@@ -21,6 +23,7 @@ export const DreamStatusPanel: Component = () => {
   )
   const newCount = createMemo(() => status()?.newSubjects ?? 0)
   const required = createMemo(() => status()?.requiredNewSubjects ?? 0)
+  const pending = createMemo(() => status()?.pendingProposals ?? 0)
 
   return (
     <div class="space-y-2.5 rounded-xl border border-border bg-muted/40 p-3">
@@ -29,8 +32,8 @@ export const DreamStatusPanel: Component = () => {
         <span class="text-sm font-medium text-foreground">Memory dream</span>
       </div>
       <p class="text-[11px] leading-snug text-muted-foreground">
-        Consolidates duplicate subjects and quarantines noise across your
-        knowledge graph.
+        Scans for duplicate subjects and noise, then suggests merges and
+        removals for you to review — nothing changes without your approval.
       </p>
 
       <Show
@@ -94,7 +97,21 @@ export const DreamStatusPanel: Component = () => {
             to tidy.
           </p>
         </Show>
+
+        <Show when={pending() > 0}>
+          <Button
+            size="sm"
+            variant="outline"
+            class="w-full"
+            onClick={() => setReviewOpen(true)}
+          >
+            <Inbox class="mr-2 h-4 w-4" aria-hidden="true" />
+            Review {pending()} suggestion{pending() === 1 ? "" : "s"}
+          </Button>
+        </Show>
       </Show>
+
+      <DreamReviewModal open={reviewOpen()} onOpenChange={setReviewOpen} />
     </div>
   )
 }

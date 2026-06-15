@@ -31,6 +31,8 @@ export const DreamStatusSchema = z.object({
   lastDreamAt: z.string().optional(),
   /** ISO timestamp when the interval gate clears (absent unless interval-limited). */
   nextEligibleAt: z.string().optional(),
+  /** Pending merge/prune suggestions awaiting review in Dream Review. */
+  pendingProposals: z.number().default(0),
 })
 
 export type DreamStatus = z.infer<typeof DreamStatusSchema>
@@ -52,14 +54,91 @@ export function getDreamStatus(): Promise<Result<DreamStatus>> {
 }
 
 /**
- * POST to start an on-demand dream. Returns the post-start status (the interval
- * gate now blocks until the next window). Rejects with a 429-bearing error when
- * rate limited.
+ * POST to start an on-demand dream. The dream PROPOSES merges/prunes for review
+ * (nothing is applied) and runs asynchronously, so new suggestions appear in
+ * Dream Review shortly after. Returns the post-start status (the interval gate
+ * now blocks until the next window). Rejects with a 429-bearing error when rate
+ * limited.
  */
 export function invokeDream(): Promise<Result<InvokeDreamResponse>> {
   return fetchDittoAPI(
     (userId) => `/api/v4/users/${userId}/kg/subjects/dream`,
     InvokeDreamResponseSchema,
+    { method: "POST", body: {} }
+  )
+}
+
+// --- Dream Review: propose-then-approve queue ---
+
+const DreamSubjectSchema = z.object({
+  id: z.string(),
+  text: z.string(),
+  description: z.string().optional().default(""),
+})
+export type DreamReviewSubject = z.infer<typeof DreamSubjectSchema>
+
+/** A proposed merge: fold `sources` into `target`. */
+const MergeProposalSchema = z.object({
+  id: z.string(),
+  reason: z.string().optional().default(""),
+  createdAt: z.string(),
+  target: DreamSubjectSchema,
+  sources: z.array(DreamSubjectSchema).default([]),
+})
+export type MergeProposal = z.infer<typeof MergeProposalSchema>
+
+/** A proposed prune: quarantine `subject`. */
+const PruneProposalSchema = z.object({
+  id: z.string(),
+  reason: z.string().optional().default(""),
+  createdAt: z.string(),
+  subject: DreamSubjectSchema,
+})
+export type PruneProposal = z.infer<typeof PruneProposalSchema>
+
+const DreamProposalsResponseSchema = z.object({
+  merges: z.array(MergeProposalSchema).default([]),
+  prunes: z.array(PruneProposalSchema).default([]),
+  total: z.number().default(0),
+})
+export type DreamProposals = z.infer<typeof DreamProposalsResponseSchema>
+
+const ProposalActionResponseSchema = z.object({
+  success: z.boolean(),
+  message: z.string(),
+})
+export type ProposalActionResponse = z.infer<
+  typeof ProposalActionResponseSchema
+>
+
+/** GET the pending Dream Review queue (proposed merges + prunes). */
+export function getDreamProposals(): Promise<Result<DreamProposals>> {
+  return fetchDittoAPI(
+    (userId) => `/api/v4/users/${userId}/kg/subjects/dream/proposals`,
+    DreamProposalsResponseSchema
+  )
+}
+
+/** Confirm a suggestion — applies the merge/quarantine, then resolves it. */
+export function confirmDreamProposal(
+  proposalId: string
+): Promise<Result<ProposalActionResponse>> {
+  return fetchDittoAPI(
+    (userId) =>
+      `/api/v4/users/${userId}/kg/subjects/dream/proposals/${proposalId}/confirm`,
+    ProposalActionResponseSchema,
+    { method: "POST", body: {} }
+  )
+}
+
+/** Dismiss a suggestion — rejects it; it won't be suggested again. */
+export function dismissDreamProposal(
+  proposalId: string
+): Promise<Result<ProposalActionResponse>> {
+  return fetchDittoAPI(
+    (userId) =>
+      `/api/v4/users/${userId}/kg/subjects/dream/proposals/${proposalId}/dismiss`,
+    ProposalActionResponseSchema,
     { method: "POST", body: {} }
   )
 }

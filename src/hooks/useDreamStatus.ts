@@ -37,7 +37,7 @@ export function useDreamStatus() {
       if (res.err) {
         if (hasErrorStatus(res.err, 429)) {
           toast.error(
-            "Your memory was tidied up recently — try again once more new memories have accrued."
+            "You scanned recently — try again once a few more new memories have accrued."
           )
         } else {
           toast.error(`Couldn't start dream: ${res.err.message}`)
@@ -49,18 +49,16 @@ export function useDreamStatus() {
         return false
       }
       // Seed the cache with the post-start status (now interval-limited) so the
-      // button disables immediately, then refetch to stay authoritative.
+      // button disables immediately, then refetch to stay authoritative. The
+      // dream only PROPOSES (asynchronously), so suggestions show up in Dream
+      // Review shortly; nothing in the subject list changes until the user
+      // confirms a suggestion.
       queryClient.setQueryData(["dream-status", user()?.uid], res.ok.status)
       void queryClient.invalidateQueries({
         queryKey: ["dream-status", user()?.uid],
       })
-      // The merge/prune results land asynchronously; nudge the subject list to
-      // pick them up on its next settle.
-      void queryClient.invalidateQueries({
-        queryKey: ["top-subjects", user()?.uid],
-      })
       toast.success(
-        "Dreaming… your subjects will be consolidated and tidied shortly."
+        "Scanning your memory… new suggestions will appear in Dream Review shortly."
       )
       return true
     } finally {
