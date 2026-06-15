@@ -110,7 +110,7 @@
     "tailwindcss": "4.3.0",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "^5.9.3",
-    "vite": "8.0.10",
+    "vite": "8.0.16",
     "vite-env": "^1.0.0",
     "vite-plugin-solid": "2.11.12",
     "vitest": "4.1.6"
