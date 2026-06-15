@@ -2494,7 +2494,10 @@ export async function fetchDittoAPIOrThrow<TSchema extends ZodType<unknown>>(
   return result.ok
 }
 
-function parseDittoErrorResponse(response: Response, text: string): Error {
+export function parseDittoErrorResponse(
+  response: Response,
+  text: string
+): Error {
   const contentType = response.headers.get("content-type") ?? ""
   const trimmedText = text.trim()
 
