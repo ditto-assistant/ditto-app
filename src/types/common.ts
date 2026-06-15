@@ -36,6 +36,11 @@ export const SubjectSchema = z.object({
   // True while the subject exists but its graph edges haven't been built yet —
   // it is still "ingesting" into the atlas. Absent/false once edges are built.
   pending: z.boolean().optional(),
+  // True when this subject is the canonical survivor of a merge: one or more
+  // other subjects were consolidated into it (by a "dream" or a manual merge).
+  // mergedConcepts is how many prior subjects are recorded in its lineage.
+  isMerged: z.boolean().optional(),
+  mergedConcepts: z.number().optional(),
 })
 
 export type Subject = z.infer<typeof SubjectSchema>

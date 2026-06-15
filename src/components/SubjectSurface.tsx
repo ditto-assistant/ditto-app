@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/solid-query"
 import {
   ArrowLeft,
   Check,
+  GitMerge,
   Hash,
   Loader2,
   MessageSquare,
@@ -12,6 +13,7 @@ import {
 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
+import { DreamStatusPanel } from "@/components/memories/DreamStatusPanel"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import {
   getComprehensivePairDetails,
@@ -177,6 +179,11 @@ const SubjectList: Component = () => {
 
   return (
     <div class="flex h-full flex-col">
+      {/* On-demand memory dream (prune + merge) availability + trigger. */}
+      <div class="shrink-0 px-3 pt-3">
+        <DreamStatusPanel />
+      </div>
+
       {/* Search filter + view toggle */}
       <div class="shrink-0 space-y-2 p-3">
         <div class="relative">
@@ -299,6 +306,20 @@ const SubjectList: Component = () => {
                               aria-hidden="true"
                             />
                             Ingesting
+                          </span>
+                        </Show>
+                        <Show when={subject.isMerged}>
+                          <span
+                            class="flex shrink-0 items-center gap-1 rounded-full bg-violet-500/10 px-1.5 py-0.5 text-[9px] font-medium text-violet-600 dark:text-violet-400"
+                            title={
+                              subject.mergedConcepts &&
+                              subject.mergedConcepts > 0
+                                ? `Consolidated from ${subject.mergedConcepts} subject${subject.mergedConcepts === 1 ? "" : "s"} by a memory dream`
+                                : "Result of a memory dream merge"
+                            }
+                          >
+                            <GitMerge class="h-2.5 w-2.5" aria-hidden="true" />
+                            Merged
                           </span>
                         </Show>
                         <Show when={subject.pairCount != null}>
