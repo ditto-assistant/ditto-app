@@ -27,6 +27,8 @@ function makeUser(overrides: Partial<User> = {}): User {
         imageGeneration: true,
         googleSearch: true,
         readLinks: true,
+        githubTools: false,
+        githubReadOnly: false,
       },
       memory: {
         shortTermMemoryCount: 10,
