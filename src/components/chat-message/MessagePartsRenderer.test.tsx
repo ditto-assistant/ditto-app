@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
+import type { User } from "@/api/getUser"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
@@ -51,7 +52,17 @@ vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => platformMock.isNativePlatform,
 }))
 
-import MessagePartsRenderer from "./MessagePartsRenderer"
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    isLoading: false,
+    data: { preferences: { theme: "light" } },
+  }),
+  useUserPreferences: () => ({
+    mutate: vi.fn(),
+  }),
+}))
+
+import { MessagePartsRenderer } from "./MessagePartsRenderer"
 
 beforeEach(() => {
   Object.assign(platformMock.info, {
@@ -464,6 +475,48 @@ describe("MessagePartsRenderer artifact tool labels", () => {
       screen.getAllByText('unsupported artifacts operation "delete"').length
     ).toBeGreaterThan(0)
     expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+  })
+})
+
+describe("MessagePartsRenderer settings proposals", () => {
+  it("auto-opens the activity group when a settings proposal awaits confirmation", async () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-set-theme",
+          output: JSON.stringify({
+            kind: "settings_proposal",
+            domain: "appearance",
+            changes: [
+              { key: "theme", label: "Theme", from: "light", to: "dark" },
+            ],
+            patch: { theme: "dark" },
+            status: "pending",
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="settings-proposal"
+        userPreferences={{ theme: "light" } as User["preferences"]}
+        userPreferencesLoading={false}
+      />
+    ))
+
+    // The Apply/Cancel panel lives inside the activity group; a pending
+    // proposal should surface it without the user expanding the group first.
+    expect(
+      await screen.findByRole("button", { name: "Apply" })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /Worked|Working/i })
+    ).toHaveAttribute("aria-expanded", "true")
   })
 })
 

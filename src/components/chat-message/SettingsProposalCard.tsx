@@ -43,7 +43,7 @@ export function parseSettingsProposal(value: unknown): SettingsProposal | null {
  * state on reload (and right after a successful apply, once the user cache
  * updates) without persisting any extra state server-side.
  */
-function patchSatisfiedBy(
+export function patchSatisfiedBy(
   patch: UserPreferencesUpdate,
   prefs: User["preferences"] | undefined
 ): boolean {
