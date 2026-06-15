@@ -14,7 +14,16 @@ import { Badge } from "@/components/ui/badge"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
-import { requestSubjectView, requestThreadView } from "@/hooks/useHomeScreen"
+import {
+  requestSettings,
+  requestSubjectView,
+  requestThreadView,
+  setSettingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
+import {
+  type SettingsNavItem,
+  settingsNavItems,
+} from "@/components/modals/Settings/settingsNav"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
@@ -41,6 +50,11 @@ type QuickSearchNavigationResult =
       key: string
       type: "thread"
       thread: QuickSearchThreadResult
+    }
+  | {
+      key: string
+      type: "settings"
+      setting: SettingsNavItem
     }
   | {
       key: string
@@ -96,6 +110,21 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   const visibleThreadResults = createMemo(() => threadResults().slice(0, 6))
 
+  const settingsResults = createMemo(() => {
+    const term = inputValue().trim().toLowerCase()
+    if (!term) return []
+
+    return settingsNavItems().filter((item) => {
+      const searchableText = [item.label, item.pageTitle, item.id]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+      return searchableText.includes(term)
+    })
+  })
+
+  const visibleSettingsResults = createMemo(() => settingsResults().slice(0, 5))
+
   const visibleSubjectResults = createMemo(() =>
     unifiedSearch.subjects.filter((s) => s.id && s.subjectText).slice(0, 5)
   )
@@ -114,6 +143,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       key: getThreadResultKey(thread),
       type: "thread" as const,
       thread,
+    })),
+    ...visibleSettingsResults().map((setting) => ({
+      key: getSettingsResultKey(setting),
+      type: "settings" as const,
+      setting,
     })),
     ...visibleSubjectResults().map((subject) => ({
       key: getSubjectResultKey(subject),
@@ -235,6 +269,13 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     focusMainInput()
   }
 
+  const handleSettingsClick = (setting: SettingsNavItem) => {
+    track("quick_search", { action: "settings_click", context: setting.id })
+    props.onClose()
+    setSettingsSurfaceTab(setting.id)
+    requestSettings()
+  }
+
   const hasResults = () => navigationResults().length > 0
 
   const isSelectedResult = (key: string) =>
@@ -266,6 +307,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
     if (selectedResult.type === "thread") {
       handleThreadClick(selectedResult.thread)
+      return
+    }
+
+    if (selectedResult.type === "settings") {
+      handleSettingsClick(selectedResult.setting)
       return
     }
 
@@ -354,7 +400,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <input
               ref={setInputRef}
               type="text"
-              placeholder="Search agents and memories..."
+              placeholder="Search agents, settings, and memories..."
               value={inputValue()}
               onInput={(e) => handleInput(e.currentTarget.value)}
               class={cn(
@@ -362,7 +408,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 "placeholder:text-muted-foreground/60",
                 "focus:outline-none"
               )}
-              aria-label="Search agents and memories"
+              aria-label="Search agents, settings, and memories"
               aria-activedescendant={
                 navigationResults()[selectedResultIndex()]?.key
               }
@@ -383,7 +429,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           <div class="max-h-[60vh] overflow-y-auto overflow-x-hidden">
             <Show when={!inputValue().trim()}>
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                Search your agents and memories
+                Search your agents, settings, and memories
               </div>
             </Show>
 
@@ -472,6 +518,67 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                               External
                             </Badge>
                           </Show>
+                        </button>
+                      )
+                    }}
+                  </For>
+                </div>
+              </div>
+            </Show>
+
+            {/* Settings */}
+            <Show when={visibleSettingsResults().length > 0}>
+              <div class="px-3 pt-3 pb-1">
+                <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
+                  Settings ({settingsResults().length})
+                </div>
+                <div class="space-y-0.5">
+                  <For each={visibleSettingsResults()}>
+                    {(setting) => {
+                      const resultKey = getSettingsResultKey(setting)
+                      const selected = () => isSelectedResult(resultKey)
+
+                      return (
+                        <button
+                          id={resultKey}
+                          data-quick-search-result="true"
+                          data-selected={selected() ? "true" : undefined}
+                          onClick={() => handleSettingsClick(setting)}
+                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          class={cn(
+                            "flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-2",
+                            "cursor-pointer border border-transparent text-left transition-all",
+                            selected()
+                              ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
+                              : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                          )}
+                        >
+                          <span
+                            class={cn(
+                              "flex h-3.5 w-3.5 shrink-0 items-center justify-center [&_svg]:h-3.5 [&_svg]:w-3.5",
+                              selected()
+                                ? "text-[var(--construction-blue-text)]"
+                                : "text-primary/70"
+                            )}
+                            aria-hidden="true"
+                          >
+                            {setting.icon}
+                          </span>
+                          <div class="flex-1 min-w-0">
+                            <div
+                              class={cn(
+                                "text-sm truncate",
+                                selected()
+                                  ? "text-[var(--construction-blue-text)] font-semibold"
+                                  : "text-foreground"
+                              )}
+                            >
+                              {setting.pageTitle ?? setting.label}
+                            </div>
+                            <div class="text-[10px] text-muted-foreground mt-0.5">
+                              Settings
+                            </div>
+                          </div>
                         </button>
                       )
                     }}
@@ -636,6 +743,10 @@ function formatTimestamp(ts: string): string {
 
 function getThreadResultKey(thread: QuickSearchThreadResult) {
   return `quick-search-thread-${thread.id ?? "main"}`
+}
+
+function getSettingsResultKey(setting: SettingsNavItem) {
+  return `quick-search-settings-${setting.id}`
 }
 
 function getSubjectResultKey(subject: Subject) {
