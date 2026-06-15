@@ -314,6 +314,9 @@ export function SettingsSurfaceContent(props: {
             <Match when={settingsSurfaceTab() === "mcp"}>
               {content.tabContent("mcp")}
             </Match>
+            <Match when={settingsSurfaceTab() === "partner"}>
+              {content.tabContent("partner")}
+            </Match>
             <Match when={settingsSurfaceTab() === "import"}>
               {content.tabContent("import")}
             </Match>
