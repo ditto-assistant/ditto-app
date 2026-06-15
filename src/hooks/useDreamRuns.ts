@@ -9,23 +9,35 @@ import { useAuth } from "@/hooks/useAuth"
 
 const EMPTY_RUNS: DreamRuns = { runs: [] }
 
-/** The user's dreams (current + past), newest first. */
-export function useDreamRuns(enabled: () => boolean) {
+/**
+ * A page of the user's dreams (current + past), newest first. Pass `page`
+ * accessors to paginate; both default to a single un-paged request. The page
+ * size and offset are part of the query key so paging refetches, and previous
+ * page data is kept on screen while the next page loads (no flash of empty).
+ */
+export function useDreamRuns(
+  enabled: () => boolean,
+  page?: { limit: () => number; offset: () => number }
+) {
   const { user } = useAuth()
+  const limit = () => page?.limit()
+  const offset = () => page?.offset()
   const query = useQuery(() => ({
-    queryKey: ["dream-runs", user()?.uid],
+    queryKey: ["dream-runs", user()?.uid, limit() ?? null, offset() ?? null],
     queryFn: async (): Promise<DreamRuns> => {
-      const res = await getDreamRuns()
+      const res = await getDreamRuns({ limit: limit(), offset: offset() })
       if (res.err) throw res.err
       return res.ok
     },
     enabled: !!user()?.uid && enabled(),
     staleTime: 10_000,
     refetchOnWindowFocus: true,
+    placeholderData: (prev: DreamRuns | undefined) => prev,
   }))
   return {
     runs: (): DreamRuns => query.data ?? EMPTY_RUNS,
     isLoading: () => query.isLoading,
+    isFetching: () => query.isFetching,
   }
 }
 

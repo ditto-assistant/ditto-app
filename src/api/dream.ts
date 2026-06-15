@@ -111,35 +111,51 @@ export type ProposalActionResponse = z.infer<
   typeof ProposalActionResponseSchema
 >
 
-/** GET the pending Dream Review queue (proposed merges + prunes). */
-export function getDreamProposals(): Promise<Result<DreamProposals>> {
+/**
+ * GET a page of the pending Dream Review queue (proposed merges + prunes). The
+ * backend caps `limit` at 100 and returns `total` as the overall pending count
+ * across all pages; omit both for its default page.
+ */
+export function getDreamProposals(
+  opts: {
+    limit?: number
+    offset?: number
+  } = {}
+): Promise<Result<DreamProposals>> {
+  const params = new URLSearchParams()
+  if (opts.limit != null) params.set("limit", String(opts.limit))
+  if (opts.offset != null) params.set("offset", String(opts.offset))
+  const qs = params.toString()
   return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/kg/subjects/dream/proposals`,
+    (userId) =>
+      `/api/v4/users/${userId}/kg/subjects/dream/proposals${qs ? `?${qs}` : ""}`,
     DreamProposalsResponseSchema
   )
 }
 
 /** Confirm a suggestion — applies the merge/quarantine, then resolves it. */
 export function confirmDreamProposal(
-  proposalId: string
+  proposalId: string,
+  signal?: AbortSignal
 ): Promise<Result<ProposalActionResponse>> {
   return fetchDittoAPI(
     (userId) =>
       `/api/v4/users/${userId}/kg/subjects/dream/proposals/${proposalId}/confirm`,
     ProposalActionResponseSchema,
-    { method: "POST", body: {} }
+    { method: "POST", body: {}, signal }
   )
 }
 
 /** Dismiss a suggestion — rejects it; it won't be suggested again. */
 export function dismissDreamProposal(
-  proposalId: string
+  proposalId: string,
+  signal?: AbortSignal
 ): Promise<Result<ProposalActionResponse>> {
   return fetchDittoAPI(
     (userId) =>
       `/api/v4/users/${userId}/kg/subjects/dream/proposals/${proposalId}/dismiss`,
     ProposalActionResponseSchema,
-    { method: "POST", body: {} }
+    { method: "POST", body: {}, signal }
   )
 }
 
@@ -179,10 +195,23 @@ const DreamRunProposalsResponseSchema = z.object({
 })
 export type DreamRunProposals = z.infer<typeof DreamRunProposalsResponseSchema>
 
-/** GET the user's dreams (current + past), newest first. */
-export function getDreamRuns(): Promise<Result<DreamRuns>> {
+/**
+ * GET a page of the user's dreams (current + past), newest first. The backend
+ * caps `limit` at 100; omit both for its default page.
+ */
+export function getDreamRuns(
+  opts: {
+    limit?: number
+    offset?: number
+  } = {}
+): Promise<Result<DreamRuns>> {
+  const params = new URLSearchParams()
+  if (opts.limit != null) params.set("limit", String(opts.limit))
+  if (opts.offset != null) params.set("offset", String(opts.offset))
+  const qs = params.toString()
   return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/kg/subjects/dream/runs`,
+    (userId) =>
+      `/api/v4/users/${userId}/kg/subjects/dream/runs${qs ? `?${qs}` : ""}`,
     DreamRunsResponseSchema
   )
 }
