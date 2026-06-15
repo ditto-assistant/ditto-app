@@ -18,6 +18,7 @@ import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
 import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
+import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
@@ -164,6 +165,8 @@ function useSettingsContent() {
         return <VoiceSettingsContent />
       case "mcp":
         return mcpTabContent
+      case "import":
+        return <ImportTabContent />
       case "passport":
         return <PassportTabContent />
       case "dev":
@@ -295,6 +298,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "mcp"}>
               {content.tabContent("mcp")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "import"}>
+              {content.tabContent("import")}
             </Match>
             <Match when={settingsSurfaceTab() === "passport"}>
               {content.tabContent("passport")}

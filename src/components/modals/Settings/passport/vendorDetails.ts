@@ -1,4 +1,4 @@
-import type { PassportVendorID } from "@/api/passport"
+import type { PassportVendor, PassportVendorID } from "@/api/passport"
 
 /**
  * Per-vendor UI copy + file-input filters. Centralising this means the
@@ -122,4 +122,49 @@ export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
 
 export function isVendorEnabled(id: PassportVendorID): boolean {
   return VENDOR_DETAILS[id]?.enabled ?? false
+}
+
+/**
+ * Canonical dropdown order. The backend lists vendors in Go map-iteration
+ * order, which is randomized per request, so we sort the response against this
+ * fixed order client-side. "Paste into any LLM" leads because it's the
+ * universal path — it works with any assistant, not just the ones that ship a
+ * dedicated export adapter. Unknown ids (a future backend adapter) sort last,
+ * preserving the "Phase 3 vendors appear automatically" behaviour.
+ */
+export const VENDOR_ORDER: readonly PassportVendorID[] = [
+  "paste",
+  "chatgpt",
+  "claude",
+  "gemini",
+  "perplexity",
+  "ditto",
+  "obsidian",
+  "joplin",
+  "markdown",
+  "google_keep",
+  "apple_notes",
+]
+
+/**
+ * Client-side label overrides applied on top of the server-provided label.
+ * We surface "paste" as the universal option rather than its terse server id.
+ */
+export const VENDOR_LABEL_OVERRIDES: Partial<Record<PassportVendorID, string>> =
+  {
+    paste: "Paste into any LLM",
+  }
+
+/**
+ * Sorts vendors into {@link VENDOR_ORDER} and applies label overrides, so the
+ * dropdown is deterministic regardless of the order the backend returns.
+ */
+export function orderVendors(vendors: PassportVendor[]): PassportVendor[] {
+  const rank = (id: PassportVendorID) => {
+    const i = VENDOR_ORDER.indexOf(id)
+    return i === -1 ? VENDOR_ORDER.length : i
+  }
+  return [...vendors]
+    .map((v) => ({ ...v, label: VENDOR_LABEL_OVERRIDES[v.id] ?? v.label }))
+    .sort((a, b) => rank(a.id) - rank(b.id))
 }

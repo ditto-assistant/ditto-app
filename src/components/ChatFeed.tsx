@@ -838,7 +838,7 @@ const OnboardingEmptyState: Component = () => {
 
   const handlePassportImport = () => {
     track("passport", { action: "onboarding_card_click" })
-    setSettingsSurfaceTab("passport")
+    setSettingsSurfaceTab("import")
     requestSettings()
   }
 

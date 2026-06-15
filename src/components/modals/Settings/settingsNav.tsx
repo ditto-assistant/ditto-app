@@ -1,6 +1,7 @@
 import {
   Bot,
   FlaskConical,
+  Import,
   Info,
   KeyRound,
   LayoutGrid,
@@ -83,6 +84,11 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "mcp",
     label: "MCP",
     icon: <KeyRound size={16} />,
+  },
+  {
+    id: "import",
+    label: "Import",
+    icon: <Import size={16} />,
   },
   {
     id: "passport",
