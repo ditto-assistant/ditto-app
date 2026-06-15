@@ -21,6 +21,7 @@ import EdgeCurveProgram, {
 } from "@sigma/edge-curve"
 import {
   ArrowRight,
+  Info,
   Loader2,
   Maximize2,
   Minus,
@@ -121,9 +122,12 @@ const TERRITORY_NET_WIDTH_PX = 1.2 // blob outline + shared borders
 // tightly; the organic rounding comes from Chaikin passes in buildTerritory. The
 // Organic layout reaches a touch further for softer, more free-form blobs.
 // Radial reaches further and uses a rounder hug mask so its blobs read as soft,
-// circular territories (force stays tighter/more free-form).
-const TERRITORY_SMOOTHING = { force: 18, radial: 24 }
-const TERRITORY_REACH = { force: 1.9, radial: 2.1 }
+// circular territories (force stays tighter/more free-form). The larger reach
+// lets neighboring hull cells overlap into one convex (metaball-like) rim instead
+// of scalloping inward between outer nodes, and the extra Chaikin passes round the
+// merged outline into a smooth blob rather than a jagged net.
+const TERRITORY_SMOOTHING = { force: 18, radial: 44 }
+const TERRITORY_REACH = { force: 1.9, radial: 2 }
 // Extra corner-cutting in radial mode for curvier, more circular silhouettes.
 const TERRITORY_CHAIKIN = { force: 2, radial: 4 }
 
@@ -236,6 +240,8 @@ const MemoryMapView: Component = () => {
   // The subject shown in the reading panel (right rail). Clicking a node opens
   // it in place rather than navigating away from the map.
   const [selected, setSelected] = createSignal<GraphNode | null>(null)
+  // Legend expanded state on mobile; on desktop the legend is always shown.
+  const [legendOpen, setLegendOpen] = createSignal(false)
   const prefersReducedMotion = useReducedMotion()
 
   let sigma: Sigma | undefined
@@ -1285,6 +1291,29 @@ const MemoryMapView: Component = () => {
       )
   }
 
+  // Spotlight a topic region from the legend — drives the very same cluster
+  // highlight (node fill + territory blob) as hovering the cluster on the canvas,
+  // since the reducers and territory draw both read `hoveredRegion` (region rank).
+  const spotlightRegion = (rank: number | undefined) => {
+    if (hoveredRegion === rank) return
+    hoveredRegion = rank
+    sigma?.refresh()
+  }
+
+  // Clicking a region in the legend centers the camera on its representative
+  // (most central) subject, so the spotlighted cluster is also framed in view.
+  const focusRegion = (region: RegionSummary) => {
+    if (!sigma) return
+    const pos = sigma.getNodeDisplayData(region.repId)
+    if (!pos) return
+    sigma
+      .getCamera()
+      .animate(
+        { x: pos.x, y: pos.y, ratio: 0.5 },
+        { duration: prefersReducedMotion() ? 0 : 400 }
+      )
+  }
+
   return (
     <div class="flex h-full min-h-0 flex-col">
       {/* Toolbar */}
@@ -1487,52 +1516,88 @@ const MemoryMapView: Component = () => {
                   </div>
                 </Show>
 
-                {/* Legend */}
-                <div class="pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 rounded-md border border-border bg-background/80 px-2.5 py-1.5 text-[10px] text-muted-foreground shadow-sm backdrop-blur">
-                  <div class="flex items-center gap-1.5">
-                    <span class="inline-block h-2.5 w-2.5 rounded-full bg-primary/70 ring-2 ring-amber-400" />
-                    Key subject
-                  </div>
-                  <div class="flex items-center gap-1.5">
-                    <span
-                      class="inline-block h-[2px] w-4 rounded"
-                      style={{ "background-color": SEMANTIC_SWATCH }}
-                    />
-                    Similar meaning <span class="opacity-70">(on select)</span>
-                  </div>
-                  <div class="flex items-center gap-1.5">
-                    <span
-                      class="inline-block h-[2px] w-4 rounded"
-                      style={{ "background-color": COOCCUR_SWATCH }}
-                    />
-                    Shared memories <span class="opacity-70">(on select)</span>
-                  </div>
-                  <Show
-                    when={(graphModel()?.regions.length ?? 0) > 0}
-                    fallback={
-                      <div class="flex items-center gap-1.5">
-                        <span class="inline-block h-2 w-2 rounded-full bg-muted-foreground/70" />
-                        Color = topic region · size = connections
-                      </div>
-                    }
+                {/* Legend — a "Legend" chip on mobile that expands the panel;
+                    always expanded on desktop. The wrapper is click-through
+                    (pointer-events-none) except for its interactive controls. */}
+                <div class="pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1.5">
+                  {/* Mobile-only collapse toggle */}
+                  <button
+                    type="button"
+                    onClick={() => setLegendOpen((v) => !v)}
+                    aria-expanded={legendOpen()}
+                    aria-controls="memory-map-legend"
+                    class="pointer-events-auto flex items-center gap-1.5 rounded-md border border-border bg-background/90 px-2 py-1 text-[11px] font-medium text-muted-foreground shadow-sm backdrop-blur md:hidden"
                   >
-                    <div class="mt-0.5 flex max-w-[200px] flex-col gap-0.5 border-t border-border/60 pt-1">
-                      <span class="text-[9px] font-semibold uppercase tracking-wide opacity-70">
-                        Topic regions · size = connections
-                      </span>
-                      <For each={graphModel()!.regions}>
-                        {(r) => (
-                          <div class="flex items-center gap-1.5">
-                            <span
-                              class="inline-block h-2 w-2 shrink-0 rounded-full"
-                              style={{ "background-color": r.color }}
-                            />
-                            <span class="truncate">{r.label}</span>
-                          </div>
-                        )}
-                      </For>
+                    <Info class="h-3.5 w-3.5" aria-hidden="true" />
+                    Legend
+                  </button>
+
+                  <div
+                    id="memory-map-legend"
+                    class={cn(
+                      "flex-col gap-1 rounded-md border border-border bg-background/80 px-2.5 py-1.5 text-[10px] text-muted-foreground shadow-sm backdrop-blur md:flex",
+                      legendOpen() ? "flex" : "hidden"
+                    )}
+                  >
+                    <div class="flex items-center gap-1.5">
+                      <span class="inline-block h-2.5 w-2.5 rounded-full bg-primary/70 ring-2 ring-amber-400" />
+                      Key subject
                     </div>
-                  </Show>
+                    <div class="flex items-center gap-1.5">
+                      <span
+                        class="inline-block h-[2px] w-4 rounded"
+                        style={{ "background-color": SEMANTIC_SWATCH }}
+                      />
+                      Similar meaning{" "}
+                      <span class="opacity-70">(on select)</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <span
+                        class="inline-block h-[2px] w-4 rounded"
+                        style={{ "background-color": COOCCUR_SWATCH }}
+                      />
+                      Shared memories{" "}
+                      <span class="opacity-70">(on select)</span>
+                    </div>
+                    <Show
+                      when={(graphModel()?.regions.length ?? 0) > 0}
+                      fallback={
+                        <div class="flex items-center gap-1.5">
+                          <span class="inline-block h-2 w-2 rounded-full bg-muted-foreground/70" />
+                          Color = topic region · size = connections
+                        </div>
+                      }
+                    >
+                      <ul class="mt-0.5 flex max-w-[200px] flex-col gap-0.5 border-t border-border/60 pt-1">
+                        <li class="text-[9px] font-semibold uppercase tracking-wide opacity-70">
+                          Topic regions · size = connections
+                        </li>
+                        <For each={graphModel()!.regions}>
+                          {(r) => (
+                            <li>
+                              <button
+                                type="button"
+                                onMouseEnter={() => spotlightRegion(r.rank)}
+                                onMouseLeave={() => spotlightRegion(undefined)}
+                                onFocus={() => spotlightRegion(r.rank)}
+                                onBlur={() => spotlightRegion(undefined)}
+                                onClick={() => focusRegion(r)}
+                                title={`Highlight the “${r.label}” cluster`}
+                                class="pointer-events-auto flex w-full items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-muted focus:outline-none focus:ring-1 focus:ring-primary/40"
+                              >
+                                <span
+                                  class="inline-block h-2 w-2 shrink-0 rounded-full"
+                                  style={{ "background-color": r.color }}
+                                  aria-hidden="true"
+                                />
+                                <span class="truncate">{r.label}</span>
+                              </button>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+                  </div>
                 </div>
 
                 {/* Bottom-right: zoom controls */}
