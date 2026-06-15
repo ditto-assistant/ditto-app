@@ -1,0 +1,253 @@
+@import "../styles/variables.css";
+
+.new-chat-surface {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  perspective: 1200px;
+}
+
+.new-chat-cosmos {
+  --new-chat-mannequin-map: url("/assets/ditto-mannequin-depth-map.png");
+
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  transform-style: preserve-3d;
+}
+
+.new-chat-cosmos::before,
+.new-chat-cosmos::after {
+  position: absolute;
+  inset: -12%;
+  content: "";
+  transform-style: preserve-3d;
+}
+
+.new-chat-cosmos::before {
+  background:
+    radial-gradient(
+      ellipse at 50% 44%,
+      color-mix(in oklch, var(--primary) 18%, transparent) 0,
+      transparent 28rem
+    ),
+    radial-gradient(
+      ellipse at 38% 58%,
+      color-mix(in oklch, var(--construction-purple) 22%, transparent) 0,
+      transparent 21rem
+    ),
+    radial-gradient(
+      ellipse at 64% 60%,
+      color-mix(in oklch, var(--construction-blue) 18%, transparent) 0,
+      transparent 22rem
+    ),
+    radial-gradient(
+      circle at 50% 88%,
+      color-mix(in oklch, var(--primary) 26%, var(--background) 18%) 0,
+      transparent 26rem
+    );
+  z-index: 0;
+  filter: blur(26px);
+  opacity: 0.96;
+  transform: translateZ(-160px);
+}
+
+.new-chat-cosmos::after {
+  background-image:
+    radial-gradient(circle, var(--foreground) 0 0.8px, transparent 1px),
+    radial-gradient(
+      circle,
+      color-mix(in oklch, var(--primary) 70%, var(--foreground)) 0 0.8px,
+      transparent 1px
+    );
+  background-position:
+    0 0,
+    54px 36px;
+  background-size:
+    168px 168px,
+    242px 242px;
+  z-index: 1;
+  opacity: 0.11;
+  mask-image: radial-gradient(ellipse at 50% 48%, black 0 38%, transparent 74%);
+  transform: translateZ(-320px) rotateX(58deg) scale(1.14);
+}
+
+.new-chat-mannequin {
+  position: absolute;
+  top: 55%;
+  left: 50%;
+  z-index: 2;
+  width: clamp(34rem, 58vw, 66rem);
+  aspect-ratio: 1;
+  opacity: 0.94;
+  transform: translate3d(-50%, -38%, 0) rotateX(2deg) rotateY(-4deg);
+  transform-origin: 50% 48%;
+  filter: drop-shadow(
+      0 38px 86px color-mix(in oklch, var(--foreground) 18%, transparent)
+    )
+    drop-shadow(0 0 58px color-mix(in oklch, var(--primary) 16%, transparent));
+  animation: new-chat-mannequin-float 22s ease-in-out infinite alternate;
+}
+
+.new-chat-mannequin-color,
+.new-chat-mannequin-depth,
+.new-chat-mannequin-sheen {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+}
+
+.new-chat-mannequin-color,
+.new-chat-mannequin-sheen {
+  mask-image: var(--new-chat-mannequin-map);
+  mask-mode: alpha;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+  -webkit-mask-image: var(--new-chat-mannequin-map);
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+}
+
+.new-chat-mannequin-color {
+  background:
+    radial-gradient(
+      circle at 63% 34%,
+      color-mix(in oklch, var(--construction-red) 54%, var(--primary) 24%) 0,
+      transparent 23%
+    ),
+    radial-gradient(
+      circle at 46% 43%,
+      color-mix(in oklch, var(--construction-purple) 70%, var(--primary) 12%) 0,
+      transparent 33%
+    ),
+    radial-gradient(
+      ellipse at 40% 70%,
+      color-mix(in oklch, var(--construction-blue) 66%, var(--background) 12%) 0,
+      transparent 38%
+    ),
+    radial-gradient(
+      ellipse at 72% 76%,
+      color-mix(in oklch, var(--primary) 45%, var(--construction-red) 26%) 0,
+      transparent 30%
+    ),
+    linear-gradient(
+      142deg,
+      color-mix(in oklch, var(--background) 58%, var(--construction-blue) 28%),
+      color-mix(in oklch, var(--primary) 34%, var(--construction-purple) 46%)
+        48%,
+      color-mix(in oklch, var(--construction-red) 44%, var(--background) 24%)
+    );
+  background-size:
+    108% 108%,
+    118% 118%,
+    120% 120%,
+    116% 116%,
+    100% 100%;
+  filter: saturate(1.08) contrast(1.04);
+  animation: new-chat-mannequin-color 18s ease-in-out infinite alternate;
+}
+
+.new-chat-mannequin-depth {
+  background-image: var(--new-chat-mannequin-map);
+  filter: contrast(1.22) brightness(0.96) saturate(0);
+  mix-blend-mode: luminosity;
+  opacity: 0.88;
+}
+
+.new-chat-mannequin-sheen {
+  background:
+    radial-gradient(
+      ellipse at 68% 24%,
+      color-mix(in oklch, var(--background) 74%, transparent) 0,
+      transparent 24%
+    ),
+    radial-gradient(
+      ellipse at 70% 50%,
+      color-mix(in oklch, var(--primary-foreground) 22%, transparent) 0,
+      transparent 20%
+    ),
+    linear-gradient(
+      92deg,
+      transparent 0 32%,
+      color-mix(in oklch, var(--background) 28%, transparent) 48%,
+      transparent 68% 100%
+    );
+  mix-blend-mode: screen;
+  opacity: 0.48;
+}
+
+.new-chat-content {
+  position: relative;
+  z-index: 1;
+}
+
+.new-chat-greeting {
+  text-shadow: 0 1px 20px
+    color-mix(in oklch, var(--background) 80%, transparent);
+}
+
+.dark .new-chat-mannequin {
+  opacity: 0.9;
+  filter: drop-shadow(
+      0 40px 92px color-mix(in oklch, var(--border-dark) 62%, transparent)
+    )
+    drop-shadow(0 0 70px color-mix(in oklch, var(--primary) 18%, transparent));
+}
+
+.dark .new-chat-mannequin-depth {
+  filter: contrast(1.32) brightness(0.86) saturate(0);
+  opacity: 0.82;
+}
+
+.dark .new-chat-mannequin-sheen {
+  opacity: 0.34;
+}
+
+@keyframes new-chat-mannequin-float {
+  from {
+    transform: translate3d(-50%, -38%, 0) rotateX(2deg) rotateY(-4deg);
+  }
+
+  to {
+    transform: translate3d(-50.6%, -39.4%, 0) rotateX(1deg) rotateY(3deg);
+  }
+}
+
+@keyframes new-chat-mannequin-color {
+  from {
+    background-position:
+      50% 48%,
+      50% 50%,
+      50% 50%,
+      50% 50%,
+      center;
+  }
+
+  to {
+    background-position:
+      55% 42%,
+      44% 54%,
+      53% 58%,
+      46% 48%,
+      center;
+  }
+}
+
+@media (max-width: 720px) {
+  .new-chat-mannequin {
+    top: 58%;
+    width: clamp(30rem, 128vw, 46rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-chat-mannequin,
+  .new-chat-mannequin-color {
+    animation: none;
+  }
+}

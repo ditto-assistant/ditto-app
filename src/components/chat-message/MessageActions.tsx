@@ -259,7 +259,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                       when={isThisPlaying()}
                       fallback={<Volume2 class="h-4 w-4" />}
                     >
-                      <Volume2 class="h-4 w-4 text-blue-500" />
+                      <Volume2 class="h-4 w-4 text-primary" />
                     </Show>
                   }
                 >

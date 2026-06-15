@@ -236,7 +236,7 @@ export function SettingsSurfaceContent(props: {
   }
 
   return (
-    <div class="settings-surface-content flex h-full min-h-0 bg-background text-foreground">
+    <div class="settings-surface-content flex h-full min-h-0 text-foreground">
       <ShowDesktopSettingsSidebar when={props.showDesktopSidebar !== false}>
         <div class="px-3 py-3">
           <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">

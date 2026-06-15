@@ -36,14 +36,10 @@ import {
   mainSurface,
   requestFiles,
   requestNewChat,
-  requestSettings,
   returnFromFiles,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
-import {
-  requestArtifactWorkspaceMode,
-  setRightSidebarOpen,
-} from "@/hooks/useArtifactViewer"
+import { setWorkspacePanel } from "@/hooks/useWorkspaceMode"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import {
@@ -57,7 +53,6 @@ import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
 
 // Main TopBar Component - Fixed height, no audio controls (moved to AudioControlsOverlay)
@@ -108,6 +103,7 @@ const TopBar: Component = () => {
   createHotkey(
     "Mod+K",
     () => {
+      if (isWidescreen()) return
       setSearchOpen((open) => {
         if (open) return false
 
@@ -128,12 +124,9 @@ const TopBar: Component = () => {
   createHotkey(
     "Mod+,",
     () => {
+      if (isWidescreen()) return
       if (navigationLocked() && mainSurface() !== "settings") return
       track("settings", { action: "view", entry: "keyboard_shortcut" })
-      if (isWidescreen()) {
-        requestSettings()
-        return
-      }
       modal.createOpenHandler(ModalIdEnum.settings)()
     },
     { ignoreInputs: false }
@@ -141,6 +134,7 @@ const TopBar: Component = () => {
   createHotkey(
     "Alt+N",
     () => {
+      if (isWidescreen()) return
       if (navigationLocked() && mainSurface() !== "new-chat") return
       track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
       setEditingSession(null)
@@ -449,8 +443,7 @@ const TopBar: Component = () => {
                     entry: "topbar_files_preview",
                   })
                   if (isWidescreen()) {
-                    requestArtifactWorkspaceMode("artifacts")
-                    withScrollPreservationSync(() => setRightSidebarOpen(true))
+                    setWorkspacePanel("files")
                   } else {
                     requestFiles()
                   }

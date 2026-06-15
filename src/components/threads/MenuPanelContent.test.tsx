@@ -25,13 +25,19 @@ vi.mock("lucide-solid", () => {
   )
   return {
     ArrowLeft: Icon,
-    Brain: Icon,
     Briefcase: Icon,
+    Brain: Icon,
+    Code2: Icon,
+    MessageSquare: Icon,
     PanelLeftClose: Icon,
     PanelLeftOpen: Icon,
+    Moon: Icon,
+    Network: Icon,
+    Plus: Icon,
     Search: Icon,
     Settings: Icon,
     SquarePen: Icon,
+    Sun: Icon,
     Terminal: Icon,
     X: Icon,
   }
@@ -80,11 +86,33 @@ vi.mock("@/components/threads/ThreadSidebarContent", () => ({
   ThreadSidebarContent: () => <div>Threads</div>,
 }))
 
+vi.mock("@/components/theme-provider", () => ({
+  useTheme: () => ({
+    effectiveTheme: () => "light",
+  }),
+}))
+
 vi.mock("@/hooks/useAgentJobs", () => ({
   useRunningJobCount: () => ({
     count: () => 0,
     hasAnyJobs: () => false,
     isLoading: () => false,
+  }),
+}))
+
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useAgentArtifactCount: () => ({
+    data: 0,
+    isLoading: false,
+  }),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({
+      displayName: "Test User",
+      photoURL: "",
+    }),
   }),
 }))
 
@@ -100,7 +128,6 @@ vi.mock("@/hooks/useConversationHistory", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.mainSurface,
-  requestAgentTasks: vi.fn(),
   requestFiles: mocks.requestFiles,
   requestNewChat: mocks.requestNewChat,
   requestSettings: mocks.requestSettings,
@@ -109,13 +136,27 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   settingsSurfaceTab: () => mocks.settingsSurfaceTab,
 }))
 
-vi.mock("@/hooks/useUser", () => ({
-  useUser: () => ({ data: undefined, isLoading: false }),
+vi.mock("@/hooks/useMemoryCount", () => ({
+  useMemoryCount: () => ({
+    data: 0,
+    isLoading: false,
+  }),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
+    sessions: () => [],
     setActiveThreadId: mocks.setActiveThreadId,
+  }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    data: {
+      firstName: "Test",
+      lastName: "User",
+      avatarURL: "",
+    },
   }),
 }))
 

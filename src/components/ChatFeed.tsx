@@ -15,21 +15,9 @@ import {
 } from "solid-js"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import "./ChatFeed.css"
-import {
-  Briefcase,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  FolderOpen,
-  ListFilter,
-  Loader2,
-  Terminal,
-} from "lucide-solid"
+import { ChevronDown, ChevronUp, Loader2 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
-import type { Session } from "@/api/sessions"
-import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
-import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
-import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import { FilesSurface } from "@/components/files/FilesSurface"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
@@ -37,12 +25,8 @@ import {
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
-import {
-  filesSurfaceWorkspaceId,
-  setFilesSurfaceWorkspaceId,
-} from "@/hooks/useFilesSurfaceSelection"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
+import { CodeWorkspaceSurface } from "@/components/code-workspace/CodeWorkspaceSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
@@ -86,22 +70,7 @@ import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { DITTO_AVATAR } from "@/constants"
 import { Card, CardContent } from "@/components/ui/card"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -114,30 +83,6 @@ import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 interface ChatFeedProps {
   sendMessage: JSX.Element
 }
-
-type FileSourceFilter = "all" | "generated" | "uploaded"
-
-const fileSourceFilterOptions: Array<{
-  id: FileSourceFilter
-  label: string
-  description: string
-}> = [
-  {
-    id: "all",
-    label: "All files",
-    description: "Show generated and uploaded files.",
-  },
-  {
-    id: "generated",
-    label: "Generated",
-    description: "Show files created by Ditto.",
-  },
-  {
-    id: "uploaded",
-    label: "Uploaded",
-    description: "Show files you added.",
-  },
-]
 
 const ChatFeed: Component<ChatFeedProps> = (props) => {
   const conversationHistory = useConversationHistory()
@@ -344,7 +289,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
-  const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
   const filesInitialWorkspaceId = () => {
     const requestedWorkspaceId = requestedFilesWorkspaceId()
@@ -367,6 +311,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         }
       }
     )
+  )
+  const showCodeWorkspace = createMemo(
+    () => mainSurface() === "code" || mainSurface() === "agent-tasks"
   )
 
   // Scroll to bottom when dismissing the New Chat surface.
@@ -444,8 +391,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <SettingsSurface />
         </Match>
 
-        <Match when={showAgentTasks()}>
-          <AgentTasksSurface />
+        <Match when={showCodeWorkspace()}>
+          <CodeWorkspaceSurface />
         </Match>
 
         <Match when={showMemories()}>
@@ -511,7 +458,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               class={
                 showHome()
                   ? "home-compose-shell home-compose-floating"
-                  : "chat-compose-boundary sticky bottom-0 z-20 bg-background mt-auto"
+                  : "chat-compose-boundary sticky bottom-0 z-20 mt-auto"
               }
             >
               {props.sendMessage}
@@ -528,225 +475,6 @@ export default ChatFeed
 // ============================================================================
 // Subcomponents
 // ============================================================================
-
-const FilesSurface: Component<{
-  initialWorkspaceId: string | null
-  sessions: Session[]
-}> = (props) => {
-  const [searchQuery, setSearchQuery] = createSignal("")
-  const [sourceFilter, setSourceFilter] = createSignal<FileSourceFilter>("all")
-  const [sourceFilterDialogOpen, setSourceFilterDialogOpen] =
-    createSignal(false)
-  const [mobileFilesTab, setMobileFilesTab] = createSignal<
-    "files" | "agent-tasks"
-  >("files")
-  const { count: runningJobCount } = useRunningJobCount()
-  onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
-  const sourceFilterLabel = () =>
-    fileSourceFilterOptions.find((option) => option.id === sourceFilter())
-      ?.label ?? "All files"
-
-  // Listen for external tab switch (e.g. from DesktopLayout auto-opening agent tasks)
-  createEffect(() => {
-    const handler = (e: Event) => {
-      const tab = (e as CustomEvent).detail?.tab
-      if (tab === "files" || tab === "agent-tasks") {
-        setMobileFilesTab(tab)
-      }
-    }
-    window.addEventListener("ditto:set-files-tab", handler)
-    onCleanup(() => window.removeEventListener("ditto:set-files-tab", handler))
-  })
-
-  const workspaceName = (threadId: string | null) => {
-    if (!threadId) return "All conversations"
-    return (
-      props.sessions.find((session) => session.id === threadId)?.title ||
-      "Agent"
-    )
-  }
-
-  return (
-    <section
-      class="main-surface-shell"
-      aria-label="Files"
-      data-main-surface="files"
-    >
-      <div class="main-surface-header main-surface-header-files">
-        <div class="main-surface-title flex items-center gap-1 min-w-0">
-          <button
-            type="button"
-            class={cn(
-              "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition-colors",
-              mobileFilesTab() === "files"
-                ? "bg-muted text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-            onClick={() => setMobileFilesTab("files")}
-          >
-            <Briefcase class="h-3.5 w-3.5" />
-            Files
-          </button>
-          <button
-            type="button"
-            class={cn(
-              "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition-colors",
-              mobileFilesTab() === "agent-tasks"
-                ? "bg-muted text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-            onClick={() => setMobileFilesTab("agent-tasks")}
-          >
-            <Terminal class="h-3.5 w-3.5" />
-            Tasks
-            <Show when={runningJobCount() > 0}>
-              <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
-                {runningJobCount()}
-              </span>
-            </Show>
-          </button>
-          <Show when={mobileFilesTab() === "files"}>
-            <button
-              type="button"
-              class={cn(
-                "ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/10 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
-                sourceFilter() !== "all" && "border-primary/50 text-foreground"
-              )}
-              aria-label={`Filter files by source: ${sourceFilterLabel()}`}
-              aria-pressed={sourceFilter() !== "all"}
-              title="Filter files by source"
-              onClick={() => setSourceFilterDialogOpen(true)}
-            >
-              <ListFilter class="h-3.5 w-3.5" />
-            </button>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                class={cn(
-                  "ml-1 flex h-8 shrink items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2.5",
-                  "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
-                  "focus:outline-none focus:ring-2 focus:ring-primary/35"
-                )}
-                aria-label="Select file workspace"
-              >
-                <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
-                <span class="truncate">
-                  {workspaceName(filesSurfaceWorkspaceId())}
-                </span>
-                <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent class="w-60">
-                <DropdownMenuItem
-                  onClick={() => setFilesSurfaceWorkspaceId(null)}
-                  class="flex cursor-pointer items-center justify-between gap-2"
-                >
-                  <span class="min-w-0 truncate">All conversations</span>
-                  <Check
-                    class={cn(
-                      "h-4 w-4 shrink-0 text-primary",
-                      filesSurfaceWorkspaceId() === null
-                        ? "opacity-100"
-                        : "opacity-0"
-                    )}
-                  />
-                </DropdownMenuItem>
-                <For each={props.sessions}>
-                  {(session) => (
-                    <DropdownMenuItem
-                      onClick={() => setFilesSurfaceWorkspaceId(session.id)}
-                      class="flex cursor-pointer items-center justify-between gap-2"
-                    >
-                      <span class="min-w-0 truncate">
-                        {workspaceName(session.id)}
-                      </span>
-                      <Check
-                        class={cn(
-                          "h-4 w-4 shrink-0 text-primary",
-                          filesSurfaceWorkspaceId() === session.id
-                            ? "opacity-100"
-                            : "opacity-0"
-                        )}
-                      />
-                    </DropdownMenuItem>
-                  )}
-                </For>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </Show>
-        </div>
-      </div>
-      <div class="main-surface-body">
-        <Show
-          when={mobileFilesTab() === "files"}
-          fallback={
-            <div class="h-full overflow-y-auto">
-              <AgentJobsList />
-            </div>
-          }
-        >
-          <ArtifactsWorkspace
-            context="modal"
-            variant="workspace"
-            agentId={filesSurfaceWorkspaceId()}
-            threadTitle={workspaceName(filesSurfaceWorkspaceId())}
-            searchQuery={searchQuery()}
-            onSearchQueryChange={setSearchQuery}
-            sourceFilter={sourceFilter()}
-            onSourceFilterChange={setSourceFilter}
-            hideBrowserTitle
-            browserPaneWidth="w-[420px]"
-          />
-        </Show>
-      </div>
-      <Dialog
-        open={sourceFilterDialogOpen()}
-        onOpenChange={setSourceFilterDialogOpen}
-      >
-        <DialogContent class="max-w-xs">
-          <DialogHeader>
-            <DialogTitle>Filter files</DialogTitle>
-            <DialogDescription>
-              Choose whether Files shows generated or uploaded items.
-            </DialogDescription>
-          </DialogHeader>
-          <div class="space-y-1">
-            <For each={fileSourceFilterOptions}>
-              {(option) => (
-                <button
-                  type="button"
-                  class={cn(
-                    "flex w-full items-start gap-2 rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    sourceFilter() === option.id
-                      ? "border-primary/50 bg-muted/50 text-foreground"
-                      : "border-border bg-transparent text-muted-foreground hover:bg-muted/35 hover:text-foreground"
-                  )}
-                  onClick={() => {
-                    setSourceFilter(option.id)
-                    setSourceFilterDialogOpen(false)
-                  }}
-                >
-                  <Check
-                    class={cn(
-                      "mt-0.5 h-4 w-4 shrink-0 text-primary",
-                      sourceFilter() === option.id ? "opacity-100" : "opacity-0"
-                    )}
-                  />
-                  <span class="min-w-0">
-                    <span class="block text-sm font-medium">
-                      {option.label}
-                    </span>
-                    <span class="mt-0.5 block text-xs text-muted-foreground">
-                      {option.description}
-                    </span>
-                  </span>
-                </button>
-              )}
-            </For>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </section>
-  )
-}
 
 const SettingsSurface: Component = () => {
   const modal = useModal()
@@ -1298,15 +1026,7 @@ const SummarizingIndicator: Component = () => {
       </div>
       <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
         <div class="shrink-0" role="img" aria-label="Ditto assistant message">
-          <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
-            <AvatarImage
-              src={DITTO_AVATAR}
-              alt="Ditto Avatar"
-              class="object-cover"
-              draggable={false}
-            />
-            <AvatarFallback aria-hidden="true">AI</AvatarFallback>
-          </Avatar>
+          <div class="ditto-presence-mark ditto-presence-mark-sm">D</div>
         </div>
       </div>
     </div>

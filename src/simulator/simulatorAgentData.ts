@@ -23,7 +23,7 @@ const T1 = "2026-06-07T18:04:30.000Z"
 
 const baseJob = {
   userId: SIMULATOR_USER_ID,
-  workspaceId: "sim-workspace-001",
+  workspaceId: "main",
   model: "gpt-5.4-mini",
   billingMode: "subscription",
   timeoutSeconds: 900,

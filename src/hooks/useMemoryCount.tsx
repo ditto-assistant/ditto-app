@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect } from "solid-js"
+import { type Accessor, createEffect } from "solid-js"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -18,13 +18,21 @@ interface MemoryCountData {
  * Query only executes when component mounts.
  * Includes event listener for real-time invalidation.
  */
-export function useMemoryCount(): MemoryCountData {
+export function useMemoryCount(
+  agentId: Accessor<string | null | undefined> = () => undefined
+): MemoryCountData {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
   const query = useDittoQuery({
-    queryKey: "memory-count",
-    url: (userId) => `/api/v2/users/${userId}/conversation-count`,
+    queryKey: () => ["memory-count", agentId()?.trim() || "all"],
+    url: (userId) => {
+      const params = new URLSearchParams()
+      const scopedAgentId = agentId()?.trim()
+      if (scopedAgentId) params.set("agentId", scopedAgentId)
+      const qs = params.toString()
+      return `/api/v2/users/${userId}/conversation-count${qs ? `?${qs}` : ""}`
+    },
     schema: ConversationCountResponseSchema,
     staleTime: 5 * 1000, // 5 seconds (persisted to IndexedDB)
     refetchOnWindowFocus: false, // Don't refetch if data is cached
@@ -35,7 +43,7 @@ export function useMemoryCount(): MemoryCountData {
   // Set up event listeners for real-time updates
   createEffect(() => {
     const handleMemoryUpdate = () => {
-      queryClient.invalidateQueries({ queryKey: ["memory-count", user()?.uid] })
+      queryClient.invalidateQueries({ queryKey: ["memory-count"] })
     }
 
     if (user()?.uid) {
@@ -57,7 +65,7 @@ export function useMemoryCount(): MemoryCountData {
     },
     refetch: () =>
       queryClient.invalidateQueries({
-        queryKey: ["memory-count", user()?.uid],
+        queryKey: ["memory-count"],
       }),
   }
 }

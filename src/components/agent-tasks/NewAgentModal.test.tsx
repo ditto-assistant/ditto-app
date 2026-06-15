@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -8,6 +8,7 @@ const mockCreateCloseHandler = vi.fn(() => mockCloseHandler)
 const mockWithScrollPreservationSync = vi.fn(
   (action: () => void, _options?: { durationMs?: number }) => action()
 )
+const mockActiveThreadId = vi.fn<() => string | null>(() => null)
 
 vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
@@ -87,6 +88,12 @@ vi.mock("@/hooks/useModal", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: mockActiveThreadId,
+  }),
+}))
+
 vi.mock("@/lib/queryClient", () => ({
   queryClient: {
     invalidateQueries: vi.fn(),
@@ -105,13 +112,18 @@ vi.mock("@/lib/scroll-preservation", () => ({
   ) => mockWithScrollPreservationSync(action, options),
 }))
 
+import { createAgentJob } from "@/api/agentJobs"
 import { NewAgentModal } from "@/components/agent-tasks/NewAgentModal"
+
+const mockCreateAgentJob = vi.mocked(createAgentJob)
 
 describe("NewAgentModal", () => {
   beforeEach(() => {
     mockCloseHandler.mockClear()
     mockCreateCloseHandler.mockClear()
     mockWithScrollPreservationSync.mockClear()
+    mockActiveThreadId.mockReturnValue(null)
+    mockCreateAgentJob.mockReset()
   })
 
   it("preserves chat scroll when Cancel dismisses the modal", () => {
@@ -136,5 +148,46 @@ describe("NewAgentModal", () => {
       { durationMs: 1800 }
     )
     expect(mockCloseHandler).toHaveBeenCalledOnce()
+  })
+
+  it("creates new tasks in the currently selected workspace", async () => {
+    mockActiveThreadId.mockReturnValue("agent-42")
+    mockCreateAgentJob.mockResolvedValue({
+      id: "job-1",
+      userId: "user-123",
+      workspaceId: "agent-42",
+      status: "pending",
+      prompt: "Make the code tab work",
+      model: "gpt-5.4-mini",
+      billingMode: "ditto_tokens",
+      timeoutSeconds: 900,
+      tools: [],
+      modelCalls: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      estimatedCostMillicents: 0,
+      runtimeSeconds: 0,
+      attempt: 1,
+      maxAttempts: 1,
+      createdAt: "2026-06-15T17:00:00.000Z",
+      updatedAt: "2026-06-15T17:00:00.000Z",
+    })
+
+    render(() => <NewAgentModal />)
+
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/i), {
+      target: { value: "Make the code tab work" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+
+    await waitFor(() =>
+      expect(mockCreateAgentJob).toHaveBeenCalledWith("user-123", {
+        prompt: "Make the code tab work",
+        workspaceId: "agent-42",
+        billingMode: "ditto_tokens",
+        repoUrl: undefined,
+      })
+    )
   })
 })

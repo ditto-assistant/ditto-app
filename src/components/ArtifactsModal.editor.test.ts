@@ -6,6 +6,7 @@ import {
   deployableArtifactProjectTarget,
   editableElementToMarkdown,
   groupArtifactsByProject,
+  isStandaloneDocumentArtifact,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
   shouldIncludeArtifactInSavedList,
@@ -204,6 +205,40 @@ describe("all-conversations artifact grouping", () => {
     )
   })
 
+  it("sorts project cards by the newest artifact in each project", () => {
+    const projects = groupArtifactsByProject([
+      artifact("older-alpha-index", {
+        path: "alpha/index.html.md",
+        createdAt: "2026-06-01T10:00:00.000Z",
+        updatedAt: "2026-06-01T10:00:00.000Z",
+        metadata: { projectDir: "alpha", entrypoint: "index.html" },
+      }),
+      artifact("newer-beta-index", {
+        path: "beta/index.html.md",
+        createdAt: "2026-06-02T10:00:00.000Z",
+        updatedAt: "2026-06-02T10:00:00.000Z",
+        metadata: { projectDir: "beta", entrypoint: "index.html" },
+      }),
+      artifact("newest-alpha-readme", {
+        path: "alpha/README.md",
+        createdAt: "2026-06-03T10:00:00.000Z",
+        updatedAt: "2026-06-03T10:00:00.000Z",
+        metadata: { projectDir: "alpha" },
+      }),
+      artifact("older-beta-readme", {
+        path: "beta/README.md",
+        createdAt: "2026-06-01T09:00:00.000Z",
+        updatedAt: "2026-06-01T09:00:00.000Z",
+        metadata: { projectDir: "beta" },
+      }),
+    ])
+
+    expect(projects.map((project) => project.projectDir)).toEqual([
+      "alpha",
+      "beta",
+    ])
+  })
+
   it("scopes duplicate path checks to the target agent", () => {
     const artifacts = [
       artifact("agent-2-doc", {
@@ -218,6 +253,88 @@ describe("all-conversations artifact grouping", () => {
     expect(
       artifactPathExistsForAgent(artifacts, "docs/new-document.md", "agent-2")
     ).toBe(true)
+  })
+})
+
+describe("isStandaloneDocumentArtifact", () => {
+  it("includes root-level markdown, HTML, and PDF documents", () => {
+    expect(
+      isStandaloneDocumentArtifact(
+        artifact("root-md", {
+          path: "new-document.md",
+          artifactType: "markdown",
+          fileType: "markdown",
+          contentType: "text/markdown",
+        })
+      )
+    ).toBe(true)
+    expect(
+      isStandaloneDocumentArtifact(
+        artifact("root-html", {
+          path: "resume.html",
+          artifactType: "attachment",
+          fileType: "html",
+          contentType: "text/html",
+        })
+      )
+    ).toBe(true)
+    expect(
+      isStandaloneDocumentArtifact(
+        artifact("root-pdf", {
+          path: "resume.pdf",
+          artifactType: "attachment",
+          fileType: "pdf",
+          contentType: "application/pdf",
+        })
+      )
+    ).toBe(true)
+  })
+
+  it("includes documents under the docs root", () => {
+    expect(
+      isStandaloneDocumentArtifact(
+        artifact("docs-md", {
+          path: "docs/shared/spec.md",
+          artifactType: "markdown",
+          fileType: "markdown",
+          contentType: "text/markdown",
+        })
+      )
+    ).toBe(true)
+  })
+
+  it("excludes project and legacy system folders from Docs", () => {
+    expect(
+      isStandaloneDocumentArtifact(
+        artifact("project-md", {
+          path: "ditto-app/README.md",
+          artifactType: "markdown",
+          fileType: "markdown",
+          contentType: "text/markdown",
+          metadata: { projectDir: "ditto-app" },
+        })
+      )
+    ).toBe(false)
+    expect(
+      isStandaloneDocumentArtifact(
+        artifact("memory-md", {
+          path: "memories/session.md",
+          artifactType: "markdown",
+          fileType: "markdown",
+          contentType: "text/markdown",
+        })
+      )
+    ).toBe(false)
+    expect(
+      isStandaloneDocumentArtifact(
+        artifact("report-pdf", {
+          path: "reports/resume.pdf",
+          artifactType: "attachment",
+          fileType: "pdf",
+          contentType: "application/pdf",
+        })
+      )
+    ).toBe(false)
   })
 })
 

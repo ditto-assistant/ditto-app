@@ -27,6 +27,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import "./NewChat.css"
 
 function formatRelativeTime(dateString: string): string {
   const date = new Date(dateString)
@@ -110,15 +111,17 @@ const NewChat: Component = () => {
 
   return (
     <div class="new-chat-surface flex-1 flex items-start justify-center px-5 pb-10 pt-[calc(22vh+10px)] sm:px-6 sm:pt-[24vh]">
+      <div class="new-chat-cosmos" aria-hidden="true">
+        <div class="new-chat-mannequin">
+          <div class="new-chat-mannequin-color" />
+          <div class="new-chat-mannequin-depth" />
+          <div class="new-chat-mannequin-sheen" />
+        </div>
+      </div>
       <div class="new-chat-content w-full max-w-4xl space-y-7">
         {/* Greeting */}
-        <div class="new-chat-greeting flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
-          <img
-            src="/assets/originals/paperditto.svg"
-            alt="Ditto face"
-            class="h-16 w-16 shrink-0 rounded-full bg-card shadow-paper ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]"
-          />
-          <h1 class="text-2xl font-semibold leading-tight text-foreground sm:text-3xl md:text-[2rem]">
+        <div class="flex flex-col items-center justify-center gap-4 text-center">
+          <h1 class="new-chat-greeting text-2xl font-semibold leading-tight text-foreground sm:text-3xl md:text-[2rem]">
             {greeting()}
           </h1>
         </div>

@@ -7,6 +7,7 @@ export type MainSurface =
   | "settings"
   | "agent-tasks"
   | "memories"
+  | "code"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 type FilesReturnSurface = Exclude<MainSurface, "files">
 
@@ -47,6 +48,7 @@ const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
 const requestAgentTasks = () => setMainSurface("agent-tasks")
 const requestMemories = () => setMainSurface("memories")
+const requestCodeWorkspace = () => setMainSurface("code")
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
@@ -227,6 +229,7 @@ export {
   normalizeMemoriesTab,
   requestedFilesWorkspaceId,
   requestAgentTasks,
+  requestCodeWorkspace,
   requestFiles,
   requestHome,
   requestMainAgent,

@@ -1688,7 +1688,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         open={getActivityOpen()}
         onOpenChange={handleActivityOpenChange}
       >
-        <div class="overflow-hidden rounded-lg border border-border/70 bg-card shadow-paper">
+        <div class="chat-activity-card overflow-hidden rounded-lg border border-border/70 bg-card shadow-paper">
           <CollapsibleTrigger
             asChild
             class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"

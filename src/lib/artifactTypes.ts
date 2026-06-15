@@ -41,7 +41,7 @@ export type ArtifactActionCapabilities = {
 export type ArtifactCapabilities = ArtifactViewerCapabilities &
   ArtifactActionCapabilities
 
-const imageFileTypes = new Set(["png", "jpg", "jpeg", "webp", "gif"])
+const imageFileTypes = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg"])
 const audioFileTypes = new Set([
   "aac",
   "flac",
@@ -99,6 +99,27 @@ export const isImageArtifact = (
   imageFileTypes.has(artifactExtension(artifact)) ||
   isImageAttachment(attachment)
 
+export const isSvgArtifact = (
+  artifact: AgentArtifact,
+  attachment?: AgentArtifactAttachment | null
+) => {
+  const contentType = artifact.contentType.toLowerCase().split(";")[0]?.trim()
+  const fileType = artifact.fileType.toLowerCase()
+  const attachmentContentType = attachment?.contentType
+    .toLowerCase()
+    .split(";")[0]
+    ?.trim()
+  const attachmentFileType = attachment?.fileType.toLowerCase()
+  return (
+    contentType === "image/svg+xml" ||
+    fileType === "svg" ||
+    artifactExtension(artifact) === "svg" ||
+    attachmentContentType === "image/svg+xml" ||
+    attachmentFileType === "svg" ||
+    attachmentExtension(attachment) === "svg"
+  )
+}
+
 export const isPdfArtifact = (artifact: AgentArtifact) =>
   artifact.contentType.toLowerCase().includes("application/pdf") ||
   artifact.fileType.toLowerCase() === "pdf" ||
@@ -125,7 +146,9 @@ export const isAudioArtifact = (artifact: AgentArtifact) => {
 }
 
 export const isMarkdownArtifact = (artifact: AgentArtifact) =>
-  artifact.artifactType === "markdown" || artifact.fileType === "markdown"
+  artifact.artifactType === "markdown" ||
+  artifact.fileType === "markdown" ||
+  artifact.fileType === "md"
 
 export const isHtmlWrappedArtifact = (
   artifact: AgentArtifact,
@@ -174,6 +197,7 @@ export const artifactDisplayKind = (
   // Display routing is ordered from most specific container semantics to the
   // generic URL fallback. Keep HTML wrappers before Markdown, and native PDFs
   // before accidental editable/source metadata.
+  if (isSvgArtifact(artifact, options.attachment)) return "image"
   if (isHtmlWrappedArtifact(artifact, options.content ?? "")) return "html"
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
@@ -193,6 +217,7 @@ export const artifactSourceKind = (
 ): ArtifactSourceKind => {
   // Source routing answers "what can be edited/exported as source?" A wrapped
   // HTML app is still a Markdown file, even though its display route is HTML.
+  if (isSvgArtifact(artifact, options.attachment)) return "image"
   if (isHtmlWrappedArtifact(artifact, options.content ?? "")) return "markdown"
   if (isGeneratedPdfArtifact(artifact)) return "html"
   if (isHtmlArtifact(artifact)) return "html"
@@ -223,7 +248,8 @@ export const artifactViewerCapabilities = (
   const textSource = markdownSource || sourceKind === "html"
   const documentSource = textSource && displayKind !== "pdf"
   const image = displayKind === "image"
-  const canReadContent = textSource
+  const canReadContent =
+    textSource || isSvgArtifact(artifact, options.attachment)
   const readBusy = !!options.readLoading
   const readUnavailable = !!options.readError || !!options.truncated
   const assistantBusy = !!options.saving || !!options.assistantApplying

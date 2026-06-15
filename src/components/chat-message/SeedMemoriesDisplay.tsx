@@ -394,7 +394,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                 <div class="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 pl-5">
                   <ScoreBar
                     value={nodeData().cosineSim ?? 0}
-                    color="bg-blue-500"
+                    color="bg-primary"
                     label="relevance"
                   />
                   <ScoreBar

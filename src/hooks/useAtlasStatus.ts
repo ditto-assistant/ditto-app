@@ -1,4 +1,4 @@
-import { createEffect } from "solid-js"
+import { type Accessor, createEffect } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { AtlasStatus, getAtlasStatus } from "@/api/kg"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
@@ -13,8 +13,12 @@ import { selectedKgAlias } from "@/hooks/useHomeScreen"
 const POLL_INTERVAL_MS = 6000
 const ACTIVE_POLL_WINDOW_MS = 3 * 60 * 1000
 
-function atlasStatusKey(uid: string | undefined, kg: string) {
-  return ["atlas-status", uid, kg]
+function atlasStatusKey(
+  uid: string | undefined,
+  kg: string,
+  agentId?: string | null
+) {
+  return ["atlas-status", uid, kg, agentId?.trim() || "all"]
 }
 
 interface UseAtlasStatusResult {
@@ -35,7 +39,9 @@ interface UseAtlasStatusResult {
  * pending and, when the pending set drains to zero, invalidates the subject
  * queries so the atlas/list refetch with their freshly-built edges.
  */
-export function useAtlasStatus(): UseAtlasStatusResult {
+export function useAtlasStatus(
+  agentId: Accessor<string | null | undefined> = () => undefined
+): UseAtlasStatusResult {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   // Start of the current active-poll window; bumped on mount and whenever a
@@ -45,10 +51,13 @@ export function useAtlasStatus(): UseAtlasStatusResult {
   let prevPending = 0
 
   const query = useQuery(() => ({
-    queryKey: atlasStatusKey(user()?.uid, selectedKgAlias()),
+    queryKey: atlasStatusKey(user()?.uid, selectedKgAlias(), agentId()),
     queryFn: async (): Promise<AtlasStatus | null> => {
       if (!user()?.uid) return null
-      const res = await getAtlasStatus(selectedKgAlias())
+      const res = await getAtlasStatus({
+        kg: selectedKgAlias(),
+        agentId: agentId()?.trim() || null,
+      })
       if (res.err) throw res.err
       return res.ok ?? null
     },

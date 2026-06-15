@@ -235,15 +235,27 @@ interface NeighborLink {
   score: number // strongest component, for sorting
 }
 
-const MemoryMapView: Component = () => {
-  // Keyed on the selected KG alias so switching graphs refetches the atlas.
-  const [data] = createResource<KGGraph, string>(selectedKgAlias, (kg) =>
-    getKGGraph({ limit: 2000, maxEdges: 8000, minWeight: 0.02, kg }).then(
-      (res) => {
+const MemoryMapView: Component<{ agentId?: string | null }> = (props) => {
+  const graphScope = createMemo(() => ({
+    kg: selectedKgAlias(),
+    agentId: props.agentId?.trim() || undefined,
+  }))
+  const [data] = createResource<
+    KGGraph,
+    { kg: string; agentId?: string | null }
+  >(
+    graphScope,
+    ({ kg, agentId }) =>
+      getKGGraph({
+        limit: 2000,
+        maxEdges: 8000,
+        minWeight: 0.02,
+        kg,
+        agentId,
+      }).then((res) => {
         if (res.err) throw res.err
         return res.ok ?? { nodes: [], edges: [] }
-      }
-    )
+      })
   )
   const [layoutMode, setLayoutMode] = createSignal<LayoutMode>("radial")
   const [query, setQuery] = createSignal("")
@@ -262,6 +274,9 @@ const MemoryMapView: Component = () => {
   const prefersReducedMotion = useReducedMotion()
 
   let sigma: Sigma | undefined
+  let resizeObserver: ResizeObserver | undefined
+  let resizeFrame: number | undefined
+  let mountFrame: number | undefined
   let hoveredNode: string | undefined
   // The topic cluster (region rank) currently under the pointer's territory, read
   // by the node reducer + territory draw to light up a whole cluster on hover.
@@ -297,7 +312,12 @@ const MemoryMapView: Component = () => {
     sigma = undefined
     setRegionLabels([])
   }
-  onCleanup(destroySigma)
+  onCleanup(() => {
+    destroySigma()
+    resizeObserver?.disconnect()
+    if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
+    if (mountFrame !== undefined) cancelAnimationFrame(mountFrame)
+  })
 
   // Single source of truth for the clustered graph: built once per data change.
   const graphModel = createMemo<GraphModel | null>(() => {
@@ -508,6 +528,9 @@ const MemoryMapView: Component = () => {
     model: GraphModel,
     mode: LayoutMode
   ) => {
+    const rect = el.getBoundingClientRect()
+    if (rect.width < 1 || rect.height < 1) return
+
     destroySigma()
     const { graph, groups, count } = model
 
@@ -1167,6 +1190,31 @@ const MemoryMapView: Component = () => {
       syncRegionLabels()
       drawTerritory?.()
     })
+    sigma.resize(true).refresh({ schedule: true })
+  }
+
+  const scheduleMountGraph = (
+    el: HTMLDivElement,
+    model: GraphModel,
+    mode: LayoutMode
+  ) => {
+    if (mountFrame !== undefined) cancelAnimationFrame(mountFrame)
+    mountFrame = requestAnimationFrame(() => {
+      mountFrame = undefined
+      if (containerEl() !== el) return
+      mountGraph(el, model, mode)
+    })
+  }
+
+  const scheduleSigmaResize = () => {
+    const current = sigma
+    if (!current || resizeFrame !== undefined) return
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = undefined
+      if (sigma !== current) return
+      current.resize(true).refresh({ schedule: true })
+      drawTerritory?.()
+    })
   }
 
   // (Re)mount the Sigma graph whenever data, container, or layout changes.
@@ -1175,8 +1223,39 @@ const MemoryMapView: Component = () => {
     const model = graphModel()
     const mode = layoutMode()
     if (!el || !model) return
-    requestAnimationFrame(() => {
-      if (containerEl() === el) mountGraph(el, model, mode)
+
+    resizeObserver?.disconnect()
+    scheduleMountGraph(el, model, mode)
+
+    resizeObserver = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      if (width < 1 || height < 1) return
+      if (!sigma) {
+        scheduleMountGraph(el, graphModel() ?? model, layoutMode())
+        return
+      }
+
+      const dims = sigma.getDimensions()
+      if (
+        Math.round(width) !== dims.width ||
+        Math.round(height) !== dims.height
+      ) {
+        scheduleSigmaResize()
+      }
+    })
+    resizeObserver.observe(el)
+
+    onCleanup(() => {
+      resizeObserver?.disconnect()
+      resizeObserver = undefined
+      if (mountFrame !== undefined) {
+        cancelAnimationFrame(mountFrame)
+        mountFrame = undefined
+      }
+      if (resizeFrame !== undefined) {
+        cancelAnimationFrame(resizeFrame)
+        resizeFrame = undefined
+      }
     })
   })
 

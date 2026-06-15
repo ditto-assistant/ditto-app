@@ -1,8 +1,15 @@
-import { Component, mergeProps, Show } from "solid-js"
+import { For, mergeProps, Show } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import { version as appVersion } from "../../../package.json"
 import "./WhatsNew.css"
 import { ModalId } from "@/hooks/useModal"
+import {
+  featureCountLabel,
+  type FeatureType,
+  type ReleaseNotesComponent,
+  releaseSectionId,
+  type Section,
+} from "./versions/VersionTemplate"
 // Import all version components
 import V0_11_54 from "./versions/V0_11_54"
 import V0_11_55 from "./versions/V0_11_55"
@@ -113,7 +120,7 @@ import V0_41_0 from "./versions/V0_41_0"
 // Add imports for future versions here
 
 // Map versions to their components
-const versionComponents: Record<string, Component> = {
+const versionComponents: Record<string, ReleaseNotesComponent> = {
   "0.11.54": V0_11_54,
   "0.11.55": V0_11_55,
   "0.11.56": V0_11_56,
@@ -199,29 +206,137 @@ interface WhatsNewProps {
   version?: string
 }
 
+const releaseAnchorPrefix = (version: string) =>
+  `release-${version.replace(/[^a-z0-9]+/gi, "-")}`
+
+const countFeaturesByType = (sections: Section[], type: FeatureType) =>
+  sections.reduce(
+    (count, section) =>
+      count +
+      section.features.filter((feature) => feature.type === type).length,
+    0
+  )
+
 const WhatsNew = (rawProps: WhatsNewProps) => {
   const props = mergeProps({ version: appVersion }, rawProps)
 
   // Find the component for the current version (reactive getter)
   const VersionComponent = () => versionComponents[props.version]
+  const releaseSections = () => VersionComponent()?.releaseSections ?? []
+  const releaseUpdateCount = () =>
+    releaseSections().reduce(
+      (count, section) => count + section.features.length,
+      0
+    )
+  const releaseSectionCount = () => releaseSections().length
+  const releaseLeadTitle = () =>
+    releaseSections()[0]?.title ?? "Product updates"
+  const newCount = () => countFeaturesByType(releaseSections(), "new")
+  const improvedCount = () => countFeaturesByType(releaseSections(), "improved")
+  const fixedCount = () => countFeaturesByType(releaseSections(), "fixed")
+  const anchorPrefix = () => releaseAnchorPrefix(props.version)
+  const scrollToSection = (section: Section) => {
+    const sectionEl = document.getElementById(
+      releaseSectionId(section.title, anchorPrefix())
+    )
+    sectionEl?.scrollIntoView({
+      block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    })
+  }
 
   return (
-    <Modal id={ModalId.whatsNew} title={`What's New in v${props.version}`}>
+    <Modal
+      id={ModalId.whatsNew}
+      title={`What's new in v${props.version}`}
+      fullScreen={false}
+      fixedCentered
+      notResizable
+      initialSize={{ width: 1040, height: 760 }}
+      useGradientTitle={false}
+      modalClass="whats-new-modal"
+      backdropClass="whats-new-backdrop"
+    >
       <div class="whats-new-content">
-        <Show
-          when={VersionComponent()}
-          fallback={
-            <div class="whats-new-generic">
-              <p>Welcome to Ditto version {props.version}!</p>
-              <p>Check back later for detailed release notes.</p>
-            </div>
-          }
+        <aside class="whats-new-release-summary" aria-label="Release summary">
+          <div class="whats-new-summary-copy">
+            <div class="whats-new-kicker">Patch notes</div>
+            <h3>Ditto v{props.version}</h3>
+            <p>Recent product changes, grouped by the surfaces they affect.</p>
+          </div>
+
+          <Show when={releaseUpdateCount() > 0}>
+            <dl class="whats-new-release-stats" aria-label="Release totals">
+              <div>
+                <dt>Updates</dt>
+                <dd>{releaseUpdateCount()}</dd>
+              </div>
+              <div>
+                <dt>Sections</dt>
+                <dd>{releaseSectionCount()}</dd>
+              </div>
+            </dl>
+          </Show>
+
+          <Show when={releaseSections().length > 0}>
+            <nav class="whats-new-section-nav" aria-label="Release sections">
+              <For each={releaseSections()}>
+                {(section) => (
+                  <button
+                    type="button"
+                    class="whats-new-section-link"
+                    onClick={() => scrollToSection(section)}
+                  >
+                    <span>{section.title}</span>
+                    <small>{featureCountLabel(section.features.length)}</small>
+                  </button>
+                )}
+              </For>
+            </nav>
+          </Show>
+        </aside>
+        <section
+          class="whats-new-release-reader"
+          aria-label={`Release notes for Ditto v${props.version}`}
         >
-          {(Component) => {
-            const Comp = Component()
-            return <Comp />
-          }}
-        </Show>
+          <div class="whats-new-reader-header">
+            <div>
+              <p>{featureCountLabel(releaseUpdateCount())}</p>
+              <h3>{releaseLeadTitle()}</h3>
+            </div>
+            <Show when={releaseUpdateCount() > 0}>
+              <div class="whats-new-type-counts" aria-label="Update types">
+                <Show when={newCount() > 0}>
+                  <span class="feature-new">New {newCount()}</span>
+                </Show>
+                <Show when={improvedCount() > 0}>
+                  <span class="feature-improved">
+                    Improved {improvedCount()}
+                  </span>
+                </Show>
+                <Show when={fixedCount() > 0}>
+                  <span class="feature-fixed">Fixed {fixedCount()}</span>
+                </Show>
+              </div>
+            </Show>
+          </div>
+          <Show
+            when={VersionComponent()}
+            fallback={
+              <div class="whats-new-generic">
+                <p>Welcome to Ditto version {props.version}!</p>
+                <p>Check back later for detailed release notes.</p>
+              </div>
+            }
+          >
+            {(Component) => {
+              const Comp = Component()
+              return <Comp />
+            }}
+          </Show>
+        </section>
       </div>
     </Modal>
   )

@@ -41,7 +41,7 @@ function formatCreatedAt(iso?: string): string {
  * and browse past reports. A locally-selected report overrides the latest so
  * history browsing and fresh generations both drive the same panel.
  */
-const MemoryInsightsView: Component = () => {
+const MemoryInsightsView: Component<{ agentId?: string | null }> = (props) => {
   const insight = useInsightReport()
   const rateLimit = useInsightRateLimit()
   // A subscribed graph is read-only: hide the generate controls (the owner's
@@ -66,6 +66,7 @@ const MemoryInsightsView: Component = () => {
       <div class="mx-auto max-w-3xl space-y-4 px-4 py-5">
         <Show when={writable()}>
           <InsightScopeControls
+            agentId={props.agentId}
             generating={insight.generating()}
             onGenerate={(scope) => void handleGenerate(scope)}
             rateLimit={rateLimit.status()}

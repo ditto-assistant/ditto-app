@@ -71,18 +71,18 @@
 
   --background: var(--paper);
   --foreground: var(--ink);
-  --card: oklch(99% 0.006 85);
+  --card: oklch(99% 0.006 85 / 70%);
   --card-foreground: var(--ink);
-  --popover: oklch(99% 0.006 85);
+  --popover: oklch(99% 0.006 85 / 82%);
   --popover-foreground: var(--ink);
   --primary: var(--brass-deep);
   --primary-rgb: 146, 94, 24;
   --primary-hover: oklch(40% 0.095 var(--accent-hue));
   --primary-foreground: var(--paper);
-  --secondary: oklch(93% 0.012 85);
+  --secondary: oklch(93% 0.012 85 / 68%);
   --secondary-foreground: var(--ink);
-  --muted: oklch(92% 0.014 85);
-  --more-muted: oklch(88% 0.018 85);
+  --muted: oklch(92% 0.014 85 / 62%);
+  --more-muted: oklch(88% 0.018 85 / 70%);
   --muted-foreground: oklch(42% 0.025 65);
   --accent: oklch(91% 0.026 78);
   --accent-foreground: var(--ink);
@@ -91,26 +91,81 @@
   --border: oklch(78% 0.025 78);
   --border-strong: oklch(62% 0.035 75);
   --border-dark: oklch(38% 0.03 65);
-  --input: oklch(99% 0.006 85);
+  --input: oklch(99% 0.006 85 / 78%);
   --ring: color-mix(in oklch, var(--brass-deep) 45%, transparent);
 
   /* Status colors */
-  --status-positive: oklch(45% 0.1 145);
-  --status-positive-foreground: var(--paper);
-  --status-warning: var(--brass-deep);
-  --status-warning-foreground: var(--paper);
-  --status-danger: var(--destructive);
-  --status-danger-foreground: var(--destructive-foreground);
+  --status-positive: #10b981;
+  --status-positive-foreground: #ffffff;
+  --status-warning: #f59e0b;
+  --status-warning-foreground: #ffffff;
+  --status-danger: #ef4444;
+  --status-danger-foreground: #ffffff;
 
   /* Sidebar and app chrome */
-  --sidebar: oklch(94% 0.012 85);
+  --sidebar: oklch(99% 0.006 85 / 58%);
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(90% 0.018 85);
+  --sidebar-accent: oklch(93% 0.012 85 / 58%);
   --sidebar-accent-foreground: var(--ink);
-  --sidebar-border: var(--border);
+  --sidebar-border: color-mix(in oklch, var(--foreground) 16%, transparent);
   --sidebar-ring: var(--ring);
+
+  /* App-wide glass material. Opaque text sits over translucent surfaces. */
+  --app-background:
+    radial-gradient(
+      ellipse at 9% -8%,
+      oklch(99% 0.006 85 / 86%) 0,
+      transparent 30rem
+    ),
+    radial-gradient(
+      ellipse at 50% 8%,
+      color-mix(in oklch, var(--primary) 28%, transparent) 0,
+      transparent 29rem
+    ),
+    radial-gradient(
+      ellipse at 78% 18%,
+      oklch(76% 0.12 315 / 24%) 0,
+      transparent 31rem
+    ),
+    radial-gradient(
+      ellipse at 18% 76%,
+      oklch(78% 0.09 195 / 22%) 0,
+      transparent 30rem
+    ),
+    linear-gradient(
+      145deg,
+      color-mix(in oklch, var(--background) 78%, var(--primary) 11%),
+      var(--background) 45%,
+      color-mix(in oklch, var(--background) 72%, var(--plum) 14%)
+    );
+  --glass-chrome: color-mix(in oklch, var(--paper) 46%, transparent);
+  --glass-panel: color-mix(in oklch, var(--paper) 42%, transparent);
+  --glass-card: color-mix(in oklch, var(--paper) 34%, transparent);
+  --glass-control: color-mix(in oklch, var(--paper) 50%, transparent);
+  --glass-backdrop: color-mix(in oklch, var(--background) 56%, transparent);
+  --glass-border: color-mix(in oklch, var(--foreground) 18%, transparent);
+  --glass-highlight: color-mix(in oklch, var(--paper) 76%, transparent);
+  --glass-sheen:
+    linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--paper) 74%, transparent) 0%,
+      color-mix(in oklch, var(--paper) 18%, transparent) 40%,
+      color-mix(in oklch, var(--primary) 12%, transparent) 100%
+    ),
+    radial-gradient(
+      circle at 16% 0%,
+      color-mix(in oklch, var(--paper) 58%, transparent) 0,
+      transparent 30%
+    );
+  --glass-blur: 34px;
+  --glass-saturation: 1.48;
+  --glass-shadow:
+    0 30px 96px -58px color-mix(in oklch, var(--ink) 40%, transparent),
+    0 14px 42px -30px color-mix(in oklch, var(--primary) 34%, transparent),
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 -1px 0 color-mix(in oklch, var(--foreground) 8%, transparent);
 
   /* Legacy aliases */
   --background-primary: var(--background);
@@ -118,8 +173,8 @@
   --background-tertiary: var(--muted);
   --background-input: var(--input);
   --background-floating: var(--popover);
-  --background-editor: var(--card);
-  --background-editor-header: var(--muted);
+  --background-editor: var(--glass-card);
+  --background-editor-header: var(--glass-control);
   --background-hover: color-mix(in oklch, var(--foreground) 7%, transparent);
   --background-active: color-mix(in oklch, var(--foreground) 11%, transparent);
   --text-normal: var(--foreground);
@@ -132,8 +187,8 @@
   --text-white: var(--primary-foreground);
   --text-secondary: oklch(36% 0.025 65);
   --border-color: var(--border);
-  --header-background: color-mix(in oklch, var(--background) 94%, var(--card));
-  --footer-background: color-mix(in oklch, var(--background) 92%, var(--card));
+  --header-background: var(--glass-chrome);
+  --footer-background: var(--glass-chrome);
   --hover-overlay: color-mix(in oklch, var(--foreground) 9%, transparent);
   --hover-element: color-mix(in oklch, var(--foreground) 6%, transparent);
   --overlay-background: oklch(18% 0.03 260 / 78%);
@@ -236,22 +291,22 @@
 .dark {
   /*
     Paper Night from the landing brief: ink-blue ground, bone text, sparse
-    brass lamp emphasis. No neon blue, no glass effects.
+    brass lamp emphasis. No neon blue; glass stays warm and restrained.
   */
   --background: var(--night-ground);
   --foreground: var(--bone);
-  --card: var(--night-paper);
+  --card: oklch(22% 0.032 260 / 58%);
   --card-foreground: var(--bone);
-  --popover: oklch(23% 0.035 260);
+  --popover: oklch(23% 0.035 260 / 76%);
   --popover-foreground: var(--bone);
   --primary: oklch(74% 0.12 var(--accent-hue));
   --primary-rgb: 209, 158, 55;
   --primary-hover: oklch(80% 0.115 var(--accent-hue));
   --primary-foreground: var(--night-ground);
-  --secondary: var(--night-paper-accent);
+  --secondary: oklch(26% 0.028 260 / 62%);
   --secondary-foreground: var(--bone);
-  --muted: var(--night-paper-accent);
-  --more-muted: oklch(24% 0.026 260);
+  --muted: oklch(26% 0.028 260 / 58%);
+  --more-muted: oklch(24% 0.026 260 / 66%);
   --muted-foreground: oklch(76% 0.018 85);
   --accent: oklch(30% 0.035 260);
   --accent-foreground: var(--bone);
@@ -260,32 +315,71 @@
   --border: oklch(35% 0.03 260);
   --border-strong: oklch(46% 0.035 260);
   --border-dark: oklch(14% 0.025 260);
-  --input: oklch(25% 0.028 260);
+  --input: oklch(25% 0.028 260 / 72%);
   --ring: color-mix(in oklch, var(--primary) 50%, transparent);
 
-  --status-positive: oklch(72% 0.11 145);
-  --status-positive-foreground: var(--night);
-  --status-warning: var(--primary);
-  --status-warning-foreground: var(--night);
-  --status-danger: var(--destructive);
-  --status-danger-foreground: var(--destructive-foreground);
+  --status-positive: #34d399;
+  --status-positive-foreground: #0a0a0a;
+  --status-warning: #fbbf24;
+  --status-warning-foreground: #0a0a0a;
+  --status-danger: #f87171;
+  --status-danger-foreground: #0a0a0a;
 
-  --sidebar: var(--night-ground);
+  --sidebar: oklch(20% 0.032 260 / 56%);
   --sidebar-foreground: var(--bone);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--night-paper-accent);
+  --sidebar-accent: oklch(27% 0.03 260 / 58%);
   --sidebar-accent-foreground: var(--bone);
-  --sidebar-border: var(--border);
+  --sidebar-border: color-mix(in oklch, var(--foreground) 16%, transparent);
   --sidebar-ring: var(--ring);
+
+  --app-background:
+    radial-gradient(
+      ellipse at 50% 15%,
+      color-mix(in oklch, var(--primary) 22%, transparent) 0,
+      transparent 24rem
+    ),
+    radial-gradient(
+      ellipse at 78% 20%,
+      oklch(70% 0.16 315 / 20%) 0,
+      transparent 28rem
+    ),
+    radial-gradient(
+      ellipse at 22% 72%,
+      oklch(74% 0.12 190 / 16%) 0,
+      transparent 26rem
+    ),
+    linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--background) 72%, var(--primary) 7%),
+      var(--background) 52%,
+      color-mix(in oklch, var(--background) 76%, var(--plum) 10%)
+    );
+  --glass-chrome: color-mix(in oklch, var(--background) 54%, transparent);
+  --glass-panel: color-mix(in oklch, var(--card) 56%, transparent);
+  --glass-card: color-mix(in oklch, var(--background) 38%, transparent);
+  --glass-control: color-mix(in oklch, var(--card) 48%, transparent);
+  --glass-backdrop: color-mix(in oklch, var(--background) 68%, transparent);
+  --glass-border: color-mix(in oklch, var(--foreground) 18%, transparent);
+  --glass-highlight: color-mix(in oklch, var(--foreground) 12%, transparent);
+  --glass-sheen: linear-gradient(
+    135deg,
+    color-mix(in oklch, var(--foreground) 8%, transparent) 0%,
+    transparent 44%,
+    color-mix(in oklch, var(--primary) 9%, transparent) 100%
+  );
+  --glass-shadow:
+    0 24px 76px -44px color-mix(in oklch, var(--border-dark) 62%, transparent),
+    inset 0 1px 0 var(--glass-highlight);
 
   --background-primary: var(--background);
   --background-secondary: var(--card);
   --background-tertiary: var(--muted);
   --background-input: var(--input);
   --background-floating: var(--popover);
-  --background-editor: oklch(20% 0.03 260);
-  --background-editor-header: var(--muted);
+  --background-editor: var(--glass-card);
+  --background-editor-header: var(--glass-control);
   --background-hover: color-mix(in oklch, var(--foreground) 8%, transparent);
   --background-active: color-mix(in oklch, var(--foreground) 12%, transparent);
   --text-normal: var(--foreground);
@@ -298,8 +392,8 @@
   --text-white: var(--primary-foreground);
   --text-secondary: oklch(82% 0.018 85);
   --border-color: var(--border);
-  --header-background: color-mix(in oklch, var(--background) 90%, var(--card));
-  --footer-background: color-mix(in oklch, var(--background) 90%, var(--card));
+  --header-background: var(--glass-chrome);
+  --footer-background: var(--glass-chrome);
   --hover-overlay: color-mix(in oklch, var(--foreground) 12%, transparent);
   --hover-element: color-mix(in oklch, var(--foreground) 8%, transparent);
   --overlay-background: oklch(14% 0.025 260 / 78%);

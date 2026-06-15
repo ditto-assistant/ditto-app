@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useThreads } from "@/hooks/useThreads"
 import { queryClient } from "@/lib/queryClient"
 import { addRecentRepo, deriveRepoFullName } from "@/lib/recentRepos"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
@@ -62,7 +63,9 @@ function formatCost(millicents: number): string {
 export function NewAgentModal() {
   const modal = useModal()
   const { user } = useAuth()
+  const { activeThreadId } = useThreads()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const workspaceId = () => activeThreadId() ?? "main"
 
   const rawClose = modal.createCloseHandler(ModalId.newAgent)
   const close = () => {
@@ -82,7 +85,13 @@ export function NewAgentModal() {
           id: "single",
           label: "Single task",
           icon: <Terminal class="h-3.5 w-3.5" />,
-          content: <SingleAgentTab close={close} userId={user()?.uid} />,
+          content: (
+            <SingleAgentTab
+              close={close}
+              userId={user()?.uid}
+              workspaceId={workspaceId()}
+            />
+          ),
         },
         {
           id: "workflow",
@@ -95,7 +104,11 @@ export function NewAgentModal() {
   )
 }
 
-function SingleAgentTab(props: { close: () => void; userId?: string }) {
+function SingleAgentTab(props: {
+  close: () => void
+  userId?: string
+  workspaceId: string
+}) {
   const [prompt, setPrompt] = createSignal("")
   const [repoUrl, setRepoUrl] = createSignal("")
   const [billingMode, setBillingMode] = createSignal<
@@ -114,6 +127,7 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
     try {
       const job = await createAgentJob(props.userId!, {
         prompt: prompt().trim(),
+        workspaceId: props.workspaceId,
         billingMode: billingMode(),
         repoUrl: repo || undefined,
       })

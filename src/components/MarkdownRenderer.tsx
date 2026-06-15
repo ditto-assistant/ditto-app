@@ -7,6 +7,11 @@ import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { type DittoLinkKind, parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import {
+  codeLanguageClass,
+  highlightCodeToHtml,
+  normalizeSyntaxLanguage,
+} from "@/lib/syntaxHighlight"
 import "./MarkdownRenderer.css"
 
 // Reusable elements for HTML escaping/unescaping (avoids allocation on each call)
@@ -14,11 +19,6 @@ const escapeDiv = document.createElement("div")
 const escapeHtml = (text: string) => {
   escapeDiv.textContent = text
   return escapeDiv.innerHTML
-}
-
-const normalizeCodeLanguage = (language?: string | null) => {
-  const trimmed = (language ?? "").trim().split(/\s+/)[0] ?? ""
-  return trimmed.replace(/[^a-zA-Z0-9_+.#-]/g, "").slice(0, 32)
 }
 
 const unescapeTextarea = document.createElement("textarea")
@@ -334,12 +334,13 @@ marked.use({
   breaks: true,
   renderer: {
     code({ text, lang }: { text: string; lang?: string }) {
-      const language = normalizeCodeLanguage(lang)
-      const languageClass = language || "text"
+      const language = normalizeSyntaxLanguage(lang)
+      const languageClass = codeLanguageClass(lang)
       const languageLabel = language
         ? `<div class="code-block-header"><span class="code-language-label">${escapeHtml(language)}</span></div>`
         : ""
       const escapedCode = escapeHtml(text)
+      const highlightedCode = highlightCodeToHtml(text, language)
 
       return `<div class="code-block-wrapper"${language ? ` data-code-language="${escapeHtml(language)}"` : ""}>
         ${languageLabel}
@@ -349,7 +350,7 @@ marked.use({
           </button>
         </div>
         <div class="code-container">
-          <pre><code class="language-${languageClass}">${escapedCode}</code></pre>
+          <pre><code class="language-${languageClass}">${highlightedCode}</code></pre>
         </div>
       </div>`
     },

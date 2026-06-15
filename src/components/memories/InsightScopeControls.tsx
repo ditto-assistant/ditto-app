@@ -43,6 +43,7 @@ interface SelectedSubject {
 }
 
 interface InsightScopeControlsProps {
+  agentId?: string | null
   generating: boolean
   /** Invoked with the assembled scope; an empty scope means the whole graph. */
   onGenerate: (scope: InsightScopeInput) => void
@@ -96,7 +97,7 @@ function presetWindow(id: PresetId): { start?: string; end?: string } {
  * report (back-compatible empty scope).
  */
 const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
-  const subjects = useTopSubjects()
+  const subjects = useTopSubjects(() => props.agentId)
 
   const [preset, setPreset] = createSignal<PresetId>("all")
   const [customStart, setCustomStart] = createSignal("")

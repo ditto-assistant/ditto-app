@@ -50,7 +50,7 @@ const SUB_TABS: ReadonlyArray<{
  * memory digest ("Memory") and Ditto's personality understanding
  * ("Personality", consolidated here from Settings) — behind a segmented control.
  */
-const InsightsView: Component = () => {
+const InsightsView: Component<{ agentId?: string | null }> = (props) => {
   const selectSubTab = (tab: InsightsSubTab) => {
     if (insightsSubTab() === tab) return
     setInsightsSubTab(tab)
@@ -98,7 +98,7 @@ const InsightsView: Component = () => {
         <Switch>
           <Match when={insightsSubTab() === "memory"}>
             <SidebarErrorBoundary context="memories_insights">
-              <MemoryInsightsView />
+              <MemoryInsightsView agentId={props.agentId} />
             </SidebarErrorBoundary>
           </Match>
           <Match when={insightsSubTab() === "personality"}>

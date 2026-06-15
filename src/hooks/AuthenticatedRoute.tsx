@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from "@solidjs/router"
 import { createEffect, JSX } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { buildAuthGateLoginPath } from "@/lib/authGateLoginPath"
 
 type AuthenticatedRouteProps = {
   children: JSX.Element
@@ -27,7 +28,9 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
       // Preserve the full target URL (e.g. /agent/claim?t=...) so Login can
       // return here after sign-in — otherwise tokens in the query are lost.
       const redirect = encodeURIComponent(location.pathname + location.search)
-      navigate(`/login?authReason=${reason}&redirect=${redirect}`)
+      const loginPath = buildAuthGateLoginPath(reason, location.search)
+      const separator = loginPath.includes("?") ? "&" : "?"
+      navigate(`${loginPath}${separator}redirect=${redirect}`)
     }
   })
 

@@ -627,7 +627,7 @@ export function NewThreadModal() {
             <div class="flex items-center gap-2">
               <div class="h-px flex-1 bg-border" />
               <div class="flex items-center gap-1.5">
-                <FileText class="h-3.5 w-3.5 text-blue-500" />
+                <FileText class="h-3.5 w-3.5 text-primary" />
                 <span class="text-xs font-medium text-muted-foreground uppercase tracking-wider px-0.5">
                   Notes
                 </span>
@@ -654,8 +654,8 @@ export function NewThreadModal() {
               <div class="space-y-1.5">
                 <For each={notes()}>
                   {(item, i) => (
-                    <div class="flex items-start gap-2 p-2.5 bg-blue-500/5 border border-blue-500/15 rounded-md text-xs">
-                      <FileText class="h-3.5 w-3.5 mt-0.5 flex-shrink-0 text-blue-500" />
+                    <div class="flex items-start gap-2 rounded-md border border-primary/20 bg-primary/10 p-2.5 text-xs">
+                      <FileText class="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-primary" />
                       <span class="flex-1 text-foreground/80">
                         {item.content || item.label}
                       </span>

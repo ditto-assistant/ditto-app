@@ -51,6 +51,10 @@ interface ModalProps {
   sidebarTabs?: boolean
   /** Optional modal-specific close routine used by every dismissal affordance. */
   onRequestClose?: () => void
+  /** Additional class for the modal root. */
+  modalClass?: string
+  /** Additional class for the backdrop used by fixed centered modals. */
+  backdropClass?: string
 }
 
 const MIN_WIDTH = 280
@@ -99,6 +103,8 @@ export default function Modal({
   backgroundInteractive = false,
   sidebarTabs = false,
   onRequestClose,
+  modalClass,
+  backdropClass,
 }: ModalProps) {
   const {
     createBringToFrontHandler,
@@ -455,8 +461,15 @@ export default function Modal({
       {/* Backdrop overlay for fixedCentered modals */}
       <Show when={fixedCentered}>
         <div
-          class="fixed inset-0 bg-background/80 backdrop-blur-sm"
-          style={{ "z-index": zIndex - 1 }}
+          class={cn("fixed inset-0", backdropClass)}
+          style={{
+            "z-index": zIndex - 1,
+            background: "var(--glass-sheen), var(--glass-backdrop)",
+            "backdrop-filter":
+              "blur(calc(var(--glass-blur) * 0.45)) saturate(var(--glass-saturation))",
+            "-webkit-backdrop-filter":
+              "blur(calc(var(--glass-blur) * 0.45)) saturate(var(--glass-saturation))",
+          }}
           onClick={closeModal}
         />
       </Show>
@@ -467,13 +480,14 @@ export default function Modal({
         data-modal-root="true"
         data-modal-z-index={String(zIndex)}
         class={cn(
-          "bg-background border shadow-lg flex flex-col rounded-lg overflow-hidden",
+          "glass-panel border shadow-lg flex flex-col rounded-lg overflow-hidden",
           isFullscreen() ? "fullscreen" : "",
           isDocked() &&
             (mobileDock === "top"
               ? "rounded-t-none rounded-b-xl"
               : "rounded-b-none rounded-t-xl"),
-          fixedCentered && "shadow-2xl"
+          fixedCentered && "shadow-2xl",
+          modalClass
         )}
         style={modalStyle()}
         role="dialog"
@@ -504,7 +518,7 @@ export default function Modal({
       >
         {/* Modal Header */}
         <div
-          class="border-b flex items-center justify-between py-4 px-4 select-none"
+          class="glass-chrome border-b flex items-center justify-between py-4 px-4 select-none"
           onMouseDown={handleStartDrag}
           onTouchStart={handleStartDrag}
         >
@@ -573,7 +587,7 @@ export default function Modal({
               class={cn(
                 "scrollbar-thin",
                 sidebarTabs
-                  ? "w-56 shrink-0 overflow-y-auto border-r bg-muted/20 p-2"
+                  ? "w-56 shrink-0 overflow-y-auto border-r bg-muted/20 p-2 glass-card"
                   : "overflow-x-auto overflow-y-hidden"
               )}
               style={{ "touch-action": sidebarTabs ? "pan-y" : "pan-x" }}

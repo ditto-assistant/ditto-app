@@ -1,6 +1,99 @@
 @import url("https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap");
 @import "tailwindcss";
 @import "./variables.css";
+
+.token.comment,
+.token.prolog,
+.token.doctype,
+.token.cdata {
+  color: color-mix(in srgb, var(--muted-foreground) 78%, transparent);
+}
+
+.token.punctuation,
+.token.operator {
+  color: color-mix(in srgb, var(--foreground) 76%, var(--muted-foreground));
+}
+
+.token.property,
+.token.tag,
+.token.boolean,
+.token.number,
+.token.constant,
+.token.symbol,
+.token.deleted {
+  color: #d97706;
+}
+
+.token.selector,
+.token.attr-name,
+.token.string,
+.token.char,
+.token.builtin,
+.token.inserted {
+  color: #15803d;
+}
+
+.token.atrule,
+.token.attr-value,
+.token.keyword {
+  color: var(--plum);
+}
+
+.token.function,
+.token.class-name {
+  color: #7c3aed;
+}
+
+.token.regex,
+.token.important,
+.token.variable {
+  color: #be123c;
+}
+
+.token.important,
+.token.bold {
+  font-weight: 700;
+}
+
+.token.italic {
+  font-style: italic;
+}
+
+.dark .token.property,
+.dark .token.tag,
+.dark .token.boolean,
+.dark .token.number,
+.dark .token.constant,
+.dark .token.symbol,
+.dark .token.deleted {
+  color: #fbbf24;
+}
+
+.dark .token.selector,
+.dark .token.attr-name,
+.dark .token.string,
+.dark .token.char,
+.dark .token.builtin,
+.dark .token.inserted {
+  color: #86efac;
+}
+
+.dark .token.atrule,
+.dark .token.attr-value,
+.dark .token.keyword {
+  color: color-mix(in oklch, var(--primary) 88%, var(--bone));
+}
+
+.dark .token.function,
+.dark .token.class-name {
+  color: #c4b5fd;
+}
+
+.dark .token.regex,
+.dark .token.important,
+.dark .token.variable {
+  color: #fda4af;
+}
 @import "./buttons.css";
 @import "./platform/ios.css";
 @import "./platform/android.css";
@@ -68,7 +161,7 @@ body {
   );
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: var(--background-primary);
+  background: var(--app-background, var(--background-primary));
   color: var(--text-normal);
   overflow-x: hidden;
   position: relative;
@@ -77,6 +170,46 @@ body {
   /* Text-spacing axis — inherited by descendants that don't set their own. */
   line-height: var(--line-height-base, 1.6);
   letter-spacing: var(--letter-spacing-base, 0em);
+}
+
+body::before {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  content: "";
+  background:
+    radial-gradient(circle, var(--foreground) 0 0.7px, transparent 0.9px),
+    radial-gradient(
+      circle,
+      color-mix(in oklch, var(--primary) 72%, var(--foreground)) 0 0.9px,
+      transparent 1.1px
+    ),
+    linear-gradient(
+      115deg,
+      transparent 0 18%,
+      color-mix(in oklch, var(--primary) 9%, transparent) 38%,
+      transparent 60% 100%
+    ),
+    linear-gradient(
+      30deg,
+      transparent 0 26%,
+      color-mix(in oklch, var(--accent) 12%, transparent) 52%,
+      transparent 74% 100%
+    );
+  background-position:
+    0 0,
+    58px 34px,
+    0 0,
+    0 0;
+  background-size:
+    156px 156px,
+    244px 244px,
+    auto,
+    auto;
+  mask-image: radial-gradient(ellipse at 50% 22%, black 0 52%, transparent 88%);
+  opacity: 0.58;
+  transform: translateZ(0);
 }
 
 /* Per-role chat typography. Applied to the user / agent message text blocks so
@@ -103,9 +236,69 @@ body {
 }
 
 @layer utilities {
+  .glass-chrome {
+    border-color: var(--glass-border);
+    background: var(--glass-sheen), var(--glass-chrome);
+    background-clip: padding-box;
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      inset 0 -1px 0 color-mix(in oklch, var(--foreground) 7%, transparent);
+    -webkit-backdrop-filter: blur(var(--glass-blur))
+      saturate(var(--glass-saturation));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  }
+
+  .glass-panel {
+    border-color: var(--glass-border);
+    background: var(--glass-sheen), var(--glass-panel);
+    background-clip: padding-box;
+    box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: blur(var(--glass-blur))
+      saturate(var(--glass-saturation));
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  }
+
+  .glass-card {
+    border-color: var(--glass-border);
+    background: var(--glass-sheen), var(--glass-card);
+    background-clip: padding-box;
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      0 12px 34px -30px color-mix(in oklch, var(--foreground) 36%, transparent);
+    -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.7))
+      saturate(var(--glass-saturation));
+    backdrop-filter: blur(calc(var(--glass-blur) * 0.7))
+      saturate(var(--glass-saturation));
+  }
+
   .font-serif {
     font-family:
       "Lora", "Georgia", "Cambria", "Times New Roman", "Times", serif;
+  }
+  .paper-1 {
+    box-shadow:
+      0 1px 3px rgba(0, 0, 0, 0.05),
+      0 1px 2px rgba(0, 0, 0, 0.05);
+  }
+  .paper-2 {
+    box-shadow:
+      0 2px 6px rgba(0, 0, 0, 0.06),
+      0 2px 4px rgba(0, 0, 0, 0.06);
+  }
+  .paper-3 {
+    box-shadow:
+      0 4px 12px rgba(0, 0, 0, 0.08),
+      0 2px 6px rgba(0, 0, 0, 0.08);
+  }
+  .paper-4 {
+    box-shadow:
+      0 8px 24px rgba(0, 0, 0, 0.1),
+      0 4px 8px rgba(0, 0, 0, 0.08);
+  }
+  .paper-lift {
+    box-shadow:
+      0 12px 32px rgba(0, 0, 0, 0.12),
+      0 6px 12px rgba(0, 0, 0, 0.1);
   }
 }
 
@@ -124,14 +317,14 @@ h6,
 /* background-attachment: fixed keeps the background stationary and extends into safe area */
 html:not(.dark),
 html:not(.dark) body {
-  background: var(--background);
+  background: var(--app-background, var(--background));
   background-attachment: fixed;
 }
 
 /* Dark mode uses the standard dark background */
 html.dark,
 html.dark body {
-  background: var(--background);
+  background: var(--app-background, var(--background));
   background-attachment: fixed;
 }
 
@@ -165,6 +358,7 @@ html.dark body {
   height: 100dvh; /* dynamic viewport unit (preferred) */
   /* JS-calculated fallback for PWA where dvh doesn't update correctly */
   height: calc(var(--vh, 1vh) * 100);
+  background: transparent;
 }
 
 /*
@@ -193,7 +387,7 @@ body.platform-android.platform-pwa .app {
 /* Native apps render edge-to-edge under the OS status/cutout area. Keep that
  * strip owned by app chrome so scrollable content cannot bleed above TopBar. */
 body.platform-native .app {
-  background: var(--background);
+  background: transparent;
 }
 
 body.platform-native .app::before {
@@ -205,7 +399,91 @@ body.platform-native .app::before {
   z-index: 20;
   height: env(safe-area-inset-top, 0px);
   pointer-events: none;
-  background: var(--background);
+  background: var(--glass-sheen), var(--glass-chrome);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 -1px 0 color-mix(in oklch, var(--foreground) 8%, transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur))
+    saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+}
+
+.top-bar {
+  border-bottom: 1px solid var(--glass-border);
+  background: var(--glass-sheen), var(--glass-chrome) !important;
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 16px 44px -38px color-mix(in oklch, var(--foreground) 32%, transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur))
+    saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+}
+
+.settings-surface-content,
+.memories-surface,
+.files-glass-surface {
+  background: transparent;
+}
+
+.settings-surface-panel,
+.settings-surface-content aside,
+.memories-surface > header,
+.files-glass-surface > div {
+  border-color: var(--glass-border);
+  background: var(--glass-sheen), var(--glass-panel);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(var(--glass-blur))
+    saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+}
+
+.settings-surface-scroll,
+.memories-surface [role="tabpanel"] {
+  background:
+    var(--glass-sheen), color-mix(in oklch, var(--glass-card) 78%, transparent);
+}
+
+.ditto-presence-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background:
+    radial-gradient(
+      circle at 35% 28%,
+      oklch(88% 0.1 75 / 72%),
+      transparent 26%
+    ),
+    radial-gradient(
+      circle at 68% 35%,
+      oklch(72% 0.13 315 / 58%),
+      transparent 34%
+    ),
+    radial-gradient(
+      circle at 50% 70%,
+      oklch(75% 0.12 200 / 56%),
+      transparent 38%
+    ),
+    var(--glass-card);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 12px 30px -22px color-mix(in oklch, var(--foreground) 42%, transparent);
+  color: var(--foreground);
+  font-family: var(--font-ui);
+  font-weight: 760;
+}
+
+.ditto-presence-mark-sm {
+  height: 2rem;
+  width: 2rem;
+  font-size: 0.68rem;
+}
+
+.ditto-presence-mark-md {
+  height: 2.25rem;
+  width: 2.25rem;
+  font-size: 0.72rem;
 }
 
 /* Android textarea internal scrolling fix
@@ -350,4 +628,66 @@ code {
     transform: scale(1.2);
     box-shadow: var(--slider-thumb-active-shadow);
   }
+}
+
+/* User chat bubble typography overrides */
+.user-chat-bubble-content {
+  color: var(--foreground) !important;
+}
+.user-chat-bubble-content h1,
+.user-chat-bubble-content h2,
+.user-chat-bubble-content h3,
+.user-chat-bubble-content h4,
+.user-chat-bubble-content h5,
+.user-chat-bubble-content h6,
+.user-chat-bubble-content strong,
+.user-chat-bubble-content th,
+.user-chat-bubble-content td {
+  color: var(--foreground) !important;
+}
+.user-chat-bubble-content a {
+  color: var(--primary) !important;
+  text-decoration: underline;
+}
+.user-chat-bubble-content a:hover {
+  color: color-mix(in srgb, var(--primary) 84%, var(--foreground)) !important;
+}
+.user-chat-bubble-content code {
+  color: var(--foreground) !important;
+  background-color: var(--muted) !important;
+  border: 1px solid var(--border) !important;
+}
+.user-chat-bubble-content pre {
+  background-color: var(--muted) !important;
+  border: 1px solid var(--border) !important;
+}
+
+.dark .user-chat-bubble-content {
+  color: #fafafa !important;
+}
+.dark .user-chat-bubble-content h1,
+.dark .user-chat-bubble-content h2,
+.dark .user-chat-bubble-content h3,
+.dark .user-chat-bubble-content h4,
+.dark .user-chat-bubble-content h5,
+.dark .user-chat-bubble-content h6,
+.dark .user-chat-bubble-content strong,
+.dark .user-chat-bubble-content th,
+.dark .user-chat-bubble-content td {
+  color: #fafafa !important;
+}
+.dark .user-chat-bubble-content a {
+  color: var(--primary) !important;
+}
+.dark .user-chat-bubble-content a:hover {
+  color: color-mix(in srgb, var(--primary) 84%, var(--foreground)) !important;
+}
+.dark .user-chat-bubble-content code {
+  color: #f4f4f5 !important;
+  background-color: #09090b !important;
+  border: 1px solid #27272a !important;
+}
+.dark .user-chat-bubble-content pre {
+  background-color: #09090b !important;
+  border: 1px solid #27272a !important;
 }

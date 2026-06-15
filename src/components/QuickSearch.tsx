@@ -20,6 +20,7 @@ import {
   requestThreadView,
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { setWorkspacePanel } from "@/hooks/useWorkspaceMode"
 import {
   type SettingsNavItem,
   settingsNavItems,
@@ -32,6 +33,7 @@ import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
 import type { Subject } from "@/types/common"
 import { getMemoryText } from "@/lib/memory-utils"
+import "./QuickSearch.css"
 
 interface QuickSearchProps {
   isOpen: boolean
@@ -66,68 +68,6 @@ type QuickSearchNavigationResult =
       type: "memory"
       memory: Memory
     }
-
-// Per-type accent palette so each section reads as a distinct kind of result
-// at a glance. Each entry uses theme-aware `--construction-*` variables that
-// already define light/dark values, so no per-theme branching is needed.
-// Class strings are spelled out in full (not interpolated) so Tailwind can
-// statically detect and emit them.
-type AccentKey = "blue" | "gold" | "green" | "red"
-
-const ACCENTS: Record<
-  AccentKey,
-  {
-    header: string
-    chip: string
-    rowSelected: string
-    rowHover: string
-    titleSelected: string
-  }
-> = {
-  blue: {
-    header: "text-[var(--construction-blue-text)]",
-    chip: "border-[var(--construction-blue)]/25 bg-[var(--construction-blue-light)] text-[var(--construction-blue-text)]",
-    rowSelected:
-      "bg-[var(--construction-blue-light)] border-[var(--construction-blue)]/30 shadow-sm",
-    rowHover:
-      "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/15",
-    titleSelected: "text-[var(--construction-blue-text)] font-semibold",
-  },
-  gold: {
-    header: "text-[var(--construction-gold-text)]",
-    chip: "border-[var(--construction-gold)]/25 bg-[var(--construction-gold-light)] text-[var(--construction-gold-text)]",
-    rowSelected:
-      "bg-[var(--construction-gold-light)] border-[var(--construction-gold)]/30 shadow-sm",
-    rowHover:
-      "hover:bg-[var(--construction-gold-light)]/50 hover:border-[var(--construction-gold)]/15",
-    titleSelected: "text-[var(--construction-gold-text)] font-semibold",
-  },
-  green: {
-    header: "text-[var(--construction-green-text)]",
-    chip: "border-[var(--construction-green)]/25 bg-[var(--construction-green-light)] text-[var(--construction-green-text)]",
-    rowSelected:
-      "bg-[var(--construction-green-light)] border-[var(--construction-green)]/30 shadow-sm",
-    rowHover:
-      "hover:bg-[var(--construction-green-light)]/50 hover:border-[var(--construction-green)]/15",
-    titleSelected: "text-[var(--construction-green-text)] font-semibold",
-  },
-  red: {
-    header: "text-[var(--construction-red-text)]",
-    chip: "border-[var(--construction-red)]/25 bg-[var(--construction-red-light)] text-[var(--construction-red-text)]",
-    rowSelected:
-      "bg-[var(--construction-red-light)] border-[var(--construction-red)]/30 shadow-sm",
-    rowHover:
-      "hover:bg-[var(--construction-red-light)]/50 hover:border-[var(--construction-red)]/15",
-    titleSelected: "text-[var(--construction-red-text)] font-semibold",
-  },
-}
-
-const SECTION_HEADER_BASE =
-  "text-[10px] font-semibold uppercase tracking-wide px-1 mb-2"
-const ROW_BASE =
-  "w-full min-w-0 flex items-center gap-2.5 rounded-lg px-2.5 py-2 transition-all text-left cursor-pointer border border-transparent"
-const CHIP_BASE =
-  "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border [&_svg]:h-4 [&_svg]:w-4"
 
 const QuickSearch: Component<QuickSearchProps> = (props) => {
   const unifiedSearch = useUnifiedMemorySearch()
@@ -331,6 +271,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const handleThreadClick = (thread: QuickSearchThreadResult) => {
     track("quick_search", { action: "thread_click" })
     props.onClose()
+    setWorkspacePanel("chat")
     requestThreadView()
     setActiveThreadId(thread.id)
     focusMainInput()
@@ -438,7 +379,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         }}
         data-modal-root="true"
         data-modal-z-index="130"
-        class="fixed inset-0"
+        class="quick-search-root fixed inset-0"
         style={{ "z-index": 130 }}
         role="dialog"
         aria-label="Quick search"
@@ -446,7 +387,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       >
         {/* Backdrop */}
         <div
-          class="absolute inset-0 bg-foreground/10 backdrop-blur-[1px]"
+          class="quick-search-backdrop absolute inset-0"
           onClick={props.onClose}
           aria-hidden="true"
         />
@@ -454,16 +395,13 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         {/* Search panel — always centered */}
         <div
           class={cn(
-            "absolute top-16 left-1/2 w-[min(480px,calc(100%-1.5rem))] -translate-x-1/2 rounded-2xl border shadow-2xl overflow-hidden",
-            "border-border/60 dark:border-border/40",
-            "bg-background/95 dark:bg-background/95",
-            "backdrop-blur-xl",
-            "animate-in fade-in slide-in-from-top-2 duration-200"
+            "quick-search-panel absolute top-14 left-1/2 w-[min(540px,calc(100%-1.5rem))] -translate-x-1/2 overflow-hidden",
+            "animate-in fade-in slide-in-from-top-1 duration-150"
           )}
         >
           {/* Search input */}
-          <div class="flex items-center gap-3 px-4 py-3 border-b border-border/50">
-            <Search class="h-4 w-4 text-muted-foreground shrink-0" />
+          <div class="quick-search-input-row flex items-center gap-3 px-4 py-3">
+            <Search class="quick-search-muted-icon h-4 w-4 shrink-0" />
             <input
               ref={setInputRef}
               type="text"
@@ -471,8 +409,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               value={inputValue()}
               onInput={(e) => handleInput(e.currentTarget.value)}
               class={cn(
-                "flex-1 bg-transparent text-sm text-foreground",
-                "placeholder:text-muted-foreground/60",
+                "quick-search-input flex-1 bg-transparent text-sm",
                 "focus:outline-none"
               )}
               aria-label="Search agents, settings, and memories"
@@ -481,21 +418,21 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               }
             />
             <Show when={unifiedSearch.isSearching}>
-              <Loader2 class="h-4 w-4 text-muted-foreground animate-spin" />
+              <Loader2 class="quick-search-muted-icon h-4 w-4 animate-spin" />
             </Show>
             <button
               onClick={props.onClose}
-              class="p-1 hover:bg-muted rounded-md transition-colors"
+              class="quick-search-close rounded-md p-1"
               aria-label="Close search"
             >
-              <X class="h-4 w-4 text-muted-foreground" />
+              <X class="quick-search-muted-icon h-4 w-4" />
             </button>
           </div>
 
           {/* Results */}
-          <div class="max-h-[60vh] overflow-y-auto overflow-x-hidden">
+          <div class="quick-search-results max-h-[60vh] overflow-y-auto overflow-x-hidden">
             <Show when={!inputValue().trim()}>
-              <div class="px-4 py-8 text-center text-sm text-muted-foreground">
+              <div class="quick-search-empty px-4 py-8 text-center text-sm">
                 Search your agents, settings, and memories
               </div>
             </Show>
@@ -508,7 +445,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 unifiedSearch.searchTerm
               }
             >
-              <div class="px-4 py-8 text-center text-sm text-muted-foreground">
+              <div class="quick-search-empty px-4 py-8 text-center text-sm">
                 No results found
               </div>
             </Show>
@@ -516,7 +453,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Agents */}
             <Show when={visibleThreadResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
-                <div class={cn(SECTION_HEADER_BASE, ACCENTS.blue.header)}>
+                <div class="quick-search-section-label px-1 mb-2">
                   Agents ({threadResults().length})
                 </div>
                 <div class="space-y-0.5">
@@ -535,28 +472,23 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           onClick={() => handleThreadClick(thread)}
                           onMouseEnter={() => selectResultByKey(resultKey)}
                           class={cn(
-                            ROW_BASE,
-                            highlighted()
-                              ? ACCENTS.blue.rowSelected
-                              : ACCENTS.blue.rowHover
+                            "quick-search-result flex w-full min-w-0 items-center gap-2 px-2.5 py-2 text-left",
+                            highlighted() && "quick-search-result-active"
                           )}
                           aria-current={
                             activeThreadId() === thread.id ? "true" : undefined
                           }
                         >
-                          <span
-                            class={cn(CHIP_BASE, ACCENTS.blue.chip)}
-                            aria-hidden="true"
-                          >
-                            <Bot />
-                          </span>
+                          <Bot
+                            class={cn(
+                              "quick-search-result-icon h-3.5 w-3.5 shrink-0"
+                            )}
+                          />
                           <div class="flex-1 min-w-0">
                             <div
                               class={cn(
-                                "text-sm truncate",
-                                highlighted()
-                                  ? ACCENTS.blue.titleSelected
-                                  : "text-foreground"
+                                "quick-search-result-title truncate text-sm",
+                                highlighted() && "font-semibold"
                               )}
                             >
                               {thread.title || "Untitled Agent"}
@@ -564,12 +496,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             <Show
                               when={thread.updatedAt}
                               fallback={
-                                <div class="text-[10px] text-muted-foreground mt-0.5">
+                                <div class="quick-search-result-subtitle mt-0.5">
                                   {thread.description}
                                 </div>
                               }
                             >
-                              <div class="text-[10px] text-muted-foreground mt-0.5">
+                              <div class="quick-search-result-subtitle mt-0.5">
                                 {formatTimestamp(thread.updatedAt)}
                               </div>
                             </Show>
@@ -577,7 +509,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           <Show when={thread.type === "external"}>
                             <Badge
                               variant="outline"
-                              class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
+                              class="quick-search-badge ml-auto h-4 shrink-0 px-1.5 py-0 text-[10px]"
                             >
                               External
                             </Badge>
@@ -593,7 +525,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Settings */}
             <Show when={visibleSettingsResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
-                <div class={cn(SECTION_HEADER_BASE, ACCENTS.gold.header)}>
+                <div class="quick-search-section-label px-1 mb-2">
                   Settings ({settingsResults().length})
                 </div>
                 <div class="space-y-0.5">
@@ -610,14 +542,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           onClick={() => handleSettingsClick(setting)}
                           onMouseEnter={() => selectResultByKey(resultKey)}
                           class={cn(
-                            ROW_BASE,
-                            selected()
-                              ? ACCENTS.gold.rowSelected
-                              : ACCENTS.gold.rowHover
+                            "quick-search-result flex w-full min-w-0 items-center gap-2 px-2.5 py-2 text-left",
+                            selected() && "quick-search-result-active"
                           )}
                         >
                           <span
-                            class={cn(CHIP_BASE, ACCENTS.gold.chip)}
+                            class="quick-search-result-icon h-3.5 w-3.5 shrink-0"
                             aria-hidden="true"
                           >
                             {setting.icon}
@@ -625,15 +555,13 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           <div class="flex-1 min-w-0">
                             <div
                               class={cn(
-                                "text-sm truncate",
-                                selected()
-                                  ? ACCENTS.gold.titleSelected
-                                  : "text-foreground"
+                                "quick-search-result-title truncate text-sm",
+                                selected() && "font-semibold"
                               )}
                             >
                               {setting.pageTitle ?? setting.label}
                             </div>
-                            <div class="text-[10px] text-muted-foreground mt-0.5">
+                            <div class="quick-search-result-subtitle mt-0.5">
                               Settings
                             </div>
                           </div>
@@ -648,7 +576,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Subjects */}
             <Show when={visibleSubjectResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
-                <div class={cn(SECTION_HEADER_BASE, ACCENTS.green.header)}>
+                <div class="quick-search-section-label px-1 mb-2">
                   Subjects ({unifiedSearch.subjects.length})
                 </div>
                 <div class="space-y-0.5">
@@ -665,25 +593,20 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           onClick={() => handleSubjectClick(subject)}
                           onMouseEnter={() => selectResultByKey(resultKey)}
                           class={cn(
-                            ROW_BASE,
-                            selected()
-                              ? ACCENTS.green.rowSelected
-                              : ACCENTS.green.rowHover
+                            "quick-search-result flex w-full min-w-0 items-center gap-2 px-2.5 py-2 text-left",
+                            selected() && "quick-search-result-active"
                           )}
                         >
-                          <span
-                            class={cn(CHIP_BASE, ACCENTS.green.chip)}
-                            aria-hidden="true"
-                          >
-                            <Hash />
-                          </span>
+                          <Hash
+                            class={cn(
+                              "quick-search-result-icon h-3.5 w-3.5 shrink-0"
+                            )}
+                          />
                           <div class="flex-1 min-w-0">
                             <div
                               class={cn(
-                                "text-sm truncate",
-                                selected()
-                                  ? ACCENTS.green.titleSelected
-                                  : "text-foreground"
+                                "quick-search-result-title truncate text-sm",
+                                selected() && "font-semibold"
                               )}
                             >
                               {subject.subjectText}
@@ -692,7 +615,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           <Show when={subject.pairCount != null}>
                             <Badge
                               variant="secondary"
-                              class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
+                              class="quick-search-badge ml-auto h-4 shrink-0 px-1.5 py-0 text-[10px]"
                             >
                               {subject.pairCount}{" "}
                               {subject.pairCount === 1 ? "memory" : "memories"}
@@ -709,7 +632,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Memories */}
             <Show when={visibleMemoryResults().length > 0}>
               <div class="px-3 pt-3 pb-3">
-                <div class={cn(SECTION_HEADER_BASE, ACCENTS.red.header)}>
+                <div class="quick-search-section-label px-1 mb-2">
                   Memories ({unifiedSearch.memories.length})
                 </div>
                 <div class="space-y-0.5">
@@ -727,32 +650,22 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           onClick={() => handleMemoryClick(memory)}
                           onMouseEnter={() => selectResultByKey(resultKey)}
                           class={cn(
-                            ROW_BASE,
-                            "items-start",
-                            selected()
-                              ? ACCENTS.red.rowSelected
-                              : ACCENTS.red.rowHover
+                            "quick-search-result flex w-full min-w-0 items-start gap-2 px-2.5 py-2 text-left",
+                            selected() && "quick-search-result-active"
                           )}
                         >
-                          <span
-                            class={cn(CHIP_BASE, ACCENTS.red.chip)}
-                            aria-hidden="true"
-                          >
-                            <MessageSquare />
-                          </span>
+                          <MessageSquare class="quick-search-result-icon mt-0.5 h-3.5 w-3.5 shrink-0" />
                           <div class="flex-1 min-w-0">
                             <div
                               class={cn(
-                                "text-sm truncate",
-                                selected()
-                                  ? ACCENTS.red.titleSelected
-                                  : "text-foreground"
+                                "quick-search-result-title truncate text-sm",
+                                selected() && "font-semibold"
                               )}
                             >
                               {prompt}
                             </div>
                             <Show when={memory.timestamp}>
-                              <div class="text-[10px] text-muted-foreground mt-0.5">
+                              <div class="quick-search-result-subtitle mt-0.5">
                                 {formatTimestamp(
                                   memory.timestamp.toISOString()
                                 )}
@@ -767,15 +680,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               </div>
             </Show>
           </div>
-
-          {/* Footer hint */}
-          <Show when={hasResults()}>
-            <div class="px-4 py-2 border-t border-border/50 bg-muted/30">
-              <span class="text-[10px] text-muted-foreground">
-                Click a result to explore
-              </span>
-            </div>
-          </Show>
         </div>
       </div>
     </Show>

@@ -5,11 +5,11 @@ import ConversationSkeleton from "./ConversationSkeleton"
 /**
  * App skeleton shown during initial load.
  * Smart skeleton that adapts to screen size:
- * - Widescreen (>=1280px): Shows TopBar, ChatFeed, SendMessage + Sidebar
+ * - Widescreen (>=1024px): Shows TopBar, ChatFeed, SendMessage + Sidebar
  * - Mobile/Tablet: Shows TopBar, ChatFeed, SendMessage
  */
 const AppSkeleton: Component = () => {
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const isWidescreen = useMediaQuery("(min-width: 1024px)")
 
   return (
     <Show when={isWidescreen()} fallback={<MobileSkeleton />}>

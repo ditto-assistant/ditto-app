@@ -1,4 +1,12 @@
-import { type Component, For, lazy, Match, Switch } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  For,
+  lazy,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { ArrowLeft, Hash, Lightbulb, Network } from "lucide-solid"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import AtlasPipeline from "@/components/memories/AtlasPipeline"
@@ -12,6 +20,7 @@ import {
   setActiveSubject,
   setMemoriesTab,
 } from "@/hooks/useHomeScreen"
+import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
@@ -29,7 +38,15 @@ const TABS: ReadonlyArray<{
   { id: "insights", label: "Insights", icon: Lightbulb },
 ]
 
-const MemoriesSurface: Component = () => {
+const MemoriesSurface: Component<{ embedded?: boolean }> = (props) => {
+  const { activeThreadId } = useThreads()
+  const activeAgentId = () => activeThreadId() ?? "main"
+
+  createEffect(() => {
+    activeAgentId()
+    setActiveSubject(null)
+  })
+
   const selectTab = (tab: MemoriesTab) => {
     if (memoriesTab() === tab) return
     setMemoriesTab(tab)
@@ -37,18 +54,26 @@ const MemoriesSurface: Component = () => {
   }
 
   return (
-    <div class="flex h-full min-h-0 flex-col bg-background">
+    <div
+      class={cn(
+        "memories-surface flex h-full min-h-0 flex-col",
+        props.embedded && "memories-surface-embedded"
+      )}
+      data-embedded-surface={props.embedded ? "true" : undefined}
+    >
       <header class="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-        <button
-          type="button"
-          onClick={requestMainAgent}
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
-          aria-label="Back to chat"
-          title="Back to chat"
-        >
-          <ArrowLeft class="h-4 w-4" />
-        </button>
-        <h1 class="mr-1 text-sm font-semibold text-foreground">Memories</h1>
+        <Show when={!props.embedded}>
+          <button
+            type="button"
+            onClick={requestMainAgent}
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+            aria-label="Back to chat"
+            title="Back to chat"
+          >
+            <ArrowLeft class="h-4 w-4" />
+          </button>
+          <h1 class="mr-1 text-sm font-semibold text-foreground">Memories</h1>
+        </Show>
         <div
           role="tablist"
           aria-label="Memories views"
@@ -77,22 +102,25 @@ const MemoriesSurface: Component = () => {
         <KnowledgeGraphSelector />
       </header>
 
-      <AtlasPipeline />
+      <AtlasPipeline agentId={activeAgentId()} />
 
       <div class="min-h-0 flex-1" role="tabpanel">
         <Switch>
           <Match when={memoriesTab() === "map"}>
             <SidebarErrorBoundary context="memories_map">
-              <MemoryMapView />
+              <MemoryMapView agentId={activeAgentId()} />
             </SidebarErrorBoundary>
           </Match>
           <Match when={memoriesTab() === "subjects"}>
             <SidebarErrorBoundary context="memories_subjects">
-              <SubjectBrowser onBack={() => setActiveSubject(null)} />
+              <SubjectBrowser
+                agentId={activeAgentId()}
+                onBack={() => setActiveSubject(null)}
+              />
             </SidebarErrorBoundary>
           </Match>
           <Match when={memoriesTab() === "insights"}>
-            <InsightsView />
+            <InsightsView agentId={activeAgentId()} />
           </Match>
         </Switch>
       </div>

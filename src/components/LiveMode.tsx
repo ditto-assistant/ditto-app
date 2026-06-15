@@ -42,7 +42,7 @@ export default function LiveMode() {
       case "connecting":
         return "bg-amber-400 animate-pulse"
       case "listening":
-        return "bg-blue-500 animate-pulse"
+        return "bg-primary animate-pulse"
       case "speaking":
         return "bg-emerald-500"
       case "tool_calling":

@@ -144,7 +144,9 @@ describe("ThreadSidebarContent", () => {
 
     expect(screen.getByText("No agents yet")).toBeInTheDocument()
     expect(
-      screen.getByText("Create an agent to organize conversations by topic")
+      screen.getByText(
+        "Create an agent for a project, source, or repeat workflow"
+      )
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "New Agent" })
@@ -156,7 +158,9 @@ describe("ThreadSidebarContent", () => {
 
     expect(screen.queryByText("No agents yet")).not.toBeInTheDocument()
     expect(
-      screen.queryByText("Create an agent to organize conversations by topic")
+      screen.queryByText(
+        "Create an agent for a project, source, or repeat workflow"
+      )
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Create your first agent" })
@@ -185,7 +189,12 @@ describe("ThreadSidebarContent", () => {
     expect(
       screen.getByRole("button", { name: "New agent" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+    const workAgent = screen.getByRole("button", { name: "Work" })
+    expect(workAgent).toBeInTheDocument()
+
+    fireEvent.keyDown(workAgent, { key: " " })
+
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-1")
   })
 
   it("replaces edit and delete with pin and archive actions", async () => {

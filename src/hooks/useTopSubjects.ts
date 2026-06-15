@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQueryClient } from "@tanstack/solid-query"
-import { createEffect } from "solid-js"
+import { type Accessor, createEffect } from "solid-js"
 import { getTopSubjects } from "@/api/kg"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { Subject } from "@/types/common"
@@ -42,12 +42,21 @@ interface TopSubjectsResult {
  * Uses infinite query for pagination support.
  * Both the sidebar list and AI context derive from this.
  */
-export function useTopSubjects(): TopSubjectsResult {
+export function useTopSubjects(
+  agentId: Accessor<string | null | undefined> = () => undefined
+): TopSubjectsResult {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const normalizedAgentId = () => agentId()?.trim() || undefined
+  const queryKey = () => [
+    "top-subjects",
+    user()?.uid,
+    selectedKgAlias(),
+    normalizedAgentId() || "all",
+  ]
 
   const query = useInfiniteQuery(() => ({
-    queryKey: ["top-subjects", user()?.uid, selectedKgAlias()],
+    queryKey: queryKey(),
     queryFn: async ({ pageParam = 0 }) => {
       if (!user()?.uid) {
         return {
@@ -60,6 +69,7 @@ export function useTopSubjects(): TopSubjectsResult {
         limit: PAGE_SIZE,
         offset: pageParam,
         kg: selectedKgAlias(),
+        agentId: normalizedAgentId(),
       })
       const subjects = result.results ?? []
       return {
@@ -101,7 +111,7 @@ export function useTopSubjects(): TopSubjectsResult {
     if (!uid) return
 
     queryClient.setQueryData(
-      ["top-subjects", uid, selectedKgAlias()],
+      ["top-subjects", uid, selectedKgAlias(), normalizedAgentId() || "all"],
       (
         oldData:
           | {

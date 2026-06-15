@@ -18,10 +18,10 @@ export default function AudioWaveVisualizer(props: AudioWaveVisualizerProps) {
         }
       case "listening":
         return {
-          inner: "bg-blue-500/80",
-          mid: "bg-blue-500/40",
-          outer: "bg-blue-500/20",
-          glow: "shadow-blue-500/50",
+          inner: "bg-primary/80",
+          mid: "bg-primary/40",
+          outer: "bg-primary/20",
+          glow: "shadow-primary/50",
         }
       case "speaking":
         return {

@@ -395,7 +395,7 @@ export default function PersonalitySidebarContent() {
             >
               {/* Loading state */}
               <Match when={isLoading()}>
-                <div class="widescreen-sidebar-loading">
+                <div class="flex min-h-[220px] flex-col items-center justify-center p-8">
                   <Spinner size="lg" />
                   <div class="text-muted-foreground mt-4">
                     Loading personality...

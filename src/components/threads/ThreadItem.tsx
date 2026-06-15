@@ -40,12 +40,15 @@ export function ThreadItem(props: ThreadItemProps) {
   const renderItem = () => (
     <div
       class={cn(
+        "thread-sidebar-row",
         "group relative flex items-center cursor-pointer transition-colors rounded-md",
         "hover:bg-muted/60",
         props.compact
           ? "m-auto h-10 w-10 justify-center px-0 py-0"
           : "gap-2 px-3 py-2.5",
-        props.isActive && "bg-muted ring-1 ring-border",
+        props.isActive
+          ? "thread-sidebar-row-active bg-primary/10 text-primary paper-1"
+          : "hover:bg-sidebar-accent text-muted-foreground",
         props.disabled &&
           "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
       )}
@@ -57,7 +60,10 @@ export function ThreadItem(props: ThreadItemProps) {
       tabIndex={props.disabled ? -1 : 0}
       onKeyDown={(e) => {
         if (props.disabled) return
-        if (e.key === "Enter") props.onSwitch()
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
+          props.onSwitch()
+        }
       }}
       aria-current={props.isActive ? "true" : undefined}
       aria-disabled={props.disabled ? "true" : undefined}
@@ -100,7 +106,7 @@ export function ThreadItem(props: ThreadItemProps) {
       </Show>
       <div
         class={cn(
-          "flex shrink-0 gap-0.5 transition-opacity",
+          "thread-sidebar-row-actions flex shrink-0 gap-0.5 transition-opacity",
           props.compact && "hidden",
           !props.compact &&
             "md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100"
@@ -110,7 +116,7 @@ export function ThreadItem(props: ThreadItemProps) {
           variant="ghost"
           size="icon"
           class={cn(
-            "h-6 w-6 text-muted-foreground hover:text-foreground",
+            "thread-sidebar-row-action h-6 w-6 text-muted-foreground hover:text-foreground",
             props.session.pinned && "text-primary hover:text-primary"
           )}
           disabled={props.disabled}
@@ -127,7 +133,7 @@ export function ThreadItem(props: ThreadItemProps) {
         <Button
           variant="ghost"
           size="icon"
-          class="h-6 w-6 text-muted-foreground hover:text-foreground"
+          class="thread-sidebar-row-action h-6 w-6 text-muted-foreground hover:text-foreground"
           disabled={props.disabled}
           onClick={(e) => {
             e.stopPropagation()

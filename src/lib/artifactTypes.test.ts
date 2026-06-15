@@ -152,6 +152,59 @@ describe("artifactDisplayKind", () => {
     ).toBe("image")
   })
 
+  it("routes SVG artifacts to the image viewer", () => {
+    const svg = artifact("logo", {
+      path: "logo.svg",
+      artifactType: "attachment",
+      fileType: "svg",
+      contentType: "image/svg+xml",
+      editable: false,
+      downloadURL: "https://example.com/logo.svg",
+    })
+
+    expect(artifactDisplayKind(svg)).toBe("image")
+    expect(artifactViewerCapabilities(svg).canReadContent).toBe(true)
+  })
+
+  it("routes SVG paths to the image viewer ahead of text metadata", () => {
+    const svg = artifact("text-svg", {
+      path: "icons/logo.svg",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/html; charset=utf-8",
+      content: '<svg viewBox="0 0 10 10"></svg>',
+      editable: true,
+    })
+
+    expect(artifactDisplayKind(svg, { content: svg.content })).toBe("image")
+    expect(artifactSourceKind(svg, { content: svg.content })).toBe("image")
+    expect(
+      artifactViewerCapabilities(svg, { content: svg.content })
+        .shouldShowDocumentChrome
+    ).toBe(false)
+  })
+
+  it("routes generic SVG attachments to the image viewer", () => {
+    expect(
+      artifactDisplayKind(
+        artifact("attachment", {
+          artifactType: "attachment",
+          fileType: "attachment",
+          contentType: "application/octet-stream",
+          editable: false,
+        }),
+        {
+          attachment: attachment({
+            contentType: "application/octet-stream",
+            fileType: "",
+            filename: "diagram.svg",
+            previewURL: "https://example.com/diagram.svg",
+          }),
+        }
+      )
+    ).toBe("image")
+  })
+
   it("falls back to external files when no specialized viewer applies", () => {
     expect(
       artifactDisplayKind(

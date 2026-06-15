@@ -12,15 +12,24 @@ import {
   cancelAgentJob,
   deleteAgentJob,
   getAgentJobArtifacts,
+  pauseAgentJob,
+  resumeAgentJob,
+  sendAgentJobMessage,
 } from "@/api/agentJobs"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /** List agent jobs for the authenticated user, with optional status filter. */
-export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
+export function useAgentJobsList(
+  status?: () => AgentJobStatus | undefined,
+  _workspaceId?: () => string | undefined
+) {
+  // Kept for older V2 call sites, but intentionally ignored: the working
+  // staging task API is user-scoped, and workspace filtering hid real tasks.
+  void _workspaceId
   const query = useDittoQuery({
-    queryKey: ["agent-jobs", status?.() ?? "all"],
+    queryKey: () => ["agent-jobs", status?.() ?? "all"],
     url: (userId) => {
       const params = new URLSearchParams()
       const s = status?.()
@@ -145,7 +154,10 @@ export function useAgentJobArtifactsInfinite(
 }
 
 /** Lightweight hook returning the count of running agent jobs (for sidebar badge). */
-export function useRunningJobCount() {
+export function useRunningJobCount(_workspaceId?: () => string | undefined) {
+  // Kept for older V2 call sites, but intentionally ignored for the same
+  // reason as useAgentJobsList: staging task visibility is user-scoped.
+  void _workspaceId
   // Count running AND pending jobs: with background dispatch a freshly
   // approved/created job sits briefly in `pending` before flipping to
   // `running`, and the sidebar badge should reflect it immediately.
@@ -256,6 +268,7 @@ export function useAgentJobEvents(
 function invalidateAgentJobQueries() {
   queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
   queryClient.invalidateQueries({ queryKey: ["agent-job"] })
+  queryClient.invalidateQueries({ queryKey: ["agent-job-events"] })
 }
 
 /** Hook providing approve, delete and cancel actions for agent jobs. */
@@ -289,5 +302,37 @@ export function useAgentJobActions() {
     invalidateAgentJobQueries()
   }
 
-  return { approveJob: doApprove, deleteJob: doDelete, cancelJob: doCancel }
+  const doPause = async (jobId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    await pauseAgentJob(uid, jobId)
+    invalidateAgentJobQueries()
+  }
+
+  const doResume = async (jobId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    await resumeAgentJob(uid, jobId)
+    invalidateAgentJobQueries()
+  }
+
+  const doSendMessage = async (
+    jobId: string,
+    message: string,
+    kind: "steer" | "ask" = "steer"
+  ) => {
+    const uid = user()?.uid
+    if (!uid) return
+    await sendAgentJobMessage(uid, jobId, message, kind)
+    invalidateAgentJobQueries()
+  }
+
+  return {
+    approveJob: doApprove,
+    deleteJob: doDelete,
+    cancelJob: doCancel,
+    pauseJob: doPause,
+    resumeJob: doResume,
+    sendJobMessage: doSendMessage,
+  }
 }

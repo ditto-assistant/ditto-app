@@ -10,8 +10,8 @@ import { showIngestingSubjects } from "@/hooks/useHomeScreen"
  * into the Subjects tab pre-filtered to the ingesting set; once the graph
  * catches up it settles to "Synced".
  */
-const AtlasPipeline: Component = () => {
-  const atlas = useAtlasStatus()
+const AtlasPipeline: Component<{ agentId?: string | null }> = (props) => {
+  const atlas = useAtlasStatus(() => props.agentId)
 
   // Nothing meaningful to show for a brand-new user with no subjects and no
   // ingestion in flight — keep the header clean.

@@ -1,7 +1,9 @@
+import { Sparkles, Wrench, Zap } from "lucide-solid"
 import { For, Match, Switch } from "solid-js"
+import { type Component } from "solid-js"
 
 // Feature types
-type FeatureType = "new" | "improved" | "fixed"
+export type FeatureType = "new" | "improved" | "fixed"
 
 // Feature item interface
 export interface Feature {
@@ -16,18 +18,47 @@ export interface Section {
   features: Feature[]
 }
 
+export type ReleaseNotesComponent = Component & {
+  releaseSections?: Section[]
+}
+
+export const featureTypeLabels: Record<FeatureType, string> = {
+  new: "New",
+  improved: "Improved",
+  fixed: "Fixed",
+}
+
+export const releaseSectionId = (title: string, prefix = "release") =>
+  `${prefix}-${title
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")}`
+
+export const featureCountLabel = (count: number) =>
+  count === 1 ? "1 update" : `${count} updates`
+
+export function withReleaseSections(
+  component: Component,
+  sections: Section[]
+): ReleaseNotesComponent {
+  const releaseComponent = component as ReleaseNotesComponent
+  releaseComponent.releaseSections = sections
+  return releaseComponent
+}
+
 // Icons for each feature type
 const FeatureIcon = (props: { type: FeatureType }) => {
   return (
     <Switch fallback={null}>
       <Match when={props.type === "new"}>
-        <span>✨</span>
+        <Sparkles class="h-4 w-4" aria-hidden="true" />
       </Match>
       <Match when={props.type === "improved"}>
-        <span>⚡️</span>
+        <Zap class="h-4 w-4" aria-hidden="true" />
       </Match>
       <Match when={props.type === "fixed"}>
-        <span>🐛</span>
+        <Wrench class="h-4 w-4" aria-hidden="true" />
       </Match>
     </Switch>
   )
@@ -36,10 +67,13 @@ const FeatureIcon = (props: { type: FeatureType }) => {
 // Feature item component
 const FeatureItem = (props: Feature) => (
   <li class={`whats-new-feature-item feature-${props.type}`}>
-    <div class="whats-new-feature-icon">
+    <div class="whats-new-feature-icon" aria-hidden="true">
       <FeatureIcon type={props.type} />
     </div>
     <div class="whats-new-feature-text">
+      <span class="whats-new-feature-type">
+        {featureTypeLabels[props.type]}
+      </span>
       <h4>{props.title}</h4>
       <p>{props.description}</p>
     </div>
@@ -47,22 +81,53 @@ const FeatureItem = (props: Feature) => (
 )
 
 // Section component
-export const VersionSection = (props: Section) => (
-  <div class="whats-new-section">
-    <h3>{props.title}</h3>
-    <ul class="whats-new-feature-list">
-      <For each={props.features}>
-        {(feature) => (
-          <FeatureItem
-            type={feature.type}
-            title={feature.title}
-            description={feature.description}
-          />
+export const VersionSection = (props: Section & { anchorPrefix?: string }) => {
+  const sectionId = () => releaseSectionId(props.title, props.anchorPrefix)
+
+  return (
+    <section
+      id={sectionId()}
+      class="whats-new-section"
+      aria-labelledby={`${sectionId()}-heading`}
+    >
+      <div class="whats-new-section-heading">
+        <h3 id={`${sectionId()}-heading`}>{props.title}</h3>
+        <span>{featureCountLabel(props.features.length)}</span>
+      </div>
+      <ul class="whats-new-feature-list">
+        <For each={props.features}>
+          {(feature) => (
+            <FeatureItem
+              type={feature.type}
+              title={feature.title}
+              description={feature.description}
+            />
+          )}
+        </For>
+      </ul>
+    </section>
+  )
+}
+
+export const ReleaseNotesContent = (props: {
+  sections: Section[]
+  version?: string
+}) => {
+  const anchorPrefix = () =>
+    props.version
+      ? `release-${props.version.replace(/[^a-z0-9]+/gi, "-")}`
+      : "release"
+
+  return (
+    <div class="whats-new-version-stack">
+      <For each={props.sections}>
+        {(section) => (
+          <VersionSection {...section} anchorPrefix={anchorPrefix()} />
         )}
       </For>
-    </ul>
-  </div>
-)
+    </div>
+  )
+}
 
 /**
  * Instructions for creating a new version component:

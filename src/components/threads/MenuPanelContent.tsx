@@ -1,13 +1,15 @@
 import {
-  ArrowLeft,
-  Brain,
   Briefcase,
+  Code2,
   LucideIcon,
+  MessageSquare,
+  Moon,
+  Network,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Search,
-  Settings,
-  SquarePen,
+  Sun,
   X,
 } from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
@@ -18,7 +20,6 @@ import {
   type SettingsNavItem,
   settingsNavItems,
 } from "@/components/modals/Settings/settingsNav"
-import { Button } from "@/components/ui/button"
 import {
   Tooltip,
   TooltipContent,
@@ -27,6 +28,7 @@ import {
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
+  requestCodeWorkspace,
   requestFiles,
   requestMemories,
   requestNewChat,
@@ -36,12 +38,17 @@ import {
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import { useAgentArtifactCount } from "@/hooks/useAgentArtifacts"
+import { useMemoryCount } from "@/hooks/useMemoryCount"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { ThreadSidebarContent } from "./ThreadSidebarContent"
+import { useTheme } from "@/components/theme-provider"
+import { useAuth } from "@/hooks/useAuth"
+import { useUser } from "@/hooks/useUser"
 
 interface MenuPanelContentProps {
   onClose: () => void
@@ -62,14 +69,40 @@ interface SidebarAction {
 
 const { modKey } = getPlatformInfo()
 
+const compactBadgeLabel = (count?: number) => {
+  if (!count || count <= 0) return undefined
+  return count > 999 ? "999+" : String(count)
+}
+
 /**
  * Shared content for the left menu panel — used by both
  * the mobile ThreadDrawer and the desktop left sidebar.
  */
 export function MenuPanelContent(props: MenuPanelContentProps) {
   const { streamingAssistant } = useConversationHistory()
-  const { setActiveThreadId } = useThreads()
-  const { count: runningJobCount } = useRunningJobCount()
+  const { activeThreadId, sessions, setActiveThreadId } = useThreads()
+  const activeAgentId = () => activeThreadId() ?? "main"
+  const { count: runningJobCount } = useRunningJobCount(activeAgentId)
+  const artifactCount = useAgentArtifactCount(() => [activeAgentId()])
+  const memoryCount = useMemoryCount(activeAgentId)
+  const { user } = useAuth()
+  const userQuery = useUser()
+
+  const displayName = () => {
+    const profile = userQuery.data
+    if (profile?.firstName || profile?.lastName) {
+      return [profile.firstName, profile.lastName].filter(Boolean).join(" ")
+    }
+    return user()?.displayName || "User"
+  }
+  const initials = () => {
+    const name = displayName()
+    const parts = name.split(" ").filter(Boolean)
+    if (parts.length === 0) return "U"
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+  }
+  const photoURL = () => userQuery.data?.avatarURL || user()?.photoURL
 
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchAnchorRef, setQuickSearchAnchorRef] = createSignal<
@@ -93,15 +126,12 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
-  const openQuickSearch = () => {
-    track("search", { action: "view", entry: "sidebar" })
-    setQuickSearchAnchorRef(quickSearchButtonRef)
-    setQuickSearchOpen(true)
-  }
-
-  const closeQuickSearch = () => {
-    setQuickSearchOpen(false)
-    if (!props.persistent) props.onClose()
+  const handleProfileClick = () => {
+    if (mainSurface() === "settings") {
+      handleBackFromSettings()
+    } else {
+      handleSettings()
+    }
   }
 
   const openNewChat = () => {
@@ -123,20 +153,28 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const openMemories = () => {
     if (isSurfaceSwitchDisabled("memories")) return
     track("memories", { action: "view", entry: "sidebar_nav" })
-    setActiveThreadId(null, { invalidateConversations: false })
     setRightSidebarOpen(false)
     requestMemories()
     if (!props.persistent) props.onClose()
   }
 
+  const openCodeWorkspace = () => {
+    if (isSurfaceSwitchDisabled("code")) return
+    track("code-workspace", { action: "view", entry: "sidebar_nav" })
+    setRightSidebarOpen(false)
+    requestCodeWorkspace()
+    if (!props.persistent) props.onClose()
+  }
+
   const primaryActions = (): SidebarAction[] => [
     {
-      label: "New chat",
-      icon: SquarePen,
+      label: "Chats",
+      icon: MessageSquare,
       onClick: openNewChat,
-      selected: mainSurface() === "new-chat",
+      selected: mainSurface() === "new-chat" || mainSurface() === "chat",
       disabled: isSurfaceSwitchDisabled("new-chat"),
       disabledReason: streamLockReason,
+      badge: sessions().length,
     },
     {
       label: "Files",
@@ -145,17 +183,38 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       selected: mainSurface() === "files",
       disabled: isSurfaceSwitchDisabled("files"),
       disabledReason: streamLockReason,
+      badge: artifactCount.data,
+    },
+    {
+      label: "Code",
+      icon: Code2,
+      onClick: openCodeWorkspace,
+      selected: mainSurface() === "code" || mainSurface() === "agent-tasks",
+      disabled: isSurfaceSwitchDisabled("code"),
+      disabledReason: streamLockReason,
       badge: runningJobCount(),
     },
     {
       label: "Memories",
-      icon: Brain,
+      icon: Network,
       onClick: openMemories,
       selected: mainSurface() === "memories",
       disabled: isSurfaceSwitchDisabled("memories"),
       disabledReason: streamLockReason,
+      badge: memoryCount.count,
     },
   ]
+
+  const openQuickSearch = () => {
+    track("search", { action: "view", entry: "sidebar" })
+    setQuickSearchAnchorRef(quickSearchButtonRef)
+    setQuickSearchOpen(true)
+  }
+
+  const closeQuickSearch = () => {
+    setQuickSearchOpen(false)
+    if (!props.persistent) props.onClose()
+  }
 
   const closeControl = () => {
     if (props.persistent) {
@@ -231,74 +290,67 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
         </Switch>
       </div>
 
-      {/* Footer: single navigation action, no user identity details. */}
-      <div
-        class={cn(
-          "border-t border-border shrink-0",
-          props.persistent && "flex h-16 items-center",
-          props.compact
-            ? "w-full justify-center py-1"
-            : props.persistent
-              ? "px-3"
-              : "px-3 py-2.5"
-        )}
-      >
-        <div
-          class={cn(
-            "flex w-full items-center",
-            props.compact ? "flex-col gap-1" : "gap-2.5"
-          )}
-        >
-          <Show
-            when={mainSurface() === "settings"}
-            fallback={
-              <Button
-                variant="ghost"
-                size={props.compact ? "icon" : "default"}
-                onClick={handleSettings}
-                class={cn(
-                  "shrink-0 text-muted-foreground hover:text-foreground",
-                  isSurfaceSwitchDisabled("settings") &&
-                    "opacity-45 hover:text-muted-foreground",
-                  props.compact
-                    ? "h-10 w-10 rounded-md"
-                    : "h-10 w-full justify-start rounded-md px-3"
-                )}
-                aria-label="Settings"
-                disabled={isSurfaceSwitchDisabled("settings")}
-                title={
-                  isSurfaceSwitchDisabled("settings")
-                    ? streamLockReason
-                    : "Settings"
+      {/* Footer: user profile card & settings button matching the prototype. */}
+      <div class="border-t border-border shrink-0 p-4">
+        <Show
+          when={props.compact}
+          fallback={
+            <button
+              onClick={handleProfileClick}
+              class="w-full flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-sidebar-accent hover:text-foreground text-muted-foreground transition-colors text-left"
+              aria-label="Settings"
+            >
+              <Show
+                when={photoURL()}
+                fallback={
+                  <div class="w-9 h-9 rounded-full bg-primary/20 text-primary flex items-center justify-center text-sm font-semibold paper-1">
+                    {initials()}
+                  </div>
                 }
               >
-                <Settings class="h-4 w-4" />
-                <Show when={!props.compact}>
-                  <span>Settings</span>
-                </Show>
-              </Button>
-            }
-          >
-            <Button
-              variant="ghost"
-              size={props.compact ? "icon" : "default"}
-              onClick={handleBackFromSettings}
-              class={cn(
-                "shrink-0 text-muted-foreground hover:text-foreground",
-                props.compact
-                  ? "h-10 w-10 rounded-md"
-                  : "h-10 w-full justify-start rounded-md px-3"
-              )}
-              aria-label="Back to previous screen"
-              title="Back to previous screen"
-            >
-              <ArrowLeft class="h-4 w-4" />
-              <Show when={!props.compact}>
-                <span>Back</span>
+                <img
+                  src={photoURL()!}
+                  alt={displayName()}
+                  class="w-9 h-9 rounded-full object-cover paper-1"
+                />
               </Show>
-            </Button>
-          </Show>
-        </div>
+              <div class="flex-1 text-left min-w-0">
+                <div class="text-sm font-semibold truncate text-foreground">
+                  {displayName()}
+                </div>
+                <div class="text-xs text-muted-foreground">Settings</div>
+              </div>
+            </button>
+          }
+        >
+          <Tooltip placement="right">
+            <TooltipTrigger asChild>
+              <button
+                onClick={handleProfileClick}
+                class="mx-auto flex h-10 w-10 items-center justify-center rounded-lg hover:bg-sidebar-accent transition-colors"
+                aria-label="Settings"
+              >
+                <Show
+                  when={photoURL()}
+                  fallback={
+                    <div class="w-9 h-9 rounded-full bg-primary/20 text-primary flex items-center justify-center text-sm font-semibold paper-1">
+                      {initials()}
+                    </div>
+                  }
+                >
+                  <img
+                    src={photoURL()!}
+                    alt={displayName()}
+                    class="w-9 h-9 rounded-full object-cover paper-1"
+                  />
+                </Show>
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right" gapSize={8}>
+              {displayName()} - Settings
+            </TooltipContent>
+          </Tooltip>
+        </Show>
       </div>
 
       <Portal mount={document.getElementById("modal-root") ?? document.body}>
@@ -310,17 +362,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       </Portal>
     </div>
   )
-}
-
-interface SidebarIconButtonProps {
-  icon: LucideIcon
-  label: string
-  onClick: () => void
-  buttonRef?: (el: HTMLButtonElement) => void
-  selected?: boolean
-  disabled?: boolean
-  disabledReason?: string
-  badge?: number
 }
 
 function SettingsSidebarNav(props: {
@@ -412,16 +453,111 @@ function DefaultSidebarNav(props: {
   onCloseControl: () => void
   actions: SidebarAction[]
 }) {
+  const theme = useTheme()
+  const isDark = () => theme.effectiveTheme() === "dark"
+  const toggleTheme = () => theme.setTheme(isDark() ? "light" : "dark")
+
+  const smileLogo = (
+    <span class="ditto-presence-mark ditto-presence-mark-md" aria-label="Ditto">
+      D
+    </span>
+  )
+
+  const newChatAction =
+    props.actions.find((a) => a.label === "Chats")?.onClick ?? (() => undefined)
+
   return (
     <>
+      {/* 1. Header with Logo and Theme Toggle */}
       <div
         class={cn(
-          "shrink-0",
-          props.compact
-            ? "grid h-11 w-full place-items-center"
-            : props.persistent
-              ? "flex h-[var(--header-height)] items-center gap-2 border-b border-border px-3 py-0"
-              : "border-b border-border flex items-center gap-2 px-3 py-2"
+          "border-b border-border shrink-0",
+          props.compact ? "px-0 py-4" : "px-6 py-6"
+        )}
+      >
+        <Show
+          when={props.compact}
+          fallback={
+            <div class="flex items-center justify-between mb-6">
+              <div class="flex min-w-0 items-center">
+                <div class="flex h-8 min-w-0 items-center select-none">
+                  <img
+                    src={
+                      isDark()
+                        ? "/assets/ditto-logo-text-sidebar.png"
+                        : "/assets/ditto-logo-text.png"
+                    }
+                    alt="Ditto"
+                    class="h-9 w-auto max-w-[132px] object-contain"
+                    draggable={false}
+                  />
+                </div>
+              </div>
+              <div class="flex items-center gap-1">
+                <button
+                  onClick={toggleTheme}
+                  class="p-2 rounded-lg hover:bg-sidebar-accent text-muted-foreground hover:text-foreground transition-colors focus:outline-none"
+                  aria-label="Toggle theme"
+                >
+                  <Show when={isDark()} fallback={<Moon class="w-4 h-4" />}>
+                    <Sun class="w-4 h-4" />
+                  </Show>
+                </button>
+              </div>
+            </div>
+          }
+        >
+          <div class="flex flex-col items-center gap-3 mb-4">
+            <div class="flex h-10 w-10 items-center justify-center rounded-full">
+              {smileLogo}
+            </div>
+            <button
+              onClick={toggleTheme}
+              class="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+              aria-label="Toggle theme"
+            >
+              <Show when={isDark()} fallback={<Moon class="w-4 h-4" />}>
+                <Sun class="w-4 h-4" />
+              </Show>
+            </button>
+          </div>
+        </Show>
+
+        {/* 2. Primary New Chat CTA */}
+        <Show
+          when={props.compact}
+          fallback={
+            <button
+              onClick={newChatAction}
+              class="w-full bg-primary text-primary-foreground px-4 py-3 rounded-lg flex items-center justify-center gap-2 hover:opacity-90 transition-all paper-2 focus:outline-none focus:ring-2 focus:ring-primary/50"
+            >
+              <Plus class="w-4 h-4" />
+              <span style={{ "font-weight": "500" }}>New Chat</span>
+            </button>
+          }
+        >
+          <Tooltip placement="right">
+            <TooltipTrigger asChild>
+              <button
+                onClick={newChatAction}
+                class="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-all hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary/35"
+                aria-label="New Chat"
+              >
+                <Plus class="w-4 h-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right" gapSize={8}>
+              New Chat
+            </TooltipContent>
+          </Tooltip>
+        </Show>
+      </div>
+
+      {/* 3. Search Box Container */}
+      <div
+        class={cn(
+          "border-b border-border shrink-0",
+          props.compact ? "px-0 py-3" : "px-4 py-4"
         )}
       >
         <Show
@@ -429,99 +565,145 @@ function DefaultSidebarNav(props: {
           fallback={
             <button
               ref={props.quickSearchButtonRef}
-              type="button"
               onClick={props.onOpenQuickSearch}
-              class={cn(
-                "w-full flex items-center gap-2 pl-1 pr-2 rounded-md text-sm text-muted-foreground font-medium",
-                props.persistent ? "h-full" : "py-2",
-                "bg-transparent hover:text-foreground",
-                "focus:outline-none focus:text-foreground",
-                "transition-colors"
-              )}
+              class="w-full relative bg-input border border-border rounded-lg pl-10 pr-4 py-2.5 text-sm text-left text-muted-foreground hover:bg-muted/30 transition-all paper-1 flex items-center focus:outline-none focus:ring-2 focus:ring-primary/50"
               aria-label="Search"
             >
-              <Search class="h-4 w-4 shrink-0" />
-              <span>Search</span>
+              <Search class="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <span>Search...</span>
             </button>
           }
         >
-          <SidebarIconButton
-            icon={Search}
-            label={`Search (${modKey}K)`}
-            onClick={props.onOpenQuickSearch}
-            buttonRef={props.quickSearchButtonRef}
-          />
-        </Show>
-        <Show when={props.persistent && !props.compact}>
-          <button
-            onClick={props.onCloseControl}
-            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
-            aria-label="Compress sidebar"
-          >
-            <PanelLeftClose class="sidebar-toggle-icon h-4 w-4" />
-          </button>
+          <Tooltip placement="right">
+            <TooltipTrigger asChild>
+              <button
+                ref={props.quickSearchButtonRef}
+                onClick={props.onOpenQuickSearch}
+                class="mx-auto flex h-10 w-10 items-center justify-center rounded-lg hover:bg-sidebar-accent text-muted-foreground hover:text-foreground transition-colors focus:outline-none"
+                aria-label="Search"
+              >
+                <Search class="w-5 h-5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right" gapSize={8}>
+              Search ({modKey}K)
+            </TooltipContent>
+          </Tooltip>
         </Show>
       </div>
 
+      {/* 4. Navigation Menu Items */}
       <div
         class={cn(
-          "shrink-0 border-b border-border",
-          props.compact
-            ? "grid w-full auto-rows-[44px] pb-1"
-            : "px-2 py-2 space-y-1"
+          "border-b border-border shrink-0",
+          props.compact ? "px-0 py-3" : "px-4 py-4"
         )}
       >
-        <For each={props.actions}>
-          {(action) => (
-            <Show
-              when={props.compact}
-              fallback={
-                <button
-                  type="button"
-                  onClick={action.onClick}
-                  disabled={action.disabled}
-                  title={action.disabled ? action.disabledReason : action.label}
-                  class={cn(
-                    "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-                    action.selected &&
-                      "bg-muted text-foreground ring-1 ring-primary/50",
-                    action.disabled
-                      ? "cursor-not-allowed opacity-45 grayscale"
-                      : "hover:bg-muted hover:text-foreground"
-                  )}
-                  aria-current={action.selected ? "page" : undefined}
+        <div class={cn(props.compact ? "flex flex-col gap-2" : "space-y-1")}>
+          <For each={props.actions}>
+            {(action) => {
+              const displayCount = createMemo(() => action.badge)
+              const compactCount = createMemo(() =>
+                compactBadgeLabel(displayCount())
+              )
+
+              return (
+                <Show
+                  when={props.compact}
+                  fallback={
+                    <button
+                      type="button"
+                      onClick={action.onClick}
+                      disabled={action.disabled}
+                      class={cn(
+                        "w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all text-left text-sm font-medium",
+                        action.selected
+                          ? "bg-primary/15 text-primary paper-1"
+                          : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+                      )}
+                      aria-current={action.selected ? "page" : undefined}
+                    >
+                      <action.icon
+                        class={cn(
+                          "w-5 h-5",
+                          action.selected
+                            ? "text-primary"
+                            : "text-muted-foreground"
+                        )}
+                      />
+                      <span class="flex-1 truncate">{action.label}</span>
+                      <Show
+                        when={
+                          displayCount() !== undefined && displayCount()! > 0
+                        }
+                      >
+                        <span
+                          class={cn(
+                            "text-xs px-2 py-0.5 rounded-full font-semibold",
+                            action.selected
+                              ? "bg-primary/20 text-primary"
+                              : "bg-muted text-muted-foreground"
+                          )}
+                        >
+                          {displayCount()}
+                        </span>
+                      </Show>
+                    </button>
+                  }
                 >
-                  <action.icon
-                    class={cn(
-                      "h-4 w-4 shrink-0 text-primary/80",
-                      action.selected && "text-primary"
-                    )}
-                  />
-                  <span class="flex-1 truncate">{action.label}</span>
-                  <Show when={action.badge && action.badge > 0}>
-                    <span class="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/80 px-1 text-[10px] font-bold text-white">
-                      {action.badge}
-                    </span>
-                  </Show>
-                </button>
-              }
-            >
-              <SidebarIconButton
-                icon={action.icon}
-                label={action.label}
-                onClick={action.onClick}
-                selected={action.selected}
-                disabled={action.disabled}
-                disabledReason={action.disabledReason}
-                badge={action.badge}
-              />
-            </Show>
-          )}
-        </For>
+                  <Tooltip placement="right">
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        onClick={action.onClick}
+                        disabled={action.disabled}
+                        class={cn(
+                          "relative mx-auto flex h-10 w-10 items-center justify-center rounded-lg transition-all",
+                          action.selected
+                            ? "bg-primary/15 text-primary paper-1"
+                            : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+                        )}
+                        aria-label={action.label}
+                      >
+                        <action.icon
+                          class={cn(
+                            "w-5 h-5",
+                            action.selected
+                              ? "text-primary"
+                              : "text-muted-foreground"
+                          )}
+                        />
+                        <Show when={compactCount()}>
+                          <span
+                            class={cn(
+                              "absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none shadow-sm ring-2 ring-background",
+                              action.selected
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-foreground text-background"
+                            )}
+                          >
+                            {compactCount()}
+                          </span>
+                        </Show>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="right" gapSize={8}>
+                      {action.label}
+                    </TooltipContent>
+                  </Tooltip>
+                </Show>
+              )
+            }}
+          </For>
+        </div>
       </div>
 
+      {/* 5. Active Thread Sidebar List */}
       <div
-        class={cn("flex-1 min-h-0 overflow-hidden", props.compact && "w-full")}
+        class={cn(
+          "flex-1 min-h-0 overflow-y-auto mt-2",
+          props.compact && "w-full"
+        )}
       >
         <ThreadSidebarContent
           onClose={props.onClose}
@@ -530,45 +712,6 @@ function DefaultSidebarNav(props: {
         />
       </div>
     </>
-  )
-}
-
-function SidebarIconButton(props: SidebarIconButtonProps) {
-  return (
-    <Tooltip placement="right">
-      <TooltipTrigger asChild>
-        <button
-          ref={props.buttonRef}
-          type="button"
-          onClick={props.onClick}
-          disabled={props.disabled}
-          class={cn(
-            "relative mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-            props.selected && "bg-muted text-foreground ring-1 ring-primary/50",
-            props.disabled
-              ? "cursor-not-allowed opacity-45 grayscale"
-              : "hover:bg-muted hover:text-foreground"
-          )}
-          aria-label={props.label}
-          aria-current={props.selected ? "page" : undefined}
-        >
-          <props.icon
-            class={cn(
-              "h-[18px] w-[18px] text-primary/85",
-              props.selected && "text-primary"
-            )}
-          />
-          <Show when={props.badge && props.badge > 0}>
-            <span class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/80 px-0.5 text-[9px] font-bold text-white">
-              {props.badge}
-            </span>
-          </Show>
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="right" gapSize={8}>
-        {props.disabled ? props.disabledReason || props.label : props.label}
-      </TooltipContent>
-    </Tooltip>
   )
 }
 

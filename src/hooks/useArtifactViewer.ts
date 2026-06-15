@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { setWorkspacePanel } from "@/hooks/useWorkspaceMode"
 
 const [requestedArtifact, setRequestedArtifact] = createSignal<{
   id: string | null
@@ -63,17 +63,13 @@ export function useArtifactViewer() {
     }
     requestArtifactViewer(id, agentId)
 
-    // Match TopBar Files: open the sidebar under scroll preservation without first
-    // mounting the fullscreen modal. Opening the modal sync (then having
-    // DesktopLayout close it) can reflow `.messages-scroll-view` and capture
-    // scrollTop=0 in the RAF, jumping the thread — especially during streaming.
+    // Desktop uses the workbench Files panel instead of the mobile fullscreen
+    // modal or the retired right sidebar.
     if (typeof document !== "undefined" && isWidescreen()) {
       if (!id) {
         requestArtifactWorkspaceMode("artifacts")
       }
-      withScrollPreservationSync(() => {
-        setRightSidebarOpen(true)
-      })
+      setWorkspacePanel("files")
       return
     }
 

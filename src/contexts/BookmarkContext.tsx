@@ -7,15 +7,12 @@ import {
   useDeleteAgentArtifact,
 } from "@/hooks/useAgentArtifacts"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import {
-  requestArtifactWorkspaceMode,
-  setRightSidebarOpen,
-} from "@/hooks/useArtifactViewer"
+import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
+import { setWorkspacePanel } from "@/hooks/useWorkspaceMode"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { withScrollPreservation } from "@/lib/scroll-preservation"
 
 interface BookmarkContextType {
   /** Check if a conversation pair is bookmarked (reactive, guarded by isLoading) */
@@ -47,9 +44,7 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   const openBookmarksLibrary = () => {
     if (isWidescreen()) {
       requestArtifactWorkspaceMode("bookmarks")
-      withScrollPreservation(() => {
-        setRightSidebarOpen(true)
-      })
+      setWorkspacePanel("files")
       return
     }
     modal.createOpenHandler(ModalId.artifacts, "bookmarks")()

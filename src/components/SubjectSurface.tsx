@@ -82,7 +82,10 @@ function getMemoryHeadline(detail: {
  * `onBack` to show a back-to-list control on mobile when a subject is selected
  * (the embedded subtab has no full-page header).
  */
-export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
+export const SubjectBrowser: Component<{
+  agentId?: string | null
+  onBack?: () => void
+}> = (props) => {
   const subject = activeSubjectData
   const hasSelectedSubject = createMemo(() => {
     const s = subject()
@@ -94,7 +97,7 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
       {/* Desktop: sidebar + viewer */}
       <div class="hidden h-full md:flex">
         <div class="w-72 shrink-0 border-r border-border overflow-y-auto">
-          <SubjectList />
+          <SubjectList agentId={props.agentId} />
         </div>
         <div class="flex-1 min-w-0 overflow-y-auto">
           <Show
@@ -105,14 +108,17 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
               </div>
             }
           >
-            <SubjectDetail subject={subject()!} />
+            <SubjectDetail agentId={props.agentId} subject={subject()!} />
           </Show>
         </div>
       </div>
 
       {/* Mobile: single panel */}
       <div class="h-full overflow-y-auto md:hidden">
-        <Show when={hasSelectedSubject()} fallback={<SubjectList />}>
+        <Show
+          when={hasSelectedSubject()}
+          fallback={<SubjectList agentId={props.agentId} />}
+        >
           <Show when={props.onBack}>
             <button
               type="button"
@@ -123,7 +129,7 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
               All subjects
             </button>
           </Show>
-          <SubjectDetail subject={subject()!} />
+          <SubjectDetail agentId={props.agentId} subject={subject()!} />
         </Show>
       </div>
     </div>
@@ -134,9 +140,9 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
 // Subject List — shared between desktop sidebar and mobile view
 // ---------------------------------------------------------------------------
 
-const SubjectList: Component = () => {
-  const topSubjects = useTopSubjects()
-  const atlas = useAtlasStatus()
+const SubjectList: Component<{ agentId?: string | null }> = (props) => {
+  const topSubjects = useTopSubjects(() => props.agentId)
+  const atlas = useAtlasStatus(() => props.agentId)
   const [filterText, setFilterText] = createSignal("")
   const selected = activeSubjectData
 
@@ -348,10 +354,13 @@ const SubjectList: Component = () => {
 // Subject Detail — shows all memories for a single subject
 // ---------------------------------------------------------------------------
 
-const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
+const SubjectDetail: Component<{
+  agentId?: string | null
+  subject: ActiveSubjectData
+}> = (props) => {
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
-  const topSubjects = useTopSubjects()
+  const topSubjects = useTopSubjects(() => props.agentId)
   // A subscribed graph is read-only — hide the edit affordances (the backend
   // also rejects edits to a graph the caller doesn't own).
   const writable = useSelectedKgWritable()
@@ -419,9 +428,16 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
   }
 
   const memoriesQuery = useQuery<SubjectMemoryItem[]>(() => ({
-    queryKey: ["subject-memories", user()?.uid ?? "anon", props.subject.id],
+    queryKey: [
+      "subject-memories",
+      user()?.uid ?? "anon",
+      props.agentId?.trim() || "all",
+      props.subject.id,
+    ],
     queryFn: async () => {
-      const pairsResult = await getPairIdsBySubjectId(props.subject.id)
+      const pairsResult = await getPairIdsBySubjectId(props.subject.id, {
+        agentId: props.agentId,
+      })
       if ("err" in pairsResult) throw pairsResult.err
       const pairIds = pairsResult.ok.pairIds.slice(0, MEMORY_LIMIT)
       if (pairIds.length === 0) return []

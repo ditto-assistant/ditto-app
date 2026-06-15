@@ -2,6 +2,40 @@
 @import "../styles/animations.css";
 
 .chat-feed-container {
+  --chat-glass-border: color-mix(in oklch, var(--foreground) 16%, transparent);
+  --chat-glass-highlight: color-mix(
+    in oklch,
+    var(--foreground) 18%,
+    transparent
+  );
+  --chat-message-text: var(--foreground);
+  --chat-message-muted: color-mix(in oklch, var(--foreground) 72%, transparent);
+  --chat-message-surface: color-mix(
+    in oklch,
+    var(--paper) 92%,
+    var(--background) 8%
+  );
+  --chat-message-user-surface: color-mix(
+    in oklch,
+    var(--paper) 86%,
+    var(--primary) 7%
+  );
+  --chat-composer-surface: color-mix(
+    in oklch,
+    var(--paper) 82%,
+    var(--background) 18%
+  );
+  --chat-input-surface: color-mix(
+    in oklch,
+    var(--paper) 94%,
+    var(--background) 6%
+  );
+  --chat-message-fade-color: color-mix(
+    in oklch,
+    var(--chat-message-surface) 92%,
+    var(--background) 8%
+  );
+
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -13,11 +47,48 @@
   padding: 0;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
-  background: linear-gradient(
-    to bottom,
-    var(--gradient-start-color),
-    var(--gradient-end-color)
+  background: transparent;
+}
+
+.dark .chat-feed-container {
+  --chat-glass-border: color-mix(in oklch, var(--foreground) 24%, transparent);
+  --chat-message-text: color-mix(
+    in oklch,
+    var(--bone) 96%,
+    var(--foreground) 4%
   );
+  --chat-message-muted: color-mix(in oklch, var(--bone) 72%, transparent);
+  --chat-message-surface: color-mix(
+    in oklch,
+    var(--night-paper) 94%,
+    transparent
+  );
+  --chat-message-user-surface: color-mix(
+    in oklch,
+    var(--night-paper-accent) 86%,
+    var(--primary) 8%
+  );
+  --chat-composer-surface: color-mix(
+    in oklch,
+    var(--night-paper) 96%,
+    transparent
+  );
+  --chat-input-surface: color-mix(
+    in oklch,
+    var(--night-ground) 78%,
+    var(--night-paper-accent) 22%
+  );
+}
+
+.workspace-ide-chat-surface .chat-feed-container {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in oklch, var(--glass-panel) 46%, transparent),
+      transparent 24%,
+      color-mix(in oklch, var(--glass-panel) 34%, transparent) 100%
+    ),
+    transparent;
 }
 
 /* Non-iOS specific styles */
@@ -38,11 +109,6 @@
   height: 100%;
   overflow-y: hidden; /* Only inner scroll view should scroll */
   overflow-x: hidden; /* Prevent horizontal scroll leak */
-  position: relative;
-}
-
-/* Ensure messages-container can contain absolutely positioned follow button in widescreen */
-.widescreen-chat-content .messages-container {
   position: relative;
 }
 
@@ -77,15 +143,6 @@
   transition:
     opacity 0.2s,
     transform 0.2s !important;
-}
-
-/* Position follow button relative to chat feed container in widescreen layout */
-.widescreen-chat-content .messages-container .follow-button {
-  position: absolute;
-  bottom: 140px;
-  left: 50%;
-  right: auto;
-  transform: translateX(-50%);
 }
 
 .follow-button:hover {
@@ -132,6 +189,122 @@ body.platform-ios.ios-keyboard-open
 .chat-compose-boundary > div {
   width: min(100%, 68rem);
   margin-inline: auto;
+}
+
+.chat-message-card {
+  border-color: var(--chat-glass-border) !important;
+  background: var(--glass-sheen), var(--chat-message-surface) !important;
+  color: var(--chat-message-text) !important;
+  box-shadow:
+    0 22px 64px -42px color-mix(in oklch, var(--border-dark) 58%, transparent),
+    inset 0 1px 0 var(--chat-glass-highlight) !important;
+  background-clip: padding-box;
+}
+
+.chat-message-card-user {
+  --chat-message-fade-color: color-mix(
+    in oklch,
+    var(--glass-control) 88%,
+    var(--primary) 12%
+  );
+  background: var(--glass-sheen), var(--chat-message-user-surface) !important;
+}
+
+.chat-message-card-agent {
+  --chat-message-fade-color: color-mix(
+    in oklch,
+    var(--chat-message-surface) 92%,
+    var(--background) 10%
+  );
+}
+
+.chat-message-card .prose {
+  color: var(--chat-message-text);
+}
+
+.chat-message-card .prose :where(p, li, ul, ol, blockquote) {
+  color: inherit;
+}
+
+.chat-message-card :where(.text-muted-foreground) {
+  color: var(--chat-message-muted) !important;
+}
+
+.chat-message-card :where(.text-foreground) {
+  color: var(--chat-message-text) !important;
+}
+
+.chat-message-card .chat-activity-card {
+  border-color: color-mix(in oklch, var(--foreground) 20%, transparent);
+  background:
+    var(--glass-sheen),
+    color-mix(in oklch, var(--chat-message-surface) 86%, var(--background) 14%) !important;
+  box-shadow:
+    inset 0 1px 0 var(--chat-glass-highlight),
+    0 16px 42px -34px color-mix(in oklch, var(--border-dark) 54%, transparent);
+}
+
+.dark .chat-message-card .chat-activity-card {
+  background:
+    var(--glass-sheen),
+    color-mix(in oklch, var(--night-paper-accent) 90%, transparent) !important;
+}
+
+.chat-message-fade {
+  background: linear-gradient(
+    to top,
+    var(--chat-message-fade-color),
+    transparent
+  ) !important;
+}
+
+.chat-compose-boundary {
+  padding: 12px 12px 10px;
+  border-top: 1px solid var(--chat-glass-border);
+  background: linear-gradient(
+    180deg,
+    transparent,
+    color-mix(in oklch, var(--glass-chrome) 74%, transparent) 26%,
+    color-mix(in oklch, var(--glass-chrome) 92%, var(--background) 8%)
+  );
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  backdrop-filter: blur(24px) saturate(1.18);
+  -webkit-backdrop-filter: blur(24px) saturate(1.18);
+}
+
+.chat-compose-boundary > div {
+  overflow: hidden;
+  border: 1px solid var(--chat-glass-border) !important;
+  border-radius: calc(var(--radius-xl) + 10px);
+  background: var(--glass-sheen), var(--chat-composer-surface) !important;
+  box-shadow:
+    0 24px 70px -42px color-mix(in oklch, var(--border-dark) 62%, transparent),
+    inset 0 1px 0 var(--glass-highlight);
+  backdrop-filter: blur(28px) saturate(1.2);
+  -webkit-backdrop-filter: blur(28px) saturate(1.2);
+}
+
+.chat-compose-boundary textarea {
+  border: 1px solid color-mix(in oklch, var(--foreground) 28%, transparent);
+  background: var(--chat-input-surface) !important;
+  color: var(--foreground);
+  box-shadow:
+    inset 0 1px 0 var(--chat-glass-highlight),
+    0 0 0 1px color-mix(in oklch, var(--background) 28%, transparent);
+  backdrop-filter: blur(18px) saturate(1.08);
+  -webkit-backdrop-filter: blur(18px) saturate(1.08);
+}
+
+.chat-compose-boundary textarea::placeholder {
+  color: color-mix(in oklch, var(--foreground) 78%, transparent);
+  opacity: 1;
+}
+
+.chat-compose-boundary [data-testid="composer-action-row"] button {
+  background:
+    var(--glass-sheen),
+    color-mix(in oklch, var(--glass-control) 72%, transparent) !important;
+  border-color: var(--chat-glass-border);
 }
 
 .messages-scroll-view::-webkit-scrollbar,
@@ -260,6 +433,41 @@ body.platform-ios.ios-keyboard-open .home-compose-shell .composer-form-body {
   padding-top: var(--home-send-to-message-gap);
 }
 
+.home-compose-floating::before {
+  position: absolute;
+  inset: -18px -24px -54px;
+  z-index: -1;
+  content: "";
+  border-radius: calc(var(--radius-xl) + 18px);
+  background: radial-gradient(
+    ellipse at 50% 18%,
+    color-mix(in oklch, var(--background) 80%, transparent) 0,
+    color-mix(in oklch, var(--background) 52%, transparent) 44%,
+    transparent 78%
+  );
+  filter: blur(18px);
+  opacity: 0.88;
+}
+
+.home-compose-shell > div {
+  overflow: hidden;
+  border: 1px solid color-mix(in oklch, var(--foreground) 22%, transparent) !important;
+  border-radius: calc(var(--radius-xl) + 12px);
+  background:
+    var(--glass-sheen),
+    linear-gradient(
+      180deg,
+      color-mix(in oklch, var(--glass-control) 84%, var(--background) 16%),
+      color-mix(in oklch, var(--glass-card) 86%, transparent)
+    ) !important;
+  box-shadow:
+    0 24px 70px -38px color-mix(in oklch, var(--border-dark) 68%, transparent),
+    0 0 0 1px color-mix(in oklch, var(--background) 46%, transparent),
+    inset 0 1px 0 color-mix(in oklch, var(--foreground) 12%, transparent);
+  backdrop-filter: blur(28px) saturate(1.18);
+  -webkit-backdrop-filter: blur(28px) saturate(1.18);
+}
+
 .home-compose-shell > div > div > div {
   padding-inline: 0;
 }
@@ -267,11 +475,30 @@ body.platform-ios.ios-keyboard-open .home-compose-shell .composer-form-body {
 .home-compose-shell textarea {
   min-height: 72px;
   padding: 14px 16px;
+  border-color: color-mix(in oklch, var(--foreground) 30%, transparent);
+  background:
+    var(--glass-sheen),
+    color-mix(in oklch, var(--glass-card) 88%, var(--background) 12%) !important;
+  color: var(--foreground);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, var(--foreground) 12%, transparent),
+    0 0 0 1px color-mix(in oklch, var(--background) 40%, transparent),
+    0 18px 44px -34px color-mix(in oklch, var(--border-dark) 76%, transparent);
+  backdrop-filter: blur(18px) saturate(1.08);
+  -webkit-backdrop-filter: blur(18px) saturate(1.08);
 }
 
 .home-compose-shell textarea::placeholder {
-  color: var(--foreground);
-  opacity: 0.86;
+  color: color-mix(in oklch, var(--foreground) 76%, transparent);
+  opacity: 1;
+}
+
+.home-compose-shell textarea:focus {
+  border-color: color-mix(in oklch, var(--primary) 78%, var(--foreground) 22%);
+  box-shadow:
+    0 0 0 2px color-mix(in oklch, var(--primary) 36%, transparent),
+    0 18px 52px -34px color-mix(in oklch, var(--border-dark) 82%, transparent),
+    inset 0 1px 0 color-mix(in oklch, var(--foreground) 16%, transparent);
 }
 
 .home-compose-shell [data-testid="model-button-slot"] {
@@ -329,6 +556,48 @@ body.platform-ios.ios-keyboard-open
   }
 }
 
+@media (max-width: 479px) {
+  .home-compose-floating {
+    width: min(calc(100% - 32px), 46rem);
+  }
+
+  .home-compose-shell [data-testid="composer-action-row"],
+  .home-compose-shell [data-testid="composer-leading-actions"],
+  .home-compose-shell [data-testid="composer-trailing-actions"] {
+    gap: 0.375rem;
+  }
+
+  .home-compose-shell [data-testid="composer-action-row"] button {
+    height: 2.375rem;
+  }
+
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Add media"],
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Open camera"],
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Live mode"],
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Voice input"],
+  .home-compose-shell
+    [data-testid="composer-action-row"]
+    button[aria-label="Send message"] {
+    width: 2.375rem;
+  }
+
+  .home-compose-shell [data-testid="model-button-slot"] {
+    margin-inline: 0;
+  }
+
+  .home-compose-shell [data-testid="model-button-slot"] button {
+    padding-inline: 0.625rem;
+  }
+}
+
 .main-surface-shell {
   display: flex;
   min-height: 0;
@@ -348,10 +617,15 @@ body.platform-ios.ios-keyboard-open
   padding: 10px 20px;
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--background) 96%, var(--card));
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.05),
+    0 1px 2px rgba(0, 0, 0, 0.05);
+  position: relative;
+  z-index: 10;
 }
 
 .main-surface-shell[data-main-surface="files"] {
-  --files-browser-pane-width: clamp(360px, 26vw, 440px);
+  --files-browser-pane-width: clamp(400px, 30vw, 500px);
   position: relative;
 }
 
@@ -372,25 +646,25 @@ body.platform-ios.ios-keyboard-open
 .main-surface-header-files {
   box-sizing: border-box;
   width: var(--files-browser-pane-width);
-  height: 52px;
-  min-height: 52px;
-  max-height: 52px;
+  height: 48px;
+  min-height: 48px;
+  max-height: 48px;
   position: relative;
   z-index: 2;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
-  padding: 0 16px;
+  padding: 0 10px;
   border-bottom: 0;
   border-right: 0;
   background: var(--background);
-  gap: 16px;
+  gap: 10px;
 }
 
 .main-surface-header-files .main-surface-title {
-  align-self: auto;
-  flex: 0 1 auto;
-  max-width: min(34rem, 45vw);
+  flex: 0 0 100%;
+  width: 100%;
+  max-width: 100%;
   align-items: center;
   border-right: 0;
   background: transparent;
@@ -468,7 +742,7 @@ body.platform-native .settings-surface-panel {
   min-height: 0;
   overflow: hidden;
   isolation: isolate;
-  background: var(--background);
+  background: transparent;
 }
 
 body.platform-native .settings-surface-scroll {
@@ -493,7 +767,7 @@ body.platform-native .settings-apps-content {
   z-index: 1;
 }
 
-.main-surface-shell[data-main-surface="agent-tasks"] .main-surface-body {
+.main-surface-shell[data-main-surface="code"] .main-surface-body {
   overflow-y: auto;
 }
 
@@ -517,8 +791,8 @@ body.platform-native .settings-apps-content {
 
 .main-surface-shell[data-main-surface="files"] .files-surface-viewer-pane {
   position: relative;
-  margin-top: -52px;
-  height: calc(100% + 52px);
+  margin-top: -48px;
+  height: calc(100% + 48px);
   z-index: 3;
 }
 
@@ -540,7 +814,7 @@ body.platform-native .settings-apps-content {
     height: 48px;
     min-height: 48px;
     max-height: 48px;
-    padding: 8px 14px;
+    padding: 8px 12px;
     border: 0;
     border-right: 0;
     position: relative;
@@ -554,7 +828,7 @@ body.platform-native .settings-apps-content {
   }
 
   .main-surface-header-files .main-surface-title {
-    flex: 1;
+    flex: 0 0 100%;
   }
 
   .main-surface-files-search {

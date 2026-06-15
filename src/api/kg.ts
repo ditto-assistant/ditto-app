@@ -11,6 +11,14 @@ import {
 
 const COMPREHENSIVE_PAIR_DETAILS_MAX_IDS_PER_REQUEST = 50
 
+const appendAgentScopeParam = (
+  params: URLSearchParams,
+  agentId?: string | null
+) => {
+  const normalized = agentId?.trim()
+  if (normalized) params.set("agentId", normalized)
+}
+
 // --- Subject knowledge graph (nodes + edges) for the Memories "Map" view ---
 export const GraphNodeSchema = z.object({
   id: z.string(),
@@ -82,6 +90,7 @@ export function getKGGraph({
   maxEdges = 600,
   edgeType,
   kg,
+  agentId,
 }: {
   limit?: number
   minWeight?: number
@@ -89,6 +98,7 @@ export function getKGGraph({
   edgeType?: "cooccur" | "semantic"
   // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
   kg?: string
+  agentId?: string | null
 } = {}): Promise<Result<KGGraph>> {
   return fetchDittoAPI((userId) => {
     const params = new URLSearchParams({
@@ -98,6 +108,7 @@ export function getKGGraph({
     })
     if (edgeType) params.set("edgeType", edgeType)
     if (kg && kg !== "main") params.set("kg", kg)
+    appendAgentScopeParam(params, agentId)
     return `/api/v4/users/${userId}/kg/graph?${params}`
   }, KGGraphResponseSchema)
 }
@@ -132,11 +143,18 @@ export type AtlasStatus = z.infer<typeof AtlasStatusSchema>
  * the pending subjects. Polled while pending to drive the pipeline indicator and
  * to know when to refetch the atlas with newly-built edges.
  */
-export function getAtlasStatus(kg?: string): Promise<Result<AtlasStatus>> {
+export function getAtlasStatus({
+  kg,
+  agentId,
+}: { kg?: string; agentId?: string | null } = {}): Promise<
+  Result<AtlasStatus>
+> {
   return fetchDittoAPI((userId) => {
-    const base = `/api/v4/users/${userId}/kg/atlas/status`
-    // Scope to the selected KG (a dedicated/app graph); omitted/"main" -> main.
-    return kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+    const params = new URLSearchParams()
+    if (kg && kg !== "main") params.set("kg", kg)
+    appendAgentScopeParam(params, agentId)
+    const qs = params.toString()
+    return `/api/v4/users/${userId}/kg/atlas/status${qs ? `?${qs}` : ""}`
   }, AtlasStatusSchema)
 }
 
@@ -172,11 +190,13 @@ export function getTopSubjects({
   limit = 15,
   offset = 0,
   kg,
+  agentId,
 }: {
   limit?: number
   offset?: number
   // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
   kg?: string
+  agentId?: string | null
 } = {}) {
   return fetchDittoAPIOrThrow((userId) => {
     const params = new URLSearchParams({
@@ -184,6 +204,7 @@ export function getTopSubjects({
       offset: String(offset),
     })
     if (kg && kg !== "main") params.set("kg", kg)
+    appendAgentScopeParam(params, agentId)
     return `/api/v4/users/${userId}/kg/subjects/top?${params}`
   }, GetTopSubjectsResponseSchema)
 }
@@ -306,13 +327,14 @@ const SubjectPairsResponseSchema = z.object({
  * Returns all memories (as pair IDs) associated with the given subject ID.
  */
 export function getPairIdsBySubjectId(
-  subjectId: string
+  subjectId: string,
+  options: { agentId?: string | null } = {}
 ): Promise<Result<z.infer<typeof SubjectPairsResponseSchema>>> {
-  return fetchDittoAPI(
-    (userId) =>
-      `/api/v4/users/${userId}/kg/subjects/pairs?subjectIds=${subjectId}`,
-    SubjectPairsResponseSchema
-  )
+  return fetchDittoAPI((userId) => {
+    const params = new URLSearchParams({ subjectIds: subjectId })
+    appendAgentScopeParam(params, options.agentId)
+    return `/api/v4/users/${userId}/kg/subjects/pairs?${params}`
+  }, SubjectPairsResponseSchema)
 }
 
 /**

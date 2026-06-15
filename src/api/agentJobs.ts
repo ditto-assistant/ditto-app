@@ -21,7 +21,6 @@ export const AgentJobSchema = z.object({
   workspaceId: z.string(),
   status: AgentJobStatusSchema,
   prompt: z.string(),
-  // Short flash-lite-generated title for the task header; absent/"" until generated.
   title: z.string().optional(),
   model: z.string(),
   billingMode: z.string(),
@@ -60,9 +59,6 @@ export const AgentJobSchema = z.object({
   cloudRunStatus: z.string().nullable().optional(),
   createdAt: z.string(),
   startedAt: z.string().nullable().optional(),
-  // Stamped when the agent emits its first work event — i.e. it has actually
-  // booted and started producing output. Used to gate the steer/ask input so a
-  // message can't be sent (and lost) before the agent's event store exists.
   firstEventAt: z.string().nullable().optional(),
   completedAt: z.string().nullable().optional(),
   updatedAt: z.string(),
@@ -145,10 +141,16 @@ export interface AgentJobArtifactsPageParams {
 
 export async function listAgentJobs(
   userId: string,
-  options?: { status?: string; limit?: number; offset?: number }
+  options?: {
+    status?: string
+    limit?: number
+    offset?: number
+    workspaceId?: string
+  }
 ): Promise<AgentJobListResponse> {
   const params = new URLSearchParams()
   if (options?.status) params.set("status", options.status)
+  if (options?.workspaceId) params.set("workspaceId", options.workspaceId)
   if (options?.limit) params.set("limit", String(options.limit))
   if (options?.offset) params.set("offset", String(options.offset))
   const qs = params.toString()
@@ -168,6 +170,7 @@ export async function getAgentJob(
 
 export interface CreateAgentJobPayload {
   prompt: string
+  workspaceId?: string
   billingMode?: "ditto_tokens" | "byok_openrouter"
   model?: string
   tools?: string[]
@@ -214,11 +217,6 @@ export async function cancelAgentJob(
   )
 }
 
-/**
- * sendAgentJobMessage sends a message to a running Ditto Code agent.
- * kind "steer" (default) redirects the work; "ask" is answered inline as a
- * question without derailing the task.
- */
 export async function sendAgentJobMessage(
   userId: string,
   jobId: string,
@@ -232,7 +230,6 @@ export async function sendAgentJobMessage(
   )
 }
 
-/** pauseAgentJob halts the running agent's loop (the timeout keeps ticking). */
 export async function pauseAgentJob(
   userId: string,
   jobId: string
@@ -244,7 +241,6 @@ export async function pauseAgentJob(
   )
 }
 
-/** resumeAgentJob resumes a paused agent. */
 export async function resumeAgentJob(
   userId: string,
   jobId: string

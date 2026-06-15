@@ -26,6 +26,11 @@ export interface RegionSummary {
 // in the neutral color and are treated as background. Mirrors the backend's
 // MinClusterSize so a region the backend already vetted isn't dropped again here.
 const MIN_REGION_MEMBERS = 3
+// If the graph is sparse or bridge-heavy, the confidence pass can leave no
+// displayable regions. Fall back to smaller regions instead of rendering the
+// Atlas as an all-neutral dot cloud.
+const FALLBACK_MIN_REGION_MEMBERS = 2
+const MIN_DISPLAY_REGIONS = 2
 
 // Below this coherence a region is "tentative" (loose / emerging): still drawn and
 // labelled, but the renderer tones it down. Mirrors the backend ClusterCoherence gate.
@@ -66,7 +71,35 @@ export function assignCommunities(graph: Graph): void {
     getEdgeWeight: "clusterWeight",
     resolution: 1.1,
   })
+  graph.forEachNode((node, attrs) => {
+    graph.setNodeAttribute(node, "rawCommunity", attrs.community)
+  })
   pruneToConfidentMembers(graph)
+
+  const prunedRegions = countDisplayableCommunities(
+    graph,
+    "community",
+    MIN_REGION_MEMBERS
+  )
+  const rawRegions = countDisplayableCommunities(
+    graph,
+    "rawCommunity",
+    MIN_REGION_MEMBERS
+  )
+  if (
+    rawRegions > prunedRegions &&
+    (prunedRegions === 0 ||
+      (prunedRegions < MIN_DISPLAY_REGIONS &&
+        rawRegions >= MIN_DISPLAY_REGIONS))
+  ) {
+    graph.forEachNode((node) => {
+      graph.setNodeAttribute(
+        node,
+        "community",
+        graph.getNodeAttribute(node, "rawCommunity")
+      )
+    })
+  }
 }
 
 // Assign each node's `community` from its persisted backend `clusterId` attribute
@@ -119,6 +152,24 @@ export function groupByCommunity(graph: Graph): Map<number, string[]> {
   return groups
 }
 
+function countDisplayableCommunities(
+  graph: Graph,
+  attr: string,
+  minMembers: number
+): number {
+  const counts = new Map<number, number>()
+  graph.forEachNode((_node, attrs) => {
+    const c = (attrs[attr] as number | undefined) ?? UNCLUSTERED
+    if (c === UNCLUSTERED || c === PENDING_COMMUNITY) return
+    counts.set(c, (counts.get(c) ?? 0) + 1)
+  })
+  let total = 0
+  for (const count of counts.values()) {
+    if (count >= minMembers) total++
+  }
+  return total
+}
+
 // Rank communities by size into a bounded set of regions, paint each node with
 // its region color (or neutral for the long tail), tag nodes with their region
 // rank, and return the displayed regions (largest first). Position-independent.
@@ -135,15 +186,14 @@ export function rankRegions(
   // the renderer can render loose regions tentatively. Defaults to 1 (full strength).
   coherenceOf?: (community: number) => number | undefined
 ): RegionSummary[] {
-  const ranked = [...groups.entries()]
-    .filter(
-      ([community, ids]) =>
-        community !== UNCLUSTERED &&
-        community !== PENDING_COMMUNITY &&
-        ids.length >= MIN_REGION_MEMBERS
+  let ranked = rankRegionCandidates(groups, maxRegions, MIN_REGION_MEMBERS)
+  if (ranked.length === 0) {
+    ranked = rankRegionCandidates(
+      groups,
+      maxRegions,
+      FALLBACK_MIN_REGION_MEMBERS
     )
-    .sort((a, b) => b[1].length - a[1].length)
-    .slice(0, maxRegions)
+  }
 
   const rankByCommunity = new Map<number, number>()
   ranked.forEach(([community], rank) => rankByCommunity.set(community, rank))
@@ -200,4 +250,20 @@ export function rankRegions(
       coherence: coherenceOf?.(community) ?? 1,
     }
   })
+}
+
+function rankRegionCandidates(
+  groups: Map<number, string[]>,
+  maxRegions: number,
+  minMembers: number
+): [number, string[]][] {
+  return [...groups.entries()]
+    .filter(
+      ([community, ids]) =>
+        community !== UNCLUSTERED &&
+        community !== PENDING_COMMUNITY &&
+        ids.length >= minMembers
+    )
+    .sort((a, b) => b[1].length - a[1].length)
+    .slice(0, maxRegions)
 }
