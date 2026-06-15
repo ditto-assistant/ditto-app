@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 
 // The backend default Ditto Code model (agentjobs.AgentModel) used when the
 // user has not selected one. Kept in sync with the backend constant.
-const DEFAULT_DITTO_CODE_MODEL = "google/gemini-3.5-flash"
+const DEFAULT_DITTO_CODE_MODEL = "anthropic/claude-haiku-4.5"
 const MAX_CUSTOM_INSTRUCTIONS = 4000
 
 // Ditto's top picks for Ditto Code, biased to the very top of the list in this
