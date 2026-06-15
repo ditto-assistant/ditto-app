@@ -76,12 +76,24 @@ function captureScrollPositions(root: HTMLElement) {
 }
 
 function restoreScrollPositions() {
-  for (const { element, scrollTop } of scrollSnapshot) {
-    if (element.isConnected) {
-      element.scrollTop = scrollTop
+  const snapshots = scrollSnapshot
+  scrollSnapshot = []
+  let attempts = 0
+
+  const restore = () => {
+    for (const { element, scrollTop } of snapshots) {
+      if (element.isConnected && element.scrollTop < scrollTop) {
+        element.scrollTop = scrollTop
+      }
+    }
+
+    attempts += 1
+    if (attempts < 8) {
+      requestAnimationFrame(restore)
     }
   }
-  scrollSnapshot = []
+
+  restore()
 }
 
 function applyBackgroundIsolation() {

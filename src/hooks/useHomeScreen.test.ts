@@ -2,10 +2,14 @@ import { beforeEach, describe, expect, it } from "vitest"
 import {
   mainSurface,
   normalizeSettingsSurfaceTab,
+  requestAgentTasks,
+  requestedFilesWorkspaceId,
   requestFiles,
+  requestMemories,
   requestNewChat,
   requestSettings,
   requestSubjectView,
+  returnFromFiles,
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
@@ -14,6 +18,8 @@ const resetHomeScreen = () => {
   setMainSurface("new-chat")
   requestSettings()
   returnFromSettings()
+  requestFiles()
+  returnFromFiles()
 }
 
 describe("useHomeScreen settings navigation", () => {
@@ -60,5 +66,62 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("api-keys")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("account")).toBe("general")
     expect(normalizeSettingsSurfaceTab("unknown")).toBeNull()
+  })
+})
+
+describe("useHomeScreen files navigation", () => {
+  beforeEach(() => {
+    resetHomeScreen()
+  })
+
+  it("returns from files to the surface that opened it", () => {
+    setMainSurface("chat")
+    requestFiles()
+    expect(mainSurface()).toBe("files")
+
+    returnFromFiles()
+    expect(mainSurface()).toBe("chat")
+
+    requestNewChat()
+    requestFiles()
+    returnFromFiles()
+    expect(mainSurface()).toBe("new-chat")
+
+    requestMemories()
+    requestFiles()
+    returnFromFiles()
+    expect(mainSurface()).toBe("memories")
+
+    requestAgentTasks()
+    requestFiles()
+    returnFromFiles()
+    expect(mainSurface()).toBe("agent-tasks")
+
+    requestSettings()
+    requestFiles()
+    returnFromFiles()
+    expect(mainSurface()).toBe("settings")
+  })
+
+  it("keeps the original return target when files is requested twice", () => {
+    setMainSurface("chat")
+    requestFiles()
+    requestFiles()
+
+    returnFromFiles()
+    expect(mainSurface()).toBe("chat")
+  })
+
+  it("records an explicit initial workspace for files when provided", () => {
+    requestFiles({ workspaceId: null })
+    expect(requestedFilesWorkspaceId()).toBeNull()
+
+    returnFromFiles()
+    requestFiles({ workspaceId: "thread-1" })
+    expect(requestedFilesWorkspaceId()).toBe("thread-1")
+
+    returnFromFiles()
+    requestFiles()
+    expect(requestedFilesWorkspaceId()).toBeUndefined()
   })
 })
