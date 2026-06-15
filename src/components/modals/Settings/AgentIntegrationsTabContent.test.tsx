@@ -33,10 +33,39 @@ vi.mock("lucide-solid", () => {
   return {
     ArchiveRestore: Icon,
     ArrowRight: Icon,
+    Check: Icon,
     LoaderCircle: Icon,
+    Rocket: Icon,
     Search: Icon,
+    Unlink: Icon,
   }
 })
+
+vi.mock("@tanstack/solid-query", () => ({
+  createQuery: () => ({
+    data: { connected: false, connection: null },
+    isLoading: false,
+  }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "test-uid" }) }),
+}))
+
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+}))
+
+vi.mock("@/api/flyio", () => ({
+  getFlyStatus: vi
+    .fn()
+    .mockResolvedValue({ connected: false, connection: null }),
+  saveFlyToken: vi
+    .fn()
+    .mockResolvedValue({ connected: true, connection: null }),
+  disconnectFly: vi.fn().mockResolvedValue(undefined),
+}))
 
 vi.mock("@/assets/integrations/hermesagent.jpg", () => ({
   default: "/hermesagent.jpg",
