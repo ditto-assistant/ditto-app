@@ -40,7 +40,6 @@ import {
   colorForName,
   hexToRgba,
   isDarkColor,
-  REGION_PALETTE_SIZE,
   variedRegionColor,
 } from "./map/colors"
 import {
@@ -90,10 +89,15 @@ const KEY_BORDER_COLOR = "#f59e0b"
 // read as "in progress" and visibly distinct from the amber key ring. This ring
 // wins over the key ring while pending, since it's the more transient state.
 const PENDING_BORDER_COLOR = "#38bdf8"
-// Cap on how many topic regions we color; matches the colorblind-safe palette so
-// colors never wrap into near-duplicates. The long tail renders neutral so named
-// regions read as foreground and the canvas stays calm.
-const MAX_REGIONS = REGION_PALETTE_SIZE
+// Every qualifying community (>= MIN_REGION_MEMBERS) gets its own colored region
+// and territory net — full coverage, not just the top few. The largest regions
+// take the curated colorblind-safe palette; the rest get synthesized distinct
+// hues (see clusterColor). Unbounded so a graph with many clusters covers them all.
+const MAX_REGIONS = Infinity
+// How many region names float on the canvas at once. Every region still gets a
+// colored net + legend entry + hover spotlight; we just cap on-canvas labels to
+// the largest regions so a many-cluster map doesn't become a wall of text.
+const MAX_FLOATING_LABELS = 16
 // At rest we draw only each subject's strongest few links (a readable skeleton),
 // revealing the full set on hover/focus or when a single edge type is selected —
 // so the default view isn't a wall of crossings. On larger maps we thin this down
@@ -1100,8 +1104,11 @@ const MemoryMapView: Component = () => {
     // Floating region names: anchor each displayed region on the *outside* rim of
     // its territory (facing away from the map center), then project to viewport
     // pixels every camera frame so the name tracks pan/zoom. Falls back to the
-    // members' centroid when no territory anchor exists.
+    // members' centroid when no territory anchor exists. Capped to the largest
+    // regions (regions are size-sorted) so a many-cluster map stays legible — the
+    // smaller regions still get colored nets and legend entries.
     const anchors = model.regions
+      .slice(0, MAX_FLOATING_LABELS)
       .map((r) => {
         const outer = territory?.labelAnchors.get(r.rank)
         let gx: number
@@ -1578,7 +1585,7 @@ const MemoryMapView: Component = () => {
                         </div>
                       }
                     >
-                      <ul class="mt-0.5 flex max-w-[200px] flex-col gap-0.5 border-t border-border/60 pt-1">
+                      <ul class="pointer-events-auto mt-0.5 flex max-h-[40vh] max-w-[200px] flex-col gap-0.5 overflow-y-auto border-t border-border/60 pt-1">
                         <li class="text-[9px] font-semibold uppercase tracking-wide opacity-70">
                           Topic regions · size = connections
                         </li>
