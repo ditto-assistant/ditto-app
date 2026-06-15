@@ -4,6 +4,7 @@ import {
   Info,
   KeyRound,
   LayoutGrid,
+  Luggage,
   MemoryStick,
   Palette,
   Skull,
@@ -82,6 +83,11 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "mcp",
     label: "MCP",
     icon: <KeyRound size={16} />,
+  },
+  {
+    id: "passport",
+    label: "Passport",
+    icon: <Luggage size={16} />,
   },
   ...(isDevAPIBaseSelectionEnabled()
     ? [

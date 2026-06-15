@@ -697,6 +697,80 @@ body.platform-native .settings-apps-content {
   box-shadow: var(--shadow-paper);
 }
 
+/* Memory Passport import card — secondary action on the onboarding screen.
+   Sits below the starter buttons; visually distinct so it reads as an
+   alternative path ("skip the cold start") rather than another prompt. */
+.onboarding-passport-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px dashed color-mix(in oklch, var(--foreground) 18%, transparent);
+  background: color-mix(in oklch, var(--primary) 6%, var(--card));
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease,
+    transform 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.onboarding-passport-card:hover {
+  border-color: color-mix(in oklch, var(--primary) 60%, transparent);
+  background: color-mix(in oklch, var(--primary) 10%, var(--card));
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px -6px
+    color-mix(in oklch, var(--primary) 35%, transparent);
+}
+
+.onboarding-passport-card:active {
+  transform: translateY(0);
+}
+
+.onboarding-passport-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--primary) 18%, transparent);
+  color: var(--primary);
+}
+
+.onboarding-passport-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.onboarding-passport-eyebrow {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.onboarding-passport-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.onboarding-passport-sub {
+  font-size: 0.8rem;
+  color: var(--muted-foreground);
+  line-height: 1.4;
+}
+
 /* Skeleton pulse for loading starter prompts */
 .onboarding-starter-btn.skeleton-pulse {
   height: 44px;
