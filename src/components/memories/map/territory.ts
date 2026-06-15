@@ -39,6 +39,15 @@ export interface TerritoryInput {
   // Corner-cutting passes on the merged outline. More passes => rounder, curvier,
   // more circular silhouettes (radial mode asks for the softest blobs).
   chaikinPasses?: number
+  // Clip each region to a circle centered on its cluster centroid, so its outer
+  // rim is a clean circular arc while shared borders with neighbors stay the
+  // (straight) Voronoi chord where the two circles overlap. Intended for the
+  // radial layout, where clusters are already disc-shaped — gives a tidy
+  // "bubbles" look instead of an organic node-hugging blob.
+  circular?: boolean
+  // Region-circle radius as a multiple of the distance from the centroid to its
+  // furthest member, so the circle clears every node with a little breathing room.
+  circleMargin?: number
 }
 
 const TAU = Math.PI * 2
@@ -230,6 +239,8 @@ export function buildTerritory(input: TerritoryInput): Territory | null {
     1,
     Math.round(input.chaikinPasses ?? CHAIKIN_PASSES)
   )
+  const circular = input.circular ?? false
+  const circleMargin = input.circleMargin ?? 1.15
 
   const coords: [number, number][] = points.map((p) => [p.x, p.y])
   const regions = points.map((p) => p.region)
@@ -278,22 +289,73 @@ export function buildTerritory(input: TerritoryInput): Territory | null {
     radii[i] = Math.min(spacings[i] * reach, maxRadius)
   }
 
+  // Optional per-region clip circle (centroid + radius covering every member).
+  // Clipping each of a region's cells to this shared circle makes the region's
+  // outer rim a single circular arc, while the Voronoi boundary with a neighbor
+  // still flattens the side they share — circular "bubbles" that meet on a chord.
+  // High side count so the polygon reads as a true circle even before Chaikin.
+  const CIRCLE_SIDES = 72
+  const regionCircle = new Map<number, Pt[]>()
+  // Centroid + radius kept around so territory hover works across the full circle
+  // (which reaches a touch past the node cloud), not just within each node's hug.
+  const circleCenter = new Map<number, Pt>()
+  const circleRadius = new Map<number, number>()
+  if (circular) {
+    const sums = new Map<number, { x: number; y: number; count: number }>()
+    for (let i = 0; i < n; i++) {
+      const s = sums.get(regions[i])
+      if (s) {
+        s.x += coords[i][0]
+        s.y += coords[i][1]
+        s.count++
+      } else
+        sums.set(regions[i], { x: coords[i][0], y: coords[i][1], count: 1 })
+    }
+    for (const [region, s] of sums)
+      circleCenter.set(region, [s.x / s.count, s.y / s.count])
+    const maxDist = new Map<number, number>()
+    for (let i = 0; i < n; i++) {
+      const c = circleCenter.get(regions[i])!
+      const d = dist(coords[i][0], coords[i][1], c[0], c[1])
+      if (d > (maxDist.get(regions[i]) ?? 0)) maxDist.set(regions[i], d)
+    }
+    for (const [region, c] of circleCenter) {
+      // Cover the furthest member (so no node escapes its circle) plus margin;
+      // floor at a couple median-spacings so a 3-node cluster still reads round.
+      const r = Math.max(
+        (maxDist.get(region) ?? 0) * circleMargin,
+        medianSpacing * 2
+      )
+      circleRadius.set(region, r)
+      regionCircle.set(region, nGon(c[0], c[1], r, CIRCLE_SIDES))
+    }
+  }
+
   // --- Per-region blobs -------------------------------------------------------
   // Clip each Voronoi cell to a circle around its node (so the territory hugs the
   // node cloud instead of filling empty space), then merge same-region cells into
   // one outline by boundary tracing and round it with Chaikin. Same-region cells
   // tile exactly, so the trace yields a seamless blob; the shared border between
   // two regions is traced (identically) by both, so neighbors stay glued.
+  //
+  // In `circular` mode we clip ONLY to the region circle (not the per-node hug):
+  // the region's Voronoi cells already tile its whole territory with no gaps, so
+  // letting them run out to the shared circle fills it edge-to-edge into a solid
+  // disc with a clean arc rim. Adding the per-node hug here would pull hull cells
+  // short of the circle and scallop the rim back into gaps — exactly the artifact
+  // we're avoiding. The neighbor-facing side is still bounded by the Voronoi
+  // border, so adjacent circles meet flat on their shared chord.
   const clippedByRegion = new Map<number, Pt[][]>()
   for (let i = 0; i < n; i++) {
     const raw = voronoi.cellPolygon(i) as Pt[] | null
     if (!raw || raw.length < 4) continue
     // cellPolygon returns a closed ring; drop the duplicate last vertex.
     const ring = raw.slice(0, raw.length - 1)
-    const clipped = clipConvex(
-      ring,
-      nGon(coords[i][0], coords[i][1], radii[i], smoothing)
-    )
+    const mask = circular
+      ? regionCircle.get(regions[i])
+      : nGon(coords[i][0], coords[i][1], radii[i], smoothing)
+    if (!mask) continue
+    const clipped = clipConvex(ring, mask)
     if (clipped.length < 3) continue
     const bucket = clippedByRegion.get(regions[i])
     if (bucket) bucket.push(clipped)
@@ -375,8 +437,16 @@ export function buildTerritory(input: TerritoryInput): Territory | null {
   const regionAt = (x: number, y: number): number | undefined => {
     const i = delaunay.find(x, y)
     if (i < 0) return undefined
-    if (dist(x, y, coords[i][0], coords[i][1]) > radii[i]) return undefined
-    return regions[i]
+    const region = regions[i]
+    if (dist(x, y, coords[i][0], coords[i][1]) <= radii[i]) return region
+    // Circular mode: the territory reaches out to the region circle, so accept a
+    // point that's within the nearest node's region circle even past its hug.
+    if (circular) {
+      const c = circleCenter.get(region)
+      const r = circleRadius.get(region)
+      if (c && r && dist(x, y, c[0], c[1]) <= r) return region
+    }
+    return undefined
   }
 
   return { fills, strokeLoops, labelAnchors, regionAt }

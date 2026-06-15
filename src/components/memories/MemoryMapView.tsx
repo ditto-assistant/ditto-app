@@ -129,7 +129,13 @@ const TERRITORY_NET_WIDTH_PX = 1.2 // blob outline + shared borders
 const TERRITORY_SMOOTHING = { force: 18, radial: 44 }
 const TERRITORY_REACH = { force: 1.9, radial: 2 }
 // Extra corner-cutting in radial mode for curvier, more circular silhouettes.
+// (Radial also clips each region to a circle — see TERRITORY_CIRCLE_MARGIN — so
+// these passes mainly round where a circle's arc meets a neighbor's shared border.)
 const TERRITORY_CHAIKIN = { force: 2, radial: 4 }
+// Radial region circle radius as a multiple of the centroid→furthest-member
+// distance: snug around the cluster with a little breathing room. Larger = puffier
+// circles with more empty padding; smaller = tighter to the node cloud.
+const TERRITORY_CIRCLE_MARGIN = 1.12
 
 // Semantic-similarity edge weights run ~0.45–0.75; below this floor the link is
 // too weak to be meaningful, so we drop it to keep the map free of noisy
@@ -961,6 +967,10 @@ const MemoryMapView: Component = () => {
       smoothing: TERRITORY_SMOOTHING[mode],
       reach: TERRITORY_REACH[mode],
       chaikinPasses: TERRITORY_CHAIKIN[mode],
+      // Radial clusters are disc-shaped, so clip each region to a circle for a
+      // clean "bubbles" look; Organic mode keeps its free-form node-hugging blobs.
+      circular: mode === "radial",
+      circleMargin: TERRITORY_CIRCLE_MARGIN,
     })
 
     // Redraw the blob-net onto the overlay canvas, applying the live camera
