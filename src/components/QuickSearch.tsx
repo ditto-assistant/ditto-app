@@ -67,6 +67,68 @@ type QuickSearchNavigationResult =
       memory: Memory
     }
 
+// Per-type accent palette so each section reads as a distinct kind of result
+// at a glance. Each entry uses theme-aware `--construction-*` variables that
+// already define light/dark values, so no per-theme branching is needed.
+// Class strings are spelled out in full (not interpolated) so Tailwind can
+// statically detect and emit them.
+type AccentKey = "blue" | "gold" | "green" | "red"
+
+const ACCENTS: Record<
+  AccentKey,
+  {
+    header: string
+    chip: string
+    rowSelected: string
+    rowHover: string
+    titleSelected: string
+  }
+> = {
+  blue: {
+    header: "text-[var(--construction-blue-text)]",
+    chip: "border-[var(--construction-blue)]/25 bg-[var(--construction-blue-light)] text-[var(--construction-blue-text)]",
+    rowSelected:
+      "bg-[var(--construction-blue-light)] border-[var(--construction-blue)]/30 shadow-sm",
+    rowHover:
+      "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/15",
+    titleSelected: "text-[var(--construction-blue-text)] font-semibold",
+  },
+  gold: {
+    header: "text-[var(--construction-gold-text)]",
+    chip: "border-[var(--construction-gold)]/25 bg-[var(--construction-gold-light)] text-[var(--construction-gold-text)]",
+    rowSelected:
+      "bg-[var(--construction-gold-light)] border-[var(--construction-gold)]/30 shadow-sm",
+    rowHover:
+      "hover:bg-[var(--construction-gold-light)]/50 hover:border-[var(--construction-gold)]/15",
+    titleSelected: "text-[var(--construction-gold-text)] font-semibold",
+  },
+  green: {
+    header: "text-[var(--construction-green-text)]",
+    chip: "border-[var(--construction-green)]/25 bg-[var(--construction-green-light)] text-[var(--construction-green-text)]",
+    rowSelected:
+      "bg-[var(--construction-green-light)] border-[var(--construction-green)]/30 shadow-sm",
+    rowHover:
+      "hover:bg-[var(--construction-green-light)]/50 hover:border-[var(--construction-green)]/15",
+    titleSelected: "text-[var(--construction-green-text)] font-semibold",
+  },
+  red: {
+    header: "text-[var(--construction-red-text)]",
+    chip: "border-[var(--construction-red)]/25 bg-[var(--construction-red-light)] text-[var(--construction-red-text)]",
+    rowSelected:
+      "bg-[var(--construction-red-light)] border-[var(--construction-red)]/30 shadow-sm",
+    rowHover:
+      "hover:bg-[var(--construction-red-light)]/50 hover:border-[var(--construction-red)]/15",
+    titleSelected: "text-[var(--construction-red-text)] font-semibold",
+  },
+}
+
+const SECTION_HEADER_BASE =
+  "text-[10px] font-semibold uppercase tracking-wide px-1 mb-2"
+const ROW_BASE =
+  "w-full min-w-0 flex items-center gap-2.5 rounded-lg px-2.5 py-2 transition-all text-left cursor-pointer border border-transparent"
+const CHIP_BASE =
+  "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border [&_svg]:h-4 [&_svg]:w-4"
+
 const QuickSearch: Component<QuickSearchProps> = (props) => {
   const unifiedSearch = useUnifiedMemorySearch()
   const { focusMainInput } = useComposeContext()
@@ -449,7 +511,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Agents */}
             <Show when={visibleThreadResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
-                <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
+                <div class={cn(SECTION_HEADER_BASE, ACCENTS.blue.header)}>
                   Agents ({threadResults().length})
                 </div>
                 <div class="space-y-0.5">
@@ -468,30 +530,27 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           onClick={() => handleThreadClick(thread)}
                           onMouseEnter={() => selectResultByKey(resultKey)}
                           class={cn(
-                            "w-full min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
-                            "transition-all text-left cursor-pointer border border-transparent",
+                            ROW_BASE,
                             highlighted()
-                              ? "bg-[var(--construction-blue-light)] border-[var(--construction-blue)]/20 shadow-sm"
-                              : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                              ? ACCENTS.blue.rowSelected
+                              : ACCENTS.blue.rowHover
                           )}
                           aria-current={
                             activeThreadId() === thread.id ? "true" : undefined
                           }
                         >
-                          <Bot
-                            class={cn(
-                              "h-3.5 w-3.5 shrink-0",
-                              highlighted()
-                                ? "text-[var(--construction-blue-text)]"
-                                : "text-primary/70"
-                            )}
-                          />
+                          <span
+                            class={cn(CHIP_BASE, ACCENTS.blue.chip)}
+                            aria-hidden="true"
+                          >
+                            <Bot />
+                          </span>
                           <div class="flex-1 min-w-0">
                             <div
                               class={cn(
                                 "text-sm truncate",
                                 highlighted()
-                                  ? "text-[var(--construction-blue-text)] font-semibold"
+                                  ? ACCENTS.blue.titleSelected
                                   : "text-foreground"
                               )}
                             >
@@ -529,7 +588,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Settings */}
             <Show when={visibleSettingsResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
-                <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
+                <div class={cn(SECTION_HEADER_BASE, ACCENTS.gold.header)}>
                   Settings ({settingsResults().length})
                 </div>
                 <div class="space-y-0.5">
@@ -546,20 +605,14 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           onClick={() => handleSettingsClick(setting)}
                           onMouseEnter={() => selectResultByKey(resultKey)}
                           class={cn(
-                            "flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-2",
-                            "cursor-pointer border border-transparent text-left transition-all",
+                            ROW_BASE,
                             selected()
-                              ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
-                              : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                              ? ACCENTS.gold.rowSelected
+                              : ACCENTS.gold.rowHover
                           )}
                         >
                           <span
-                            class={cn(
-                              "flex h-3.5 w-3.5 shrink-0 items-center justify-center [&_svg]:h-3.5 [&_svg]:w-3.5",
-                              selected()
-                                ? "text-[var(--construction-blue-text)]"
-                                : "text-primary/70"
-                            )}
+                            class={cn(CHIP_BASE, ACCENTS.gold.chip)}
                             aria-hidden="true"
                           >
                             {setting.icon}
@@ -569,7 +622,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                               class={cn(
                                 "text-sm truncate",
                                 selected()
-                                  ? "text-[var(--construction-blue-text)] font-semibold"
+                                  ? ACCENTS.gold.titleSelected
                                   : "text-foreground"
                               )}
                             >
@@ -590,7 +643,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Subjects */}
             <Show when={visibleSubjectResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
-                <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
+                <div class={cn(SECTION_HEADER_BASE, ACCENTS.green.header)}>
                   Subjects ({unifiedSearch.subjects.length})
                 </div>
                 <div class="space-y-0.5">
@@ -607,27 +660,24 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           onClick={() => handleSubjectClick(subject)}
                           onMouseEnter={() => selectResultByKey(resultKey)}
                           class={cn(
-                            "flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-2",
-                            "cursor-pointer border border-transparent text-left transition-all",
+                            ROW_BASE,
                             selected()
-                              ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
-                              : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                              ? ACCENTS.green.rowSelected
+                              : ACCENTS.green.rowHover
                           )}
                         >
-                          <Hash
-                            class={cn(
-                              "h-3.5 w-3.5 shrink-0",
-                              selected()
-                                ? "text-[var(--construction-blue-text)]"
-                                : "text-primary/70"
-                            )}
-                          />
+                          <span
+                            class={cn(CHIP_BASE, ACCENTS.green.chip)}
+                            aria-hidden="true"
+                          >
+                            <Hash />
+                          </span>
                           <div class="flex-1 min-w-0">
                             <div
                               class={cn(
                                 "text-sm truncate",
                                 selected()
-                                  ? "text-[var(--construction-blue-text)] font-semibold"
+                                  ? ACCENTS.green.titleSelected
                                   : "text-foreground"
                               )}
                             >
@@ -654,7 +704,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Memories */}
             <Show when={visibleMemoryResults().length > 0}>
               <div class="px-3 pt-3 pb-3">
-                <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
+                <div class={cn(SECTION_HEADER_BASE, ACCENTS.red.header)}>
                   Memories ({unifiedSearch.memories.length})
                 </div>
                 <div class="space-y-0.5">
@@ -672,20 +722,25 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           onClick={() => handleMemoryClick(memory)}
                           onMouseEnter={() => selectResultByKey(resultKey)}
                           class={cn(
-                            "flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2",
-                            "cursor-pointer border border-transparent text-left transition-all",
+                            ROW_BASE,
+                            "items-start",
                             selected()
-                              ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
-                              : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                              ? ACCENTS.red.rowSelected
+                              : ACCENTS.red.rowHover
                           )}
                         >
-                          <MessageSquare class="h-3.5 w-3.5 text-[var(--construction-blue-text)]/70 mt-0.5 shrink-0" />
+                          <span
+                            class={cn(CHIP_BASE, ACCENTS.red.chip)}
+                            aria-hidden="true"
+                          >
+                            <MessageSquare />
+                          </span>
                           <div class="flex-1 min-w-0">
                             <div
                               class={cn(
                                 "text-sm truncate",
                                 selected()
-                                  ? "text-[var(--construction-blue-text)] font-semibold"
+                                  ? ACCENTS.red.titleSelected
                                   : "text-foreground"
                               )}
                             >
