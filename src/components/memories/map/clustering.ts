@@ -19,11 +19,17 @@ export interface RegionSummary {
   repId: string // id of the primary representative (for camera focus)
   size: number
   memberIds: string[]
+  coherence: number // backend internal-cohesion in [0,1]; 1 when unknown
 }
 
 // Communities smaller than this don't get a drawn region; their members render
-// in the neutral color and are treated as background.
-const MIN_REGION_MEMBERS = 4
+// in the neutral color and are treated as background. Mirrors the backend's
+// MinClusterSize so a region the backend already vetted isn't dropped again here.
+const MIN_REGION_MEMBERS = 3
+
+// Below this coherence a region is "tentative" (loose / emerging): still drawn and
+// labelled, but the renderer tones it down. Mirrors the backend ClusterCoherence gate.
+export const REGION_TENTATIVE_COHERENCE = 0.5
 
 // Confidence gate: a subject only keeps its community if at least this share of
 // its total link strength stays *inside* that community. Bridge/peripheral nodes
@@ -61,6 +67,23 @@ export function assignCommunities(graph: Graph): void {
     resolution: 1.1,
   })
   pruneToConfidentMembers(graph)
+}
+
+// Assign each node's `community` from its persisted backend `clusterId` attribute
+// (the whole-graph Louvain community), bypassing client-side detection. Nodes
+// without a clusterId stay UNCLUSTERED and render neutral. We deliberately skip
+// the confidence pruning used for client clustering: the backend assignment
+// already reflects the *whole* graph, so a node's on-screen links (a subset) are
+// not a reason to demote it. Position-independent, safe before layout.
+export function assignBackendCommunities(graph: Graph): void {
+  graph.forEachNode((node, attrs) => {
+    const cid = attrs.clusterId
+    graph.setNodeAttribute(
+      node,
+      "community",
+      typeof cid === "number" ? cid : UNCLUSTERED
+    )
+  })
 }
 
 // Demote any node whose links don't predominantly stay within its community.
@@ -103,7 +126,14 @@ export function rankRegions(
   graph: Graph,
   groups: Map<number, string[]>,
   maxRegions: number,
-  titleOf: (id: string) => string
+  titleOf: (id: string) => string,
+  // Optional override for a region's display name, keyed by community id. Used to
+  // prefer the backend's LLM-generated cluster label; when it returns empty/undefined
+  // we fall back to the most-central subject (the client-derived name).
+  labelOf?: (community: number) => string | undefined,
+  // Optional backend coherence per community id, surfaced on each RegionSummary so
+  // the renderer can render loose regions tentatively. Defaults to 1 (full strength).
+  coherenceOf?: (community: number) => number | undefined
 ): RegionSummary[] {
   const ranked = [...groups.entries()]
     .filter(
@@ -157,15 +187,17 @@ export function rankRegions(
       (a, b) => (intra.get(b) ?? 0) - (intra.get(a) ?? 0)
     )
     const terms = sorted.slice(0, 4).map(titleOf)
+    const backendLabel = labelOf?.(community)?.trim()
     return {
       id: community,
       rank,
       color: clusterColor(rank),
-      label: terms[0] ?? "",
+      label: backendLabel || terms[0] || "",
       terms,
       repId: sorted[0] ?? ids[0],
       size: ids.length,
       memberIds: ids,
+      coherence: coherenceOf?.(community) ?? 1,
     }
   })
 }
