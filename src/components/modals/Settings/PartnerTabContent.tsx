@@ -24,6 +24,7 @@ import {
   useRevokePartnerKey,
   useUpdatePartnerKey,
 } from "@/hooks/usePartnerKeys"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useUser } from "@/hooks/useUser"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -372,6 +373,24 @@ const PartnerTabContent: Component = () => {
   const createKey = useCreatePartnerKey()
   const updateKey = useUpdatePartnerKey()
   const revokeKey = useRevokePartnerKey()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const confirmRevoke = (key: PartnerKey) => {
+    showConfirmationDialog({
+      title: "Revoke this key?",
+      content: (
+        <span>
+          <span class="font-medium">{partnerKeyDisplayName(key.name)}</span>{" "}
+          will stop working immediately for any integration using it. This can't
+          be undone.
+        </span>
+      ),
+      confirmLabel: "Revoke key",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: () => revokeKey.mutate({ id: key.id, name: key.name }),
+    })
+  }
 
   // Guard .data reads with isLoading so a pending query doesn't suspend the
   // whole app (see AGENTS.md "Solid Query").
@@ -513,9 +532,7 @@ const PartnerTabContent: Component = () => {
                       onSave={(name, scopes) =>
                         submitEdit(key.id, name, scopes)
                       }
-                      onRevoke={() =>
-                        revokeKey.mutate({ id: key.id, name: key.name })
-                      }
+                      onRevoke={() => confirmRevoke(key)}
                     />
                   )}
                 </For>

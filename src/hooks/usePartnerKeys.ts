@@ -45,6 +45,9 @@ export function useCreatePartnerKey() {
       }
       return result.ok
     },
+    // The response carries the one-time plaintext key; don't retain it in the
+    // mutation cache after the component consumes it.
+    gcTime: 0,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["partnerKeys"] })
     },
