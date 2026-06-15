@@ -109,6 +109,10 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   settingsSurfaceTab: () => mocks.settingsSurfaceTab,
 }))
 
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ data: undefined, isLoading: false }),
+}))
+
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     setActiveThreadId: mocks.setActiveThreadId,

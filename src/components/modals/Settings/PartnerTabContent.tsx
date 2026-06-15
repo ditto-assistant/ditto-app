@@ -1,5 +1,6 @@
 import {
   Check,
+  ChevronDown,
   ClipboardCopy,
   ExternalLink,
   KeyRound,
@@ -15,8 +16,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Separator } from "@/components/ui/separator"
-import { Switch } from "@/components/ui/switch"
 import {
   partnerKeyDisplayName,
   useCreatePartnerKey,
@@ -28,6 +27,7 @@ import {
 import { useUser } from "@/hooks/useUser"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { cn } from "@/lib/utils"
 
 const SUPERSCOPE = "*"
 
@@ -46,92 +46,146 @@ function selectionFromScopes(
   return new Set(scopes.filter((s) => catalog.some((c) => c.key === s)))
 }
 
-/** A grid of scope toggles with All / Read / Write / Clear presets. */
-const ScopeEditor: Component<{
+// ===== scope selector (high-level Read/Write + Advanced per-scope) =====
+
+const ScopeSelector: Component<{
   catalog: PartnerScope[]
   selected: Set<string>
   onChange: (next: Set<string>) => void
-  disabled?: boolean
 }> = (props) => {
-  const toggle = (key: string, on: boolean) => {
+  const [advancedOpen, setAdvancedOpen] = createSignal(false)
+
+  const groupKeys = (action: "read" | "write") =>
+    props.catalog.filter((s) => s.action === action).map((s) => s.key)
+
+  const countSelected = (action: "read" | "write") =>
+    groupKeys(action).filter((k) => props.selected.has(k)).length
+
+  const groupState = (action: "read" | "write"): "all" | "some" | "none" => {
+    const keys = groupKeys(action)
+    const n = countSelected(action)
+    if (keys.length > 0 && n === keys.length) return "all"
+    return n > 0 ? "some" : "none"
+  }
+
+  const toggleGroup = (action: "read" | "write") => {
+    const keys = groupKeys(action)
     const next = new Set(props.selected)
-    if (on) next.add(key)
-    else next.delete(key)
+    if (groupState(action) === "all") keys.forEach((k) => next.delete(k))
+    else keys.forEach((k) => next.add(k))
     props.onChange(next)
   }
-  const setPreset = (filter: (s: PartnerScope) => boolean) => {
-    props.onChange(new Set(props.catalog.filter(filter).map((s) => s.key)))
+
+  const toggleScope = (key: string) => {
+    const next = new Set(props.selected)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
+    props.onChange(next)
+  }
+
+  const GroupCard = (gprops: {
+    action: "read" | "write"
+    title: string
+    description: string
+  }) => {
+    const state = () => groupState(gprops.action)
+    return (
+      <button
+        type="button"
+        onClick={() => toggleGroup(gprops.action)}
+        aria-pressed={state() === "all"}
+        class={cn(
+          "flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors",
+          state() === "all"
+            ? "border-primary bg-primary/10"
+            : state() === "some"
+              ? "border-primary/50 bg-primary/5"
+              : "border-border hover:bg-muted/50"
+        )}
+      >
+        <span
+          class={cn(
+            "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border",
+            state() === "none"
+              ? "border-muted-foreground/40"
+              : "border-primary bg-primary text-primary-foreground"
+          )}
+        >
+          <Show when={state() === "all"}>
+            <Check class="h-3.5 w-3.5" />
+          </Show>
+          <Show when={state() === "some"}>
+            <span class="h-0.5 w-2.5 rounded bg-primary-foreground" />
+          </Show>
+        </span>
+        <span class="min-w-0">
+          <span class="block text-sm font-medium">{gprops.title}</span>
+          <span class="mt-0.5 block text-xs text-muted-foreground">
+            {gprops.description}
+          </span>
+        </span>
+      </button>
+    )
   }
 
   return (
     <div class="space-y-3">
-      <div class="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={props.disabled}
-          onClick={() => setPreset(() => true)}
-        >
-          Select all
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={props.disabled}
-          onClick={() => setPreset((s) => s.action === "read")}
-        >
-          All read
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={props.disabled}
-          onClick={() => setPreset((s) => s.action === "write")}
-        >
-          All write
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={props.disabled}
-          onClick={() => props.onChange(new Set<string>())}
-        >
-          Clear
-        </Button>
-      </div>
       <div class="grid gap-2 sm:grid-cols-2">
-        <For each={props.catalog}>
-          {(scope) => (
-            <div class="flex items-start justify-between gap-3 rounded-md border border-border/60 p-3">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <code class="text-xs font-mono text-foreground">
-                    {scope.key}
-                  </code>
-                  <Badge
-                    variant={scope.action === "write" ? "default" : "secondary"}
+        <GroupCard
+          action="read"
+          title="Read access"
+          description="View provisioned users and their agent accounts"
+        />
+        <GroupCard
+          action="write"
+          title="Write access"
+          description="Provision users and create / link agent accounts"
+        />
+      </div>
+
+      <div>
+        <button
+          type="button"
+          onClick={() => setAdvancedOpen((v) => !v)}
+          class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+          aria-expanded={advancedOpen()}
+        >
+          <ChevronDown
+            class={cn(
+              "h-3.5 w-3.5 transition-transform",
+              advancedOpen() && "rotate-180"
+            )}
+          />
+          Advanced — individual scopes
+        </button>
+        <Show when={advancedOpen()}>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <For each={props.catalog}>
+              {(scope) => {
+                const on = () => props.selected.has(scope.key)
+                return (
+                  <button
+                    type="button"
+                    onClick={() => toggleScope(scope.key)}
+                    aria-pressed={on()}
+                    title={scope.description}
+                    class={cn(
+                      "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 font-mono text-xs transition-colors",
+                      on()
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : "border-border text-muted-foreground hover:bg-muted/50"
+                    )}
                   >
-                    {scope.action}
-                  </Badge>
-                </div>
-                <p class="mt-1 text-xs text-muted-foreground">
-                  {scope.description}
-                </p>
-              </div>
-              <Switch
-                checked={props.selected.has(scope.key)}
-                onChange={(v) => toggle(scope.key, v)}
-                disabled={props.disabled}
-                aria-label={`Toggle ${scope.key}`}
-                class="mt-0.5 flex-shrink-0"
-              />
-            </div>
-          )}
-        </For>
+                    <Show when={on()} fallback={<span class="h-3.5 w-3.5" />}>
+                      <Check class="h-3.5 w-3.5 text-primary" />
+                    </Show>
+                    {scope.key}
+                  </button>
+                )
+              }}
+            </For>
+          </div>
+        </Show>
       </div>
     </div>
   )
@@ -189,6 +243,128 @@ const NewKeyBanner: Component<{ apiKey: string; onDismiss: () => void }> = (
   )
 }
 
+/** A single key row: summary by default, inline editor when editing. */
+const KeyRow: Component<{
+  apiKey: PartnerKey
+  catalog: PartnerScope[]
+  editing: boolean
+  saving: boolean
+  revoking: boolean
+  onEdit: () => void
+  onCancel: () => void
+  onSave: (name: string, scopes: string[]) => void
+  onRevoke: () => void
+}> = (props) => {
+  const [name, setName] = createSignal(props.apiKey.name)
+  const [scopes, setScopes] = createSignal<Set<string>>(new Set())
+
+  const startEdit = () => {
+    setName(props.apiKey.name)
+    setScopes(selectionFromScopes(props.apiKey.scopes, props.catalog))
+    props.onEdit()
+  }
+
+  return (
+    <div
+      class="rounded-lg border border-border/60 p-4"
+      classList={{ "opacity-60": props.apiKey.revoked }}
+    >
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-medium">
+              {partnerKeyDisplayName(props.apiKey.name)}
+            </span>
+            <Show when={props.apiKey.revoked}>
+              <Badge variant="destructive">revoked</Badge>
+            </Show>
+          </div>
+          <p class="mt-0.5 text-xs text-muted-foreground">
+            Created {props.apiKey.createdAt.toLocaleDateString()}
+            <Show when={props.apiKey.lastUsedAt}>
+              {" · last used "}
+              {props.apiKey.lastUsedAt?.toLocaleDateString()}
+            </Show>
+          </p>
+          <Show when={!props.editing}>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              <Show
+                when={props.apiKey.scopes.length > 0}
+                fallback={
+                  <span class="text-xs text-muted-foreground">no scopes</span>
+                }
+              >
+                <For each={props.apiKey.scopes}>
+                  {(s) => (
+                    <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                      {s === SUPERSCOPE ? "full access (*)" : s}
+                    </span>
+                  )}
+                </For>
+              </Show>
+            </div>
+          </Show>
+        </div>
+        <Show when={!props.apiKey.revoked && !props.editing}>
+          <div class="flex flex-shrink-0 gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={startEdit}
+              aria-label="Edit key"
+            >
+              <Pencil class="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="text-destructive"
+              disabled={props.revoking}
+              onClick={props.onRevoke}
+              aria-label="Revoke key"
+            >
+              <Trash2 class="h-4 w-4" />
+            </Button>
+          </div>
+        </Show>
+      </div>
+
+      <Show when={props.editing}>
+        <div class="mt-4 space-y-3 border-t border-border/60 pt-4">
+          <div class="space-y-2">
+            <Label for={`edit-name-${props.apiKey.id}`}>Name</Label>
+            <Input
+              id={`edit-name-${props.apiKey.id}`}
+              value={name()}
+              onInput={(e) => setName(e.currentTarget.value)}
+            />
+          </div>
+          <div class="space-y-2">
+            <Label>Scopes</Label>
+            <ScopeSelector
+              catalog={props.catalog}
+              selected={scopes()}
+              onChange={setScopes}
+            />
+          </div>
+          <div class="flex gap-2">
+            <Button
+              size="sm"
+              disabled={props.saving || !name().trim() || scopes().size === 0}
+              onClick={() => props.onSave(name().trim(), Array.from(scopes()))}
+            >
+              {props.saving ? "Saving…" : "Save"}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={props.onCancel}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
 const PartnerTabContent: Component = () => {
   const user = useUser()
   const scopeCatalog = usePartnerScopeCatalog()
@@ -198,20 +374,15 @@ const PartnerTabContent: Component = () => {
   const revokeKey = useRevokePartnerKey()
 
   // Guard .data reads with isLoading so a pending query doesn't suspend the
-  // whole app (see CLAUDE.md "Solid Query").
+  // whole app (see AGENTS.md "Solid Query").
   const catalog = createMemo<PartnerScope[]>(() =>
     scopeCatalog.isLoading ? [] : (scopeCatalog.data?.scopes ?? [])
   )
 
-  // Create form state.
   const [newName, setNewName] = createSignal("")
   const [newScopes, setNewScopes] = createSignal<Set<string>>(new Set())
   const [createdKey, setCreatedKey] = createSignal<string | null>(null)
-
-  // Inline edit state.
   const [editingId, setEditingId] = createSignal<number | null>(null)
-  const [editName, setEditName] = createSignal("")
-  const [editScopes, setEditScopes] = createSignal<Set<string>>(new Set())
 
   const canCreate = createMemo(
     () => newName().trim().length > 0 && newScopes().size > 0
@@ -229,18 +400,8 @@ const PartnerTabContent: Component = () => {
     toast.success("Partner key created")
   }
 
-  const beginEdit = (key: PartnerKey) => {
-    setEditingId(key.id)
-    setEditName(key.name)
-    setEditScopes(selectionFromScopes(key.scopes, catalog()))
-  }
-
-  const submitEdit = async (id: number) => {
-    await updateKey.mutateAsync({
-      id,
-      name: editName().trim(),
-      scopes: Array.from(editScopes()),
-    })
+  const submitEdit = async (id: number, name: string, scopes: string[]) => {
+    await updateKey.mutateAsync({ id, name, scopes })
     setEditingId(null)
   }
 
@@ -253,15 +414,15 @@ const PartnerTabContent: Component = () => {
         </div>
       }
     >
-      <div class="space-y-6 p-1">
-        <div class="flex items-start justify-between gap-4">
+      <div class="mx-auto max-w-3xl space-y-6 p-1">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h2 class="flex items-center gap-2 text-lg font-semibold">
               <KeyRound class="h-5 w-5" /> Partner API keys
             </h2>
             <p class="mt-1 max-w-prose text-sm text-muted-foreground">
-              Create and manage keys for the Partner Admin API. Keys carry
-              OAuth-style scopes — grant only what each integration needs.
+              Create and manage keys for the Partner Admin API. Each key carries
+              only the access you grant.
             </p>
           </div>
           <Button
@@ -271,6 +432,7 @@ const PartnerTabContent: Component = () => {
             rel="noopener noreferrer"
             variant="outline"
             size="sm"
+            class="self-start"
           >
             API docs
             <ExternalLink class="ml-1.5 h-3.5 w-3.5" />
@@ -299,14 +461,14 @@ const PartnerTabContent: Component = () => {
             />
           </div>
           <div class="space-y-2">
-            <Label>Scopes</Label>
+            <Label>Access</Label>
             <Show
               when={catalog().length > 0}
               fallback={
                 <p class="text-xs text-muted-foreground">Loading scopes…</p>
               }
             >
-              <ScopeEditor
+              <ScopeSelector
                 catalog={catalog()}
                 selected={newScopes()}
                 onChange={setNewScopes}
@@ -340,116 +502,21 @@ const PartnerTabContent: Component = () => {
               <div class="space-y-3">
                 <For each={keysQuery.data?.keys}>
                   {(key) => (
-                    <div
-                      class="rounded-lg border border-border/60 p-4"
-                      classList={{ "opacity-60": key.revoked }}
-                    >
-                      <div class="flex items-start justify-between gap-3">
-                        <div class="min-w-0">
-                          <div class="flex items-center gap-2">
-                            <span class="font-medium">
-                              {partnerKeyDisplayName(key.name)}
-                            </span>
-                            <Show when={key.revoked}>
-                              <Badge variant="destructive">revoked</Badge>
-                            </Show>
-                          </div>
-                          <p class="mt-0.5 text-xs text-muted-foreground">
-                            Created {key.createdAt.toLocaleDateString()}
-                            <Show when={key.lastUsedAt}>
-                              {" · last used "}
-                              {key.lastUsedAt?.toLocaleDateString()}
-                            </Show>
-                          </p>
-                          <div class="mt-2 flex flex-wrap gap-1.5">
-                            <Show
-                              when={key.scopes.length > 0}
-                              fallback={
-                                <span class="text-xs text-muted-foreground">
-                                  no scopes
-                                </span>
-                              }
-                            >
-                              <For each={key.scopes}>
-                                {(s) => (
-                                  <Badge variant="secondary">
-                                    {s === SUPERSCOPE ? "full access (*)" : s}
-                                  </Badge>
-                                )}
-                              </For>
-                            </Show>
-                          </div>
-                        </div>
-                        <Show when={!key.revoked}>
-                          <div class="flex flex-shrink-0 gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() =>
-                                editingId() === key.id
-                                  ? setEditingId(null)
-                                  : beginEdit(key)
-                              }
-                              aria-label="Edit key"
-                            >
-                              <Pencil class="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              class="text-destructive"
-                              disabled={revokeKey.isPending}
-                              onClick={() =>
-                                revokeKey.mutate({ id: key.id, name: key.name })
-                              }
-                              aria-label="Revoke key"
-                            >
-                              <Trash2 class="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </Show>
-                      </div>
-
-                      <Show when={editingId() === key.id}>
-                        <Separator class="my-4" />
-                        <div class="space-y-3">
-                          <div class="space-y-2">
-                            <Label for={`edit-name-${key.id}`}>Name</Label>
-                            <Input
-                              id={`edit-name-${key.id}`}
-                              value={editName()}
-                              onInput={(e) =>
-                                setEditName(e.currentTarget.value)
-                              }
-                            />
-                          </div>
-                          <div class="space-y-2">
-                            <Label>Scopes</Label>
-                            <ScopeEditor
-                              catalog={catalog()}
-                              selected={editScopes()}
-                              onChange={setEditScopes}
-                            />
-                          </div>
-                          <div class="flex gap-2">
-                            <Button
-                              size="sm"
-                              disabled={updateKey.isPending}
-                              onClick={() => submitEdit(key.id)}
-                            >
-                              Save
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => setEditingId(null)}
-                            >
-                              Cancel
-                            </Button>
-                          </div>
-                        </div>
-                      </Show>
-                    </div>
+                    <KeyRow
+                      apiKey={key}
+                      catalog={catalog()}
+                      editing={editingId() === key.id}
+                      saving={updateKey.isPending}
+                      revoking={revokeKey.isPending}
+                      onEdit={() => setEditingId(key.id)}
+                      onCancel={() => setEditingId(null)}
+                      onSave={(name, scopes) =>
+                        submitEdit(key.id, name, scopes)
+                      }
+                      onRevoke={() =>
+                        revokeKey.mutate({ id: key.id, name: key.name })
+                      }
+                    />
                   )}
                 </For>
               </div>
