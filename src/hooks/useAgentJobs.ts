@@ -93,13 +93,24 @@ export function useAgentJobEvents(
   const [events, setEvents] = createSignal<AgentJobEvent[]>([])
   const [sinceId, setSinceId] = createSignal(0)
 
-  // Reset the accumulator + cursor when the job changes so one task's events
-  // never bleed into another.
+  // Reset the accumulator + cursor when the job actually changes, so one task's
+  // events never bleed into another. jobId() reads props.job, which is a fresh
+  // object on every 5s status poll — and Solid's `on` re-runs when its tracked
+  // source changes, not when the value does. A plain `on(jobId, …)` therefore
+  // fired on every poll and wiped the accumulator (resetting `since` to 0),
+  // flashing the log back to the empty "startup" state every few seconds.
+  // Memoizing the id (createMemo only notifies on a real value change) makes
+  // this fire only on an actual job switch.
+  const currentJobId = createMemo(() => jobId())
   createEffect(
-    on(jobId, () => {
-      setEvents([])
-      setSinceId(0)
-    })
+    on(
+      currentJobId,
+      () => {
+        setEvents([])
+        setSinceId(0)
+      },
+      { defer: true }
+    )
   )
 
   const query = useDittoQuery({

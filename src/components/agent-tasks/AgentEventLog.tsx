@@ -486,8 +486,44 @@ export function AgentEventLog(props: AgentEventLogProps) {
   const [showScrollBtn, setShowScrollBtn] = createSignal(false)
   const [expanded, setExpanded] = createSignal(true)
 
+  // Sticky, monotonic event accumulator. StartupProgress ("agent is loading") is
+  // rendered as the *fallback* of `<Show when={filteredEvents().length > 0}>`, so
+  // any moment the upstream feed reads empty — a blank poll, a refetch, a cursor
+  // reset — the whole activity panel is swapped out for it. Merging incoming
+  // events by id and never shrinking within a job keeps the rendered list growing
+  // only, so the startup panel can show ONLY before the first event and can never
+  // reappear over live activity.
+  const [seenEvents, setSeenEvents] = createSignal<AgentJobEvent[]>([])
+
+  // Reset only on a real job switch. props.jobCreatedAt is read off props.job — a
+  // fresh object on every poll — so memoize it; createMemo notifies only on a real
+  // value change, avoiding a per-poll reset (the bug that defeated the earlier
+  // attempt at this).
+  const jobKey = createMemo(() => props.jobCreatedAt)
+  createEffect(on(jobKey, () => setSeenEvents([]), { defer: true }))
+
+  // Merge each incoming batch by id, preserving id order. Empty batches are
+  // ignored so the list never regresses to empty mid-run.
+  createEffect(() => {
+    const incoming = props.events
+    if (incoming.length === 0) return
+    setSeenEvents((prev) => {
+      if (prev.length === 0) return [...incoming].sort((a, b) => a.id - b.id)
+      const byId = new Map(prev.map((e) => [e.id, e]))
+      let added = false
+      for (const e of incoming) {
+        if (!byId.has(e.id)) {
+          byId.set(e.id, e)
+          added = true
+        }
+      }
+      if (!added) return prev
+      return Array.from(byId.values()).sort((a, b) => a.id - b.id)
+    })
+  })
+
   const filteredEvents = createMemo(() =>
-    props.events.filter((e) => !isNoiseEvent(e))
+    seenEvents().filter((e) => !isNoiseEvent(e))
   )
 
   // Snapped-to-bottom tracking: starts true, becomes false when user scrolls up,
