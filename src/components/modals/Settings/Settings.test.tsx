@@ -21,15 +21,20 @@ vi.mock("lucide-solid", () => {
     <svg {...props} />
   )
   return {
+    Archive: Icon,
     Bot: Icon,
     FlaskConical: Icon,
+    Import: Icon,
+    Info: Icon,
     KeyRound: Icon,
     LayoutGrid: Icon,
+    Luggage: Icon,
     MemoryStick: Icon,
     Palette: Icon,
     Settings: Icon,
     Skull: Icon,
     SlidersHorizontal: Icon,
+    Terminal: Icon,
     UserCheck: Icon,
     UserCircle: Icon,
     Users: Icon,
@@ -47,6 +52,10 @@ vi.mock("@/components/modals/Settings/AgentIntegrationsTabContent", () => ({
 
 vi.mock("@/components/modals/Settings/FriendsTabContent", () => ({
   default: () => <div>Friends settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/ArchivedTabContent", () => ({
+  default: () => <div>Archived settings content</div>,
 }))
 
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
@@ -87,10 +96,6 @@ vi.mock("@/components/modals/Settings/VoiceSettingsContent", () => ({
 
 vi.mock("@/components/model-preferences/ModelPreferencesModal", () => ({
   default: () => <div>Models settings content</div>,
-}))
-
-vi.mock("@/components/PersonalitySidebarContent", () => ({
-  default: () => <div>Personality settings content</div>,
 }))
 
 vi.mock("@/components/ui/buttons/ModalButton", () => ({
@@ -141,6 +146,14 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByRole("button", { name: "Account" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Apps" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Agents" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Archived" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Models" })).toBeNull()
+  })
+
+  it("renders the Archived tab content when the archived tab is active", () => {
+    mocks.settingsTab = "archived"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.getByText("Archived settings content")).toBeInTheDocument()
   })
 })

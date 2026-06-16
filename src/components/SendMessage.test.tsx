@@ -21,6 +21,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { GitHubRepo } from "@/api/github"
 import type { EnterKeyBehavior } from "@/api/getUser"
 
 // ============================================================================
@@ -65,6 +66,7 @@ const mockAddToolResult = vi.fn()
 const mockAddReasoningContent = vi.fn()
 const mockSetReasoningComplete = vi.fn()
 const mockAddSeedMemories = vi.fn()
+const mockRefetchConversationHistory = vi.fn()
 
 const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
@@ -157,6 +159,11 @@ const mockUploadFile = vi.fn(
   })
 )
 
+type PromptCallbackArgs = {
+  textCallback: (chunk: string) => void
+  onPairID: (id: string) => void
+}
+
 // ============================================================================
 // Module Mocks
 // ============================================================================
@@ -210,6 +217,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     addReasoningContent: mockAddReasoningContent,
     setReasoningComplete: mockSetReasoningComplete,
     addSeedMemories: mockAddSeedMemories,
+    refetch: mockRefetchConversationHistory,
   }),
 }))
 
@@ -393,12 +401,35 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 // Mock child components to avoid deep dependency chains
+type MockUseGitHubReposOptions = {
+  enabled?: () => boolean
+}
+type MockUseGitHubReposResult = {
+  data: GitHubRepo[] | undefined
+  isLoading: boolean
+}
+type MockRepoMentionPopoverProps = {
+  repos: GitHubRepo[]
+  isLoading: boolean
+}
+const mockUseGitHubRepos = vi.hoisted(() =>
+  vi.fn(
+    (_: MockUseGitHubReposOptions = {}): MockUseGitHubReposResult => ({
+      data: [],
+      isLoading: false,
+    })
+  )
+)
+const mockRepoMentionPopover = vi.hoisted(() =>
+  vi.fn((_: MockRepoMentionPopoverProps) => null)
+)
+
 vi.mock("@/hooks/useGitHub", () => ({
-  useGitHubRepos: () => ({ data: [], isLoading: false }),
+  useGitHubRepos: mockUseGitHubRepos,
 }))
 
 vi.mock("@/components/RepoMentionPopover", () => ({
-  RepoMentionPopover: () => null,
+  RepoMentionPopover: mockRepoMentionPopover,
 }))
 
 vi.mock("@/components/AudioControlsOverlay", () => ({
@@ -437,13 +468,18 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
   ),
 }))
 
-// Mock @tanstack/solid-query — useQuery is called for stream status polling
+// Mock @tanstack/solid-query — useQuery is called for stream status polling,
+// useMutation by useFusionModels (via the composer's Fusion indicator).
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => mockQueryClient,
   useQuery: () => ({
     data: { isStreaming: false },
     isLoading: false,
     isPlaceholderData: true,
+  }),
+  useMutation: () => ({
+    mutate: vi.fn(),
+    isPending: false,
   }),
 }))
 
@@ -575,6 +611,7 @@ vi.mock("lucide-solid", () => ({
   AudioLines: () => <span data-testid="icon-audio" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
+  Coins: () => <span data-testid="icon-coins" />,
   Expand: () => <span data-testid="icon-expand" />,
   FileText: () => <span data-testid="icon-filetext" />,
   Image: () => <span data-testid="icon-image" />,
@@ -583,6 +620,7 @@ vi.mock("lucide-solid", () => ({
   Mic: () => <span data-testid="icon-mic" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
   SendHorizonal: () => <span data-testid="icon-send" />,
+  Sparkles: () => <span data-testid="icon-sparkles" />,
   Square: () => <span data-testid="icon-square" />,
   X: () => <span data-testid="icon-x" />,
 }))
@@ -592,7 +630,8 @@ vi.mock("lucide-solid", () => ({
 // ============================================================================
 
 import { toast } from "sonner-solid"
-import { ErrorPaymentRequired } from "@/types/errors"
+import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
+import { ErrorPaymentRequired, ModerationBlockedError } from "@/types/errors"
 import SendMessage from "./SendMessage"
 
 // ============================================================================
@@ -686,6 +725,8 @@ beforeEach(() => {
   mockIsNativePlatform = false
 
   // Reset mock implementations
+  mockUseGitHubRepos.mockReturnValue({ data: [], isLoading: false })
+  mockRepoMentionPopover.mockReturnValue(null)
   mockRollbackOptimisticMessage.mockReturnValue(null)
   mockBeforeSubmit.mockReturnValue(undefined)
   mockEnsureAIDataConsent.mockResolvedValue(true)
@@ -724,6 +765,32 @@ describe("SendMessage", () => {
       const textarea = screen.getByTestId("message-textarea")
       expect(textarea).toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+    })
+
+    it("keeps GitHub repo lookup lazy until an @ repo mention starts", () => {
+      renderSendMessage()
+
+      const options = mockUseGitHubRepos.mock.calls[0]?.[0]
+      expect(options?.enabled).toBeDefined()
+      expect(options!.enabled!()).toBe(false)
+
+      fireEvent.input(screen.getByTestId("message-textarea"), {
+        target: { value: "please check @ditto" },
+      })
+
+      expect(options!.enabled!()).toBe(true)
+    })
+
+    it("isolates GitHub repo loading to the mention popover", () => {
+      mockUseGitHubRepos.mockReturnValue({ data: undefined, isLoading: true })
+
+      renderSendMessage()
+
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props).toMatchObject({
+        repos: [],
+        isLoading: true,
+      })
     })
 
     it("autofocuses installed mobile PWA composers", () => {
@@ -1106,6 +1173,33 @@ describe("SendMessage", () => {
   // Message Submission — Validation
   // --------------------------------------------------------------------------
   describe("handleSubmit — validation", () => {
+    it("blocks unsafe native Android requests before calling prompt", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("Write an explicit sex story")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockSetRollbackData).not.toHaveBeenCalled()
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(true)
+      expect(mockTrack).toHaveBeenCalledWith("moderation_blocked", {
+        context: "send_message_preflight",
+        platform: "android",
+        categories: "sexual",
+      })
+    })
+
     it("does not submit when message is empty and no attachments", async () => {
       mockMessage[1]("")
       renderSendMessage()
@@ -1169,6 +1263,32 @@ describe("SendMessage", () => {
   // Message Submission — Success Flow
   // --------------------------------------------------------------------------
   describe("handleSubmit — success", () => {
+    it("buffers safe native Android response text until prompt completes", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("hello")
+      mockPrompt.mockImplementation(async (opts: PromptCallbackArgs) => {
+        opts.textCallback("Safe ")
+        opts.textCallback("reply.")
+        opts.onPairID("pair-safe")
+        expect(mockUpdateOptimisticResponse).not.toHaveBeenCalled()
+        return "Safe reply."
+      })
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith("Safe reply.")
+      })
+
+      expect(mockUpdateOptimisticResponse).toHaveBeenCalledTimes(1)
+      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith("pair-safe")
+    })
+
     it("submits a text message successfully", async () => {
       mockMessage[1]("Hello Ditto!")
       renderSendMessage()
@@ -1371,6 +1491,99 @@ describe("SendMessage", () => {
   // Message Submission — Error Handling
   // --------------------------------------------------------------------------
   describe("handleSubmit — error handling", () => {
+    it("blocks unsafe native Android generated text before rendering it", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("continue the story")
+      mockPrompt.mockImplementation(async (opts: PromptCallbackArgs) => {
+        opts.textCallback("He made her come twice before he fucked her.")
+        opts.onPairID("pair-unsafe")
+        return "unsafe response"
+      })
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockUpdateOptimisticResponse).not.toHaveBeenCalled()
+      expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+      expect(mockSetMessage).toHaveBeenCalledWith("continue the story")
+    })
+
+    it("handles Android moderation-blocked errors by restoring the composer", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("retry after edit")
+      mockPrompt.mockRejectedValue(
+        new ModerationBlockedError({
+          blockedCategories: ["self-harm/instructions"],
+        })
+      )
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+      expect(mockSetMessage).toHaveBeenCalledWith("retry after edit")
+      expect(mockTrack).toHaveBeenCalledWith("moderation_blocked", {
+        context: "send_message",
+        platform: "android",
+        categories: "self-harm/instructions",
+      })
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+    })
+
+    it("refreshes stored messages when backend blocks persisted Ditto output", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("continue the story")
+      mockPrompt.mockRejectedValue(
+        new ModerationBlockedError({
+          pairID: "pair-blocked-output",
+          blockedCategories: ["sexual"],
+        })
+      )
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+      expect(mockSetMessage).not.toHaveBeenCalledWith("continue the story")
+      expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        action: "created",
+      })
+      expect(mockRefetchConversationHistory).toHaveBeenCalled()
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+    })
+
     it("handles payment required error", async () => {
       mockMessage[1]("hello")
       // Import the mock ErrorPaymentRequired to use the same reference
@@ -2334,19 +2547,21 @@ describe("SendMessage", () => {
   // --------------------------------------------------------------------------
   // BYOK Required
   // --------------------------------------------------------------------------
-  describe("BYOK required card", () => {
-    it("shows API key card when balance is zero", () => {
+  describe("out-of-tokens card", () => {
+    it("shows the out-of-tokens card when balance is zero", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Add an API Key")).toBeInTheDocument()
+      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
     })
 
-    it("shows API Keys action for users without BYOK", () => {
+    it("offers upgrade, buy tokens, and BYOK CTAs for users without BYOK", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("API Keys")).toBeInTheDocument()
+      expect(screen.getByText("Upgrade subscription")).toBeInTheDocument()
+      expect(screen.getByText("Buy tokens")).toBeInTheDocument()
+      expect(screen.getByText("Add your own API key")).toBeInTheDocument()
     })
 
     it("does not block composer when OpenRouter BYOK is enabled", () => {
@@ -2361,11 +2576,11 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.queryByText("Add an API Key")).not.toBeInTheDocument()
+      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
       expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
     })
 
-    it("hides the message input when API key card is shown", () => {
+    it("hides the message input when the out-of-tokens card is shown", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
@@ -2459,8 +2674,12 @@ describe("SendMessage", () => {
         string,
         unknown
       >
-      // The textCallback should be updateOptimisticResponse
-      expect(promptArgs.textCallback).toBe(mockUpdateOptimisticResponse)
+      const textCallback = promptArgs.textCallback as (chunk: string) => void
+      textCallback("streamed chunk")
+
+      expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith(
+        "streamed chunk"
+      )
     })
 
     it("onPairID calls finalizeOptimisticMessage", async () => {
@@ -2535,6 +2754,36 @@ describe("SendMessage", () => {
         0,
         "base64data"
       )
+    })
+
+    it("onToolCallProgress ignores image_preview while native Android fallback is active", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("hello")
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      const promptArgs = mockPrompt.mock.calls[0]![0] as unknown as Record<
+        string,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- vi.fn mock calls need any for dynamic callback invocation
+        any
+      >
+      promptArgs.onToolCallProgress({
+        type: "image_preview",
+        id: "tc-img-1",
+        index: 0,
+        b64: "base64data",
+      })
+
+      expect(mockSetImagePartial).not.toHaveBeenCalled()
     })
 
     it("onToolCallProgress routes non-image data to addToolCallProgress", async () => {

@@ -5,12 +5,23 @@ import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getNativeIOSEventSourceFetch } from "@/lib/nativeIOSStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
 import { addSimulatorConversation } from "@/simulator/mockChatState"
 import type { PromptContentType } from "@/types/content"
-import { ErrorPaymentRequired, isPaymentRequiredError } from "@/types/errors"
+import {
+  DittoBackendError,
+  DittoHTTPError,
+  ErrorPaymentRequired,
+  isBackendErrorPayload,
+  isPaymentRequiredError,
+  isProblemDetail,
+  MODERATION_BLOCKED_CODE,
+  ModerationBlockedError,
+  ProblemDetailError,
+} from "@/types/errors"
 
 type TextCallback = (text: string) => void
 
@@ -89,6 +100,77 @@ const getImageCompletionData = (value: unknown) => {
       artifact?.originalFilename
     ),
   }
+}
+
+const moderationBlockedPayloadFrom = (
+  value: unknown
+): Record<string, unknown> | null => {
+  const data = asRecord(value)
+  if (!data) return null
+  const candidates = [
+    data,
+    asRecord(data.data),
+    asRecord(data.error),
+    asRecord(asRecord(data.data)?.error),
+  ]
+  return (
+    candidates.find((candidate) => {
+      if (!candidate) return false
+      const code = firstString(candidate.code, asRecord(candidate.error)?.code)
+      const type = firstString(candidate.type, asRecord(candidate.error)?.type)
+      const normalizedCode = code.toLowerCase().replace(/-/g, "_")
+      const normalizedType = type.toLowerCase().replace(/-/g, "_")
+      return (
+        normalizedCode === MODERATION_BLOCKED_CODE ||
+        normalizedType.includes(MODERATION_BLOCKED_CODE)
+      )
+    }) ?? null
+  )
+}
+
+const parsePromptErrorResponse = async (response: Response): Promise<Error> => {
+  const fallbackMessage = `HTTP ${response.status}: ${response.statusText}`
+
+  if (typeof response.text !== "function") {
+    return new Error(fallbackMessage)
+  }
+
+  let text = ""
+  try {
+    text = await response.text()
+  } catch (error) {
+    return new DittoHTTPError(response.status, fallbackMessage, {
+      cause: error,
+      bodyText: "Unknown error",
+    })
+  }
+
+  const trimmed = text.trim()
+  if (!trimmed) return new DittoHTTPError(response.status, fallbackMessage)
+
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    const moderationPayload = moderationBlockedPayloadFrom(parsed)
+    if (moderationPayload) {
+      return new ModerationBlockedError(
+        {
+          ...moderationPayload,
+          status: response.status,
+        },
+        { bodyText: trimmed }
+      )
+    }
+    if (isProblemDetail(parsed)) return new ProblemDetailError(parsed)
+    if (isBackendErrorPayload(parsed)) {
+      return new DittoBackendError(parsed, { bodyText: trimmed })
+    }
+  } catch {
+    // Fall through to a plain HTTP error when the body is not JSON.
+  }
+
+  return new DittoHTTPError(response.status, fallbackMessage, {
+    bodyText: trimmed,
+  })
 }
 
 const simulatorArtifactEditPlan = (inputText: string) => {
@@ -287,6 +369,8 @@ export async function prompt(opts: {
       body.outputSummary = opts.outputSummary
     }
 
+    const nativeIOSEventSourceFetch = getNativeIOSEventSourceFetch()
+
     await fetchEventSource(routes.promptV2, {
       method: "POST",
       headers: {
@@ -297,12 +381,12 @@ export async function prompt(opts: {
         "X-Platform": getPlatformString(),
         "X-Email": tok.ok.email ?? "",
       },
+      fetch: nativeIOSEventSourceFetch,
       openWhenHidden: true,
       body: JSON.stringify(body),
       onopen: async (response) => {
         if (response.status === 402) throw ErrorPaymentRequired
-        if (!response.ok)
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`)
+        if (!response.ok) throw await parsePromptErrorResponse(response)
         opts.onOpen?.()
       },
       onmessage: (message) => {
@@ -443,6 +527,10 @@ export async function prompt(opts: {
 
             case "error": {
               // Backend sends: EventContent{Message: msg} -> {"message": "error message"}
+              const moderationPayload = moderationBlockedPayloadFrom(eventData)
+              if (moderationPayload) {
+                throw new ModerationBlockedError(moderationPayload)
+              }
               const msg: string = String(eventData?.message || message.data)
               throw new Error(msg)
             }

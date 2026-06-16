@@ -21,6 +21,7 @@ import {
   ChevronDown,
   ChevronUp,
   FolderOpen,
+  ListFilter,
   Loader2,
   Terminal,
 } from "lucide-solid"
@@ -32,6 +33,7 @@ import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
+  requestedFilesWorkspaceId,
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
@@ -41,7 +43,8 @@ import {
 } from "@/hooks/useFilesSurfaceSelection"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
-import SubjectSurface from "@/components/SubjectSurface"
+import MemoriesSurface from "@/components/MemoriesSurface"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
 import {
   generateStarterPrompts,
@@ -74,6 +77,10 @@ import {
   scrollChatFeedToBottom,
   shouldPreserveChatScroll,
 } from "@/lib/chat-scroll"
+import {
+  installScrollResetGuard,
+  type ScrollResetGuard,
+} from "@/lib/scroll-reset-guard"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -87,6 +94,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
@@ -100,6 +114,30 @@ interface ChatFeedProps {
   sendMessage: JSX.Element
 }
 
+type FileSourceFilter = "all" | "generated" | "uploaded"
+
+const fileSourceFilterOptions: Array<{
+  id: FileSourceFilter
+  label: string
+  description: string
+}> = [
+  {
+    id: "all",
+    label: "All files",
+    description: "Show generated and uploaded files.",
+  },
+  {
+    id: "generated",
+    label: "Generated",
+    description: "Show files created by Ditto.",
+  },
+  {
+    id: "uploaded",
+    label: "Uploaded",
+    description: "Show files you added.",
+  },
+]
+
 const ChatFeed: Component<ChatFeedProps> = (props) => {
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
@@ -112,6 +150,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
   let pendingMessageScrollRun = 0
+  let surfaceEntryScrollRun = 0
+  let surfaceEntryScrollFrame: number | undefined
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
@@ -123,7 +163,37 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   onCleanup(() => {
     clearTimeout(switchTimer)
     clearTimeout(pendingScrollTimeout)
+    surfaceEntryScrollRun += 1
+    if (surfaceEntryScrollFrame !== undefined) {
+      cancelAnimationFrame(surfaceEntryScrollFrame)
+    }
   })
+
+  const pinChatToBottomAfterSurfaceEntry = () => {
+    const runId = ++surfaceEntryScrollRun
+    let attempts = 0
+
+    const run = () => {
+      if (runId !== surfaceEntryScrollRun) return
+
+      const scrollContainer = document.querySelector(
+        DEFAULT_CHAT_SCROLL_SELECTOR
+      ) as HTMLElement | null
+      if (scrollContainer) {
+        scrollChatFeedToBottom(scrollContainer)
+      }
+
+      attempts += 1
+      if (attempts < 36) {
+        surfaceEntryScrollFrame = requestAnimationFrame(run)
+        return
+      }
+
+      surfaceEntryScrollFrame = undefined
+    }
+
+    surfaceEntryScrollFrame = requestAnimationFrame(run)
+  }
 
   createEffect(
     on(
@@ -273,8 +343,30 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
-  const showSubject = createMemo(() => mainSurface() === "subject")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
+  const showMemories = createMemo(() => mainSurface() === "memories")
+  const filesInitialWorkspaceId = () => {
+    const requestedWorkspaceId = requestedFilesWorkspaceId()
+    return requestedWorkspaceId === undefined
+      ? activeThreadId()
+      : requestedWorkspaceId
+  }
+
+  createEffect(
+    on(
+      () => mainSurface(),
+      (surface, previousSurface) => {
+        if (
+          surface === "chat" &&
+          previousSurface !== undefined &&
+          previousSurface !== "chat" &&
+          previousSurface !== "new-chat"
+        ) {
+          pinChatToBottomAfterSurfaceEntry()
+        }
+      }
+    )
+  )
 
   // Scroll to bottom when dismissing the New Chat surface.
   createEffect(
@@ -342,7 +434,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       <Switch>
         <Match when={showFiles()}>
           <FilesSurface
-            initialWorkspaceId={activeThreadId()}
+            initialWorkspaceId={filesInitialWorkspaceId()}
             sessions={sessions()}
           />
         </Match>
@@ -351,12 +443,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <SettingsSurface />
         </Match>
 
-        <Match when={showSubject()}>
-          <SubjectSurface />
-        </Match>
-
         <Match when={showAgentTasks()}>
           <AgentTasksSurface />
+        </Match>
+
+        <Match when={showMemories()}>
+          <MemoriesSurface />
         </Match>
 
         <Match when={true}>
@@ -438,11 +530,17 @@ const FilesSurface: Component<{
   sessions: Session[]
 }> = (props) => {
   const [searchQuery, setSearchQuery] = createSignal("")
+  const [sourceFilter, setSourceFilter] = createSignal<FileSourceFilter>("all")
+  const [sourceFilterDialogOpen, setSourceFilterDialogOpen] =
+    createSignal(false)
   const [mobileFilesTab, setMobileFilesTab] = createSignal<
     "files" | "agent-tasks"
   >("files")
   const { count: runningJobCount } = useRunningJobCount()
   onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
+  const sourceFilterLabel = () =>
+    fileSourceFilterOptions.find((option) => option.id === sourceFilter())
+      ?.label ?? "All files"
 
   // Listen for external tab switch (e.g. from DesktopLayout auto-opening agent tasks)
   createEffect(() => {
@@ -504,6 +602,19 @@ const FilesSurface: Component<{
             </Show>
           </button>
           <Show when={mobileFilesTab() === "files"}>
+            <button
+              type="button"
+              class={cn(
+                "ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/10 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
+                sourceFilter() !== "all" && "border-primary/50 text-foreground"
+              )}
+              aria-label={`Filter files by source: ${sourceFilterLabel()}`}
+              aria-pressed={sourceFilter() !== "all"}
+              title="Filter files by source"
+              onClick={() => setSourceFilterDialogOpen(true)}
+            >
+              <ListFilter class="h-3.5 w-3.5" />
+            </button>
             <DropdownMenu>
               <DropdownMenuTrigger
                 class={cn(
@@ -575,11 +686,60 @@ const FilesSurface: Component<{
             threadTitle={workspaceName(filesSurfaceWorkspaceId())}
             searchQuery={searchQuery()}
             onSearchQueryChange={setSearchQuery}
+            sourceFilter={sourceFilter()}
+            onSourceFilterChange={setSourceFilter}
             hideBrowserTitle
             browserPaneWidth="w-[420px]"
           />
         </Show>
       </div>
+      <Dialog
+        open={sourceFilterDialogOpen()}
+        onOpenChange={setSourceFilterDialogOpen}
+      >
+        <DialogContent class="max-w-xs">
+          <DialogHeader>
+            <DialogTitle>Filter files</DialogTitle>
+            <DialogDescription>
+              Choose whether Files shows generated or uploaded items.
+            </DialogDescription>
+          </DialogHeader>
+          <div class="space-y-1">
+            <For each={fileSourceFilterOptions}>
+              {(option) => (
+                <button
+                  type="button"
+                  class={cn(
+                    "flex w-full items-start gap-2 rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    sourceFilter() === option.id
+                      ? "border-primary/50 bg-muted/50 text-foreground"
+                      : "border-border bg-transparent text-muted-foreground hover:bg-muted/35 hover:text-foreground"
+                  )}
+                  onClick={() => {
+                    setSourceFilter(option.id)
+                    setSourceFilterDialogOpen(false)
+                  }}
+                >
+                  <Check
+                    class={cn(
+                      "mt-0.5 h-4 w-4 shrink-0 text-primary",
+                      sourceFilter() === option.id ? "opacity-100" : "opacity-0"
+                    )}
+                  />
+                  <span class="min-w-0">
+                    <span class="block text-sm font-medium">
+                      {option.label}
+                    </span>
+                    <span class="mt-0.5 block text-xs text-muted-foreground">
+                      {option.description}
+                    </span>
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }
@@ -676,6 +836,12 @@ const OnboardingEmptyState: Component = () => {
     compose.handleSubmit()
   }
 
+  const handlePassportImport = () => {
+    track("passport", { action: "onboarding_card_click" })
+    setSettingsSurfaceTab("import")
+    requestSettings()
+  }
+
   return (
     <div class="empty-chat-message flex-1">
       <div class="onboarding-welcome">
@@ -698,6 +864,41 @@ const OnboardingEmptyState: Component = () => {
             )}
           </For>
         </div>
+        <button
+          class="onboarding-passport-card"
+          type="button"
+          onClick={handlePassportImport}
+        >
+          <div class="onboarding-passport-icon" aria-hidden="true">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M6 20V8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v12" />
+              <path d="M6 20a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2" />
+              <path d="M18 20a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2" />
+              <path d="M10 6V4a2 2 0 0 1 4 0v2" />
+              <circle cx="12" cy="13" r="2" />
+            </svg>
+          </div>
+          <div class="onboarding-passport-text">
+            <span class="onboarding-passport-eyebrow">
+              Already use ChatGPT?
+            </span>
+            <span class="onboarding-passport-title">Bring your memory in</span>
+            <span class="onboarding-passport-sub">
+              Drop your ChatGPT export and Ditto will index everything it knows
+              about you — searchable, in your graph.
+            </span>
+          </div>
+        </button>
       </div>
     </div>
   )
@@ -858,6 +1059,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
   let streamGuardResetTimer: ReturnType<typeof setTimeout> | undefined
   let collapseCleanup: (() => void) | undefined
+  let streamScrollResetGuard: ScrollResetGuard | undefined
   let streamReaderSnapshot: ChatScrollSnapshot | null = null
   let userScrollDuringStream = false
   let streamScrollGuardActive = false
@@ -914,6 +1116,11 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     if (!streamGuardResetTimer) return
     clearTimeout(streamGuardResetTimer)
     streamGuardResetTimer = undefined
+  }
+
+  const disposeStreamScrollResetGuard = () => {
+    streamScrollResetGuard?.dispose()
+    streamScrollResetGuard = undefined
   }
 
   const runCollapseCleanup = () => {
@@ -994,9 +1201,17 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           clearStreamGuardResetTimer()
           clearCollapseTimer()
           runCollapseCleanup()
+          disposeStreamScrollResetGuard()
           streamReaderSnapshot = null
           userScrollDuringStream = false
           streamScrollGuardActive = true
+          const scrollContainer = getStreamScrollContainer()
+          streamScrollResetGuard = scrollContainer
+            ? installScrollResetGuard(scrollContainer, {
+                restoreFrames: 1,
+                restoreWindowFrames: 45,
+              })
+            : undefined
           expandGestureBuffer(containerRef)
         } else if (wasStreaming) {
           clearCollapseTimer()
@@ -1013,6 +1228,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             clearStreamGuardResetTimer()
             streamGuardResetTimer = setTimeout(() => {
               streamScrollGuardActive = false
+              disposeStreamScrollResetGuard()
               streamGuardResetTimer = undefined
             }, 1000)
           }, 600)
@@ -1038,6 +1254,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   onCleanup(() => {
     clearCollapseTimer()
     clearStreamGuardResetTimer()
+    disposeStreamScrollResetGuard()
     runCollapseCleanup()
   })
 

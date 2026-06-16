@@ -46,8 +46,12 @@ interface DittoQueryOptions<
    * Unique query key. Can be:
    * - A string (will be wrapped in array, userId auto-appended)
    * - An array of values (userId auto-appended if requiresAuth)
+   * - A function returning an array — use this when the key depends on a signal
+   *   that can change while the hook stays mounted (e.g. a card whose enable-gate
+   *   flips). A plain array is captured once at call time and never updates,
+   *   which lets two instances collide under a stale shared key.
    */
-  queryKey: string | readonly unknown[]
+  queryKey: string | readonly unknown[] | (() => readonly unknown[])
 
   /**
    * URL configuration. Can be:
@@ -149,11 +153,14 @@ export function useDittoQuery<
   return useQuery<TData, Error>(() => {
     const userId = authUser()?.uid
 
-    // Build query key - append userId for cache isolation if auth required
-    const baseKey =
-      typeof options.queryKey === "string"
-        ? [options.queryKey]
-        : [...options.queryKey]
+    // Build query key - append userId for cache isolation if auth required.
+    // Resolve the function form inside this reactive scope so a key that depends
+    // on a signal stays in sync with it.
+    const rawKey =
+      typeof options.queryKey === "function"
+        ? options.queryKey()
+        : options.queryKey
+    const baseKey = typeof rawKey === "string" ? [rawKey] : [...rawKey]
     const queryKey = requiresAuth ? [...baseKey, userId] : baseKey
 
     // Resolve enabled state

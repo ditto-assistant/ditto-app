@@ -616,6 +616,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
     return authUser()?.displayName || "No name"
   }
   const aiConsentAcceptedAt = () => {
+    if (aiDataConsent.isLoading()) return ""
     const value = aiDataConsent.status().acceptedAt
     if (!value) return ""
 

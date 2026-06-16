@@ -43,6 +43,7 @@ import Layout from "@/components/ui/Layout"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
+import ViewUrlSync from "@/components/ViewUrlSync"
 import { queryClient } from "@/lib/queryClient"
 import { installSimulatorControls } from "@/simulator/simulatorControls"
 import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
@@ -50,6 +51,7 @@ import { installSimulatorSnapshotController } from "@/simulator/snapshotControll
 
 const Login = lazy(() => import("@/components/Login"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
+const CLIAuth = lazy(() => import("@/screens/CLIAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
 const GitHubOAuthCallback = lazy(() => import("@/screens/GitHubOAuthCallback"))
@@ -252,6 +254,18 @@ const FullApp = () => (
                               )}
                             />
                             <Route
+                              path="/cli-auth"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <AuthenticatedRoute>
+                                    <Layout class="device-auth-layout">
+                                      <CLIAuth />
+                                    </Layout>
+                                  </AuthenticatedRoute>
+                                </Suspense>
+                              )}
+                            />
+                            <Route
                               path="/google/callback"
                               component={() => (
                                 <Suspense fallback={<FullScreenSpinner />}>
@@ -321,13 +335,24 @@ const FullApp = () => (
                                 </Suspense>
                               )}
                             />
+                            {/*
+                              Catch-all renders the main app for "/" and every
+                              surface path (/chat/:id, /files, /settings/:tab,
+                              /memories/:tab, /agents). A single matched route
+                              keeps HomeScreen/ChatFeed mounted across surface
+                              navigation — switching paths only updates the
+                              location signal, never remounting the scroll
+                              surface. ViewUrlSync maps the path <-> view state.
+                              Specific routes above take precedence.
+                            */}
                             <Route
-                              path="/"
+                              path="*"
                               component={() => (
                                 <Suspense fallback={<AppSkeleton />}>
                                   <AuthenticatedRoute>
                                     <RegionGate>
                                       <Layout class="main-layout">
+                                        <ViewUrlSync />
                                         <HomeScreen />
                                       </Layout>
                                     </RegionGate>

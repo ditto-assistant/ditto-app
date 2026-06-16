@@ -1,6 +1,8 @@
 import { useNavigate } from "@solidjs/router"
+import { ArrowLeft } from "lucide-solid"
 import { Component, createEffect } from "solid-js"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
+import { Button } from "@/components/ui/button"
 import { DITTO_AVATAR } from "@/constants"
 import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
@@ -35,11 +37,28 @@ const MCPSettings: Component<{ autoOpenCreate?: boolean }> = (props) => {
     })
   })
 
+  const handleBackToDitto = () => {
+    track("mcp_landing", {
+      action: "navigate",
+      context: "back_to_ditto",
+    })
+    window.location.assign("/")
+  }
+
   // `flex-1 overflow-y-auto` because global.css locks html/body/#root with
   // overflow:hidden — the chat app relies on internal scrollers, so this
   // standalone page has to be its own scroll container.
   return (
     <main class="flex-1 overflow-y-auto flex justify-center px-4 py-8 sm:py-12 bg-background">
+      <Button
+        variant="ghost"
+        size="sm"
+        class="fixed left-3 top-3 z-10 bg-background/80 text-muted-foreground backdrop-blur hover:text-foreground sm:left-4 sm:top-4"
+        onClick={handleBackToDitto}
+      >
+        <ArrowLeft class="h-4 w-4" />
+        Back to Ditto
+      </Button>
       <div class="w-full max-w-2xl space-y-6">
         <header class="flex flex-col items-center text-center space-y-3">
           <img src={DITTO_AVATAR} alt="Ditto" class="h-14 w-14 rounded-full" />

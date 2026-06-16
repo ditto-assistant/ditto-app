@@ -6,6 +6,8 @@
 
 import { Capacitor } from "@capacitor/core"
 
+export type DittoPlatform = "android" | "ios" | "pwa" | "web"
+
 /**
  * Returns true when running as a native iOS or Android app (from App Store / Play Store).
  * Returns false for web and PWA.
@@ -107,7 +109,13 @@ export function getPlatformInfo(): PlatformInfo {
   return cachedPlatformInfo
 }
 
-export function getPlatformString(): "pwa" | "web" {
+export function getPlatformString(): DittoPlatform {
+  if (isNativePlatform()) {
+    const nativePlatform = Capacitor.getPlatform()
+    if (nativePlatform === "android" || nativePlatform === "ios") {
+      return nativePlatform
+    }
+  }
   return getPlatformInfo().isPWA ? "pwa" : "web"
 }
 

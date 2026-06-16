@@ -10,13 +10,17 @@ import {
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { toast } from "sonner-solid"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
-import { FriendshipResponse } from "@/api/friends"
+import {
+  friendDisplayName,
+  type Friendship,
+  friendshipCounterpart,
+} from "@/api/friends"
 import Modal from "@/components/modals/Modal"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useComposeContext } from "@/contexts/ComposeContext"
-import { useFriendsList } from "@/hooks/useFriends"
+import { useFriends } from "@/hooks/useFriends"
 import { useMemorySharingList } from "@/hooks/useMemorySharing"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
@@ -55,7 +59,7 @@ export function NewThreadModal() {
     setEditingSession,
     setActiveThreadId,
   } = useThreads()
-  const friendsQuery = useFriendsList()
+  const friendsQuery = useFriends()
   const memorySharingQuery = useMemorySharingList()
   const topSubjectsResult = useTopSubjects()
   const search = useUnifiedMemorySearch()
@@ -99,7 +103,7 @@ export function NewThreadModal() {
     if (!uid) return []
 
     return friends.filter((f) => {
-      const friendUid = f.user_id === uid ? f.friend_user_id : f.user_id
+      const friendUid = friendshipCounterpart(f)?.uid
       return shares.some(
         (ms) =>
           (ms.requesterUid === uid && ms.targetUid === friendUid) ||
@@ -108,19 +112,12 @@ export function NewThreadModal() {
     })
   })
 
-  const getFriendName = (f: FriendshipResponse): string => {
-    const uid = user()?.uid
-    if (!uid) return "Unknown"
-    return f.user_id === uid
-      ? f.friend_username ||
-          `${f.friend_first_name} ${f.friend_last_name}`.trim()
-      : f.user_username || `${f.user_first_name} ${f.user_last_name}`.trim()
+  const getFriendName = (f: Friendship): string => {
+    return friendDisplayName(friendshipCounterpart(f)) || "Friend"
   }
 
-  const getFriendUid = (f: FriendshipResponse): string | null => {
-    const uid = user()?.uid
-    if (!uid) return null
-    return f.user_id === uid ? f.friend_user_id : f.user_id
+  const getFriendUid = (f: Friendship): string | null => {
+    return friendshipCounterpart(f)?.uid ?? null
   }
 
   // Load existing data when editing

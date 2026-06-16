@@ -4,6 +4,20 @@
 */
 
 :root {
+  /* Accent + typography axes (overridable per-user via applyAppearance) */
+  --accent-hue: 75; /* brass */
+  --font-ui:
+    -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Roboto", "Oxygen",
+    "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
+    sans-serif;
+  /* Per-role chat fonts default to the UI font; text spacing defaults neutral. */
+  --font-user: var(--font-ui);
+  --font-agent: var(--font-ui);
+  --font-user-style: normal;
+  --font-agent-style: normal;
+  --line-height-base: 1.6;
+  --letter-spacing-base: 0em;
+
   /* Base radius and animation values */
   --radius: 0.5rem;
   --radius-sm: calc(var(--radius) - 2px);
@@ -21,11 +35,11 @@
   --transition-normal: 0.2s ease;
   --transition-slow: 0.3s ease;
 
-  /* Font sizes */
-  --font-size-small: 13px !important;
-  --font-size-medium: 14px !important;
-  --font-size-large: 16px !important;
-  --font-size-default: var(--font-size-medium) !important;
+  /* Chat font sizes — rem so they scale with the global root font-size. */
+  --font-size-small: 0.8125rem;
+  --font-size-medium: 0.875rem;
+  --font-size-large: 1rem;
+  --font-size-default: var(--font-size-medium);
 
   /* Spacing */
   --spacing-xs: 4px;
@@ -46,8 +60,9 @@
   */
   --paper: oklch(97% 0.008 85);
   --ink: oklch(22% 0.015 60);
-  --brass: oklch(62% 0.13 75);
-  --brass-deep: oklch(46% 0.105 75);
+  /* Brass family derives from --accent-hue so one variable recolors the brand. */
+  --brass: oklch(62% 0.13 var(--accent-hue));
+  --brass-deep: oklch(46% 0.105 var(--accent-hue));
   --plum: oklch(32% 0.08 340);
   --bone: oklch(92% 0.018 85);
   --night-ground: oklch(18% 0.03 260);
@@ -62,7 +77,7 @@
   --popover-foreground: var(--ink);
   --primary: var(--brass-deep);
   --primary-rgb: 146, 94, 24;
-  --primary-hover: oklch(40% 0.095 75);
+  --primary-hover: oklch(40% 0.095 var(--accent-hue));
   --primary-foreground: var(--paper);
   --secondary: oklch(93% 0.012 85);
   --secondary-foreground: var(--ink);
@@ -229,9 +244,9 @@
   --card-foreground: var(--bone);
   --popover: oklch(23% 0.035 260);
   --popover-foreground: var(--bone);
-  --primary: oklch(74% 0.12 75);
+  --primary: oklch(74% 0.12 var(--accent-hue));
   --primary-rgb: 209, 158, 55;
-  --primary-hover: oklch(80% 0.115 75);
+  --primary-hover: oklch(80% 0.115 var(--accent-hue));
   --primary-foreground: var(--night-ground);
   --secondary: var(--night-paper-accent);
   --secondary-foreground: var(--bone);
@@ -376,6 +391,90 @@
     0 0 0 2px var(--border-strong),
     0 4px 16px color-mix(in oklch, var(--border-dark) 44%, transparent),
     0 0 0 6px color-mix(in oklch, var(--primary) 30%, transparent);
+}
+
+/*
+  Named theme presets. Placed after `.dark` so their (equal-specificity)
+  attribute selectors win by source order. applyAppearance() sets both the
+  light/dark class (base) and the data-theme attribute; these blocks override
+  only the tokens that differ from that base.
+*/
+
+/* Sepia — warm light paper, browner ink. */
+[data-theme="sepia"] {
+  --paper: oklch(94% 0.025 80);
+  --ink: oklch(28% 0.04 55);
+  --card: oklch(96% 0.022 80);
+  --popover: oklch(96% 0.022 80);
+  --secondary: oklch(90% 0.03 80);
+  --muted: oklch(89% 0.03 80);
+  --more-muted: oklch(85% 0.034 80);
+  --accent: oklch(88% 0.04 78);
+  --border: oklch(74% 0.04 75);
+  --border-strong: oklch(60% 0.05 75);
+  --input: oklch(96% 0.022 80);
+  --sidebar: oklch(91% 0.03 80);
+  --sidebar-accent: oklch(87% 0.038 80);
+}
+
+/* High contrast — accessibility-first light scheme. */
+[data-theme="high-contrast"] {
+  --background: oklch(100% 0 0);
+  --foreground: oklch(0% 0 0);
+  --card: oklch(100% 0 0);
+  --card-foreground: oklch(0% 0 0);
+  --popover: oklch(100% 0 0);
+  --popover-foreground: oklch(0% 0 0);
+  --secondary: oklch(96% 0 0);
+  --secondary-foreground: oklch(0% 0 0);
+  --muted: oklch(94% 0 0);
+  --more-muted: oklch(90% 0 0);
+  --muted-foreground: oklch(24% 0 0);
+  --accent: oklch(92% 0 0);
+  --accent-foreground: oklch(0% 0 0);
+  --primary: oklch(32% 0.18 var(--accent-hue));
+  --primary-foreground: oklch(100% 0 0);
+  --border: oklch(0% 0 0);
+  --border-strong: oklch(0% 0 0);
+  --input: oklch(100% 0 0);
+  --ring: oklch(0% 0 0);
+  --text-link: oklch(30% 0.2 260);
+  --text-secondary: oklch(18% 0 0);
+  --sidebar: oklch(100% 0 0);
+  --sidebar-border: oklch(0% 0 0);
+}
+
+/* Midnight — deeper, bluer dark scheme (renders on the .dark base). */
+[data-theme="midnight"] {
+  --night-ground: oklch(12% 0.035 265);
+  --night-paper: oklch(16% 0.04 265);
+  --night-paper-accent: oklch(20% 0.042 265);
+  --popover: oklch(17% 0.042 265);
+  --border: oklch(28% 0.045 265);
+  --border-strong: oklch(40% 0.05 265);
+  --input: oklch(19% 0.04 265);
+}
+
+/*
+  Density scales Tailwind's base spacing unit (--spacing), which every spacing
+  and sizing utility (p-*, m-*, gap-*, space-*, w-*, h-*, size-*, inset-*, ...)
+  derives from — so one variable tightens padding, gaps, and control sizes
+  across the entire app at once. The custom --spacing-* tokens and chrome
+  heights cover the handful of components that read those vars directly. These
+  rules are unlayered, so they win over Tailwind's @layer theme default. */
+html[data-density="comfortable"] {
+  --spacing: 0.25rem;
+}
+
+html[data-density="compact"] {
+  --spacing: 0.2rem;
+  --spacing-xs: 3px;
+  --spacing-sm: 6px;
+  --spacing-md: 12px;
+  --spacing-lg: 18px;
+  --spacing-xl: 24px;
+  --header-height: 48px;
+  --footer-height: 60px;
 }
 
 @theme inline {

@@ -130,6 +130,10 @@ vi.mock("@/contexts/ComposeContext", () => ({
 }))
 
 vi.mock("@/hooks/useFriends", () => ({
+  useFriends: () => ({
+    isLoading: false,
+    data: [],
+  }),
   useFriendsList: () => ({
     isLoading: false,
     data: [],
@@ -139,6 +143,7 @@ vi.mock("@/hooks/useFriends", () => ({
 vi.mock("@/hooks/useMemorySharing", () => ({
   useMemorySharingList: () => ({
     isLoading: false,
+    isPending: false,
     data: [],
   }),
 }))

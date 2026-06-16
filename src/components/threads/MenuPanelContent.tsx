@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Brain,
   Briefcase,
   LucideIcon,
   PanelLeftClose,
@@ -27,6 +28,7 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
   requestFiles,
+  requestMemories,
   requestNewChat,
   requestSettings,
   returnFromSettings,
@@ -83,7 +85,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (isSurfaceSwitchDisabled("settings")) return
     track("settings", { action: "view", entry: "drawer" })
     requestSettings()
-    if (!props.persistent) props.onClose()
   }
 
   const handleBackFromSettings = () => {
@@ -114,10 +115,17 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const openArtifacts = () => {
     if (isSurfaceSwitchDisabled("files")) return
     track("artifacts", { action: "view", entry: "sidebar_nav" })
-    // Switch main surface to files (center=browser, right=preview)
+    setRightSidebarOpen(false)
+    requestFiles({ workspaceId: null })
+    if (!props.persistent) props.onClose()
+  }
+
+  const openMemories = () => {
+    if (isSurfaceSwitchDisabled("memories")) return
+    track("memories", { action: "view", entry: "sidebar_nav" })
     setActiveThreadId(null, { invalidateConversations: false })
     setRightSidebarOpen(false)
-    requestFiles()
+    requestMemories()
     if (!props.persistent) props.onClose()
   }
 
@@ -138,6 +146,14 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       disabled: isSurfaceSwitchDisabled("files"),
       disabledReason: streamLockReason,
       badge: runningJobCount(),
+    },
+    {
+      label: "Memories",
+      icon: Brain,
+      onClick: openMemories,
+      selected: mainSurface() === "memories",
+      disabled: isSurfaceSwitchDisabled("memories"),
+      disabledReason: streamLockReason,
     },
   ]
 

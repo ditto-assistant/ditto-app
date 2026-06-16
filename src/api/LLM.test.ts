@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ErrorPaymentRequired } from "@/types/errors"
+import {
+  ErrorPaymentRequired,
+  getModerationBlockedCategories,
+  ModerationBlockedError,
+} from "@/types/errors"
 import type { PromptV2Content, ToolCallInfo } from "./LLM"
 
 // ============================================================================
@@ -36,6 +40,13 @@ vi.mock("@/lib/platform", () => ({
 const mockFetchEventSource = vi.fn()
 vi.mock("@/lib/fetch-event-source", () => ({
   fetchEventSource: (...args: unknown[]) => mockFetchEventSource(...args),
+}))
+
+const mockGetNativeIOSEventSourceFetch = vi.fn(
+  (): typeof fetch | undefined => undefined
+)
+vi.mock("@/lib/nativeIOSStreamingFetch", () => ({
+  getNativeIOSEventSourceFetch: () => mockGetNativeIOSEventSourceFetch(),
 }))
 
 vi.mock("@/lib/fetch", () => ({
@@ -81,7 +92,12 @@ interface SSEMessage {
  */
 function simulateSSE(
   messages: SSEMessage[],
-  openResponse?: { status: number; ok: boolean; statusText?: string }
+  openResponse?: {
+    status: number
+    ok: boolean
+    statusText?: string
+    text?: () => Promise<string>
+  }
 ) {
   mockFetchEventSource.mockImplementation(async (_url: string, init: any) => {
     if (init.onopen) {
@@ -256,6 +272,7 @@ describe("prompt", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks()
+    mockGetNativeIOSEventSourceFetch.mockReturnValue(undefined)
     mockGetToken.mockResolvedValue(tokenSuccess())
     simulateSSE([])
     const mod = await import("./LLM")
@@ -335,11 +352,30 @@ describe("prompt", () => {
     })
   })
 
+  it("sends native Android platform header when platform detection reports android", async () => {
+    mockGetPlatformString.mockReturnValue("android")
+
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.headers["X-Platform"]).toBe("android")
+  })
+
   it("sets openWhenHidden to true", async () => {
     await promptFn({ input: [makeInput()] })
 
     const [, init] = mockFetchEventSource.mock.calls[0]
     expect(init.openWhenHidden).toBe(true)
+  })
+
+  it("uses the native iOS streaming fetch adapter when available", async () => {
+    const nativeFetch = vi.fn() as unknown as typeof fetch
+    mockGetNativeIOSEventSourceFetch.mockReturnValue(nativeFetch)
+
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.fetch).toBe(nativeFetch)
   })
 
   it("sends method POST", async () => {
@@ -842,6 +878,23 @@ describe("prompt SSE events", () => {
     )
   })
 
+  it("throws ModerationBlockedError on moderation-blocked SSE event", async () => {
+    simulateSSE([
+      {
+        event: "error",
+        data: JSON.stringify({
+          code: "moderation_blocked",
+          message: "Blocked by moderation",
+          blockedCategories: ["self-harm/intent"],
+        }),
+      },
+    ])
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toBeInstanceOf(
+      ModerationBlockedError
+    )
+  })
+
   it("throws on error SSE event using raw data as fallback", async () => {
     simulateSSE([
       { event: "error", data: JSON.stringify({ something: "else" }) },
@@ -902,6 +955,33 @@ describe("prompt error handling", () => {
     await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
       "HTTP 500: Internal Server Error"
     )
+  })
+
+  it("throws ModerationBlockedError for structured moderation HTTP response", async () => {
+    simulateSSE([], {
+      status: 451,
+      ok: false,
+      statusText: "Unavailable For Legal Reasons",
+      text: async () =>
+        JSON.stringify({
+          code: "moderation_blocked",
+          message: "Blocked by Android safety checks",
+          blockedCategories: ["self-harm", "violence"],
+        }),
+    })
+
+    let caught: unknown
+    try {
+      await promptFn({ input: [makeInput()] })
+    } catch (error) {
+      caught = error
+    }
+
+    expect(caught).toBeInstanceOf(ModerationBlockedError)
+    expect(getModerationBlockedCategories((caught as any).payload)).toEqual([
+      "self-harm",
+      "violence",
+    ])
   })
 
   it("throws ErrorPaymentRequired when onerror receives 402 message", async () => {

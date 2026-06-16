@@ -89,8 +89,18 @@ describe("artifactWorkspaceState", () => {
       selectedArtifactId: "artifact-1",
       selectedArtifactAgentId: "agent-1",
       workspaceScreen: "browser",
-      filter: "all",
+      filter: "markdown",
       viewMode: "preview",
+    })
+  })
+
+  it("normalizes legacy all filter state to docs", () => {
+    expect(
+      normalizeArtifactWorkspaceState({
+        filter: "all",
+      })
+    ).toMatchObject({
+      filter: "markdown",
     })
   })
 

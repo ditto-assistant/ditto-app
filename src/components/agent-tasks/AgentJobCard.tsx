@@ -1,5 +1,5 @@
-import { createSignal, Show } from "solid-js"
-import { StopCircle, Trash2 } from "lucide-solid"
+import { createSignal, onCleanup, Show } from "solid-js"
+import { Clock, StopCircle, Trash2 } from "lucide-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import { cn } from "@/lib/utils"
 import { StatusBadge } from "./StatusBadge"
@@ -29,10 +29,45 @@ function truncatePrompt(prompt: string, max = 120): string {
   return prompt.slice(0, max) + "..."
 }
 
+// At-a-glance countdown of the agent's remaining run time. Full live controls
+// (message / pause / resume) live in the detail view (AgentJobDetail).
+function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
+  const [now, setNow] = createSignal(Date.now())
+  const timer = setInterval(() => setNow(Date.now()), 1000)
+  onCleanup(() => clearInterval(timer))
+  const remaining = () =>
+    Math.max(
+      0,
+      props.timeoutSeconds -
+        Math.floor((now() - new Date(props.startISO).getTime()) / 1000)
+    )
+  const label = () => {
+    const r = remaining()
+    const m = Math.floor(r / 60)
+    const s = r % 60
+    return `${m}:${String(s).padStart(2, "0")}`
+  }
+  return (
+    <span
+      class={cn(
+        "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
+        remaining() <= 60
+          ? "bg-amber-400/15 text-amber-400"
+          : "bg-muted text-muted-foreground"
+      )}
+      title="Time remaining"
+    >
+      <Clock class="h-3 w-3" />
+      {label()}
+    </span>
+  )
+}
+
 export function AgentJobCard(props: AgentJobCardProps) {
   const [acting, setActing] = createSignal(false)
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
+  const isLive = () => props.job.status === "running"
 
   const handleAction = async (
     e: MouseEvent,
@@ -65,6 +100,12 @@ export function AgentJobCard(props: AgentJobCardProps) {
       <div class="flex items-center justify-between gap-2">
         <StatusBadge status={props.job.status} />
         <div class="flex items-center gap-1.5">
+          <Show when={isLive()}>
+            <TimeRemaining
+              startISO={props.job.startedAt ?? props.job.createdAt}
+              timeoutSeconds={props.job.timeoutSeconds}
+            />
+          </Show>
           <Show when={isRunning()}>
             <button
               type="button"
@@ -91,7 +132,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
         </div>
       </div>
       <p class="mt-2 text-[13px] leading-snug text-foreground/85">
-        {truncatePrompt(props.job.prompt)}
+        {props.job.title?.trim() || truncatePrompt(props.job.prompt)}
       </p>
       <div class="mt-2 flex items-center gap-2">
         <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">

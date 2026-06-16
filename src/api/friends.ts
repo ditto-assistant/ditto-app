@@ -1,104 +1,169 @@
 import { z } from "zod"
-import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
-import { Result } from "@/types/common"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
-// --- Schemas ---
+// ============================================================================
+// Types
+// ============================================================================
 
-export const FriendshipStatusSchema = z.enum(["pending", "accepted", "blocked"])
+export const FriendUserSchema = z.object({
+  uid: z.string(),
+  username: z.string().optional().nullable().default(""),
+  firstName: z.string().optional().nullable().default(""),
+  lastName: z.string().optional().nullable().default(""),
+})
 
-export const FriendshipResponseSchema = z.object({
+export type FriendUser = z.infer<typeof FriendUserSchema>
+
+/**
+ * Raw user search result from GET /api/v4/users/search — unlike the friends
+ * endpoints, this endpoint returns snake_case name fields.
+ */
+const UserSearchResultRawSchema = z.object({
+  uid: z.string(),
+  username: z.string().optional().nullable().default(""),
+  first_name: z.string().optional().nullable().default(""),
+  last_name: z.string().optional().nullable().default(""),
+})
+
+export const UserSearchResultsSchema = z
+  .array(UserSearchResultRawSchema)
+  .transform((users): FriendUser[] =>
+    users.map((user) => ({
+      uid: user.uid,
+      username: user.username ?? "",
+      firstName: user.first_name ?? "",
+      lastName: user.last_name ?? "",
+    }))
+  )
+
+export type UserSearchResults = z.infer<typeof UserSearchResultsSchema>
+
+export const FriendshipSchema = z.object({
   id: z.number(),
-  user_id: z.string(),
-  friend_user_id: z.string().nullable(),
-  friend_email: z.string().nullable(),
-  status: FriendshipStatusSchema,
-  created_at: z.string(),
-  updated_at: z.string(),
-  user_username: z.string(),
-  user_first_name: z.string(),
-  user_last_name: z.string(),
-  friend_username: z.string(),
-  friend_first_name: z.string(),
-  friend_last_name: z.string(),
+  status: z.string(),
+  direction: z.string().optional().nullable(),
+  requester: FriendUserSchema,
+  recipient: FriendUserSchema.optional().nullable(),
+  /** Counterpart of the friendship relative to the caller */
+  friend: FriendUserSchema.optional().nullable(),
+  friendEmail: z.string().optional().nullable(),
+  createdAt: z.string().optional().nullable().default(""),
+  updatedAt: z.string().optional().nullable().default(""),
 })
 
-export const FriendshipListResponseSchema = z.array(FriendshipResponseSchema)
+export type Friendship = z.infer<typeof FriendshipSchema>
 
-export const SendFriendRequestSchema = z.object({
-  username: z.string().optional(),
-  email: z.string().optional(),
-})
+export const FriendshipsSchema = z.array(FriendshipSchema)
 
-export const UpdateFriendshipSchema = z.object({
-  status: z.enum(["accepted", "blocked"]),
-})
+export type SendFriendRequestInput = { username: string } | { email: string }
 
-// --- Types ---
+export type FriendRequestDirection = "all" | "incoming" | "outgoing"
 
-export type FriendshipStatus = z.infer<typeof FriendshipStatusSchema>
-export type FriendshipResponse = z.infer<typeof FriendshipResponseSchema>
-export type FriendshipListResponse = z.infer<
-  typeof FriendshipListResponseSchema
->
-export type SendFriendRequest = z.infer<typeof SendFriendRequestSchema>
-export type UpdateFriendship = z.infer<typeof UpdateFriendshipSchema>
+// ============================================================================
+// User Search API
+// ============================================================================
 
-// --- API Functions ---
-
-export function listFriends(
-  userId: string
-): Promise<Result<FriendshipListResponse>> {
-  return fetchDittoAPI(
-    `/api/v4/users/${userId}/friends`,
-    FriendshipListResponseSchema
+/**
+ * Search users by username prefix, "First Last" name prefix, or exact email
+ * @example
+ * const users = await searchUsers("maya")
+ */
+export async function searchUsers(query: string) {
+  return await fetchDittoAPIOrThrow(
+    `/api/v4/users/search?q=${encodeURIComponent(query)}`,
+    UserSearchResultsSchema
   )
 }
 
-export function listFriendRequests(
-  userId: string
-): Promise<Result<FriendshipListResponse>> {
-  return fetchDittoAPI(
-    `/api/v4/users/${userId}/friends/requests`,
-    FriendshipListResponseSchema
-  )
+// ============================================================================
+// Friends API
+// ============================================================================
+
+/**
+ * Get accepted friendships for the current user
+ * @example
+ * const friends = await getFriends()
+ */
+export async function getFriends() {
+  const url = (userId: string) => `/api/v4/users/${userId}/friends`
+  return await fetchDittoAPIOrThrow(url, FriendshipsSchema)
 }
 
-export function sendFriendRequest(
-  userId: string,
-  request: SendFriendRequest
-): Promise<Result<FriendshipResponse>> {
-  return fetchDittoAPI(
-    `/api/v4/users/${userId}/friends`,
-    FriendshipResponseSchema,
-    {
-      method: "POST",
-      body: request,
-    }
-  )
+/**
+ * Get pending friend requests, optionally filtered by direction
+ * @example
+ * const requests = await getFriendRequests("incoming")
+ */
+export async function getFriendRequests(
+  direction: FriendRequestDirection = "all"
+) {
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/friends/requests?direction=${encodeURIComponent(direction)}`
+  return await fetchDittoAPIOrThrow(url, FriendshipsSchema)
 }
 
-export function updateFriendship(
-  userId: string,
+/**
+ * Send a friend request by username or email (exactly one)
+ * @example
+ * const friendship = await sendFriendRequest({ username: "mayarivera" })
+ * const invited = await sendFriendRequest({ email: "friend@example.com" })
+ */
+export async function sendFriendRequest(input: SendFriendRequestInput) {
+  const url = (userId: string) => `/api/v4/users/${userId}/friends`
+  return await fetchDittoAPIOrThrow(url, FriendshipSchema, {
+    method: "POST",
+    body: input,
+  })
+}
+
+/**
+ * Update a friendship status (only the recipient can accept)
+ * @example
+ * await updateFriendship(42, "accepted")
+ */
+export async function updateFriendship(
   friendshipId: number,
-  request: UpdateFriendship
-): Promise<Result<FriendshipResponse>> {
-  return fetchDittoAPI(
-    `/api/v4/users/${userId}/friends/${friendshipId}`,
-    FriendshipResponseSchema,
-    {
-      method: "PATCH",
-      body: request,
-    }
-  )
+  status: "accepted" | "blocked"
+) {
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/friends/${friendshipId}`
+  return await fetchDittoAPIOrThrow(url, z.void(), {
+    method: "PATCH",
+    body: { status },
+  })
 }
 
-export function deleteFriendship(
-  userId: string,
-  friendshipId: number
-): Promise<Result<{ success: boolean; message: string }>> {
-  return fetchDittoAPI(
-    `/api/v4/users/${userId}/friends/${friendshipId}`,
-    z.object({ success: z.boolean(), message: z.string() }),
-    { method: "DELETE" }
-  )
+/**
+ * Remove a friendship (decline an incoming request, cancel an outgoing
+ * request, or unfriend an accepted friend)
+ * @example
+ * await removeFriendship(42)
+ */
+export async function removeFriendship(friendshipId: number) {
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/friends/${friendshipId}`
+  return await fetchDittoAPIOrThrow(url, z.void(), { method: "DELETE" })
+}
+
+// ============================================================================
+// Display helpers
+// ============================================================================
+
+/** "First Last" if available, otherwise the @username, otherwise empty */
+export function friendDisplayName(user: FriendUser | null | undefined): string {
+  if (!user) return ""
+  const name = [user.firstName ?? "", user.lastName ?? ""]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(" ")
+  return name || (user.username ?? "") || ""
+}
+
+/** Counterpart user of a friendship relative to the caller */
+export function friendshipCounterpart(
+  friendship: Friendship
+): FriendUser | null {
+  if (friendship.friend) return friendship.friend
+  if (friendship.direction === "incoming") return friendship.requester
+  return friendship.recipient ?? null
 }

@@ -1,18 +1,17 @@
-import { createMemo } from "solid-js"
+import { createEffect, createMemo, createSignal, on } from "solid-js"
 import {
+  type AgentJobEvent,
   AgentJobEventsResponseSchema,
-  type AgentJobListResponse,
   AgentJobListResponseSchema,
   AgentJobSchema,
   type AgentJobStatus,
+  approveAgentJob,
   cancelAgentJob,
   deleteAgentJob,
 } from "@/api/agentJobs"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-
-const EMPTY_LIST: AgentJobListResponse = { jobs: [], total: 0 }
 
 /** List agent jobs for the authenticated user, with optional status filter. */
 export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
@@ -29,44 +28,129 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
     schema: AgentJobListResponseSchema,
     refetchInterval: 15_000,
     staleTime: 0,
-    fallback: EMPTY_LIST,
   })
   return query
 }
 
-/** Get a single agent job by ID, polling when running. */
+/** Get a single agent job by ID, polling until it reaches a terminal state. */
 export function useAgentJobDetail(jobId: () => string | undefined) {
   return useDittoQuery({
-    queryKey: ["agent-job", jobId() ?? ""],
+    // Reactive key: jobId() flips from "" to the real id when an approval card
+    // transitions decided → actionable, so the key must track it or two cards
+    // would share the stale ["agent-job", ""] entry and bleed data.
+    queryKey: () => ["agent-job", jobId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}`,
     schema: AgentJobSchema,
     enabled: () => !!jobId(),
-    refetchInterval: 5_000,
+    // Poll while the job can still change, then stop — a
+    // completed/failed/cancelled job is immutable, so polling it forever (e.g.
+    // one poller per stale approval card in an open chat) is wasted refetches.
+    refetchInterval: (q) => {
+      const status = q.state.data?.status
+      const terminal =
+        status === "completed" || status === "failed" || status === "cancelled"
+      return terminal ? false : 5_000
+    },
     staleTime: 0,
   })
 }
 
 /** Lightweight hook returning the count of running agent jobs (for sidebar badge). */
 export function useRunningJobCount() {
-  const query = useAgentJobsList(() => "running" as AgentJobStatus)
-  const count = createMemo(() => query.data?.total ?? 0)
-  const hasAnyJobs = createMemo(() => (query.data?.total ?? 0) > 0)
-  return { count, hasAnyJobs, isLoading: () => query.isPending }
+  // Count running AND pending jobs: with background dispatch a freshly
+  // approved/created job sits briefly in `pending` before flipping to
+  // `running`, and the sidebar badge should reflect it immediately.
+  const running = useAgentJobsList(() => "running" as AgentJobStatus)
+  const pending = useAgentJobsList(() => "pending" as AgentJobStatus)
+  const count = createMemo(() => {
+    const r = running.isPending ? 0 : (running.data?.total ?? 0)
+    const p = pending.isPending ? 0 : (pending.data?.total ?? 0)
+    return r + p
+  })
+  const hasAnyJobs = createMemo(() => count() > 0)
+  return {
+    count,
+    hasAnyJobs,
+    isLoading: () => running.isPending || pending.isPending,
+  }
 }
 
-/** Fetch events for an agent job, polling while the job is running. */
+/**
+ * Fetch events for an agent job, polling while it runs. Incremental: each poll
+ * sends the highest event id seen as `?since=`, so we fetch only NEW events and
+ * append them. This keeps the payload small as the log grows and — crucially —
+ * gets past the backend's per-request `LIMIT 100`: a fixed full-list fetch
+ * (since=0) can never see events beyond the first 100, so a long job's later
+ * events (including the final completion) would otherwise never appear.
+ *
+ * Returns an `events()` accessor (the accumulated, de-duplicated list) rather
+ * than the raw query.
+ */
 export function useAgentJobEvents(
   jobId: () => string | undefined,
   isRunning: () => boolean
 ) {
-  return useDittoQuery({
-    queryKey: ["agent-job-events", jobId() ?? ""],
-    url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}/events`,
+  const [events, setEvents] = createSignal<AgentJobEvent[]>([])
+  const [sinceId, setSinceId] = createSignal(0)
+
+  // Reset the accumulator + cursor when the job changes so one task's events
+  // never bleed into another.
+  createEffect(
+    on(jobId, () => {
+      setEvents([])
+      setSinceId(0)
+    })
+  )
+
+  const query = useDittoQuery({
+    queryKey: () => ["agent-job-events", jobId() ?? ""],
+    url: (userId) => {
+      const base = `/api/v2/users/${userId}/agent/jobs/${jobId()}/events`
+      const s = sinceId()
+      return s > 0 ? `${base}?since=${s}` : base
+    },
     schema: AgentJobEventsResponseSchema,
     enabled: () => !!jobId(),
-    refetchInterval: isRunning() ? 3_000 : false,
+    refetchInterval: () => (isRunning() ? 3_000 : false),
     staleTime: 1_000,
   })
+
+  // Append each new batch and advance the cursor. The backend caps a response
+  // at 100 events, so a full page means more remain — pull the next page
+  // immediately, which drains the backlog for long or already-finished jobs.
+  createEffect(() => {
+    const batch = query.data?.events
+    if (!batch || batch.length === 0) return
+    setEvents((prev) => {
+      const seen = new Set(prev.map((e) => e.id))
+      const fresh = batch.filter((e) => !seen.has(e.id))
+      return fresh.length ? [...prev, ...fresh] : prev
+    })
+    const batchMax = batch.reduce((m, e) => (e.id > m ? e.id : m), 0)
+    setSinceId((prev) => (batchMax > prev ? batchMax : prev))
+    if (batch.length >= 100) {
+      queryClient.invalidateQueries({
+        queryKey: ["agent-job-events", jobId() ?? ""],
+      })
+    }
+  })
+
+  // When the job stops running, fetch once more: polling is gated on isRunning,
+  // so it would otherwise stop one tick short of the terminal completion event.
+  createEffect(
+    on(isRunning, (running, prev) => {
+      if (prev && !running && jobId()) {
+        queryClient.invalidateQueries({
+          queryKey: ["agent-job-events", jobId() ?? ""],
+        })
+      }
+    })
+  )
+
+  return {
+    events,
+    isLoading: () => query.isLoading && events().length === 0,
+  }
 }
 
 function invalidateAgentJobQueries() {
@@ -74,9 +158,22 @@ function invalidateAgentJobQueries() {
   queryClient.invalidateQueries({ queryKey: ["agent-job"] })
 }
 
-/** Hook providing delete and cancel actions for agent jobs. */
+/** Hook providing approve, delete and cancel actions for agent jobs. */
 export function useAgentJobActions() {
   const { user } = useAuth()
+
+  const doApprove = async (jobId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    // Invalidate even on failure so the caller re-resolves to the real status
+    // (e.g. the job is already running because another device approved it)
+    // instead of leaving a stale Approve button.
+    try {
+      await approveAgentJob(uid, jobId)
+    } finally {
+      invalidateAgentJobQueries()
+    }
+  }
 
   const doDelete = async (jobId: string) => {
     const uid = user()?.uid
@@ -92,5 +189,5 @@ export function useAgentJobActions() {
     invalidateAgentJobQueries()
   }
 
-  return { deleteJob: doDelete, cancelJob: doCancel }
+  return { approveJob: doApprove, deleteJob: doDelete, cancelJob: doCancel }
 }

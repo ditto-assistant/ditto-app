@@ -23,6 +23,16 @@ export interface ToolCallResponse {
   output: string // JSON string or plain text
 }
 
+export interface ContentSafety {
+  flagged?: boolean
+  explicit?: boolean
+  code?: string
+  blockedCategories?: string[]
+  source?: string
+  androidDisplayBlocked?: boolean
+  [key: string]: unknown
+}
+
 export interface ContentV2 {
   type: ContentTypeV2
   content: string
@@ -32,10 +42,16 @@ export interface ContentV2 {
   annotations?: unknown
   id?: string
   originalFilename?: string
+  // artifactId links a file/attachment part to its materialized agent artifact
+  // (set by the backend on read), so the app can open it as an editable artifact
+  // instead of a download-only file.
+  artifactId?: string
   // image-specific properties
   alt?: string
   // reasoning-specific properties
   isStreaming?: boolean
+  // safety metadata supplied by backend moderation for display decisions
+  safety?: ContentSafety
 }
 
 // ============================================================================

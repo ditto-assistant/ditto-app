@@ -1,7 +1,10 @@
 import type { CapacitorConfig } from "@capacitor/cli"
 
 // Detect platform from Capacitor CLI args (e.g., "cap sync ios").
-// iOS needs CapacitorHttp enabled to bypass CORS in WKWebView.
+// iOS currently uses CapacitorHttp to bypass CORS for the capacitor://localhost
+// origin on regular API calls. Prompt streaming bypasses this patched fetch via
+// the app-local DittoNativeHttpStream plugin because CapacitorHttp buffers POST
+// SSE responses.
 // Android needs it disabled for proper fetch/streaming behavior.
 // IMPORTANT: Always sync platforms separately (cap sync ios && cap sync android).
 const isIOSSync = process.argv.some((a) => a.toLowerCase() === "ios")

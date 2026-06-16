@@ -11,5 +11,6 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("agents")).toBe("Agents")
     expect(settingsNavTitleForTab("models")).toBe("Models")
     expect(settingsNavTitleForTab("usage")).toBe("Usage")
+    expect(settingsNavTitleForTab("friends")).toBe("Friends")
   })
 })

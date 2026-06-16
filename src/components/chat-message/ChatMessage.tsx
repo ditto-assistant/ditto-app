@@ -17,9 +17,11 @@ import {
 } from "@/components/ui/collapsible"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
-import { useFontSize } from "@/hooks/useFontSize"
 import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
+import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
@@ -67,7 +69,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
   // Memoize the user avatar so streamed assistant tokens do not force image work.
   const avatar = createMemo(() => props.userAvatarSrc ?? DEFAULT_USER_AVATAR)
-  const { fontSize } = useFontSize()
   const { confirmMemoryDeletion } = createMemoryDeletion()
 
   const onDelete = () => {
@@ -88,6 +89,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
   const isRealtimeSummary = () => props.source === "realtime" && !props.isUser
   const isArtifactEdit = () => props.source === "artifact_edit"
+  const isAndroidExplicitContentHidden = () =>
+    isNativePlatform() &&
+    getPlatformInfo().isAndroid &&
+    hasAndroidExplicitContentSafety(
+      props.isUser ? props.inputParts : props.outputParts
+    )
   const [summaryOpen, setSummaryOpen] = createSignal(false)
 
   return (
@@ -121,10 +128,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       {/* Message content with markdown rendering */}
                       <div
                         class={cn(
-                          "prose dark:prose-invert max-w-none",
-                          fontSize() === "small" && "text-sm",
-                          fontSize() === "medium" && "text-base",
-                          fontSize() === "large" && "text-lg"
+                          "prose dark:prose-invert max-w-none text-base",
+                          props.isUser ? "chat-text-user" : "chat-text-agent"
                         )}
                       >
                         {/* Show skeleton placeholder for optimistic messages without content */}
@@ -188,10 +193,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   </div>
                   <div
                     class={cn(
-                      "prose dark:prose-invert max-w-none px-3 pb-3 text-violet-900 dark:text-violet-100",
-                      fontSize() === "small" && "text-sm",
-                      fontSize() === "medium" && "text-base",
-                      fontSize() === "large" && "text-lg"
+                      "prose dark:prose-invert max-w-none px-3 pb-3 text-violet-900 dark:text-violet-100 text-base",
+                      props.isUser ? "chat-text-user" : "chat-text-agent"
                     )}
                   >
                     <Show
@@ -268,10 +271,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 <CollapsibleContent class="px-3 pb-3">
                   <div
                     class={cn(
-                      "prose dark:prose-invert max-w-none text-orange-900 dark:text-orange-100",
-                      fontSize() === "small" && "text-sm",
-                      fontSize() === "medium" && "text-base",
-                      fontSize() === "large" && "text-lg"
+                      "prose dark:prose-invert max-w-none text-orange-900 dark:text-orange-100 text-base",
+                      props.isUser ? "chat-text-user" : "chat-text-agent"
                     )}
                   >
                     <Show
@@ -347,6 +348,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 initialFeedbackComment={props.feedbackComment}
                 onCopy={async () => {
                   triggerHaptic(HapticPattern.Light)
+                  if (isAndroidExplicitContentHidden()) return false
 
                   // Collect all text content first
                   let textToCopy = ""
@@ -368,16 +370,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     textToCopy = props.content
                   }
 
-                  // Copy to clipboard - inline feedback handled by MessageActions
+                  // Copy to clipboard - inline feedback handled by MessageActions.
+                  // copyTextToClipboard falls back to execCommand on mobile
+                  // WebViews where navigator.clipboard is unavailable (#1552).
                   if (textToCopy) {
-                    try {
-                      await navigator.clipboard.writeText(textToCopy)
-                      return true
-                    } catch (e) {
-                      console.error("Failed to copy to clipboard", e)
+                    const success = await copyTextToClipboard(textToCopy)
+                    if (!success) {
                       toast.error("Failed to copy to clipboard")
-                      return false
                     }
+                    return success
                   }
                   return false
                 }}

@@ -38,6 +38,7 @@ import {
   requestFiles,
   requestNewChat,
   requestSettings,
+  returnFromFiles,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import {
@@ -159,6 +160,11 @@ const TopBar: Component = () => {
     setMobileDrawerOpen(true)
   }
 
+  const handleFilesBack = () => {
+    track("artifacts", { action: "close", entry: "mobile_topbar_back" })
+    returnFromFiles()
+  }
+
   const hideDesktopTopBar = () => isWidescreen() && mainSurface() === "files"
   const showSettingsTopBarTitle = () => mainSurface() === "settings"
   const showFilesShortcut = () =>
@@ -211,14 +217,27 @@ const TopBar: Component = () => {
           {/* Left side - Menu + New Chat (New Chat hidden on narrow screens) */}
           <TopBarButtonGroup>
             <Show when={!isWidescreen()}>
-              <TopBarIconButton
-                icon={Menu}
-                tooltip="Open menu"
-                onClick={handleSettingsClick}
-                ariaLabel="Open menu"
-                data-modal-return-focus-default="true"
-                iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
-              />
+              <Show
+                when={mainSurface() === "files"}
+                fallback={
+                  <TopBarIconButton
+                    icon={Menu}
+                    tooltip="Open menu"
+                    onClick={handleSettingsClick}
+                    ariaLabel="Open menu"
+                    data-modal-return-focus-default="true"
+                    iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+                  />
+                }
+              >
+                <TopBarIconButton
+                  icon={ArrowLeft}
+                  tooltip="Back"
+                  onClick={handleFilesBack}
+                  ariaLabel="Back"
+                  iconClass="h-5 w-5 text-primary group-hover:opacity-80 transition-opacity"
+                />
+              </Show>
             </Show>
             <Show when={showSettingsTopBarTitle()}>
               <div class="flex min-w-0 items-center gap-2 pl-1">
