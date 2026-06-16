@@ -2,7 +2,6 @@ import {
   Check,
   Download,
   FolderGit2,
-  Github,
   Link,
   Loader2,
   Lock,
@@ -11,6 +10,7 @@ import {
   Trash2,
   Unlink,
 } from "lucide-solid"
+import { SiGithub } from "@/lib/brand-icons"
 import {
   Component,
   createEffect,
@@ -433,7 +433,7 @@ const GitHubSection: Component = () => {
     <Card>
       <CardHeader>
         <CardTitle class="flex items-center gap-2 text-base">
-          <Github class="h-5 w-5" />
+          <SiGithub class="h-5 w-5" />
           GitHub
         </CardTitle>
       </CardHeader>
@@ -463,7 +463,7 @@ const GitHubSection: Component = () => {
               >
                 <Show
                   when={isConnecting()}
-                  fallback={<Github class="h-4 w-4" />}
+                  fallback={<SiGithub class="h-4 w-4" />}
                 >
                   <Loader2 class="h-4 w-4 animate-spin" />
                 </Show>
@@ -480,7 +480,7 @@ const GitHubSection: Component = () => {
                       <Show
                         when={conn().avatarUrl}
                         fallback={
-                          <Github class="h-8 w-8 text-muted-foreground" />
+                          <SiGithub class="h-8 w-8 text-muted-foreground" />
                         }
                       >
                         <img
@@ -536,7 +536,7 @@ const GitHubSection: Component = () => {
                         rel="noopener noreferrer"
                       >
                         <Button variant="outline" size="sm" class="gap-2 mt-1">
-                          <Github class="h-3.5 w-3.5" />
+                          <SiGithub class="h-3.5 w-3.5" />
                           Install on GitHub
                         </Button>
                       </a>

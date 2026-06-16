@@ -1,5 +1,6 @@
-import { ChevronDown, FolderGit2, Github, Lock, X } from "lucide-solid"
+import { ChevronDown, FolderGit2, Lock, X } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
+import { SiGithub } from "@/lib/brand-icons"
 import type { GitHubRepo } from "@/api/github"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
 import { getRecentRepos } from "@/lib/recentRepos"
@@ -200,7 +201,7 @@ export function RepoPicker(props: RepoPickerProps) {
 
       <Show when={!connected() && !status.isLoading}>
         <p class="flex items-center gap-1 text-[11px] text-muted-foreground">
-          <Github class="h-3 w-3" />
+          <SiGithub class="h-3 w-3" />
           Connect GitHub in Settings to pick from your repositories.
         </p>
       </Show>
