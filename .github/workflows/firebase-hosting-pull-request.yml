@@ -49,11 +49,14 @@ jobs:
   build_and_preview:
     needs: [optimize_ci, changes]
     if: ${{ needs.optimize_ci.outputs.skip == 'false' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.preview == 'true' }}
-    runs-on: [self-hosted]
+    # Pin to mac-runners: the firebase deploy action needs `npm`, which the linux
+    # (debby) org runners don't have. The unpinned `[self-hosted]` pool could land
+    # this job on a runner without npm and fail ("Unable to locate executable npm").
+    runs-on: [self-hosted, macOS]
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.3.14
 
       - uses: actions/checkout@v4
         with:

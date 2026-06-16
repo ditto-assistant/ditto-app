@@ -148,6 +148,10 @@ vi.mock("@/hooks/useThreads", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ data: undefined, isLoading: false }),
+}))
+
 vi.mock("@/lib/analytics", () => ({
   track: (...args: Parameters<typeof mockTrack>) => mockTrack(...args),
 }))

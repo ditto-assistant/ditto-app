@@ -66,7 +66,12 @@ export default function AgentClaim() {
     claimToken?: string
   }>()
   const urlToken = () =>
-    (searchParams.t ?? searchParams.token ?? searchParams.claimToken ?? "").trim()
+    (
+      searchParams.t ??
+      searchParams.token ??
+      searchParams.claimToken ??
+      ""
+    ).trim()
 
   const [claimInput, setClaimInput] = createSignal("")
   const [claimState, setClaimState] = createSignal<ClaimState>("idle")
