@@ -486,8 +486,49 @@ export function AgentEventLog(props: AgentEventLogProps) {
   const [showScrollBtn, setShowScrollBtn] = createSignal(false)
   const [expanded, setExpanded] = createSignal(true)
 
+  // Sticky, monotonic event accumulator. The upstream feed can momentarily go
+  // empty or deliver only per-poll deltas; rendering it directly makes the log
+  // flip between the synthetic startup panel and real events — and briefly hide
+  // live activity behind the "agent is loading" panel. Merging incoming events
+  // by id and never shrinking within a job keeps the list growing only, so the
+  // startup panel can show ONLY before the first event and never reappears over
+  // activity.
+  const [seenEvents, setSeenEvents] = createSignal<AgentJobEvent[]>([])
+
+  // Reset the accumulator when the view switches to a different job
+  // (jobCreatedAt is effectively unique per job). Deferred so it doesn't clear
+  // the first batch on mount.
+  createEffect(
+    on(
+      () => props.jobCreatedAt,
+      () => setSeenEvents([]),
+      { defer: true }
+    )
+  )
+
+  // Merge each incoming batch into the accumulator (by id), preserving id order.
+  // Empty batches (a blank poll or no-new-events delta) are ignored, so the log
+  // never regresses to empty mid-run.
+  createEffect(() => {
+    const incoming = props.events
+    if (incoming.length === 0) return
+    setSeenEvents((prev) => {
+      if (prev.length === 0) return [...incoming].sort((a, b) => a.id - b.id)
+      const byId = new Map(prev.map((e) => [e.id, e]))
+      let added = false
+      for (const e of incoming) {
+        if (!byId.has(e.id)) {
+          byId.set(e.id, e)
+          added = true
+        }
+      }
+      if (!added) return prev
+      return Array.from(byId.values()).sort((a, b) => a.id - b.id)
+    })
+  })
+
   const filteredEvents = createMemo(() =>
-    props.events.filter((e) => !isNoiseEvent(e))
+    seenEvents().filter((e) => !isNoiseEvent(e))
   )
 
   // Snapped-to-bottom tracking: starts true, becomes false when user scrolls up,
