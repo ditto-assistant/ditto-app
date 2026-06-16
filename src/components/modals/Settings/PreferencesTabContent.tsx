@@ -10,6 +10,7 @@ import {
 import { Component, For, JSX, Show } from "solid-js"
 import { EnterKeyBehavior } from "@/api/getUser"
 import { useAppearance } from "@/components/appearance-provider"
+import { MannequinCosmos } from "@/components/MannequinCosmos"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
@@ -251,57 +252,66 @@ function AccentPicker(props: {
   onChange: (hue: number | null) => void
 }) {
   return (
-    <div class="flex flex-col gap-3">
-      <div
-        class="flex flex-wrap gap-2"
-        role="radiogroup"
-        aria-label="Accent color"
-      >
-        <For each={accentPresets}>
-          {(preset) => {
-            const isSelected = () => props.hue === preset.hue
-            return (
-              <button
-                type="button"
-                role="radio"
-                aria-checked={isSelected()}
-                aria-label={preset.label}
-                title={preset.label}
-                class={cn(
-                  "h-8 w-8 rounded-full border transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  isSelected()
-                    ? "border-foreground ring-2 ring-foreground/40 scale-110"
-                    : "border-black/10 hover:scale-105"
-                )}
-                style={{
-                  background:
-                    preset.hue === null
-                      ? "var(--primary)"
-                      : `oklch(62% 0.15 ${preset.hue})`,
-                }}
-                onClick={() => props.onChange(preset.hue)}
-              />
-            )
-          }}
-        </For>
+    <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_6.25rem] sm:items-start">
+      <div class="flex min-w-0 flex-col gap-3">
+        <div
+          class="flex flex-wrap gap-2"
+          role="radiogroup"
+          aria-label="Accent color"
+        >
+          <For each={accentPresets}>
+            {(preset) => {
+              const isSelected = () => props.hue === preset.hue
+              return (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected()}
+                  aria-label={preset.label}
+                  title={preset.label}
+                  class={cn(
+                    "h-8 w-8 rounded-full border transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isSelected()
+                      ? "border-foreground ring-2 ring-foreground/40 scale-110"
+                      : "border-black/10 hover:scale-105"
+                  )}
+                  style={{
+                    background:
+                      preset.hue === null
+                        ? "var(--primary)"
+                        : `oklch(62% 0.15 ${preset.hue})`,
+                  }}
+                  onClick={() => props.onChange(preset.hue)}
+                />
+              )
+            }}
+          </For>
+        </div>
+        <label class="flex items-center gap-3 text-xs text-muted-foreground">
+          <span class="shrink-0">Fine-tune</span>
+          <input
+            type="range"
+            min="0"
+            max="360"
+            step="1"
+            value={props.hue ?? 75}
+            aria-label="Accent hue"
+            class="h-2 w-full cursor-pointer appearance-none rounded-full"
+            style={{
+              background:
+                "linear-gradient(to right, oklch(62% 0.15 0), oklch(62% 0.15 60), oklch(62% 0.15 120), oklch(62% 0.15 180), oklch(62% 0.15 240), oklch(62% 0.15 300), oklch(62% 0.15 360))",
+            }}
+            onInput={(e) => props.onChange(Number(e.currentTarget.value))}
+          />
+        </label>
       </div>
-      <label class="flex items-center gap-3 text-xs text-muted-foreground">
-        <span class="shrink-0">Fine-tune</span>
-        <input
-          type="range"
-          min="0"
-          max="360"
-          step="1"
-          value={props.hue ?? 75}
-          aria-label="Accent hue"
-          class="h-2 w-full cursor-pointer appearance-none rounded-full"
-          style={{
-            background:
-              "linear-gradient(to right, oklch(62% 0.15 0), oklch(62% 0.15 60), oklch(62% 0.15 120), oklch(62% 0.15 180), oklch(62% 0.15 240), oklch(62% 0.15 300), oklch(62% 0.15 360))",
-          }}
-          onInput={(e) => props.onChange(Number(e.currentTarget.value))}
-        />
-      </label>
+      <div
+        class="appearance-mannequin-preview"
+        role="img"
+        aria-label="Mannequin accent preview"
+      >
+        <MannequinCosmos />
+      </div>
     </div>
   )
 }
