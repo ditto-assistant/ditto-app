@@ -80,6 +80,7 @@ export type SettingsSurfaceTab =
   | "general"
   | "preferences"
   | "friends"
+  | "graphs"
   | "usage"
   | "apps"
   | "agents"
@@ -103,6 +104,7 @@ export const normalizeSettingsSurfaceTab = (
     case "general":
     case "preferences":
     case "friends":
+    case "graphs":
     case "usage":
     case "apps":
     case "agents":
