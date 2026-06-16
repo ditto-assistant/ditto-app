@@ -1,4 +1,5 @@
 import {
+  Archive,
   Bot,
   FlaskConical,
   Import,
@@ -58,6 +59,11 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "agents",
     label: "Agents",
     icon: <Bot size={16} />,
+  },
+  {
+    id: "archived",
+    label: "Archived",
+    icon: <Archive size={16} />,
   },
   {
     id: "ditto-code",
