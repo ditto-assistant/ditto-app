@@ -1087,16 +1087,20 @@ const MemoryMapView: Component = () => {
         region,
       })
     })
-    territory = buildTerritory({
-      points: territoryPoints,
-      smoothing: TERRITORY_SMOOTHING[mode],
-      reach: TERRITORY_REACH[mode],
-      chaikinPasses: TERRITORY_CHAIKIN[mode],
-      // Radial clusters are disc-shaped, so clip each region to a circle for a
-      // clean "bubbles" look; Organic mode keeps its free-form node-hugging blobs.
-      circular: mode === "radial",
-      circleMargin: TERRITORY_CIRCLE_MARGIN,
-    })
+    if (mode !== "timeline") {
+      territory = buildTerritory({
+        points: territoryPoints,
+        smoothing: TERRITORY_SMOOTHING[mode],
+        reach: TERRITORY_REACH[mode],
+        chaikinPasses: TERRITORY_CHAIKIN[mode],
+        // Radial clusters are disc-shaped, so clip each region to a circle for a
+        // clean "bubbles" look; Organic mode keeps its free-form node-hugging blobs.
+        circular: mode === "radial",
+        circleMargin: TERRITORY_CIRCLE_MARGIN,
+      })
+    } else {
+      territory = null
+    }
 
     // Redraw the blob-net onto the overlay canvas, applying the live camera
     // transform so it tracks pan/zoom without re-tessellating. Fill/stroke alphas

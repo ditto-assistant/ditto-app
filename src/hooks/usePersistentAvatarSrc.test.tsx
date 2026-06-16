@@ -9,6 +9,13 @@ import {
   usePersistentAvatarSrc,
 } from "./usePersistentAvatarSrc"
 
+function imageResponse(body: string): Response {
+  return new Response(body, {
+    status: 200,
+    headers: { "Content-Type": "image/png" },
+  })
+}
+
 describe("persistent avatar sources", () => {
   let originalCreateObjectURL: typeof URL.createObjectURL | undefined
 
@@ -34,13 +41,7 @@ describe("persistent avatar sources", () => {
 
   it("localizes a remote avatar once for repeated callers", async () => {
     const avatarUrl = "https://cdn.example.com/avatar.png"
-    const fetchMock = vi.fn(() =>
-      Promise.resolve(
-        new Response(new Blob(["avatar"], { type: "image/png" }), {
-          status: 200,
-        })
-      )
-    )
+    const fetchMock = vi.fn(() => Promise.resolve(imageResponse("avatar")))
     const createObjectURLMock = vi.fn(() => "blob:persistent-avatar")
 
     vi.stubGlobal("fetch", fetchMock)
@@ -70,13 +71,7 @@ describe("persistent avatar sources", () => {
       "https://cdn.example.com/users/1/avatar.png?X-Amz-Date=20260531T000000Z&X-Amz-Signature=first"
     const secondUrl =
       "https://cdn.example.com/users/1/avatar.png?X-Amz-Date=20260531T010000Z&X-Amz-Signature=second"
-    const fetchMock = vi.fn(() =>
-      Promise.resolve(
-        new Response(new Blob(["avatar"], { type: "image/png" }), {
-          status: 200,
-        })
-      )
-    )
+    const fetchMock = vi.fn(() => Promise.resolve(imageResponse("avatar")))
     const createObjectURLMock = vi.fn(() => "blob:persistent-avatar")
 
     vi.stubGlobal("fetch", fetchMock)
@@ -100,11 +95,7 @@ describe("persistent avatar sources", () => {
     let resolveSecondFetch: ((response: Response) => void) | undefined
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(
-        new Response(new Blob(["avatar-1"], { type: "image/png" }), {
-          status: 200,
-        })
-      )
+      .mockResolvedValueOnce(imageResponse("avatar-1"))
       .mockImplementationOnce(
         () =>
           new Promise<Response>((resolve) => {
@@ -139,11 +130,7 @@ describe("persistent avatar sources", () => {
 
       expect(avatarSrc!()).toBe("blob:first-avatar")
 
-      resolveSecondFetch!(
-        new Response(new Blob(["avatar-2"], { type: "image/png" }), {
-          status: 200,
-        })
-      )
+      resolveSecondFetch!(imageResponse("avatar-2"))
 
       await waitFor(() => expect(avatarSrc()).toBe("blob:second-avatar"))
     } finally {
