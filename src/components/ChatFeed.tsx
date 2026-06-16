@@ -46,6 +46,7 @@ import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
+import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import {
   generateStarterPrompts,
   type StarterPrompt,
@@ -762,7 +763,9 @@ const SettingsSurface: Component = () => {
   createHotkey(
     "Escape",
     (event) => {
-      if (event.defaultPrevented || hasOpenModal()) return
+      if (event.defaultPrevented || hasOpenModal() || hasActiveModalRoot()) {
+        return
+      }
       event.preventDefault()
       closeSettingsSurface("keyboard_escape")
     },

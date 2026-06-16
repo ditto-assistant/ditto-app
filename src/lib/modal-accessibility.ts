@@ -170,6 +170,31 @@ function getActiveModalRoots() {
   )
 }
 
+export function hasActiveModalRoot() {
+  return getActiveModalRoots().length > 0
+}
+
+function getModalZIndex(element: HTMLElement) {
+  return Number(element.dataset.modalZIndex || 0)
+}
+
+function getEventModalRoot(event: KeyboardEvent) {
+  const target = event.target
+  if (!(target instanceof Element)) return null
+
+  return target.closest<HTMLElement>("[data-modal-root='true']")
+}
+
+function isKeyboardEventOwnedByStackedModal(
+  event: KeyboardEvent,
+  modalElement: HTMLElement
+) {
+  const eventModalRoot = getEventModalRoot(event)
+  if (!eventModalRoot || eventModalRoot === modalElement) return false
+
+  return getModalZIndex(eventModalRoot) >= getModalZIndex(modalElement)
+}
+
 function canRestoreFocusToTarget(target: HTMLElement) {
   const activeModalRoots = getActiveModalRoots()
 
@@ -266,6 +291,7 @@ export function activateModalFocusTrap({
   })
 
   const handleKeyDown = (event: KeyboardEvent) => {
+    if (isKeyboardEventOwnedByStackedModal(event, modalElement)) return
     if (!isTopmostModalElement(modalElement)) return
 
     if (event.key === "Escape") {
