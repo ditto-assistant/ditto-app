@@ -59,7 +59,10 @@ const ArchivedTabContent: Component = () => {
       onConfirm: async () => {
         try {
           await deleteThread(session.id)
-          track("threads", { action: "delete_forever", entry: "settings_archive" })
+          track("threads", {
+            action: "delete_forever",
+            entry: "settings_archive",
+          })
           toast.success("Agent deleted")
         } catch {
           toast.error("Failed to delete agent")
