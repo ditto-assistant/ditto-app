@@ -15,6 +15,7 @@ import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
 import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
+import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
 import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
@@ -155,6 +156,8 @@ function useSettingsContent() {
         return <AppsTabContent />
       case "agents":
         return <AgentIntegrationsTabContent />
+      case "archived":
+        return <ArchivedTabContent />
       case "ditto-code":
         return <DittoCodeTabContent />
       case "models":
@@ -283,6 +286,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "agents"}>
               {content.tabContent("agents")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "archived"}>
+              {content.tabContent("archived")}
             </Match>
             <Match when={settingsSurfaceTab() === "ditto-code"}>
               {content.tabContent("ditto-code")}
