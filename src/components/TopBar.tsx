@@ -51,7 +51,7 @@ import {
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 import { useThreads } from "@/hooks/useThreads"
-import { createHotkey } from "@tanstack/solid-hotkeys"
+import { createHotkey, type CreateHotkeyOptions } from "@tanstack/solid-hotkeys"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
@@ -67,6 +67,10 @@ const TopBar: Component = () => {
   const [searchAnchorRef, setSearchAnchorRef] = createSignal<
     HTMLElement | undefined
   >(undefined)
+  const mobileHotkeyOptions = (): CreateHotkeyOptions => ({
+    ignoreInputs: false,
+    target: typeof document === "undefined" || isWidescreen() ? null : document,
+  })
 
   const activeSession = createMemo(() => {
     const id = activeThreadId()
@@ -112,9 +116,7 @@ const TopBar: Component = () => {
         return true
       })
     },
-    {
-      ignoreInputs: false,
-    }
+    mobileHotkeyOptions
   )
   createHotkey(
     { key: "/", shift: true },
@@ -129,7 +131,7 @@ const TopBar: Component = () => {
       track("settings", { action: "view", entry: "keyboard_shortcut" })
       modal.createOpenHandler(ModalIdEnum.settings)()
     },
-    { ignoreInputs: false }
+    mobileHotkeyOptions
   )
   createHotkey(
     "Alt+N",
@@ -141,7 +143,7 @@ const TopBar: Component = () => {
       setActiveThreadId(null)
       requestNewChat()
     },
-    { ignoreInputs: false }
+    mobileHotkeyOptions
   )
 
   // Menu button handler: always open the overlay drawer (same on all screen sizes)

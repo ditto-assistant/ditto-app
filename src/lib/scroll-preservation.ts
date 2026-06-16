@@ -6,6 +6,7 @@ import {
   DEFAULT_CHAT_SCROLL_SELECTOR,
   getChatStreamReaderSnapshot,
   restoreChatScrollState,
+  shouldPreserveChatScroll,
 } from "@/lib/chat-scroll"
 import {
   captureMessageHeightFreezes,
@@ -131,6 +132,8 @@ export function withScrollPreservationSync(
   // Capture raw scrollTop before anything changes — this is the simplest
   // reliable value that doesn't depend on scrollHeight staying stable.
   const savedScrollTop = container.scrollTop
+  const savedSnapshot = captureChatScrollState(container)
+  const shouldKeepReaderAnchor = shouldPreserveChatScroll(savedSnapshot)
   const wasAtBottom =
     container.scrollHeight - container.scrollTop - container.clientHeight < 40
 
@@ -146,6 +149,20 @@ export function withScrollPreservationSync(
     if (wasAtBottom) {
       // Pin to bottom
       container.scrollTop = container.scrollHeight - container.clientHeight
+    } else if (shouldKeepReaderAnchor) {
+      // Keep the visible message stable through desktop width transitions. A
+      // raw scrollTop guard only catches top resets; anchor restore also
+      // catches jumps caused by reflow while a response is streaming.
+      const restored = restoreChatScrollState(savedSnapshot, {
+        container,
+        mode: "anchor-only",
+      })
+      if (!restored && Math.abs(container.scrollTop - savedScrollTop) > 120) {
+        container.scrollTop = Math.min(
+          savedScrollTop,
+          Math.max(0, container.scrollHeight - container.clientHeight)
+        )
+      }
     } else if (container.scrollTop < 2 && savedScrollTop > 2) {
       // Something reset us to top — fight it
       container.scrollTop = savedScrollTop

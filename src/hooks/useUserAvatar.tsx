@@ -21,7 +21,6 @@ export const preloadAvatar = (photoURL: string | null | undefined) => {
   if (!photoURL || avatarCache.has(photoURL)) return
 
   const img = new Image()
-  img.crossOrigin = "anonymous"
   img.onload = () => avatarCache.set(photoURL, photoURL)
   img.onerror = () => console.debug("Preload avatar failed:", photoURL)
   img.src = photoURL
@@ -79,29 +78,6 @@ export function useUserAvatar(
           img.onload = () => {
             clearTimeout(timeout)
             avatarCache.set(url, url)
-
-            // Store in service worker cache for future requests
-            if (hasServiceWorker) {
-              caches
-                .open("images")
-                .then((cache) => {
-                  // Create a response object to store in the cache
-                  fetch(url, {
-                    method: "GET",
-                    headers: {
-                      "Cache-Control": "max-age=86400", // 24 hours
-                    },
-                  })
-                    .then((response) => cache.put(url, response))
-                    .catch((err) =>
-                      console.debug("Failed to cache avatar:", err)
-                    )
-                })
-                .catch((err) =>
-                  console.debug("Failed to open image cache:", err)
-                )
-            }
-
             resolve(url)
           }
 
@@ -110,8 +86,6 @@ export function useUserAvatar(
             reject(new Error("Failed to load avatar"))
           }
 
-          // Set crossOrigin before src to avoid CORS issues on cached images
-          img.crossOrigin = "anonymous"
           img.src = url
         })
       } catch (error) {

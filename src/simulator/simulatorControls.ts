@@ -91,6 +91,14 @@ const restoreSimulatorReaderScroll = (
 ) => {
   restoreReaderScrollAfterLayout(snapshot, { frames: 1 })
   requestAnimationFrame(() => restoreReaderScrollAfterLayout(snapshot))
+  const start = performance.now()
+  const guard = () => {
+    restoreReaderScrollAfterLayout(snapshot, { frames: 0 })
+    if (performance.now() - start < 1000) {
+      requestAnimationFrame(guard)
+    }
+  }
+  requestAnimationFrame(guard)
   window.setTimeout(
     () => restoreReaderScrollAfterLayout(snapshot, { frames: 1 }),
     120
