@@ -280,8 +280,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     class={cn(
                       "chat-message-card py-0",
                       props.isUser
-                        ? "chat-message-card-user bg-card text-card-foreground dark:bg-zinc-800 dark:text-zinc-50 border border-border dark:border-zinc-700 rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm paper-2"
-                        : "chat-message-card-agent bg-card text-card-foreground border border-border rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm paper-2",
+                        ? "chat-message-card-user bg-card text-card-foreground dark:bg-zinc-800 dark:text-zinc-50 border border-border dark:border-zinc-700 rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm shadow-none"
+                        : "chat-message-card-agent bg-card text-card-foreground border border-border rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm shadow-none",
                       props.isOptimistic &&
                         "border border-dashed border-opacity-20"
                     )}

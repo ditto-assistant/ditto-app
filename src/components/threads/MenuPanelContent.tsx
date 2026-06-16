@@ -82,7 +82,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const { streamingAssistant } = useConversationHistory()
   const { activeThreadId, sessions, setActiveThreadId } = useThreads()
   const activeAgentId = () => activeThreadId() ?? "main"
-  const { count: runningJobCount } = useRunningJobCount(activeAgentId)
+  const { count: runningJobCount } = useRunningJobCount()
   const artifactCount = useAgentArtifactCount(() => [activeAgentId()])
   const memoryCount = useMemoryCount(activeAgentId)
   const { user } = useAuth()

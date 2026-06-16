@@ -106,7 +106,7 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   const modal = useModal()
   const activeAgentId = () => activeThreadId() ?? "main"
   const { count: runningJobCount, isLoading: runningJobsLoading } =
-    useRunningJobCount(activeAgentId)
+    useRunningJobCount()
   const artifactCount = useAgentArtifactCount(() => [activeAgentId()])
   const memoryCount = useMemoryCount(activeAgentId)
   const [searchOpen, setSearchOpen] = createSignal(false)

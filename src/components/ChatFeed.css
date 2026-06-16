@@ -195,9 +195,8 @@ body.platform-ios.ios-keyboard-open
   border-color: var(--chat-glass-border) !important;
   background: var(--glass-sheen), var(--chat-message-surface) !important;
   color: var(--chat-message-text) !important;
-  box-shadow:
-    0 22px 64px -42px color-mix(in oklch, var(--border-dark) 58%, transparent),
-    inset 0 1px 0 var(--chat-glass-highlight) !important;
+  box-shadow: 0 22px 64px -42px
+    color-mix(in oklch, var(--border-dark) 58%, transparent) !important;
   background-clip: padding-box;
 }
 
@@ -273,24 +272,21 @@ body.platform-ios.ios-keyboard-open
 }
 
 .chat-compose-boundary > div {
-  overflow: hidden;
-  border: 1px solid var(--chat-glass-border) !important;
-  border-radius: calc(var(--radius-xl) + 10px);
-  background: var(--glass-sheen), var(--chat-composer-surface) !important;
-  box-shadow:
-    0 24px 70px -42px color-mix(in oklch, var(--border-dark) 62%, transparent),
-    inset 0 1px 0 var(--glass-highlight);
-  backdrop-filter: blur(28px) saturate(1.2);
-  -webkit-backdrop-filter: blur(28px) saturate(1.2);
+  overflow: visible;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .chat-compose-boundary textarea {
   border: 1px solid color-mix(in oklch, var(--foreground) 28%, transparent);
   background: var(--chat-input-surface) !important;
   color: var(--foreground);
-  box-shadow:
-    inset 0 1px 0 var(--chat-glass-highlight),
-    0 0 0 1px color-mix(in oklch, var(--background) 28%, transparent);
+  box-shadow: 0 18px 44px -34px
+    color-mix(in oklch, var(--border-dark) 68%, transparent);
   backdrop-filter: blur(18px) saturate(1.08);
   -webkit-backdrop-filter: blur(18px) saturate(1.08);
 }
@@ -480,22 +476,13 @@ body.platform-ios.ios-keyboard-open .home-compose-shell .composer-form-body {
 }
 
 .home-compose-shell > div {
-  overflow: hidden;
-  border: 1px solid color-mix(in oklch, var(--foreground) 22%, transparent) !important;
-  border-radius: calc(var(--radius-xl) + 12px);
-  background:
-    var(--glass-sheen),
-    linear-gradient(
-      180deg,
-      color-mix(in oklch, var(--glass-control) 84%, var(--background) 16%),
-      color-mix(in oklch, var(--glass-card) 86%, transparent)
-    ) !important;
-  box-shadow:
-    0 24px 70px -38px color-mix(in oklch, var(--border-dark) 68%, transparent),
-    0 0 0 1px color-mix(in oklch, var(--background) 46%, transparent),
-    inset 0 1px 0 color-mix(in oklch, var(--foreground) 12%, transparent);
-  backdrop-filter: blur(28px) saturate(1.18);
-  -webkit-backdrop-filter: blur(28px) saturate(1.18);
+  overflow: visible;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .home-compose-shell > div > div > div {
@@ -510,10 +497,8 @@ body.platform-ios.ios-keyboard-open .home-compose-shell .composer-form-body {
     var(--glass-sheen),
     color-mix(in oklch, var(--glass-card) 88%, var(--background) 12%) !important;
   color: var(--foreground);
-  box-shadow:
-    inset 0 1px 0 color-mix(in oklch, var(--foreground) 12%, transparent),
-    0 0 0 1px color-mix(in oklch, var(--background) 40%, transparent),
-    0 18px 44px -34px color-mix(in oklch, var(--border-dark) 76%, transparent);
+  box-shadow: 0 18px 44px -34px
+    color-mix(in oklch, var(--border-dark) 76%, transparent);
   backdrop-filter: blur(18px) saturate(1.08);
   -webkit-backdrop-filter: blur(18px) saturate(1.08);
 }

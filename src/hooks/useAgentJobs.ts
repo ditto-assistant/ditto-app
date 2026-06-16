@@ -268,7 +268,6 @@ export function useAgentJobEvents(
 function invalidateAgentJobQueries() {
   queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
   queryClient.invalidateQueries({ queryKey: ["agent-job"] })
-  queryClient.invalidateQueries({ queryKey: ["agent-job-events"] })
 }
 
 /** Hook providing approve, delete and cancel actions for agent jobs. */
@@ -302,37 +301,5 @@ export function useAgentJobActions() {
     invalidateAgentJobQueries()
   }
 
-  const doPause = async (jobId: string) => {
-    const uid = user()?.uid
-    if (!uid) return
-    await pauseAgentJob(uid, jobId)
-    invalidateAgentJobQueries()
-  }
-
-  const doResume = async (jobId: string) => {
-    const uid = user()?.uid
-    if (!uid) return
-    await resumeAgentJob(uid, jobId)
-    invalidateAgentJobQueries()
-  }
-
-  const doSendMessage = async (
-    jobId: string,
-    message: string,
-    kind: "steer" | "ask" = "steer"
-  ) => {
-    const uid = user()?.uid
-    if (!uid) return
-    await sendAgentJobMessage(uid, jobId, message, kind)
-    invalidateAgentJobQueries()
-  }
-
-  return {
-    approveJob: doApprove,
-    deleteJob: doDelete,
-    cancelJob: doCancel,
-    pauseJob: doPause,
-    resumeJob: doResume,
-    sendJobMessage: doSendMessage,
-  }
+  return { approveJob: doApprove, deleteJob: doDelete, cancelJob: doCancel }
 }
