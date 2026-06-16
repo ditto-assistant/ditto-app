@@ -1796,12 +1796,17 @@ const handleSimulatorRequest = (
 
   // Memories "Map" — subject knowledge graph (nodes + edges).
   if (/^\/api\/v4\/users\/[^/]+\/kg\/graph(?:\?|$)/.test(path)) {
+    // Split subjects across a couple of persisted clusters so the cluster-name
+    // overlay + legend are exercised (mirrors the backend's clusterId/clusters
+    // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
+    const clusterIdFor = (i: number) => (i % 3 === 2 ? 1 : 0)
     const nodes = simulatorTopSubjects.map((s, i) => ({
       id: s.id,
       title: s.title,
       description: s.description,
       pairCount: s.pairCount,
       isKey: i === 0,
+      clusterId: clusterIdFor(i),
       sourceMix: {
         Ditto: Math.ceil(s.pairCount / 2),
         ChatGPT: s.pairCount >> 1,
@@ -1815,7 +1820,26 @@ const handleSimulatorRequest = (
       weight: 0.4 + i * 0.1,
       pairCount: s.pairCount,
     }))
-    return { handled: true, status: 200, body: { nodes, edges } }
+    const sizeOf = (cid: number) =>
+      simulatorTopSubjects.filter((_, i) => clusterIdFor(i) === cid).length
+    // One confident cluster and one deliberately borderline (below the tentative
+    // threshold) so the map exercises both the solid and "emerging" render paths.
+    const clusters = [
+      {
+        id: 0,
+        label: "Daily Life & Planning",
+        size: sizeOf(0),
+        coherence: 0.82,
+      },
+      { id: 1, label: "Work & Projects", size: sizeOf(1), coherence: 0.45 },
+    ].filter((c) => c.size > 0)
+    const clusterEdges =
+      clusters.length > 1 ? [{ src: 0, dst: 1, weight: 0.5 }] : []
+    return {
+      handled: true,
+      status: 200,
+      body: { nodes, edges, clusters, clusterEdges },
+    }
   }
 
   // Memories "Insights" — latest insight report.

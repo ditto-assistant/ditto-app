@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import AgentIntegrationsTabContent from "./AgentIntegrationsTabContent"
@@ -9,18 +9,7 @@ const mocks = vi.hoisted(() => ({
   returnFromSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
   track: vi.fn(),
-  updateThread: vi.fn(),
   state: {
-    archivedItems: [] as Array<{
-      id: string
-      title: string
-      type: "chat" | "external"
-      status: string
-      pinned: boolean
-      metadata: null
-      createdAt: string
-      updatedAt: string
-    }>,
     mainSurface: "new-chat",
     settingsModalOpen: false,
   },
@@ -31,10 +20,7 @@ vi.mock("lucide-solid", () => {
     <svg {...props} />
   )
   return {
-    ArchiveRestore: Icon,
     ArrowRight: Icon,
-    LoaderCircle: Icon,
-    Search: Icon,
   }
 })
 
@@ -61,36 +47,13 @@ vi.mock("@/hooks/useModal", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useThreads", () => ({
-  useThreads: () => ({
-    updateThread: mocks.updateThread,
-  }),
-}))
-
 vi.mock("@/lib/analytics", () => ({
   track: mocks.track,
-}))
-
-vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: () => ({
-    data: { items: mocks.state.archivedItems, nextCursor: "" },
-    isFetching: false,
-    isLoading: false,
-  }),
-}))
-
-vi.mock("sonner-solid", () => ({
-  toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-  },
 }))
 
 describe("AgentIntegrationsTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.updateThread.mockResolvedValue(undefined)
-    mocks.state.archivedItems = []
     mocks.state.mainSurface = "new-chat"
     mocks.state.settingsModalOpen = false
   })
@@ -129,47 +92,5 @@ describe("AgentIntegrationsTabContent", () => {
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("mcp")
     expect(mocks.closeSettingsModal).not.toHaveBeenCalled()
     expect(mocks.returnFromSettings).not.toHaveBeenCalled()
-  })
-
-  it("searches archived agents and restores a selected agent", async () => {
-    mocks.state.archivedItems = [
-      {
-        id: "agent-1",
-        title: "Work",
-        type: "chat",
-        status: "archived",
-        pinned: false,
-        metadata: null,
-        createdAt: "2026-05-12T12:00:00.000Z",
-        updatedAt: "2026-05-12T12:00:00.000Z",
-      },
-      {
-        id: "agent-2",
-        title: "Personal",
-        type: "chat",
-        status: "archived",
-        pinned: false,
-        metadata: null,
-        createdAt: "2026-05-13T12:00:00.000Z",
-        updatedAt: "2026-05-13T12:00:00.000Z",
-      },
-    ]
-
-    render(() => <AgentIntegrationsTabContent />)
-
-    fireEvent.input(screen.getByLabelText("Search archived agents"), {
-      target: { value: "work" },
-    })
-
-    expect(screen.getByText("Work")).toBeInTheDocument()
-    expect(screen.queryByText("Personal")).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByLabelText("Unarchive Work"))
-
-    await waitFor(() =>
-      expect(mocks.updateThread).toHaveBeenCalledWith("agent-1", {
-        status: "active",
-      })
-    )
   })
 })

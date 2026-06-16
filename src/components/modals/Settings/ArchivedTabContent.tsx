@@ -1,0 +1,157 @@
+import { ArchiveRestore, LoaderCircle, Search, Trash2 } from "lucide-solid"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { toast } from "sonner-solid"
+import type { Session } from "@/api/sessions"
+import { SessionListSchema } from "@/api/sessions"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useThreads } from "@/hooks/useThreads"
+import { track } from "@/lib/analytics"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+const ArchivedTabContent: Component = () => {
+  const [search, setSearch] = createSignal("")
+  const { updateThread, deleteThread } = useThreads()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const archivedQuery = useDittoQuery({
+    queryKey: ["sessions", "archived"],
+    url: (userId) =>
+      `/api/v3/users/${userId}/sessions?status=archived&limit=100`,
+    schema: SessionListSchema,
+    staleTime: 60 * 1000,
+    fallback: { items: [] as Session[], nextCursor: "" },
+  })
+
+  const archivedSessions = createMemo(() => {
+    if (archivedQuery.isLoading) return []
+    return archivedQuery.data?.items ?? []
+  })
+
+  const filteredSessions = createMemo(() => {
+    const term = search().trim().toLowerCase()
+    if (!term) return archivedSessions()
+    return archivedSessions().filter((session) =>
+      session.title.toLowerCase().includes(term)
+    )
+  })
+
+  const handleUnarchive = async (session: Session) => {
+    try {
+      await updateThread(session.id, { status: "active" })
+      track("threads", { action: "unarchive", entry: "settings_archive" })
+      toast.success("Agent restored")
+    } catch {
+      toast.error("Failed to restore agent")
+    }
+  }
+
+  const handleDeleteForever = (session: Session) => {
+    showConfirmationDialog({
+      title: "Delete forever?",
+      content:
+        "This agent and its messages will be permanently deleted. This can't be undone.",
+      confirmLabel: "Delete forever",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: async () => {
+        try {
+          await deleteThread(session.id)
+          track("threads", { action: "delete_forever", entry: "settings_archive" })
+          toast.success("Agent deleted")
+        } catch {
+          toast.error("Failed to delete agent")
+        }
+      },
+    })
+  }
+
+  const formatDate = (dateStr: string) =>
+    new Date(dateStr).toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    })
+
+  return (
+    <div class="space-y-4 p-4">
+      <Card>
+        <CardHeader>
+          <div class="flex items-center justify-between gap-3">
+            <CardTitle>Archived agents</CardTitle>
+            <Show when={archivedQuery.isFetching}>
+              <LoaderCircle class="h-4 w-4 animate-spin text-muted-foreground" />
+            </Show>
+          </div>
+        </CardHeader>
+        <CardContent class="space-y-4">
+          <div class="relative">
+            <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search()}
+              onInput={(event) => setSearch(event.currentTarget.value)}
+              class="pl-9"
+              placeholder="Search archived agents"
+              aria-label="Search archived agents"
+            />
+          </div>
+
+          <Show
+            when={filteredSessions().length > 0}
+            fallback={
+              <div class="rounded-md border border-dashed border-border px-4 py-8 text-center">
+                <p class="text-sm text-muted-foreground">
+                  <Show when={search().trim()} fallback="No archived agents">
+                    No archived agents match this search
+                  </Show>
+                </p>
+              </div>
+            }
+          >
+            <div class="divide-y divide-border rounded-md border bg-background">
+              <For each={filteredSessions()}>
+                {(session) => (
+                  <div class="flex items-center gap-3 px-3 py-2.5">
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-sm font-medium text-foreground">
+                        {session.title || "Untitled Agent"}
+                      </div>
+                      <div class="text-xs text-muted-foreground">
+                        Archived agent - updated {formatDate(session.updatedAt)}
+                      </div>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleUnarchive(session)}
+                        aria-label={`Unarchive ${session.title || "agent"}`}
+                      >
+                        <ArchiveRestore class="h-4 w-4" />
+                        Unarchive
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        class="text-destructive hover:text-destructive"
+                        onClick={() => handleDeleteForever(session)}
+                        aria-label={`Delete ${session.title || "agent"} forever`}
+                      >
+                        <Trash2 class="h-4 w-4" />
+                        Delete forever
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </For>
+            </div>
+          </Show>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+export default ArchivedTabContent
