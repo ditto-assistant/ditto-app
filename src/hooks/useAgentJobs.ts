@@ -1,5 +1,6 @@
-import { createMemo } from "solid-js"
+import { createEffect, createMemo, createSignal, on } from "solid-js"
 import {
+  type AgentJobEvent,
   AgentJobEventsResponseSchema,
   AgentJobListResponseSchema,
   AgentJobSchema,
@@ -66,19 +67,82 @@ export function useRunningJobCount() {
   return { count, hasAnyJobs, isLoading: () => query.isPending }
 }
 
-/** Fetch events for an agent job, polling while the job is running. */
+/**
+ * Fetch events for an agent job, polling while it runs. Incremental: each poll
+ * sends the highest event id seen as `?since=`, so we fetch only NEW events and
+ * append them. This keeps the payload small as the log grows and — crucially —
+ * gets past the backend's per-request `LIMIT 100`: a fixed full-list fetch
+ * (since=0) can never see events beyond the first 100, so a long job's later
+ * events (including the final completion) would otherwise never appear.
+ *
+ * Returns an `events()` accessor (the accumulated, de-duplicated list) rather
+ * than the raw query.
+ */
 export function useAgentJobEvents(
   jobId: () => string | undefined,
   isRunning: () => boolean
 ) {
-  return useDittoQuery({
+  const [events, setEvents] = createSignal<AgentJobEvent[]>([])
+  const [sinceId, setSinceId] = createSignal(0)
+
+  // Reset the accumulator + cursor when the job changes so one task's events
+  // never bleed into another.
+  createEffect(
+    on(jobId, () => {
+      setEvents([])
+      setSinceId(0)
+    })
+  )
+
+  const query = useDittoQuery({
     queryKey: () => ["agent-job-events", jobId() ?? ""],
-    url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}/events`,
+    url: (userId) => {
+      const base = `/api/v2/users/${userId}/agent/jobs/${jobId()}/events`
+      const s = sinceId()
+      return s > 0 ? `${base}?since=${s}` : base
+    },
     schema: AgentJobEventsResponseSchema,
     enabled: () => !!jobId(),
     refetchInterval: () => (isRunning() ? 3_000 : false),
     staleTime: 1_000,
   })
+
+  // Append each new batch and advance the cursor. The backend caps a response
+  // at 100 events, so a full page means more remain — pull the next page
+  // immediately, which drains the backlog for long or already-finished jobs.
+  createEffect(() => {
+    const batch = query.data?.events
+    if (!batch || batch.length === 0) return
+    setEvents((prev) => {
+      const seen = new Set(prev.map((e) => e.id))
+      const fresh = batch.filter((e) => !seen.has(e.id))
+      return fresh.length ? [...prev, ...fresh] : prev
+    })
+    const batchMax = batch.reduce((m, e) => (e.id > m ? e.id : m), 0)
+    setSinceId((prev) => (batchMax > prev ? batchMax : prev))
+    if (batch.length >= 100) {
+      queryClient.invalidateQueries({
+        queryKey: ["agent-job-events", jobId() ?? ""],
+      })
+    }
+  })
+
+  // When the job stops running, fetch once more: polling is gated on isRunning,
+  // so it would otherwise stop one tick short of the terminal completion event.
+  createEffect(
+    on(isRunning, (running, prev) => {
+      if (prev && !running && jobId()) {
+        queryClient.invalidateQueries({
+          queryKey: ["agent-job-events", jobId() ?? ""],
+        })
+      }
+    })
+  )
+
+  return {
+    events,
+    isLoading: () => query.isLoading && events().length === 0,
+  }
 }
 
 function invalidateAgentJobQueries() {

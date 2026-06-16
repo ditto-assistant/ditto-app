@@ -372,13 +372,11 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       </Show>
 
       {/* Q&A — your /ask questions paired with the agent's answers */}
-      <JobQAPanel
-        events={eventsQuery.isLoading ? [] : (eventsQuery.data?.events ?? [])}
-      />
+      <JobQAPanel events={eventsQuery.events()} />
 
       {/* Event Log */}
       <AgentEventLog
-        events={eventsQuery.isLoading ? [] : (eventsQuery.data?.events ?? [])}
+        events={eventsQuery.events()}
         isRunning={isRunning()}
         jobCreatedAt={props.job.createdAt}
       />
