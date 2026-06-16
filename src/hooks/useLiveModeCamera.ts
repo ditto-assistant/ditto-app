@@ -21,6 +21,7 @@ export function useLiveModeCamera() {
   let canvas: HTMLCanvasElement | null = null
   let canvasCtx: CanvasRenderingContext2D | null = null
   let currentOnFrame: LiveModeCameraOptions["onFrame"] | null = null
+  let flipInFlight = false
 
   function getCanvas(): {
     canvas: HTMLCanvasElement
@@ -67,6 +68,13 @@ export function useLiveModeCamera() {
     s.getTracks().forEach((t) => t.stop())
   }
 
+  async function waitForVideoReady(video: HTMLVideoElement): Promise<void> {
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) return
+    await new Promise<void>((resolve) => {
+      video.addEventListener("loadeddata", () => resolve(), { once: true })
+    })
+  }
+
   function startCaptureLoop(): void {
     if (captureInterval !== undefined) clearInterval(captureInterval)
     const { ctx } = getCanvas()
@@ -94,6 +102,7 @@ export function useLiveModeCamera() {
       videoEl.muted = true
       videoEl.setAttribute("autoplay", "")
       await videoEl.play()
+      await waitForVideoReady(videoEl)
 
       setStream(newStream)
       setCameraOn(true)
@@ -117,9 +126,10 @@ export function useLiveModeCamera() {
   }
 
   async function flipCamera(): Promise<void> {
-    if (!cameraOn() || !currentOnFrame) return
+    if (!cameraOn() || !currentOnFrame || flipInFlight) return
     const nextFacing = facingMode() === "user" ? "environment" : "user"
 
+    flipInFlight = true
     stopExistingStream()
 
     let newStream: MediaStream | null = null
@@ -133,12 +143,16 @@ export function useLiveModeCamera() {
       }
       videoEl.srcObject = newStream
       await videoEl.play()
+      await waitForVideoReady(videoEl)
       setStream(newStream)
       setFacingMode(nextFacing)
       startCaptureLoop()
     } catch {
       if (newStream) stopStream(newStream)
       stopCamera()
+      throw new Error("Failed to switch camera")
+    } finally {
+      flipInFlight = false
     }
   }
 

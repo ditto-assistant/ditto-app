@@ -8,6 +8,7 @@ interface VideoPreviewProps {
 }
 
 export default function VideoPreview(props: VideoPreviewProps) {
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let videoRef: HTMLVideoElement | undefined
 
   createEffect(() => {

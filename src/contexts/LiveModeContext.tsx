@@ -618,7 +618,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     },
     cameraOn: camera.cameraOn,
     toggleCamera,
-    flipCamera: () => void camera.flipCamera(),
+    flipCamera: () => {
+      void camera.flipCamera().catch(() => {
+        toast.error("Failed to switch camera")
+      })
+    },
     cameraStream: camera.stream,
     cameraFacingBack: () => camera.facingMode() === "environment",
   }
