@@ -126,9 +126,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     aliases: ["api keys", "tools"],
   },
   {
-    id: "partner",
-    label: "Partner",
-    pageTitle: "Partner API",
+    id: "admin",
+    label: "Admin",
+    pageTitle: "Ditto Admin",
     icon: <Handshake size={16} />,
   },
   {

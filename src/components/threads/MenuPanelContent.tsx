@@ -38,7 +38,6 @@ import {
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
-import { useUser } from "@/hooks/useUser"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -330,15 +329,6 @@ function SettingsSidebarNav(props: {
   onCloseControl?: () => void
   onNavigate?: () => void
 }) {
-  const partnerUser = useUser()
-  // The Partner tab is only shown to partners (isLoading-guarded so a pending
-  // user query can't suspend the menu).
-  const visibleSettingsNavItems = () =>
-    settingsNavItems().filter(
-      (item) =>
-        item.id !== "partner" ||
-        (!partnerUser.isLoading && !!partnerUser.data?.partner)
-    )
   const navigateToSettingsItem = (item: SettingsNavItem) => {
     setSettingsSurfaceTab(item.id)
     track("settings", {
@@ -377,7 +367,7 @@ function SettingsSidebarNav(props: {
           </div>
         </Show>
         <div class={cn(props.compact ? "grid auto-rows-[44px]" : "space-y-1")}>
-          <For each={visibleSettingsNavItems()}>
+          <For each={settingsNavItems()}>
             {(item) => (
               <Show
                 when={props.compact}

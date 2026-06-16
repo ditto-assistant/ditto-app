@@ -102,14 +102,8 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-vi.mock("@/components/modals/Settings/PartnerTabContent", () => ({
-  default: () => <div>Partner settings content</div>,
-}))
-
-// SettingsSurfaceContent calls useUser() to gate the Partner tab. Mock it to a
-// non-partner so the nav filter resolves without standing up query infra.
-vi.mock("@/hooks/useUser", () => ({
-  useUser: () => ({ data: undefined, isLoading: false }),
+vi.mock("@/components/modals/Settings/AdminTabContent", () => ({
+  default: () => <div>Admin settings content</div>,
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
