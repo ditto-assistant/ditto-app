@@ -51,10 +51,21 @@ body {
 
 body {
   overscroll-behavior: none;
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Roboto", "Oxygen",
-    "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
-    sans-serif;
+  font-family: var(
+    --font-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Inter",
+    "Segoe UI",
+    "Roboto",
+    "Oxygen",
+    "Ubuntu",
+    "Cantarell",
+    "Fira Sans",
+    "Droid Sans",
+    "Helvetica Neue",
+    sans-serif
+  );
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: var(--background-primary);
@@ -63,6 +74,32 @@ body {
   position: relative;
   width: 100%;
   touch-action: pan-y;
+  /* Text-spacing axis — inherited by descendants that don't set their own. */
+  line-height: var(--line-height-base, 1.6);
+  letter-spacing: var(--letter-spacing-base, 0em);
+}
+
+/* Per-role chat typography. Applied to the user / agent message text blocks so
+   each role can pick its own font family + style independently. */
+.chat-text-user {
+  font-family: var(--font-user, var(--font-ui));
+  font-style: var(--font-user-style, normal);
+}
+
+.chat-text-agent {
+  font-family: var(--font-agent, var(--font-ui));
+  font-style: var(--font-agent-style, normal);
+}
+
+/* Chat content honors the text-spacing axis even where Tailwind's prose plugin
+   would otherwise pin its own line-height. These rules are unlayered, so they
+   win over Tailwind's layered `prose` line-heights regardless of specificity. */
+.chat-text-user,
+.chat-text-agent,
+.chat-text-user :where(p, li, ul, ol, blockquote),
+.chat-text-agent :where(p, li, ul, ol, blockquote) {
+  line-height: var(--line-height-base, 1.6);
+  letter-spacing: var(--letter-spacing-base, 0em);
 }
 
 @layer utilities {

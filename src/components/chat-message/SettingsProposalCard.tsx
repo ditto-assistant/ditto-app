@@ -6,6 +6,7 @@ import {
   UserPreferencesUpdate,
   UserPreferencesUpdateSchema,
 } from "@/api/userPreferences"
+import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 
@@ -75,6 +76,15 @@ function patchSatisfiedBy(
         return false
     }
   }
+  if (patch.appearance) {
+    // Appearance fields include nested objects (accent, customPalette), so
+    // compare structurally. Any provided key that differs from the stored
+    // appearance means the patch is not yet satisfied.
+    const cur = (prefs.appearance ?? {}) as Record<string, unknown>
+    for (const [k, v] of Object.entries(patch.appearance)) {
+      if (JSON.stringify(v) !== JSON.stringify(cur[k])) return false
+    }
+  }
   return true
 }
 
@@ -89,6 +99,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
 ) => {
   const userQuery = useUser()
   const mutation = useUserPreferences()
+  const appearance = useAppearance()
   const patch = () => props.proposal.patch
 
   // Local override for transient states the live cache can't express.
@@ -115,7 +126,13 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   const onApply = () => {
     setLocal("applying")
     setErrorMsg("")
-    mutation.mutate(patch(), {
+    const p = patch()
+    // Appearance lives in AppearanceProvider's signal (seeded from localStorage,
+    // not the user query), so the mutation alone wouldn't update the live DOM.
+    // Route it through the provider for the instant visual/localStorage update;
+    // the mutation below still persists the full patch to the backend.
+    if (p.appearance) appearance.setAppearance(p.appearance)
+    mutation.mutate(p, {
       // On success the hook updates the user cache, so liveSatisfied() flips to
       // true and status() derives "applied".
       onSuccess: () => setLocal("idle"),

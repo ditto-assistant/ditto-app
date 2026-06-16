@@ -31,6 +31,7 @@ interface ModalProps {
   icon?: JSX.Element
   useGradientTitle?: boolean
   headerLeftContent?: JSX.Element
+  headerAfterTitleContent?: JSX.Element
   headerRightContent?: JSX.Element
   notResizable?: boolean
   /** localStorage key for persisting the active tab across sessions */
@@ -48,6 +49,8 @@ interface ModalProps {
   backgroundInteractive?: boolean
   /** Render tabs as a persistent sidebar when viewport allows it. */
   sidebarTabs?: boolean
+  /** Optional modal-specific close routine used by every dismissal affordance. */
+  onRequestClose?: () => void
 }
 
 const MIN_WIDTH = 280
@@ -83,6 +86,7 @@ export default function Modal({
   icon,
   useGradientTitle = true,
   headerLeftContent,
+  headerAfterTitleContent,
   headerRightContent,
   notResizable = false,
   persistTabKey,
@@ -94,6 +98,7 @@ export default function Modal({
   dockBackgroundInteractive = false,
   backgroundInteractive = false,
   sidebarTabs = false,
+  onRequestClose,
 }: ModalProps) {
   const {
     createBringToFrontHandler,
@@ -142,7 +147,8 @@ export default function Modal({
     string | undefined
   >(undefined)
 
-  const closeModal = createCloseHandler(id)
+  const defaultCloseModal = createCloseHandler(id)
+  const closeModal = onRequestClose ?? defaultCloseModal
   const bringToFront = createBringToFrontHandler(id)
   const modalState = getModalState(id)
   const zIndex = modalState?.zIndex ?? DEFAULT_MODAL_STATE.zIndex
@@ -516,6 +522,7 @@ export default function Modal({
             >
               {title}
             </h2>
+            {headerAfterTitleContent}
           </div>
 
           <div class="flex items-center gap-2" data-modal-control>

@@ -11,6 +11,130 @@ import {
 
 const COMPREHENSIVE_PAIR_DETAILS_MAX_IDS_PER_REQUEST = 50
 
+// --- Subject knowledge graph (nodes + edges) for the Memories "Map" view ---
+export const GraphNodeSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string().optional().default(""),
+  pairCount: z.number().default(0),
+  isKey: z.boolean().default(false),
+  // source -> linked-pair count (provenance mix); absent when empty
+  sourceMix: z.record(z.string(), z.number()).optional(),
+  // True while the subject's edges are still being built — it renders with no
+  // (or stale) connections until the next graph build lands.
+  pending: z.boolean().optional(),
+  // Whole-graph community id from the backend's persisted Louvain clustering,
+  // used to colour/group nodes into named topic regions. Absent until the
+  // subject has been clustered (the UI falls back to client-side clustering).
+  clusterId: z.number().optional(),
+})
+export type GraphNode = z.infer<typeof GraphNodeSchema>
+
+export const GraphEdgeSchema = z.object({
+  src: z.string(),
+  dst: z.string(),
+  type: z.enum(["cooccur", "semantic"]).catch("cooccur"),
+  weight: z.number().default(0),
+  pairCount: z.number().optional(),
+})
+export type GraphEdge = z.infer<typeof GraphEdgeSchema>
+
+// One whole-graph community in the cluster-view legend. `label` is the backend's
+// LLM-generated topic name (falls back to a representative subject when unset).
+export const ClusterInfoSchema = z.object({
+  id: z.number(),
+  label: z.string().default(""),
+  size: z.number().default(0),
+  // Internal-cohesion score in [0,1] from the backend honesty gate. Loose /
+  // emerging clusters (low coherence) render tentatively on the map. Defaults to 1
+  // so older backends that omit it keep full-strength rendering.
+  coherence: z.number().default(1),
+})
+export type ClusterInfo = z.infer<typeof ClusterInfoSchema>
+
+// An aggregated link between two communities (the zoomed-out super-graph).
+export const ClusterEdgeSchema = z.object({
+  src: z.number(),
+  dst: z.number(),
+  weight: z.number().default(0),
+})
+export type ClusterEdge = z.infer<typeof ClusterEdgeSchema>
+
+const KGGraphResponseSchema = z.object({
+  nodes: z.array(GraphNodeSchema).default([]),
+  edges: z.array(GraphEdgeSchema).default([]),
+  // Persisted whole-graph community structure, restricted to the clusters present
+  // among the returned nodes so the legend stays coherent with what's on screen.
+  // Both omitted when no clustering exists yet.
+  clusters: z.array(ClusterInfoSchema).optional(),
+  clusterEdges: z.array(ClusterEdgeSchema).optional(),
+})
+export type KGGraph = z.infer<typeof KGGraphResponseSchema>
+
+/**
+ * Fetch the subject<->subject knowledge graph: top subjects as nodes (with a
+ * per-source provenance mix) and the subject edges among them. Powers the
+ * interactive Memories "Map".
+ */
+export function getKGGraph({
+  limit = 60,
+  minWeight = 0.15,
+  maxEdges = 600,
+  edgeType,
+}: {
+  limit?: number
+  minWeight?: number
+  maxEdges?: number
+  edgeType?: "cooccur" | "semantic"
+} = {}): Promise<Result<KGGraph>> {
+  return fetchDittoAPI((userId) => {
+    const params = new URLSearchParams({
+      limit: String(limit),
+      minWeight: String(minWeight),
+      maxEdges: String(maxEdges),
+    })
+    if (edgeType) params.set("edgeType", edgeType)
+    return `/api/v4/users/${userId}/kg/graph?${params}`
+  }, KGGraphResponseSchema)
+}
+
+// --- Atlas ingestion status (chat -> memory -> subject -> edge pipeline) ---
+export const PendingSubjectSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  type: z.string().optional(),
+  createdAt: z.string(),
+})
+export type PendingSubject = z.infer<typeof PendingSubjectSchema>
+
+export const AtlasStatusSchema = z.object({
+  // ISO timestamp of the last completed graph build; null when never built.
+  lastBuiltAt: z.string().nullable().default(null),
+  // The rendered atlas is behind the latest memories (pending subjects exist or
+  // the graph has never been built).
+  graphStale: z.boolean().default(false),
+  // Authoritative number of subjects awaiting edge ingestion.
+  pendingCount: z.number().default(0),
+  // Newest-first sample (capped server-side) of the pending subjects.
+  pendingSubjects: z.array(PendingSubjectSchema).default([]),
+  totalSubjects: z.number().default(0),
+  edgeCount: z.number().default(0),
+})
+export type AtlasStatus = z.infer<typeof AtlasStatusSchema>
+
+/**
+ * Fetch the ingestion status of the user's subject graph: how many subjects are
+ * still pending edge-building, when the graph was last built, and a sample of
+ * the pending subjects. Polled while pending to drive the pipeline indicator and
+ * to know when to refetch the atlas with newly-built edges.
+ */
+export function getAtlasStatus(): Promise<Result<AtlasStatus>> {
+  return fetchDittoAPI(
+    (userId) => `/api/v4/users/${userId}/kg/atlas/status`,
+    AtlasStatusSchema
+  )
+}
+
 const GetTopSubjectsResponseSchema = z.object({
   results: z.array(SubjectSchema),
   metadata: z.object({

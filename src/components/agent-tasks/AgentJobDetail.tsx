@@ -2,25 +2,48 @@ import {
   AlertTriangle,
   ArrowLeft,
   Briefcase,
+  Check,
+  ChevronRight,
   Clock,
   Coins,
+  Compass,
   Cpu,
+  FileText,
+  HelpCircle,
+  Pause,
+  Play,
   RefreshCw,
+  Send,
   StopCircle,
   Trash2,
+  X,
 } from "lucide-solid"
-import { createSignal, Show } from "solid-js"
-import type { AgentJob } from "@/api/agentJobs"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
+import { Portal } from "solid-js/web"
+import { toast } from "sonner-solid"
+import {
+  type AgentJob,
+  pauseAgentJob,
+  resumeAgentJob,
+  sendAgentJobMessage,
+} from "@/api/agentJobs"
+import { useAuth } from "@/hooks/useAuth"
 import { useAgentJobEvents } from "@/hooks/useAgentJobs"
+import { cn } from "@/lib/utils"
 import { rightSidebarOpen, setRightPaneTab } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
+import { queryClient } from "@/lib/queryClient"
 import { StatusBadge } from "./StatusBadge"
-import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
+import { CollapsibleSection } from "./CollapsibleSection"
 import { AgentEventLog } from "./AgentEventLog"
+import { JobQAPanel } from "./JobQAPanel"
 
 interface AgentJobDetailProps {
   job: AgentJob
   onBack: () => void
+  onApprove: (jobId: string) => Promise<void>
+  /** Opens a delete confirmation; deletion + closing this view happen on confirm. */
   onDelete: (jobId: string) => Promise<void>
   onCancel: (jobId: string) => Promise<void>
 }
@@ -51,12 +74,135 @@ function errorCodeLabel(code: string): string {
   return ERROR_CODE_LABELS[code] ?? code
 }
 
+// Live countdown of the agent's remaining run time. The wall-clock timeout keeps
+// ticking even while paused, so this always counts down for a running job.
+function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
+  const [now, setNow] = createSignal(Date.now())
+  const timer = setInterval(() => setNow(Date.now()), 1000)
+  onCleanup(() => clearInterval(timer))
+  const remaining = () =>
+    Math.max(
+      0,
+      props.timeoutSeconds -
+        Math.floor((now() - new Date(props.startISO).getTime()) / 1000)
+    )
+  const label = () => {
+    const r = remaining()
+    const m = Math.floor(r / 60)
+    const s = r % 60
+    return `${m}:${String(s).padStart(2, "0")}`
+  }
+  return (
+    <span
+      class={cn(
+        "flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
+        remaining() <= 60
+          ? "bg-amber-400/15 text-amber-400"
+          : "bg-muted text-muted-foreground"
+      )}
+      title="Time remaining"
+    >
+      <Clock class="h-3 w-3" />
+      {label()} left
+    </span>
+  )
+}
+
 export function AgentJobDetail(props: AgentJobDetailProps) {
+  const { user } = useAuth()
   const [acting, setActing] = createSignal(false)
+  const [paused, setPaused] = createSignal(false)
+  const [message, setMessage] = createSignal("")
+  const [askMode, setAskMode] = createSignal(false)
+  const [sending, setSending] = createSignal(false)
+  const [showTask, setShowTask] = createSignal(false)
+  // Title chip text: the flash-lite title, falling back to the prompt's first
+  // line while the title is still empty / generating.
+  const taskTitle = () =>
+    props.job.title?.trim() ||
+    props.job.prompt.split("\n")[0].trim().slice(0, 60) ||
+    "Task"
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
+  // Live controls (message/pause) need an actually-running agent.
+  const isLive = () => props.job.status === "running"
+  // The agent can only receive a steer/ask message once it has booted and
+  // started producing events (its OpenHands event store exists). Before that,
+  // firstEventAt is null and a message would be lost — so gate the input on it.
+  const agentReady = () => isLive() && !!props.job.firstEventAt
+  const startISO = () => props.job.startedAt ?? props.job.createdAt
+  const isAwaitingApproval = () => props.job.status === "awaiting_approval"
+
+  const handlePauseResume = async () => {
+    const uid = user()?.uid
+    if (!uid || acting()) return
+    setActing(true)
+    const next = !paused()
+    try {
+      if (next) await pauseAgentJob(uid, props.job.id)
+      else await resumeAgentJob(uid, props.job.id)
+      setPaused(next)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to pause/resume")
+    } finally {
+      setActing(false)
+    }
+  }
+
+  const handleSend = async () => {
+    const uid = user()?.uid
+    const text = message().trim()
+    if (!uid || !text || sending() || !agentReady()) return
+    setSending(true)
+    try {
+      await sendAgentJobMessage(
+        uid,
+        props.job.id,
+        text,
+        askMode() ? "ask" : "steer"
+      )
+      setMessage("")
+      toast.success(askMode() ? "Question sent" : "Guidance sent to the agent")
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to send message")
+    } finally {
+      setSending(false)
+    }
+  }
 
   const eventsQuery = useAgentJobEvents(() => props.job.id, isRunning)
+
+  createEffect(
+    on(
+      () => props.job.status,
+      (status, prevStatus) => {
+        if (
+          prevStatus &&
+          prevStatus !== status &&
+          (status === "completed" ||
+            status === "failed" ||
+            status === "cancelled")
+        ) {
+          queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+        }
+      }
+    )
+  )
+
+  const handleApprove = async () => {
+    if (acting()) return
+    setActing(true)
+    try {
+      await props.onApprove(props.job.id)
+    } catch (err) {
+      // Approve has an expected failure mode: the backend only claims from
+      // awaiting_approval, so losing the race (chat card / another device)
+      // errors. Surface it; the hook invalidated queries so the pane re-resolves.
+      toast.error(err instanceof Error ? err.message : "Failed to approve job")
+    } finally {
+      setActing(false)
+    }
+  }
 
   const handleCancel = async () => {
     if (acting()) return
@@ -72,8 +218,10 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     if (acting()) return
     setActing(true)
     try {
+      // Opens the confirmation dialog and returns; the parent deletes and
+      // closes this view only when the user confirms. Navigating here would
+      // kick the user back to the list even when they cancel the dialog.
       await props.onDelete(props.job.id)
-      props.onBack()
     } finally {
       setActing(false)
     }
@@ -95,6 +243,17 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
             Ditto Code
           </span>
+          <Show when={isLive()}>
+            <TimeRemaining
+              startISO={startISO()}
+              timeoutSeconds={props.job.timeoutSeconds}
+            />
+            <Show when={paused()}>
+              <span class="rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-400">
+                Paused
+              </span>
+            </Show>
+          </Show>
           {/* Shown only when the reconciler has auto-relaunched a startup
               failure, so a retry is never silent. */}
           <Show when={(props.job.attempt ?? 1) > 1}>
@@ -108,7 +267,34 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           </Show>
         </div>
         <div class="flex items-center gap-1.5">
-          <Show when={isRunning()}>
+          {/* Durable, refresh-proof approve for a job stuck awaiting approval —
+              the same gate the inline chat card offers, but server-backed so it
+              survives reload / a lost chat card. */}
+          <Show when={isAwaitingApproval()}>
+            <button
+              type="button"
+              onClick={handleApprove}
+              disabled={acting()}
+              class="flex h-8 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-2.5 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 disabled:opacity-50"
+            >
+              <Check class="h-3.5 w-3.5" />
+              Approve &amp; run
+            </button>
+          </Show>
+          <Show when={isLive()}>
+            <button
+              type="button"
+              onClick={handlePauseResume}
+              disabled={acting()}
+              class="flex h-8 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-2.5 text-[11px] font-medium text-sky-400 transition-colors hover:bg-sky-400/20 disabled:opacity-50"
+            >
+              <Show when={paused()} fallback={<Pause class="h-3.5 w-3.5" />}>
+                <Play class="h-3.5 w-3.5" />
+              </Show>
+              {paused() ? "Resume" : "Pause"}
+            </button>
+          </Show>
+          <Show when={isRunning() || isAwaitingApproval()}>
             <button
               type="button"
               onClick={handleCancel}
@@ -116,7 +302,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               class="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 disabled:opacity-50"
             >
               <StopCircle class="h-3.5 w-3.5" />
-              Stop
+              {isAwaitingApproval() ? "Cancel" : "Stop"}
             </button>
           </Show>
           <button
@@ -131,11 +317,28 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         </div>
       </div>
 
+      {/* Task chip — the task lives here now (not a separate card); click to
+          read the full prompt rendered as markdown. */}
+      <button
+        type="button"
+        onClick={() => setShowTask(true)}
+        class="flex items-center gap-2 self-start rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-muted/50"
+        title="View full task"
+      >
+        <FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        <Show when={isLive()}>
+          <span class="text-muted-foreground">Working on</span>
+        </Show>
+        <span class="font-medium text-foreground/90">{taskTitle()}</span>
+        <ChevronRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      </button>
+
       {/* View in Files */}
       <Show when={props.job.status === "completed"}>
         <button
           type="button"
           onClick={() => {
+            queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
             // Open files view first, then set filter after it mounts
             const filesInCenter = document.querySelector(
               '[data-main-surface="files"]'
@@ -168,15 +371,16 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         </button>
       </Show>
 
-      {/* Task (prompt) */}
-      <CollapsibleSection title="Task" defaultExpanded>
-        <CollapsibleText text={props.job.prompt} />
-      </CollapsibleSection>
+      {/* Q&A — your /ask questions paired with the agent's answers */}
+      <JobQAPanel
+        events={eventsQuery.isLoading ? [] : (eventsQuery.data?.events ?? [])}
+      />
 
       {/* Event Log */}
       <AgentEventLog
-        events={eventsQuery.data?.events ?? []}
+        events={eventsQuery.isLoading ? [] : (eventsQuery.data?.events ?? [])}
         isRunning={isRunning()}
+        jobCreatedAt={props.job.createdAt}
       />
 
       {/* Error */}
@@ -236,6 +440,93 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             />
           </div>
         </CollapsibleSection>
+      </Show>
+
+      {/* Chat message bar — pinned to the bottom for a running agent */}
+      <Show when={isLive()}>
+        <div class="sticky bottom-0 z-10 -mx-4 mt-auto border-t border-border bg-background/95 px-4 pb-4 pt-3 backdrop-blur">
+          <div class="mx-auto flex max-w-3xl items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setAskMode((v) => !v)}
+              class={cn(
+                "flex h-10 shrink-0 items-center gap-1 rounded-lg px-3 text-[12px] font-medium transition-colors",
+                askMode()
+                  ? "bg-primary/15 text-primary"
+                  : "bg-muted text-muted-foreground hover:text-foreground"
+              )}
+              title={
+                askMode()
+                  ? "Ask — answered inline without changing the task"
+                  : "Steer — redirects the agent's work"
+              }
+            >
+              <Show when={askMode()} fallback={<Compass class="h-4 w-4" />}>
+                <HelpCircle class="h-4 w-4" />
+              </Show>
+              {askMode() ? "Ask" : "Steer"}
+            </button>
+            <input
+              type="text"
+              value={message()}
+              disabled={!agentReady()}
+              onInput={(e) => setMessage(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleSend()
+              }}
+              placeholder={
+                !agentReady()
+                  ? "Agent is starting up…"
+                  : askMode()
+                    ? "Ask the agent a question…"
+                    : "Message the agent to steer it…"
+              }
+              class="h-10 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
+            />
+            <button
+              type="button"
+              onClick={handleSend}
+              disabled={!agentReady() || sending() || !message().trim()}
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
+              title={agentReady() ? "Send" : "Agent is still starting up"}
+            >
+              <Send class="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </Show>
+
+      {/* Full task, rendered as markdown. Portalled to <body> so it isn't
+          trapped behind the chat composer's stacking context. */}
+      <Show when={showTask()}>
+        <Portal>
+          <div
+            class="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4"
+            onClick={() => setShowTask(false)}
+          >
+            <div
+              class="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div class="flex items-center justify-between border-b border-border px-4 py-3">
+                <div class="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-foreground">
+                  <FileText class="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span class="truncate">{taskTitle()}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTask(false)}
+                  class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <X class="h-4 w-4" />
+                </button>
+              </div>
+              <div class="overflow-auto px-4 py-3 text-[13px] leading-relaxed">
+                <MarkdownRenderer>{props.job.prompt}</MarkdownRenderer>
+              </div>
+            </div>
+          </div>
+        </Portal>
       </Show>
     </div>
   )

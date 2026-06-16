@@ -53,6 +53,7 @@ export const ContentV2Schema: z.ZodType<ContentV2> = z
     annotations: z.unknown().optional(),
     id: z.coerce.string().optional(),
     originalFilename: z.string().optional(),
+    artifactId: z.string().optional(),
     alt: z.string().optional(),
     isStreaming: z.boolean().optional(),
     safety: ContentSafetySchema.optional(),

@@ -1,6 +1,6 @@
-import { Bot, Pencil, Plug2, Trash2 } from "lucide-solid"
+import { Archive, Bot, Pin, Plug2 } from "lucide-solid"
 import { Show } from "solid-js"
-import { Session } from "@/api/sessions"
+import type { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -17,8 +17,8 @@ interface ThreadItemProps {
   compact?: boolean
   disabled?: boolean
   onSwitch: () => void
-  onEdit: () => void
-  onDelete: () => void
+  onTogglePinned: () => void
+  onArchive: () => void
 }
 
 export function ThreadItem(props: ThreadItemProps) {
@@ -98,36 +98,46 @@ export function ThreadItem(props: ThreadItemProps) {
           </div>
         </div>
       </Show>
-      <div class={cn("flex gap-0.5 shrink-0", props.compact && "hidden")}>
-        <Show when={props.variant !== "external"}>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-6 w-6"
-            disabled={props.disabled}
-            onClick={(e) => {
-              e.stopPropagation()
-              if (props.disabled) return
-              props.onEdit()
-            }}
-            aria-label="Edit agent"
-          >
-            <Pencil class="h-3 w-3" />
-          </Button>
-        </Show>
+      <div
+        class={cn(
+          "flex shrink-0 gap-0.5 transition-opacity",
+          props.compact && "hidden",
+          !props.compact &&
+            "md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100"
+        )}
+      >
         <Button
           variant="ghost"
           size="icon"
-          class="h-6 w-6 text-destructive hover:text-destructive"
+          class={cn(
+            "h-6 w-6 text-muted-foreground hover:text-foreground",
+            props.session.pinned && "text-primary hover:text-primary"
+          )}
           disabled={props.disabled}
           onClick={(e) => {
             e.stopPropagation()
             if (props.disabled) return
-            props.onDelete()
+            props.onTogglePinned()
           }}
-          aria-label="Delete agent"
+          aria-label={props.session.pinned ? "Unpin agent" : "Pin agent"}
+          title={props.session.pinned ? "Unpin agent" : "Pin agent"}
         >
-          <Trash2 class="h-3 w-3" />
+          <Pin class={cn("h-3 w-3", props.session.pinned && "fill-current")} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          class="h-6 w-6 text-muted-foreground hover:text-foreground"
+          disabled={props.disabled}
+          onClick={(e) => {
+            e.stopPropagation()
+            if (props.disabled) return
+            props.onArchive()
+          }}
+          aria-label="Archive agent"
+          title="Archive agent"
+        >
+          <Archive class="h-3 w-3" />
         </Button>
       </div>
     </div>

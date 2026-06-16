@@ -27,6 +27,8 @@ import {
   searchSubjects,
   getTopSubjects,
   getComprehensivePairDetails,
+  getAtlasStatus,
+  AtlasStatusSchema,
 } from "./kg"
 
 // ============================================================================
@@ -355,6 +357,67 @@ describe("getTopSubjects", () => {
     mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("HTTP 500"))
 
     await expect(getTopSubjects()).rejects.toThrow("HTTP 500")
+  })
+})
+
+// ============================================================================
+// Tests: getAtlasStatus + AtlasStatusSchema
+// ============================================================================
+
+describe("getAtlasStatus", () => {
+  beforeEach(() => {
+    mockFetchDittoAPI.mockReset()
+  })
+
+  it("should call fetchDittoAPI with the atlas status URL", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
+
+    await getAtlasStatus()
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toBe("/api/v4/users/test-user-123/kg/atlas/status")
+  })
+})
+
+describe("AtlasStatusSchema", () => {
+  it("parses a fully-populated pending status", () => {
+    const data = {
+      lastBuiltAt: "2026-06-08T12:00:00Z",
+      graphStale: true,
+      pendingCount: 2,
+      pendingSubjects: [
+        {
+          id: "s1",
+          title: "Fresh subject",
+          type: "project",
+          createdAt: "2026-06-08T13:00:00Z",
+        },
+      ],
+      totalSubjects: 10,
+      edgeCount: 18,
+    }
+    expect(AtlasStatusSchema.parse(data)).toEqual(data)
+  })
+
+  it("defaults missing fields and accepts a null lastBuiltAt (never built)", () => {
+    const result = AtlasStatusSchema.parse({ lastBuiltAt: null })
+    expect(result.lastBuiltAt).toBeNull()
+    expect(result.graphStale).toBe(false)
+    expect(result.pendingCount).toBe(0)
+    expect(result.pendingSubjects).toEqual([])
+    expect(result.totalSubjects).toBe(0)
+    expect(result.edgeCount).toBe(0)
+  })
+
+  it("allows pending subjects without an optional type", () => {
+    const result = AtlasStatusSchema.parse({
+      pendingCount: 1,
+      pendingSubjects: [
+        { id: "s1", title: "No type", createdAt: "2026-06-08T13:00:00Z" },
+      ],
+    })
+    expect(result.pendingSubjects[0].type).toBeUndefined()
   })
 })
 

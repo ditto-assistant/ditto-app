@@ -1,5 +1,14 @@
-import { createEffect, createSignal, For, on, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  For,
+  Match,
+  on,
+  Show,
+  Switch,
+} from "solid-js"
 import { Layers, Plus, Terminal } from "lucide-solid"
+import { toast } from "sonner-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
 import {
@@ -7,6 +16,7 @@ import {
   useAgentJobDetail,
   useAgentJobsList,
 } from "@/hooks/useAgentJobs"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import {
   useAgentWorkflowActions,
@@ -14,6 +24,7 @@ import {
   useAgentWorkflowsList,
 } from "@/hooks/useAgentWorkflows"
 import { ModalId, useModal } from "@/hooks/useModal"
+import ErrorState from "@/components/ui/ErrorState"
 import { AgentJobCard } from "./AgentJobCard"
 import { AgentJobDetail } from "./AgentJobDetail"
 import { AgentWorkflowCard } from "./AgentWorkflowCard"
@@ -28,8 +39,9 @@ export function AgentJobsList() {
   >()
   const detailQuery = useAgentJobDetail(selectedJobId)
   const workflowDetailQuery = useAgentWorkflowDetail(selectedWorkflowId)
-  const { deleteJob, cancelJob } = useAgentJobActions()
-  const { cancelWorkflow } = useAgentWorkflowActions()
+  const { approveJob, deleteJob, cancelJob } = useAgentJobActions()
+  const { approveWorkflow, cancelWorkflow } = useAgentWorkflowActions()
+  const { showConfirmationDialog } = useConfirmationDialog()
   let containerRef: HTMLDivElement | undefined
 
   const scrollSidebarToTop = () => {
@@ -86,7 +98,11 @@ export function AgentJobsList() {
           running.id !== lastAutoSelectedWorkflowId
         ) {
           lastAutoSelectedWorkflowId = running.id
-          setSelectedWorkflowId(running.id)
+          // Fires from a background poll (e.g. a workflow approved on another
+          // device), so the user may be mid-read in chat — the list→detail
+          // <Show> swap must not reset the chat scroll (same guard as the
+          // manual selectWorkflow path).
+          withScrollPreservationSync(() => setSelectedWorkflowId(running.id))
         }
       }
     )
@@ -114,35 +130,87 @@ export function AgentJobsList() {
           running.id !== lastAutoSelectedId
         ) {
           lastAutoSelectedId = running.id
-          setSelectedJobId(running.id)
+          // Same background-poll guard as the workflow auto-select above.
+          withScrollPreservationSync(() => setSelectedJobId(running.id))
         }
       }
     )
   )
 
   const selectedJob = (): AgentJob | undefined =>
-    detailQuery.data as AgentJob | undefined
+    detailQuery.isPending
+      ? undefined
+      : (detailQuery.data as AgentJob | undefined)
   const selectedWorkflow = (): AgentWorkflow | undefined =>
-    workflowDetailQuery.data as AgentWorkflow | undefined
+    workflowDetailQuery.isPending
+      ? undefined
+      : (workflowDetailQuery.data as AgentWorkflow | undefined)
 
   // Hide jobs that belong to a workflow from the top-level standalone list —
   // they're presented inside the workflow's detail view instead, so the panel
   // stays grouped by user-visible task (one workflow, not N child jobs).
   const workflowJobIds = () => {
     const ids = new Set<string>()
+    if (workflowsQuery.isPending) return ids
     for (const wf of workflowsQuery.data?.workflows ?? []) {
       for (const id of wf.jobIds) ids.add(id)
     }
     return ids
   }
   const standaloneJobs = () => {
+    if (query.isPending) return []
     const exclude = workflowJobIds()
     return (query.data?.jobs ?? []).filter((j) => !exclude.has(j.id))
   }
 
-  const handleDelete = async (jobId: string) => {
-    await deleteJob(jobId)
-    if (selectedJobId() === jobId) setSelectedJobId(undefined)
+  // Deletion is irreversible, so gate it behind the app-wide confirmation
+  // dialog — a misclick on the hover trash icon would otherwise nuke the task
+  // instantly. The promise resolves once the dialog is SHOWN (not decided):
+  // the dialog can also be dismissed via Esc/overlay-click, which fires
+  // neither callback, so a promise held open for the decision would leak the
+  // caller's acting state. The actual delete (and closing the detail view)
+  // happens inside onConfirm.
+  const handleDelete = async (jobId: string): Promise<void> => {
+    const prompt =
+      (query.isPending ? undefined : query.data?.jobs)?.find(
+        (j) => j.id === jobId
+      )?.prompt ?? (selectedJobId() === jobId ? selectedJob()?.prompt : "")
+    showConfirmationDialog({
+      title: "Delete agent task?",
+      content: (
+        <div>
+          <div>
+            This permanently removes the task and its run history. This action
+            cannot be undone.
+          </div>
+          <Show when={prompt}>
+            {/* Padding lives on the wrapper: line-clamp's overflow:hidden clips
+                at the padding edge, so a padded clamped element lets the next
+                line bleed into the bottom padding. */}
+            <div class="mt-2.5 rounded-md bg-black/20 px-2.5 py-1.5">
+              <div class="line-clamp-2 text-[13px] leading-snug opacity-70">
+                {prompt}
+              </div>
+            </div>
+          </Show>
+        </div>
+      ),
+      confirmLabel: "Delete",
+      variant: "destructive",
+      onConfirm: () => {
+        void (async () => {
+          try {
+            await deleteJob(jobId)
+            // Close the detail view if the deleted job was open in it.
+            if (selectedJobId() === jobId) deselectJob()
+          } catch (err) {
+            toast.error(
+              err instanceof Error ? err.message : "Failed to delete task"
+            )
+          }
+        })()
+      },
+    })
   }
 
   // When a workflow's sub-agent row is clicked, jump to that job's detail view.
@@ -181,6 +249,7 @@ export function AgentJobsList() {
             <AgentJobDetail
               job={selectedJob()!}
               onBack={deselectJob}
+              onApprove={approveJob}
               onDelete={handleDelete}
               onCancel={cancelJob}
             />
@@ -189,6 +258,7 @@ export function AgentJobsList() {
           <AgentWorkflowDetail
             workflow={selectedWorkflow()!}
             onBack={deselectWorkflow}
+            onApprove={approveWorkflow}
             onCancel={cancelWorkflow}
             onSelectJob={openJobFromWorkflow}
           />
@@ -212,12 +282,23 @@ function CombinedListView(props: {
 }) {
   const modal = useModal()
   const openNewAgent = modal.createOpenHandler(ModalId.newAgent)
-  const workflows = () => props.workflowsQuery.data?.workflows ?? []
-  const totallyEmpty = () =>
-    !props.jobsQuery.isPending &&
-    !props.workflowsQuery.isPending &&
-    workflows().length === 0 &&
-    props.standaloneJobs.length === 0
+  const workflows = () =>
+    props.workflowsQuery.isPending
+      ? []
+      : (props.workflowsQuery.data?.workflows ?? [])
+  const bothEmpty = () =>
+    workflows().length === 0 && props.standaloneJobs.length === 0
+  const listPending = () =>
+    props.jobsQuery.isPending || props.workflowsQuery.isPending
+  // Only a hard error when there's nothing to show. A failed background poll
+  // must not blow away an already-rendered list — react-query keeps the last
+  // successful data, so we keep displaying it and let polling recover.
+  const listError = () =>
+    (props.jobsQuery.isError || props.workflowsQuery.isError) && bothEmpty()
+  const retry = () => {
+    void props.jobsQuery.refetch()
+    void props.workflowsQuery.refetch()
+  }
 
   return (
     <div class="flex flex-col gap-3 p-4">
@@ -234,67 +315,84 @@ function CombinedListView(props: {
         New Agent Task
       </button>
 
-      {/* Loading skeleton (cover the slower of the two queries) */}
-      <Show when={props.jobsQuery.isPending || props.workflowsQuery.isPending}>
-        <div class="flex flex-col gap-3">
-          <For each={[1, 2, 3]}>
-            {() => (
-              <div class="h-24 animate-pulse rounded-xl border border-border/50 bg-muted/10" />
-            )}
-          </For>
-        </div>
-      </Show>
+      {/* Task state. Ordered error → loading → empty → content: a failed fetch
+          surfaces a retry affordance instead of silently falling through to the
+          "no tasks yet" empty state. */}
+      <Switch
+        fallback={
+          <>
+            {/* Workflows section */}
+            <Show when={workflows().length > 0}>
+              <div class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <Layers class="h-3 w-3" />
+                Workflows
+              </div>
+              <For each={workflows()}>
+                {(workflow) => (
+                  <AgentWorkflowCard
+                    workflow={workflow}
+                    selected={props.selectedWorkflowId === workflow.id}
+                    onClick={() => props.onSelectWorkflow(workflow.id)}
+                    onCancel={props.onCancelWorkflow}
+                  />
+                )}
+              </For>
+            </Show>
 
-      {/* Empty state */}
-      <Show when={totallyEmpty()}>
-        <div class="flex flex-col items-center justify-center gap-3 py-12 text-center">
-          <Terminal class="h-8 w-8 text-muted-foreground/50" />
-          <p class="text-sm text-muted-foreground">No agent tasks yet</p>
-          <p class="max-w-xs text-[12px] text-muted-foreground/70">
-            Click{" "}
-            <span class="font-medium text-foreground">+ New Agent Task</span>{" "}
-            above, or ask Ditto in chat to run a coding, research, or
-            multi-agent task.
-          </p>
-        </div>
-      </Show>
+            {/* Standalone jobs section */}
+            <Show when={props.standaloneJobs.length > 0}>
+              <div class="mt-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                <Terminal class="h-3 w-3" />
+                Jobs
+              </div>
+              <For each={props.standaloneJobs}>
+                {(job) => (
+                  <AgentJobCard
+                    job={job}
+                    selected={props.selectedJobId === job.id}
+                    onClick={() => props.onSelectJob(job.id)}
+                    onDelete={props.onDeleteJob}
+                    onCancel={props.onCancelJob}
+                  />
+                )}
+              </For>
+            </Show>
+          </>
+        }
+      >
+        <Match when={listError()}>
+          <ErrorState
+            title="Couldn't load agent tasks"
+            message="Something went wrong fetching your tasks. Check your connection and try again."
+            onRetry={retry}
+          />
+        </Match>
 
-      {/* Workflows section */}
-      <Show when={workflows().length > 0}>
-        <div class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          <Layers class="h-3 w-3" />
-          Workflows
-        </div>
-        <For each={workflows()}>
-          {(workflow) => (
-            <AgentWorkflowCard
-              workflow={workflow}
-              selected={props.selectedWorkflowId === workflow.id}
-              onClick={() => props.onSelectWorkflow(workflow.id)}
-              onCancel={props.onCancelWorkflow}
-            />
-          )}
-        </For>
-      </Show>
+        {/* Loading skeleton (cover the slower of the two queries) */}
+        <Match when={listPending()}>
+          <div class="flex flex-col gap-3">
+            <For each={[1, 2, 3]}>
+              {() => (
+                <div class="h-24 animate-pulse rounded-xl border border-border/50 bg-muted/10" />
+              )}
+            </For>
+          </div>
+        </Match>
 
-      {/* Standalone jobs section */}
-      <Show when={props.standaloneJobs.length > 0}>
-        <div class="mt-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          <Terminal class="h-3 w-3" />
-          Jobs
-        </div>
-        <For each={props.standaloneJobs}>
-          {(job) => (
-            <AgentJobCard
-              job={job}
-              selected={props.selectedJobId === job.id}
-              onClick={() => props.onSelectJob(job.id)}
-              onDelete={props.onDeleteJob}
-              onCancel={props.onCancelJob}
-            />
-          )}
-        </For>
-      </Show>
+        {/* Empty state */}
+        <Match when={bothEmpty()}>
+          <div class="flex flex-col items-center justify-center gap-3 py-12 text-center">
+            <Terminal class="h-8 w-8 text-muted-foreground/50" />
+            <p class="text-sm text-muted-foreground">No agent tasks yet</p>
+            <p class="max-w-xs text-[12px] text-muted-foreground/70">
+              Click{" "}
+              <span class="font-medium text-foreground">+ New Agent Task</span>{" "}
+              above, or ask Ditto in chat to run a coding, research, or
+              multi-agent task.
+            </p>
+          </div>
+        </Match>
+      </Switch>
     </div>
   )
 }

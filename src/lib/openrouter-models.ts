@@ -46,7 +46,7 @@ export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
     weaknesses: "Availability and limits depend on OpenRouter",
     avatarStyle: "default",
     minimumTier: 0,
-    supportsTools: true,
+    supportsTools: supportsToolCalling(model),
     isDateTagged: false,
     isDisabled: false,
     attachableImageCount: model.inputModalities?.includes("image") ? 5 : 0,
@@ -77,6 +77,15 @@ function openRouterProviderFromModelId(modelId: string) {
 function supportsReasoning(model: OpenRouterModel) {
   return (model.supportedParameters ?? []).some((param) =>
     ["reasoning", "reasoning_effort"].includes(param.toLowerCase())
+  )
+}
+
+// A model can drive Ditto Code (an OpenHands tool-calling agent) only if it
+// supports function/tool calling. OpenRouter advertises this via the "tools"
+// entry in supported_parameters.
+function supportsToolCalling(model: OpenRouterModel) {
+  return (model.supportedParameters ?? []).some(
+    (param) => param.toLowerCase() === "tools"
   )
 }
 

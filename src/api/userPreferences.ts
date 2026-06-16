@@ -1,6 +1,8 @@
 import { z } from "zod"
+import type { AppearancePatch } from "@/lib/appearance"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
+  DittoCodePreferences,
   EnterKeyBehavior,
   MemoryPreferences,
   PreferredModels,
@@ -13,6 +15,40 @@ import {
 export const UserPreferencesUpdateSchema = z
   .object({
     theme: z.enum(["light", "dark", "system"]).optional(),
+    appearance: z
+      .object({
+        theme: z
+          .enum([
+            "system",
+            "light",
+            "dark",
+            "sepia",
+            "high-contrast",
+            "midnight",
+            "custom",
+          ])
+          .optional(),
+        accent: z.object({ hue: z.number() }).nullable().optional(),
+        fontFamily: z.enum(["system", "serif", "mono"]).optional(),
+        fontSize: z.enum(["small", "medium", "large"]).optional(),
+        textSpacing: z.enum(["tight", "normal", "relaxed"]).optional(),
+        density: z.enum(["compact", "comfortable"]).optional(),
+        radius: z.enum(["sharp", "default", "rounded"]).optional(),
+        userChat: z
+          .object({
+            family: z.enum(["system", "serif", "mono"]).optional(),
+            style: z.enum(["normal", "italic"]).optional(),
+          })
+          .optional(),
+        agentChat: z
+          .object({
+            family: z.enum(["system", "serif", "mono"]).optional(),
+            style: z.enum(["normal", "italic"]).optional(),
+          })
+          .optional(),
+        customPalette: z.record(z.string(), z.string()).nullable().optional(),
+      })
+      .optional(),
     reasoningEffort: z
       .enum(["", "minimal", "low", "medium", "high", "xhigh"])
       .optional(),
@@ -30,11 +66,19 @@ export const UserPreferencesUpdateSchema = z
         readAloudVoice: z.string().optional(),
       })
       .optional(),
+    dittoCode: z
+      .object({
+        model: z.string(),
+        customInstructions: z.string(),
+      })
+      .optional(),
     tools: z
       .object({
         imageGeneration: z.boolean().optional(),
         googleSearch: z.boolean().optional(),
         readLinks: z.boolean().optional(),
+        githubTools: z.boolean().optional(),
+        githubReadOnly: z.boolean().optional(),
       })
       .optional(),
     memory: z
@@ -50,10 +94,12 @@ export const UserPreferencesUpdateSchema = z
 export type UserPreferencesUpdate = {
   preferredModels?: Partial<PreferredModels>
   theme?: "light" | "dark" | "system"
+  appearance?: AppearancePatch
   tools?: Partial<ToolPreferences>
   memory?: Partial<MemoryPreferences>
   enterKeyBehavior?: EnterKeyBehavior
   voice?: Partial<VoicePreferences>
+  dittoCode?: DittoCodePreferences
   reasoningEffort?: ReasoningEffort
 }
 

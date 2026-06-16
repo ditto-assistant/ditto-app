@@ -21,6 +21,7 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { GitHubRepo } from "@/api/github"
 import type { EnterKeyBehavior } from "@/api/getUser"
 
 // ============================================================================
@@ -396,12 +397,35 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 // Mock child components to avoid deep dependency chains
+type MockUseGitHubReposOptions = {
+  enabled?: () => boolean
+}
+type MockUseGitHubReposResult = {
+  data: GitHubRepo[] | undefined
+  isLoading: boolean
+}
+type MockRepoMentionPopoverProps = {
+  repos: GitHubRepo[]
+  isLoading: boolean
+}
+const mockUseGitHubRepos = vi.hoisted(() =>
+  vi.fn(
+    (_: MockUseGitHubReposOptions = {}): MockUseGitHubReposResult => ({
+      data: [],
+      isLoading: false,
+    })
+  )
+)
+const mockRepoMentionPopover = vi.hoisted(() =>
+  vi.fn((_: MockRepoMentionPopoverProps) => null)
+)
+
 vi.mock("@/hooks/useGitHub", () => ({
-  useGitHubRepos: () => ({ data: [], isLoading: false }),
+  useGitHubRepos: mockUseGitHubRepos,
 }))
 
 vi.mock("@/components/RepoMentionPopover", () => ({
-  RepoMentionPopover: () => null,
+  RepoMentionPopover: mockRepoMentionPopover,
 }))
 
 vi.mock("@/components/AudioControlsOverlay", () => ({
@@ -440,13 +464,18 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
   ),
 }))
 
-// Mock @tanstack/solid-query — useQuery is called for stream status polling
+// Mock @tanstack/solid-query — useQuery is called for stream status polling,
+// useMutation by useFusionModels (via the composer's Fusion indicator).
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => mockQueryClient,
   useQuery: () => ({
     data: { isStreaming: false },
     isLoading: false,
     isPlaceholderData: true,
+  }),
+  useMutation: () => ({
+    mutate: vi.fn(),
+    isPending: false,
   }),
 }))
 
@@ -578,6 +607,7 @@ vi.mock("lucide-solid", () => ({
   AudioLines: () => <span data-testid="icon-audio" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
+  Coins: () => <span data-testid="icon-coins" />,
   Expand: () => <span data-testid="icon-expand" />,
   FileText: () => <span data-testid="icon-filetext" />,
   Image: () => <span data-testid="icon-image" />,
@@ -586,6 +616,7 @@ vi.mock("lucide-solid", () => ({
   Mic: () => <span data-testid="icon-mic" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
   SendHorizonal: () => <span data-testid="icon-send" />,
+  Sparkles: () => <span data-testid="icon-sparkles" />,
   Square: () => <span data-testid="icon-square" />,
   X: () => <span data-testid="icon-x" />,
 }))
@@ -690,6 +721,8 @@ beforeEach(() => {
   mockIsNativePlatform = false
 
   // Reset mock implementations
+  mockUseGitHubRepos.mockReturnValue({ data: [], isLoading: false })
+  mockRepoMentionPopover.mockReturnValue(null)
   mockRollbackOptimisticMessage.mockReturnValue(null)
   mockBeforeSubmit.mockReturnValue(undefined)
   mockEnsureAIDataConsent.mockResolvedValue(true)
@@ -728,6 +761,32 @@ describe("SendMessage", () => {
       const textarea = screen.getByTestId("message-textarea")
       expect(textarea).toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+    })
+
+    it("keeps GitHub repo lookup lazy until an @ repo mention starts", () => {
+      renderSendMessage()
+
+      const options = mockUseGitHubRepos.mock.calls[0]?.[0]
+      expect(options?.enabled).toBeDefined()
+      expect(options!.enabled!()).toBe(false)
+
+      fireEvent.input(screen.getByTestId("message-textarea"), {
+        target: { value: "please check @ditto" },
+      })
+
+      expect(options!.enabled!()).toBe(true)
+    })
+
+    it("isolates GitHub repo loading to the mention popover", () => {
+      mockUseGitHubRepos.mockReturnValue({ data: undefined, isLoading: true })
+
+      renderSendMessage()
+
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props).toMatchObject({
+        repos: [],
+        isLoading: true,
+      })
     })
 
     it("autofocuses installed mobile PWA composers", () => {
@@ -2484,19 +2543,21 @@ describe("SendMessage", () => {
   // --------------------------------------------------------------------------
   // BYOK Required
   // --------------------------------------------------------------------------
-  describe("BYOK required card", () => {
-    it("shows API key card when balance is zero", () => {
+  describe("out-of-tokens card", () => {
+    it("shows the out-of-tokens card when balance is zero", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Add an API Key")).toBeInTheDocument()
+      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
     })
 
-    it("shows API Keys action for users without BYOK", () => {
+    it("offers upgrade, buy tokens, and BYOK CTAs for users without BYOK", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("API Keys")).toBeInTheDocument()
+      expect(screen.getByText("Upgrade subscription")).toBeInTheDocument()
+      expect(screen.getByText("Buy tokens")).toBeInTheDocument()
+      expect(screen.getByText("Add your own API key")).toBeInTheDocument()
     })
 
     it("does not block composer when OpenRouter BYOK is enabled", () => {
@@ -2511,11 +2572,11 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.queryByText("Add an API Key")).not.toBeInTheDocument()
+      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
       expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
     })
 
-    it("hides the message input when API key card is shown", () => {
+    it("hides the message input when the out-of-tokens card is shown", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 

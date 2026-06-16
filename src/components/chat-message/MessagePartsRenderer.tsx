@@ -125,6 +125,13 @@ const TOOL_META: Record<
   set_reasoning_effort: settingsToolMeta("Reasoning"),
   set_enter_key_behavior: settingsToolMeta("Enter key"),
   set_chat_tool_preferences: settingsToolMeta("Capabilities"),
+  set_accent_color: settingsToolMeta("Accent color"),
+  set_interface_font: settingsToolMeta("Interface font"),
+  set_font_size: settingsToolMeta("Font size"),
+  set_text_spacing: settingsToolMeta("Text spacing"),
+  set_layout_density: settingsToolMeta("Density"),
+  set_corner_radius: settingsToolMeta("Corner radius"),
+  set_chat_font: settingsToolMeta("Chat font"),
 }
 
 /** Shared metadata for the natural-language settings tools (set_*). */
@@ -1493,6 +1500,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const fallbackFilename = isMarkdownDocument
           ? "document.md"
           : "document.pdf"
+        // A markdown attachment is materialized as an editable artifact; when the
+        // backend links it (part.artifactId), open it in the artifact editor
+        // rather than the download-only media viewer.
+        const editableArtifactId =
+          isMarkdownDocument && part.artifactId ? part.artifactId : null
         return (
           <button
             type="button"
@@ -1500,7 +1512,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             onClick={(e) => {
               e.preventDefault()
               e.stopPropagation()
-              handleImageClick(part.content)
+              if (editableArtifactId) {
+                viewArtifact(editableArtifactId)
+              } else {
+                handleImageClick(part.content)
+              }
             }}
             aria-label={`Open ${isMarkdownDocument ? "Markdown file" : "PDF"}: ${part.originalFilename || fallbackFilename}`}
           >

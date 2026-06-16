@@ -2,7 +2,6 @@ import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import { useQuery } from "@tanstack/solid-query"
 import {
   ArrowLeft,
-  Brain,
   Check,
   Hash,
   Loader2,
@@ -19,15 +18,18 @@ import {
   getPairIdsBySubjectId,
   patchSubject,
 } from "@/api/kg"
+import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import {
   type ActiveSubjectData,
   activeSubjectData,
-  requestMainAgent,
-  requestSubjectView,
+  setActiveSubject,
+  setSubjectsFilter,
+  subjectsFilter,
 } from "@/hooks/useHomeScreen"
+import { Subject } from "@/types/common"
 import { cn } from "@/lib/utils"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
@@ -74,10 +76,12 @@ function getMemoryHeadline(detail: {
 }
 
 /**
- * Full-page subject browser surface with sidebar + viewer layout on desktop.
- * On narrow viewports, shows either the subject list or the detail view.
+ * Subject browser body: sidebar list + detail viewer on desktop, single panel
+ * on mobile. Rendered inside the Memories surface's "Subjects" subtab. Pass
+ * `onBack` to show a back-to-list control on mobile when a subject is selected
+ * (the embedded subtab has no full-page header).
  */
-const SubjectSurface: Component = () => {
+export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
   const subject = activeSubjectData
   const hasSelectedSubject = createMemo(() => {
     const s = subject()
@@ -85,67 +89,45 @@ const SubjectSurface: Component = () => {
   })
 
   return (
-    <section
-      class="main-surface-shell"
-      aria-label="Memories"
-      data-main-surface="subject"
-    >
-      <div class="main-surface-header">
-        <div class="flex items-center gap-3 min-w-0">
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-9 w-9 rounded-full"
-            onClick={requestMainAgent}
-            aria-label="Back to chat"
-            title="Back to chat"
+    <div class="h-full min-h-0">
+      {/* Desktop: sidebar + viewer */}
+      <div class="hidden h-full md:flex">
+        <div class="w-72 shrink-0 border-r border-border overflow-y-auto">
+          <SubjectList />
+        </div>
+        <div class="flex-1 min-w-0 overflow-y-auto">
+          <Show
+            when={hasSelectedSubject()}
+            fallback={
+              <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
+                Select a subject to view its memories
+              </div>
+            }
           >
-            <ArrowLeft class="h-4 w-4 text-primary" />
-          </Button>
-          <Brain class="h-5 w-5 text-primary" />
-          <div class="min-w-0">
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              Memory
-            </p>
-            <h1 class="truncate font-serif text-xl font-bold text-foreground">
-              Subjects
-            </h1>
-          </div>
-        </div>
-      </div>
-
-      <div class="main-surface-body">
-        {/* Desktop: sidebar + viewer */}
-        <div class="hidden h-full md:flex">
-          <div class="w-72 shrink-0 border-r border-border overflow-y-auto">
-            <SubjectList />
-          </div>
-          <div class="flex-1 min-w-0 overflow-y-auto">
-            <Show
-              when={hasSelectedSubject()}
-              fallback={
-                <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
-                  Select a subject to view its memories
-                </div>
-              }
-            >
-              <SubjectDetail subject={subject()!} />
-            </Show>
-          </div>
-        </div>
-
-        {/* Mobile: single panel */}
-        <div class="h-full overflow-y-auto md:hidden">
-          <Show when={hasSelectedSubject()} fallback={<SubjectList />}>
             <SubjectDetail subject={subject()!} />
           </Show>
         </div>
       </div>
-    </section>
+
+      {/* Mobile: single panel */}
+      <div class="h-full overflow-y-auto md:hidden">
+        <Show when={hasSelectedSubject()} fallback={<SubjectList />}>
+          <Show when={props.onBack}>
+            <button
+              type="button"
+              onClick={props.onBack}
+              class="flex items-center gap-1 px-4 pt-3 text-sm text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft class="h-4 w-4" />
+              All subjects
+            </button>
+          </Show>
+          <SubjectDetail subject={subject()!} />
+        </Show>
+      </div>
+    </div>
   )
 }
-
-export default SubjectSurface
 
 // ---------------------------------------------------------------------------
 // Subject List — shared between desktop sidebar and mobile view
@@ -153,21 +135,50 @@ export default SubjectSurface
 
 const SubjectList: Component = () => {
   const topSubjects = useTopSubjects()
+  const atlas = useAtlasStatus()
   const [filterText, setFilterText] = createSignal("")
   const selected = activeSubjectData
 
+  // The authoritative pending set comes from the atlas status endpoint (newest
+  // first, capped), since a freshly-created subject has a low pair count and may
+  // not be on a loaded page of the top-subjects list. Where the subject IS
+  // already loaded we reuse its richer object (description, pairCount); otherwise
+  // we synthesize a minimal row from the status payload.
+  const ingestingSubjects = createMemo<Subject[]>(() => {
+    const pending = atlas.status()?.pendingSubjects ?? []
+    const loadedById = new Map(topSubjects.subjects().map((s) => [s.id, s]))
+    return pending.map(
+      (p): Subject =>
+        loadedById.get(p.id) ?? {
+          id: p.id,
+          subjectText: p.title,
+          pending: true,
+        }
+    )
+  })
+
+  const isIngesting = () => subjectsFilter() === "ingesting"
+
+  const baseSubjects = createMemo(() =>
+    isIngesting() ? ingestingSubjects() : topSubjects.subjects()
+  )
+
   const filteredSubjects = createMemo(() => {
     const term = filterText().trim().toLowerCase()
-    if (!term) return topSubjects.subjects()
-    return topSubjects
-      .subjects()
-      .filter((s) => s.subjectText.toLowerCase().includes(term))
+    const base = baseSubjects()
+    if (!term) return base
+    return base.filter((s) => s.subjectText.toLowerCase().includes(term))
   })
+
+  // In "all" mode the initial top-subjects fetch gates the loader; in
+  // "ingesting" mode the (fast) status poll does.
+  const isListLoading = () =>
+    isIngesting() ? atlas.isLoading() : topSubjects.isLoading()
 
   return (
     <div class="flex h-full flex-col">
-      {/* Search filter */}
-      <div class="shrink-0 p-3">
+      {/* Search filter + view toggle */}
+      <div class="shrink-0 space-y-2 p-3">
         <div class="relative">
           <Search class="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -182,11 +193,52 @@ const SubjectList: Component = () => {
             aria-label="Filter subjects"
           />
         </div>
+        <div
+          role="group"
+          aria-label="Filter subjects by ingestion state"
+          class="flex items-center gap-1 rounded-lg bg-muted/60 p-1 text-xs"
+        >
+          <button
+            type="button"
+            aria-pressed={!isIngesting()}
+            onClick={() => setSubjectsFilter("all")}
+            class={cn(
+              "flex-1 rounded-md px-2 py-1 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+              !isIngesting()
+                ? "bg-background text-foreground shadow-sm ring-1 ring-border/70"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            All
+          </button>
+          <button
+            type="button"
+            aria-pressed={isIngesting()}
+            onClick={() => setSubjectsFilter("ingesting")}
+            class={cn(
+              "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+              isIngesting()
+                ? "bg-background text-amber-600 shadow-sm ring-1 ring-border/70 dark:text-amber-400"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Show when={atlas.pendingCount() > 0}>
+              <span
+                class="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500"
+                aria-hidden="true"
+              />
+            </Show>
+            Ingesting
+            <Show when={atlas.pendingCount() > 0}>
+              <span class="tabular-nums">({atlas.pendingCount()})</span>
+            </Show>
+          </button>
+        </div>
       </div>
 
       <div class="flex-1 min-h-0 overflow-y-auto px-3 pb-3">
         <Show
-          when={!topSubjects.isLoading()}
+          when={!isListLoading()}
           fallback={
             <div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
@@ -200,7 +252,9 @@ const SubjectList: Component = () => {
               <div class="py-12 text-center text-sm text-muted-foreground">
                 {filterText().trim()
                   ? "No subjects match your filter"
-                  : "No subjects yet. Start chatting to build your knowledge graph."}
+                  : isIngesting()
+                    ? "Nothing is ingesting right now — new subjects connect into your atlas after your next message."
+                    : "No subjects yet. Start chatting to build your knowledge graph."}
               </div>
             }
           >
@@ -214,7 +268,7 @@ const SubjectList: Component = () => {
                       <button
                         type="button"
                         onClick={() =>
-                          requestSubjectView({
+                          setActiveSubject({
                             id: subject.id,
                             name: subject.subjectText,
                             description: subject.description,
@@ -235,6 +289,18 @@ const SubjectList: Component = () => {
                         <span class="flex-1 min-w-0 truncate">
                           {subject.subjectText}
                         </span>
+                        <Show when={subject.pending}>
+                          <span
+                            class="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-medium text-amber-600 dark:text-amber-400"
+                            title="Waiting to connect into your atlas — finishes on your next message"
+                          >
+                            <span
+                              class="h-1 w-1 animate-pulse rounded-full bg-amber-500"
+                              aria-hidden="true"
+                            />
+                            Ingesting
+                          </span>
+                        </Show>
                         <Show when={subject.pairCount != null}>
                           <span class="shrink-0 text-[10px] text-muted-foreground/70">
                             {subject.pairCount}
@@ -247,7 +313,7 @@ const SubjectList: Component = () => {
               </For>
             </ul>
 
-            <Show when={topSubjects.hasNextPage()}>
+            <Show when={!isIngesting() && topSubjects.hasNextPage()}>
               <div class="flex justify-center pt-3">
                 <Button
                   variant="ghost"
@@ -327,7 +393,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
       }
       // Update the active subject data so the UI reflects changes
       const updated = result.ok.subject
-      requestSubjectView({
+      setActiveSubject({
         id: updated.id,
         name: updated.subjectText,
         description: updated.description,

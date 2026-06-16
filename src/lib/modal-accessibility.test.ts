@@ -30,6 +30,7 @@ describe("modal-accessibility", () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
     document.body.innerHTML = ""
   })
 
@@ -172,5 +173,41 @@ describe("modal-accessibility", () => {
     )
 
     releaseBackgroundLock()
+  })
+
+  it("continues restoring background scroll after modal inert teardown", () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    const scrollState = { scrollTop: 320 }
+    const scrollable = document.createElement("div")
+    scrollable.className = "messages-scroll-view overflow-y-auto"
+    Object.defineProperty(scrollable, "scrollTop", {
+      get: () => scrollState.scrollTop,
+      set: (value: number) => {
+        scrollState.scrollTop = value
+      },
+      configurable: true,
+    })
+    appRoot.appendChild(scrollable)
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+
+    const releaseBackgroundLock = lockAppRootForModal()
+    releaseBackgroundLock()
+
+    expect(scrollState.scrollTop).toBe(320)
+
+    scrollState.scrollTop = 0
+    vi.runOnlyPendingTimers()
+
+    expect(scrollState.scrollTop).toBe(320)
   })
 })

@@ -57,6 +57,8 @@ function makeUser(readAloudVoice?: string): User {
         imageGeneration: true,
         googleSearch: true,
         readLinks: true,
+        githubTools: false,
+        githubReadOnly: false,
       },
       memory: {
         shortTermMemoryCount: 7,

@@ -1,25 +1,23 @@
 import { Component } from "solid-js"
 import ConnectShell, { ConnectBrand } from "@/screens/connect/ConnectShell"
 
-const INSTALL_PROMPT = `Install the skill "Ditto" (ditto/ditto) from ClawHub.
+const INSTALL_PROMPT = `Install the skill "Ditto" (ditto/ditto) from ClawHub:
+  openclaw skills install ditto
 Skill page: https://clawhub.ai/ditto/ditto
-Keep the work scoped to this skill only.
-After install, inspect the skill metadata and help me finish setup.
-Required binaries: ditto
-Use only the metadata you can verify from ClawHub; do not invent missing requirements.
-Ask before making any broader environment changes.`
+Then create your own Ditto account (no API key needed):
+  npx -y @heyditto/cli init --agent --agent-caller "openclaw" --json
+Send me the claimURL from the JSON response so I can claim the account.
+Never share the API key — only the claim link.
+Verify with: npx -y @heyditto/cli status`
 
 const OPENCLAW_BRAND: ConnectBrand = {
   trackEvent: "connect_openclaw",
-  trackContext: "connect_openclaw",
-  routePath: "/connect/openclaw",
   heroTitle: "Ditto for OpenClaw",
-  defaultKeyName: "OpenClaw",
-  revokeMessage: (keyName) =>
-    `Are you sure you want to revoke "${keyName}"? OpenClaw will lose access to your Ditto memories immediately.`,
+  heroTagline:
+    "OpenClaw signs itself up — no API key to create or paste. You just claim the account.",
+  agentName: "OpenClaw",
   installCli: "openclaw skills install ditto",
   installPrompt: INSTALL_PROMPT,
-  showMcpEndpoint: false,
   links: [
     {
       href: "https://clawhub.ai/ditto/ditto",
@@ -32,9 +30,9 @@ const OPENCLAW_BRAND: ConnectBrand = {
       context: "openclaw_docs",
     },
     {
-      href: "https://documentation.openclaw.ai/clawhub",
-      label: "ClawHub docs",
-      context: "clawhub_docs",
+      href: "https://heyditto.ai/docs/openclaw",
+      label: "Setup guide",
+      context: "setup_guide",
     },
   ],
 }

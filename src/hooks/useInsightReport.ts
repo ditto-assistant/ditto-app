@@ -1,0 +1,182 @@
+import { createMemo, createSignal } from "solid-js"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { toast } from "sonner-solid"
+import {
+  DAILY_ON_DEMAND_INSIGHT_LIMIT,
+  generateInsight,
+  getInsight,
+  getLatestInsight,
+  InsightReport,
+  InsightScopeInput,
+} from "@/api/insights"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
+
+// While polling for a freshly-imported report (generated asynchronously by the
+// import worker), check this often and give up after this long.
+const POLL_INTERVAL_MS = 5000
+const POLL_TIMEOUT_MS = 3 * 60 * 1000
+
+// On-demand generation is async too: POST returns a "pending" report and a
+// background worker fills it in. We poll the report by id until it settles. The
+// timeout sits just above the backend's build timeout so we don't give up early.
+const GEN_POLL_INTERVAL_MS = 2500
+const GEN_POLL_TIMEOUT_MS = 5.5 * 60 * 1000
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Poll a pending report by id until its build settles (ready/failed) or the
+ * timeout passes. Transient fetch errors are retried; a 404 (report gone) ends
+ * the poll. Returns the settled report, or null on timeout/disappearance.
+ */
+async function pollUntilSettled(
+  reportId: string
+): Promise<InsightReport | null> {
+  const deadline = Date.now() + GEN_POLL_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    await sleep(GEN_POLL_INTERVAL_MS)
+    const res = await getInsight(reportId)
+    if (res.err) {
+      if (hasErrorStatus(res.err, 404)) return null
+      continue // transient — keep polling
+    }
+    if (res.ok && res.ok.status !== "pending") return res.ok
+  }
+  return null
+}
+
+function insightQueryKey(uid: string | undefined) {
+  return ["insight-latest", uid]
+}
+
+/**
+ * useInsightReport exposes the user's latest memory insight report plus an
+ * on-demand generate action.
+ *
+ * Pass `poll: true` (e.g. on the import-completion screen) to keep refetching
+ * until a report appears — the import worker produces it a little after the
+ * commit finishes. A 404 ("no report yet") is surfaced as `null`, not an error.
+ */
+export function useInsightReport(options: { poll?: boolean } = {}) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const [generating, setGenerating] = createSignal(false)
+  const startedAt = Date.now()
+
+  const query = useQuery(() => ({
+    queryKey: insightQueryKey(user()?.uid),
+    queryFn: async (): Promise<InsightReport | null> => {
+      const res = await getLatestInsight()
+      if (res.err) {
+        if (hasErrorStatus(res.err, 404)) return null
+        throw res.err
+      }
+      return res.ok ?? null
+    },
+    enabled: !!user()?.uid,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    refetchInterval: options.poll
+      ? (q: { state: { data?: InsightReport | null } }) => {
+          if (q.state.data) return false // got it
+          if (Date.now() - startedAt > POLL_TIMEOUT_MS) return false
+          return POLL_INTERVAL_MS
+        }
+      : false,
+  }))
+
+  /**
+   * Generate a report on demand. Pass a `scope` to restrict it to a time window
+   * and/or subject group; omit it for a whole-graph digest.
+   *
+   * Generation is async: the POST returns a "pending" report, which we show
+   * immediately (building state) and then poll by id until it becomes ready or
+   * failed. `generating()` stays true for the whole build so the UI keeps its
+   * busy state. The settled report becomes the latest and we refresh the
+   * browsable history + rate-limit accounting.
+   */
+  const generate = async (
+    scope?: InsightScopeInput
+  ): Promise<InsightReport | null> => {
+    // Capture the user id up front: the cache writes below happen after the
+    // await, and reading user()?.uid then could target a different account if
+    // identity changes mid-flight (e.g. sign-out/sign-in).
+    const uid = user()?.uid
+    if (!uid) return null
+    if (generating()) return null
+    setGenerating(true)
+    try {
+      const res = await generateInsight(scope)
+      if (res.err) {
+        if (hasErrorStatus(res.err, 429)) {
+          toast.error(
+            `Daily insight limit reached (${DAILY_ON_DEMAND_INSIGHT_LIMIT} per day). Try again later.`
+          )
+          // Refresh the rate-limit accounting so the button reflects the cap.
+          queryClient.invalidateQueries({
+            queryKey: ["insight-rate-limit", uid],
+          })
+        } else if (hasErrorStatus(res.err, 422)) {
+          toast.error("Not enough memory yet to generate insights.")
+        } else if (hasErrorStatus(res.err, 400)) {
+          toast.error("That insight scope isn't valid — adjust it and retry.")
+        } else {
+          toast.error(`Couldn't generate insights: ${res.err.message}`)
+        }
+        return null
+      }
+
+      const pending = res.ok ?? null
+      if (!pending) return null
+      // Show the pending report right away (building state) and account for the
+      // slot it just consumed.
+      queryClient.setQueryData(insightQueryKey(uid), pending)
+      queryClient.invalidateQueries({
+        queryKey: ["insight-rate-limit", uid],
+      })
+
+      const final = await pollUntilSettled(pending.id)
+      if (!final) {
+        toast.error(
+          "Insights are taking longer than expected — check back shortly."
+        )
+        return pending
+      }
+      if (final.status === "failed") {
+        toast.error(
+          final.error
+            ? `Couldn't generate insights: ${final.error}.`
+            : "Couldn't generate insights. Try again."
+        )
+      }
+      queryClient.setQueryData(insightQueryKey(uid), final)
+      queryClient.invalidateQueries({
+        queryKey: ["insight-history", uid],
+      })
+      queryClient.invalidateQueries({
+        queryKey: ["insight-rate-limit", uid],
+      })
+      return final
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  // Guard .data behind an isLoading check so reading `report()` inside a
+  // Suspense boundary can't suspend the surrounding tree while the fetch is in
+  // flight.
+  const report = createMemo(() =>
+    query.isLoading ? null : (query.data ?? null)
+  )
+
+  return {
+    report,
+    isLoading: () => query.isLoading,
+    isFetching: () => query.isFetching,
+    error: () => query.error,
+    generating,
+    generate,
+    refetch: () => query.refetch(),
+  }
+}

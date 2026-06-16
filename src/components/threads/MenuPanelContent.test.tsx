@@ -25,6 +25,7 @@ vi.mock("lucide-solid", () => {
   )
   return {
     ArrowLeft: Icon,
+    Brain: Icon,
     Briefcase: Icon,
     PanelLeftClose: Icon,
     PanelLeftOpen: Icon,
@@ -130,6 +131,20 @@ describe("MenuPanelContent settings navigation", () => {
     mocks.streamingAssistant = false
   })
 
+  it("keeps the mobile drawer open after opening settings", () => {
+    mocks.mainSurface = "chat"
+    render(() => <MenuPanelContent onClose={mocks.onClose} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+
+    expect(mocks.requestSettings).toHaveBeenCalledTimes(1)
+    expect(mocks.track).toHaveBeenCalledWith("settings", {
+      action: "view",
+      entry: "drawer",
+    })
+    expect(mocks.onClose).not.toHaveBeenCalled()
+  })
+
   it("closes the mobile drawer after selecting a settings page", () => {
     render(() => <MenuPanelContent onClose={mocks.onClose} />)
 
@@ -150,5 +165,17 @@ describe("MenuPanelContent settings navigation", () => {
 
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("agents")
     expect(mocks.onClose).not.toHaveBeenCalled()
+  })
+
+  it("opens files globally without clearing the active thread", () => {
+    mocks.mainSurface = "chat"
+    render(() => <MenuPanelContent onClose={mocks.onClose} />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Files" }))
+
+    expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
+    expect(mocks.setRightSidebarOpen).toHaveBeenCalledWith(false)
+    expect(mocks.requestFiles).toHaveBeenCalledWith({ workspaceId: null })
+    expect(mocks.onClose).toHaveBeenCalledTimes(1)
   })
 })

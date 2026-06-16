@@ -1,10 +1,11 @@
-import { useMutation } from "@tanstack/solid-query"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import { claimAgentAccount } from "@/api/agentAccounts"
 import { useAuth } from "@/hooks/useAuth"
 
 export function useClaimAgentAccount() {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
 
   return useMutation(() => ({
     mutationFn: async (claimToken: string) => {
@@ -17,6 +18,8 @@ export function useClaimAgentAccount() {
     },
     onSuccess: () => {
       toast.success("Agent account claimed")
+      // The claimed agent surfaces as an external session thread.
+      queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
     onError: (error: Error) => {
       toast.error(error.message || "Failed to claim agent account")

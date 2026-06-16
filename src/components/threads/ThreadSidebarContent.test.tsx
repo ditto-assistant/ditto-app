@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -7,7 +7,7 @@ const mockCreateOpenHandler = vi.fn(() => mockOpenNewThread)
 const mockOpenNewThread = vi.fn()
 const mockSetEditingSession = vi.fn()
 const mockSetActiveThreadId = vi.fn()
-const mockDeleteThread = vi.fn()
+const mockUpdateThread = vi.fn()
 const mockTrack = vi.fn()
 
 const threadState = {
@@ -17,6 +17,7 @@ const threadState = {
     title: string
     type?: string
     updatedAt: string
+    pinned?: boolean
   }>,
   isPending: false,
   isLoading: false,
@@ -30,13 +31,13 @@ vi.mock("lucide-solid", () => {
     <svg {...props} />
   )
   return {
+    Archive: Icon,
     Bot: Icon,
     Home: Icon,
     LoaderCircle: Icon,
-    Pencil: Icon,
+    Pin: Icon,
     Plug2: Icon,
     Plus: Icon,
-    Trash2: Icon,
   }
 })
 
@@ -94,13 +95,7 @@ vi.mock("@/hooks/useThreads", () => ({
     isPending: () => threadState.isPending,
     isLoading: () => threadState.isLoading,
     isFetching: () => threadState.isFetching,
-    deleteThread: mockDeleteThread,
-  }),
-}))
-
-vi.mock("@/hooks/useConfirmationDialog", () => ({
-  useConfirmationDialog: () => ({
-    showConfirmationDialog: vi.fn(),
+    updateThread: mockUpdateThread,
   }),
 }))
 
@@ -121,6 +116,7 @@ vi.mock("@/lib/analytics", () => ({
   track: (...args: Parameters<typeof mockTrack>) => mockTrack(...args),
 }))
 
+import { toast } from "sonner-solid"
 import { ThreadSidebarContent } from "@/components/threads/ThreadSidebarContent"
 
 describe("ThreadSidebarContent", () => {
@@ -136,8 +132,11 @@ describe("ThreadSidebarContent", () => {
     mockOpenNewThread.mockClear()
     mockSetEditingSession.mockClear()
     mockSetActiveThreadId.mockClear()
-    mockDeleteThread.mockClear()
+    mockUpdateThread.mockReset()
+    mockUpdateThread.mockResolvedValue(undefined)
     mockTrack.mockClear()
+    vi.mocked(toast.success).mockClear()
+    vi.mocked(toast.error).mockClear()
   })
 
   it("keeps the full empty-state guidance in expanded mode", () => {
@@ -187,5 +186,78 @@ describe("ThreadSidebarContent", () => {
       screen.getByRole("button", { name: "New agent" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+  })
+
+  it("replaces edit and delete with pin and archive actions", async () => {
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    expect(screen.queryByLabelText("Edit agent")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Delete agent")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText("Pin agent"))
+    await waitFor(() =>
+      expect(mockUpdateThread).toHaveBeenCalledWith("agent-1", {
+        pinned: true,
+      })
+    )
+
+    fireEvent.click(screen.getByLabelText("Archive agent"))
+    await waitFor(() =>
+      expect(mockUpdateThread).toHaveBeenCalledWith("agent-1", {
+        status: "archived",
+        pinned: false,
+      })
+    )
+  })
+
+  it("offers an undo action that restores the archived agent", async () => {
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        pinned: true,
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+
+    render(() => <ThreadSidebarContent />)
+
+    fireEvent.click(screen.getByLabelText("Archive agent"))
+    await waitFor(() =>
+      expect(mockUpdateThread).toHaveBeenCalledWith("agent-1", {
+        status: "archived",
+        pinned: false,
+      })
+    )
+
+    // The success toast should expose an "Undo" action.
+    const successCalls = vi.mocked(toast.success).mock.calls
+    const archiveCall = successCalls.find(
+      ([message]) => message === "Agent archived"
+    )
+    expect(archiveCall?.[1]?.action?.label).toBe("Undo")
+
+    mockUpdateThread.mockClear()
+    archiveCall?.[1]?.action?.onClick?.(
+      new MouseEvent("click") as unknown as MouseEvent
+    )
+
+    // Undo restores the active status and the original pinned state.
+    await waitFor(() =>
+      expect(mockUpdateThread).toHaveBeenCalledWith("agent-1", {
+        status: "active",
+        pinned: true,
+      })
+    )
   })
 })

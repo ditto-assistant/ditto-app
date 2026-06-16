@@ -1,18 +1,16 @@
 import { createMemo } from "solid-js"
 import {
   AgentJobEventsResponseSchema,
-  type AgentJobListResponse,
   AgentJobListResponseSchema,
   AgentJobSchema,
   type AgentJobStatus,
+  approveAgentJob,
   cancelAgentJob,
   deleteAgentJob,
 } from "@/api/agentJobs"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-
-const EMPTY_LIST: AgentJobListResponse = { jobs: [], total: 0 }
 
 /** List agent jobs for the authenticated user, with optional status filter. */
 export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
@@ -29,19 +27,29 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
     schema: AgentJobListResponseSchema,
     refetchInterval: 15_000,
     staleTime: 0,
-    fallback: EMPTY_LIST,
   })
   return query
 }
 
-/** Get a single agent job by ID, polling when running. */
+/** Get a single agent job by ID, polling until it reaches a terminal state. */
 export function useAgentJobDetail(jobId: () => string | undefined) {
   return useDittoQuery({
-    queryKey: ["agent-job", jobId() ?? ""],
+    // Reactive key: jobId() flips from "" to the real id when an approval card
+    // transitions decided → actionable, so the key must track it or two cards
+    // would share the stale ["agent-job", ""] entry and bleed data.
+    queryKey: () => ["agent-job", jobId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}`,
     schema: AgentJobSchema,
     enabled: () => !!jobId(),
-    refetchInterval: 5_000,
+    // Poll while the job can still change, then stop — a
+    // completed/failed/cancelled job is immutable, so polling it forever (e.g.
+    // one poller per stale approval card in an open chat) is wasted refetches.
+    refetchInterval: (q) => {
+      const status = q.state.data?.status
+      const terminal =
+        status === "completed" || status === "failed" || status === "cancelled"
+      return terminal ? false : 5_000
+    },
     staleTime: 0,
   })
 }
@@ -49,8 +57,12 @@ export function useAgentJobDetail(jobId: () => string | undefined) {
 /** Lightweight hook returning the count of running agent jobs (for sidebar badge). */
 export function useRunningJobCount() {
   const query = useAgentJobsList(() => "running" as AgentJobStatus)
-  const count = createMemo(() => query.data?.total ?? 0)
-  const hasAnyJobs = createMemo(() => (query.data?.total ?? 0) > 0)
+  const count = createMemo(() =>
+    query.isPending ? 0 : (query.data?.total ?? 0)
+  )
+  const hasAnyJobs = createMemo(() =>
+    query.isPending ? false : (query.data?.total ?? 0) > 0
+  )
   return { count, hasAnyJobs, isLoading: () => query.isPending }
 }
 
@@ -60,11 +72,11 @@ export function useAgentJobEvents(
   isRunning: () => boolean
 ) {
   return useDittoQuery({
-    queryKey: ["agent-job-events", jobId() ?? ""],
+    queryKey: () => ["agent-job-events", jobId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}/events`,
     schema: AgentJobEventsResponseSchema,
     enabled: () => !!jobId(),
-    refetchInterval: isRunning() ? 3_000 : false,
+    refetchInterval: () => (isRunning() ? 3_000 : false),
     staleTime: 1_000,
   })
 }
@@ -74,9 +86,22 @@ function invalidateAgentJobQueries() {
   queryClient.invalidateQueries({ queryKey: ["agent-job"] })
 }
 
-/** Hook providing delete and cancel actions for agent jobs. */
+/** Hook providing approve, delete and cancel actions for agent jobs. */
 export function useAgentJobActions() {
   const { user } = useAuth()
+
+  const doApprove = async (jobId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    // Invalidate even on failure so the caller re-resolves to the real status
+    // (e.g. the job is already running because another device approved it)
+    // instead of leaving a stale Approve button.
+    try {
+      await approveAgentJob(uid, jobId)
+    } finally {
+      invalidateAgentJobQueries()
+    }
+  }
 
   const doDelete = async (jobId: string) => {
     const uid = user()?.uid
@@ -92,5 +117,5 @@ export function useAgentJobActions() {
     invalidateAgentJobQueries()
   }
 
-  return { deleteJob: doDelete, cancelJob: doCancel }
+  return { approveJob: doApprove, deleteJob: doDelete, cancelJob: doCancel }
 }
