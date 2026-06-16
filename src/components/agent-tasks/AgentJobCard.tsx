@@ -132,7 +132,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
         </div>
       </div>
       <p class="mt-2 text-[13px] leading-snug text-foreground/85">
-        {truncatePrompt(props.job.prompt)}
+        {props.job.title?.trim() || truncatePrompt(props.job.prompt)}
       </p>
       <div class="mt-2 flex items-center gap-2">
         <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">

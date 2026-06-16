@@ -56,14 +56,22 @@ export function useAgentJobDetail(jobId: () => string | undefined) {
 
 /** Lightweight hook returning the count of running agent jobs (for sidebar badge). */
 export function useRunningJobCount() {
-  const query = useAgentJobsList(() => "running" as AgentJobStatus)
-  const count = createMemo(() =>
-    query.isPending ? 0 : (query.data?.total ?? 0)
-  )
-  const hasAnyJobs = createMemo(() =>
-    query.isPending ? false : (query.data?.total ?? 0) > 0
-  )
-  return { count, hasAnyJobs, isLoading: () => query.isPending }
+  // Count running AND pending jobs: with background dispatch a freshly
+  // approved/created job sits briefly in `pending` before flipping to
+  // `running`, and the sidebar badge should reflect it immediately.
+  const running = useAgentJobsList(() => "running" as AgentJobStatus)
+  const pending = useAgentJobsList(() => "pending" as AgentJobStatus)
+  const count = createMemo(() => {
+    const r = running.isPending ? 0 : (running.data?.total ?? 0)
+    const p = pending.isPending ? 0 : (pending.data?.total ?? 0)
+    return r + p
+  })
+  const hasAnyJobs = createMemo(() => count() > 0)
+  return {
+    count,
+    hasAnyJobs,
+    isLoading: () => running.isPending || pending.isPending,
+  }
 }
 
 /** Fetch events for an agent job, polling while the job is running. */

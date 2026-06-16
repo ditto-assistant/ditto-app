@@ -155,7 +155,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               when={local() === "applied"}
               fallback="Ditto Code coding harness — review and approve to run"
             >
-              Ditto Code is running this task
+              Ditto Code is working on this task
             </Show>
           </div>
         </div>
@@ -225,7 +225,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
         <Show when={local() === "applied"}>
           <span class="flex items-center gap-1.5 text-sm text-green-700 dark:text-green-400">
             <Check size={14} />
-            Running — track progress in Agent Tasks
+            Track progress in Agent Tasks
           </span>
         </Show>
         <Show when={local() === "cancelled"}>
