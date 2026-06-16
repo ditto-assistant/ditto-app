@@ -42,6 +42,7 @@ import {
   useGitHubRepos,
   useGitHubStatus,
 } from "@/hooks/useGitHub"
+import { useGitHubToolPreferences } from "@/hooks/useGitHubToolPreferences"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -367,6 +368,7 @@ const GitHubSection: Component = () => {
   const status = useGitHubStatus()
   const repos = useGitHubRepos()
   const { connect, disconnect, isConnecting } = useGitHubOAuth()
+  const ghTools = useGitHubToolPreferences()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [search, setSearch] = createSignal("")
   const [langFilter, setLangFilter] = createSignal<string | null>(null)
@@ -517,6 +519,45 @@ const GitHubSection: Component = () => {
                     >
                       <Unlink class="h-4 w-4" />
                     </Button>
+                  </div>
+
+                  {/* Main-agent GitHub tools (official GitHub MCP server) */}
+                  <div class="rounded-lg border p-3 space-y-3">
+                    <div class="flex items-center justify-between gap-3">
+                      <div class="space-y-0.5">
+                        <div class="text-sm font-medium">
+                          Use GitHub tools in chat
+                        </div>
+                        <p class="text-xs text-muted-foreground">
+                          Let the main Ditto agent read code and file or update
+                          issues and pull requests directly via GitHub's
+                          official tools — no Ditto Code run required.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={ghTools.githubTools()}
+                        onChange={(v) => ghTools.setGitHubTools(v)}
+                        disabled={ghTools.isPending()}
+                        aria-label="Use GitHub tools in chat"
+                      />
+                    </div>
+                    <Show when={ghTools.githubTools()}>
+                      <div class="flex items-center justify-between gap-3 border-t pt-3">
+                        <div class="space-y-0.5">
+                          <div class="text-sm font-medium">Read-only mode</div>
+                          <p class="text-xs text-muted-foreground">
+                            Restrict to reading code and issues. Prevents
+                            creating or editing issues and pull requests.
+                          </p>
+                        </div>
+                        <Switch
+                          checked={ghTools.githubReadOnly()}
+                          onChange={(v) => ghTools.setGitHubReadOnly(v)}
+                          disabled={ghTools.isPending()}
+                          aria-label="GitHub read-only mode"
+                        />
+                      </div>
+                    </Show>
                   </div>
 
                   {/* Install prompt — shown when connected but app not installed */}

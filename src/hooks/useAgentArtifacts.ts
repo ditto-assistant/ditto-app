@@ -25,8 +25,15 @@ import {
   type AgentArtifactShareState,
   getAgentArtifactShareState,
   publishAgentArtifactShare,
+  type ShareVisibility,
   unpublishAgentArtifactShare,
 } from "@/api/artifactShares"
+import {
+  grantShareAccess,
+  listShareAccess,
+  revokeShareAccess,
+  type ShareAccessGrant,
+} from "@/api/shareAccess"
 import { useAuth } from "@/hooks/useAuth"
 import {
   type AgentArtifact,
@@ -61,6 +68,8 @@ export const agentArtifactKeys = {
     ["agent-artifact", agentId, artifactId] as const,
   share: (agentId: string, artifactId: string | null, userId?: string) =>
     ["agent-artifact-share", agentId, artifactId, userId ?? ""] as const,
+  shareAccess: (shareId: string, userId?: string) =>
+    ["share-access", shareId, userId ?? ""] as const,
 }
 
 const normalizedAgentId = (agentId: string) => agentId.trim() || "main"
@@ -672,8 +681,9 @@ export function usePublishAgentArtifactShare() {
   const { user: authUser } = useAuth()
 
   return createMutation(() => ({
-    mutationFn: (input: AgentArtifactShareInput) =>
-      publishAgentArtifactShare(input),
+    mutationFn: (
+      input: AgentArtifactShareInput & { visibility?: ShareVisibility }
+    ) => publishAgentArtifactShare(input, input.visibility),
     onSuccess: (share, input) => {
       queryClient.setQueryData(
         agentArtifactKeys.share(
@@ -706,6 +716,7 @@ export function useUnpublishAgentArtifactShare() {
           agentId: normalizedAgentId(input.agentId),
           shareId: "",
           published: false,
+          visibility: "",
           publicUrl: "",
           username: "",
           handle: "",
@@ -715,6 +726,64 @@ export function useUnpublishAgentArtifactShare() {
           updatedAt: "",
         }
       )
+    },
+  }))
+}
+
+/** Access grants on a share ("specific friends" visibility). */
+export function useShareAccessList(
+  shareId: Accessor<string>,
+  enabled: Accessor<boolean> = () => true
+) {
+  const { user: authUser } = useAuth()
+
+  return useQuery<ShareAccessGrant[], Error>(() => {
+    const currentShareId = shareId()
+    const userId = authUser()?.uid
+
+    return {
+      queryKey: agentArtifactKeys.shareAccess(currentShareId, userId),
+      queryFn: () => listShareAccess(currentShareId),
+      enabled: !!userId && !!currentShareId && enabled(),
+      staleTime: 10 * 1000,
+    }
+  })
+}
+
+export function useGrantShareAccess() {
+  const queryClient = useQueryClient()
+  const { user: authUser } = useAuth()
+
+  return createMutation(() => ({
+    mutationFn: (input: { shareId: string; username: string }) =>
+      grantShareAccess(input.shareId, input.username),
+    onSuccess: (_, input) => {
+      queryClient.invalidateQueries({
+        queryKey: agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid),
+      })
+    },
+    onError: (error) => {
+      console.error("Failed to grant share access:", error)
+      toast.error("Failed to share with friend")
+    },
+  }))
+}
+
+export function useRevokeShareAccess() {
+  const queryClient = useQueryClient()
+  const { user: authUser } = useAuth()
+
+  return createMutation(() => ({
+    mutationFn: (input: { shareId: string; accessId: string }) =>
+      revokeShareAccess(input.shareId, input.accessId),
+    onSuccess: (_, input) => {
+      queryClient.invalidateQueries({
+        queryKey: agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid),
+      })
+    },
+    onError: (error) => {
+      console.error("Failed to revoke share access:", error)
+      toast.error("Failed to remove friend access")
     },
   }))
 }

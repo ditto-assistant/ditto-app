@@ -85,7 +85,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (isSurfaceSwitchDisabled("settings")) return
     track("settings", { action: "view", entry: "drawer" })
     requestSettings()
-    if (!props.persistent) props.onClose()
   }
 
   const handleBackFromSettings = () => {
@@ -116,10 +115,8 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   const openArtifacts = () => {
     if (isSurfaceSwitchDisabled("files")) return
     track("artifacts", { action: "view", entry: "sidebar_nav" })
-    // Switch main surface to files (center=browser, right=preview)
-    setActiveThreadId(null, { invalidateConversations: false })
     setRightSidebarOpen(false)
-    requestFiles()
+    requestFiles({ workspaceId: null })
     if (!props.persistent) props.onClose()
   }
 

@@ -104,7 +104,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   ): Promise<void> => {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
-    await fetchWithDittoHeaders(
+    const res = await fetchWithDittoHeaders(
       `${getAPIBaseURL()}/api/v3/users/${uid}/sessions/${sessionId}`,
       {
         method: "PATCH",
@@ -112,6 +112,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         body: JSON.stringify(params),
       }
     )
+    if (!res.ok) throw new Error("Failed to update thread")
     queryClient.invalidateQueries({ queryKey: ["sessions"] })
   }
 
@@ -155,9 +156,10 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         sessions: () => {
           if (sessionsQuery.isPending) return []
           const items = sessionsQuery.data?.items ?? []
-          // Sort by updatedAt descending so most-active threads bubble to top
+          // Keep pinned agents first, then sort by updated activity.
           return [...items].sort(
             (a, b) =>
+              Number(b.pinned) - Number(a.pinned) ||
               new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
           )
         },

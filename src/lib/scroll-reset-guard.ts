@@ -1,5 +1,6 @@
 export interface ScrollResetGuard {
   dispose: () => void
+  remember: (scrollTop?: number) => void
   reset: (scrollTop?: number) => void
 }
 
@@ -79,6 +80,13 @@ export const installScrollResetGuard = (
     element.scrollTop = lastNonTopScrollTop
   }
 
+  const remember = (scrollTop = element.scrollTop) => {
+    if (scrollTop <= topTolerancePx) return
+    clearPendingTopClear()
+    lastNonTopScrollTop = scrollTop
+    lastUserInputAt = Number.NEGATIVE_INFINITY
+  }
+
   const scheduleRestoreIfNeeded = (ignoreUserInputGrace = false) => {
     if (restoreScheduled || lastNonTopScrollTop <= topTolerancePx) {
       return
@@ -155,11 +163,24 @@ export const installScrollResetGuard = (
     scheduleRestoreIfNeeded()
   }
 
+  const handleResume = () => {
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState === "hidden"
+    ) {
+      return
+    }
+    scheduleRestoreIfNeeded(true)
+  }
+
   const userInputEvents = ["wheel", "touchmove", "pointerdown", "keydown"]
   userInputEvents.forEach((eventName) => {
     element.addEventListener(eventName, markUserInput, { passive: true })
   })
   element.addEventListener("scroll", handleScroll, { passive: true })
+  window.addEventListener("focus", handleResume)
+  window.addEventListener("pageshow", handleResume)
+  document.addEventListener("visibilitychange", handleResume)
 
   const mutationObserver = new MutationObserver(() =>
     scheduleRestoreIfNeeded(true)
@@ -170,6 +191,20 @@ export const installScrollResetGuard = (
     characterData: true,
     subtree: true,
   })
+  const appRoot = element.closest("#root")
+  if (appRoot && appRoot !== element) {
+    mutationObserver.observe(appRoot, {
+      attributes: true,
+      attributeFilter: ["aria-hidden", "inert"],
+    })
+  }
+  const modalRoot = document.getElementById("modal-root")
+  if (modalRoot) {
+    mutationObserver.observe(modalRoot, {
+      attributes: true,
+      childList: true,
+    })
+  }
 
   const resizeObserver =
     typeof ResizeObserver !== "undefined"
@@ -186,9 +221,13 @@ export const installScrollResetGuard = (
         element.removeEventListener(eventName, markUserInput)
       })
       element.removeEventListener("scroll", handleScroll)
+      window.removeEventListener("focus", handleResume)
+      window.removeEventListener("pageshow", handleResume)
+      document.removeEventListener("visibilitychange", handleResume)
       mutationObserver.disconnect()
       resizeObserver?.disconnect()
     },
+    remember,
     reset: (scrollTop = element.scrollTop) => {
       cancelScheduledRestore()
       clearPendingTopClear()

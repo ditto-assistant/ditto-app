@@ -50,6 +50,121 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Ditto</title>
     <script>
+      // Pre-hydration appearance bootstrap. Mirrors the core of
+      // src/lib/appearance.ts applyAppearance() so a saved theme/accent/density
+      // paints on first frame without flashing the default styling. Keep the
+      // maps below in sync with that module.
+      ;(function () {
+        try {
+          var THEMES = {
+            light: { base: "light", data: null, meta: "#f7f2e6" },
+            dark: { base: "dark", data: null, meta: "#1d2233" },
+            sepia: { base: "light", data: "sepia", meta: "#f1e7d0" },
+            "high-contrast": {
+              base: "light",
+              data: "high-contrast",
+              meta: "#ffffff",
+            },
+            midnight: { base: "dark", data: "midnight", meta: "#0b0f1a" },
+            custom: { base: "light", data: "custom", meta: "#f7f2e6" },
+          }
+          var FONTS = {
+            system:
+              "-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif",
+            serif:
+              "'Lora', 'Georgia', 'Cambria', 'Times New Roman', 'Times', serif",
+            mono: "ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+          }
+          var SIZES = {
+            small: "93.75%",
+            medium: "100%",
+            large: "112.5%",
+          }
+          var SPACING = {
+            tight: { lh: "1.4", ls: "-0.02em" },
+            normal: { lh: "1.6", ls: "0em" },
+            relaxed: { lh: "1.9", ls: "0.05em" },
+          }
+          var RADII = {
+            sharp: "0.25rem",
+            default: "0.5rem",
+            rounded: "0.875rem",
+          }
+
+          var a = {}
+          try {
+            a = JSON.parse(localStorage.getItem("ditto-appearance")) || {}
+          } catch (e) {}
+          if (!a.theme) {
+            var legacyTheme = localStorage.getItem("ditto-ui-theme")
+            if (legacyTheme) a.theme = legacyTheme
+          }
+
+          var root = document.documentElement
+          var theme = a.theme && THEMES[a.theme] ? a.theme : "system"
+          var prefersDark =
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches
+          var base, dataTheme, metaColor
+          if (theme === "system") {
+            base = prefersDark ? "dark" : "light"
+            dataTheme = null
+            metaColor = base === "dark" ? "#1d2233" : "#f7f2e6"
+          } else {
+            base = THEMES[theme].base
+            dataTheme = THEMES[theme].data
+            metaColor = THEMES[theme].meta
+          }
+
+          root.classList.remove("light", "dark")
+          root.classList.add(base)
+          if (dataTheme) root.setAttribute("data-theme", dataTheme)
+          else root.removeAttribute("data-theme")
+          if (a.accent && typeof a.accent.hue === "number")
+            root.style.setProperty("--accent-hue", String(a.accent.hue))
+          root.style.fontSize = SIZES[a.fontSize] || SIZES.medium
+          root.style.setProperty(
+            "--font-ui",
+            FONTS[a.fontFamily] || FONTS.system
+          )
+          var userChat = a.userChat || {}
+          var agentChat = a.agentChat || {}
+          root.style.setProperty(
+            "--font-user",
+            FONTS[userChat.family] || FONTS.system
+          )
+          root.style.setProperty(
+            "--font-user-style",
+            userChat.style === "italic" ? "italic" : "normal"
+          )
+          root.style.setProperty(
+            "--font-agent",
+            FONTS[agentChat.family] || FONTS.system
+          )
+          root.style.setProperty(
+            "--font-agent-style",
+            agentChat.style === "italic" ? "italic" : "normal"
+          )
+          var spacing = SPACING[a.textSpacing] || SPACING.normal
+          root.style.setProperty("--line-height-base", spacing.lh)
+          root.style.setProperty("--letter-spacing-base", spacing.ls)
+          root.setAttribute(
+            "data-density",
+            a.density === "compact" ? "compact" : "comfortable"
+          )
+          root.style.setProperty("--radius", RADII[a.radius] || RADII.default)
+          if (theme === "custom" && a.customPalette) {
+            for (var k in a.customPalette) {
+              if (Object.prototype.hasOwnProperty.call(a.customPalette, k))
+                root.style.setProperty(k, a.customPalette[k])
+            }
+          }
+          var m = document.querySelector('meta[name="theme-color"]')
+          if (m) m.setAttribute("content", metaColor)
+        } catch (e) {}
+      })()
+    </script>
+    <script>
       // Detect if the app is running as a standalone PWA on iOS
       if (
         ("standalone" in window.navigator && window.navigator.standalone) ||

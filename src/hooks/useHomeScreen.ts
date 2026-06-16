@@ -8,15 +8,34 @@ export type MainSurface =
   | "agent-tasks"
   | "memories"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
+type FilesReturnSurface = Exclude<MainSurface, "files">
+
+export interface RequestFilesOptions {
+  workspaceId?: string | null
+}
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
+const [filesReturnSurface, setFilesReturnSurface] =
+  createSignal<FilesReturnSurface>("new-chat")
+const [requestedFilesWorkspaceId, setRequestedFilesWorkspaceId] = createSignal<
+  string | null | undefined
+>(undefined)
 const isHomeVisible = () => mainSurface() === "new-chat"
 
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
-const requestFiles = () => setMainSurface("files")
+const requestFiles = (options: RequestFilesOptions = {}) => {
+  const currentSurface = mainSurface()
+  if (currentSurface !== "files") {
+    setFilesReturnSurface(currentSurface)
+  }
+  setRequestedFilesWorkspaceId(
+    "workspaceId" in options ? options.workspaceId : undefined
+  )
+  setMainSurface("files")
+}
 const requestSettings = () => {
   const currentSurface = mainSurface()
   if (currentSurface !== "settings") {
@@ -25,6 +44,7 @@ const requestSettings = () => {
   setMainSurface("settings")
 }
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
+const returnFromFiles = () => setMainSurface(filesReturnSurface())
 const requestAgentTasks = () => setMainSurface("agent-tasks")
 const requestMemories = () => setMainSurface("memories")
 const requestHome = requestNewChat
@@ -59,13 +79,18 @@ export { activeSubjectData }
 export type SettingsSurfaceTab =
   | "general"
   | "preferences"
+  | "friends"
   | "usage"
   | "apps"
   | "agents"
+  | "archived"
+  | "ditto-code"
   | "models"
   | "memory"
   | "voice"
   | "mcp"
+  | "import"
+  | "passport"
   | "dev"
   | "about"
   | "danger"
@@ -76,13 +101,18 @@ export const normalizeSettingsSurfaceTab = (
   switch (value) {
     case "general":
     case "preferences":
+    case "friends":
     case "usage":
     case "apps":
     case "agents":
+    case "archived":
+    case "ditto-code":
     case "models":
     case "memory":
     case "voice":
     case "mcp":
+    case "import":
+    case "passport":
     case "dev":
     case "about":
     case "danger":
@@ -180,6 +210,7 @@ export {
   mainSurface,
   memoriesTab,
   normalizeMemoriesTab,
+  requestedFilesWorkspaceId,
   requestAgentTasks,
   requestFiles,
   requestHome,
@@ -189,6 +220,7 @@ export {
   requestSettings,
   requestSubjectView,
   requestThreadView,
+  returnFromFiles,
   returnFromSettings,
   setActiveSubject,
   setMemoriesTab,

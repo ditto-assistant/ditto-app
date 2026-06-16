@@ -28,6 +28,10 @@ export const GraphNodeSchema = z.object({
   // Absent when the subject has no linked pairs with timestamps.
   firstSeen: z.string().optional(),
   lastSeen: z.string().optional(),
+  // Whole-graph community id from the backend's persisted Louvain clustering,
+  // used to colour/group nodes into named topic regions. Absent until the
+  // subject has been clustered (the UI falls back to client-side clustering).
+  clusterId: z.number().optional(),
 })
 export type GraphNode = z.infer<typeof GraphNodeSchema>
 
@@ -40,9 +44,35 @@ export const GraphEdgeSchema = z.object({
 })
 export type GraphEdge = z.infer<typeof GraphEdgeSchema>
 
+// One whole-graph community in the cluster-view legend. `label` is the backend's
+// LLM-generated topic name (falls back to a representative subject when unset).
+export const ClusterInfoSchema = z.object({
+  id: z.number(),
+  label: z.string().default(""),
+  size: z.number().default(0),
+  // Internal-cohesion score in [0,1] from the backend honesty gate. Loose /
+  // emerging clusters (low coherence) render tentatively on the map. Defaults to 1
+  // so older backends that omit it keep full-strength rendering.
+  coherence: z.number().default(1),
+})
+export type ClusterInfo = z.infer<typeof ClusterInfoSchema>
+
+// An aggregated link between two communities (the zoomed-out super-graph).
+export const ClusterEdgeSchema = z.object({
+  src: z.number(),
+  dst: z.number(),
+  weight: z.number().default(0),
+})
+export type ClusterEdge = z.infer<typeof ClusterEdgeSchema>
+
 const KGGraphResponseSchema = z.object({
   nodes: z.array(GraphNodeSchema).default([]),
   edges: z.array(GraphEdgeSchema).default([]),
+  // Persisted whole-graph community structure, restricted to the clusters present
+  // among the returned nodes so the legend stays coherent with what's on screen.
+  // Both omitted when no clustering exists yet.
+  clusters: z.array(ClusterInfoSchema).optional(),
+  clusterEdges: z.array(ClusterEdgeSchema).optional(),
 })
 export type KGGraph = z.infer<typeof KGGraphResponseSchema>
 

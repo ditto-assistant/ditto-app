@@ -112,7 +112,7 @@ const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
 }
 
 const AgentIntegrationsTabContent: Component = () => (
-  <div class="p-4">
+  <div class="space-y-4 p-4">
     <Card>
       <CardHeader>
         <CardTitle>Agent integrations</CardTitle>

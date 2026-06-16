@@ -9,6 +9,8 @@ import {
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
   shouldIncludeArtifactInSavedList,
+  shouldShowArtifactInDocsTab,
+  shouldUseFlatArtifactList,
 } from "./ArtifactsModal"
 
 const artifact = (
@@ -270,6 +272,116 @@ describe("deployableArtifactProjectTarget", () => {
     })
 
     expect(deployableArtifactProjectTarget(codeFile)).toBeNull()
+  })
+})
+
+describe("shouldShowArtifactInDocsTab", () => {
+  it("hides files inside metadata-backed project folders", () => {
+    const projectDocument = artifact("project-readme", {
+      path: "spark-app/README.md",
+      title: "README.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+      editable: true,
+      metadata: {
+        projectDir: "spark-app",
+        projectType: "app",
+      },
+    })
+
+    expect(shouldShowArtifactInDocsTab(projectDocument)).toBe(false)
+  })
+
+  it("keeps standalone documents visible in Docs", () => {
+    const document = artifact("standalone-doc", {
+      path: "docs/meeting-notes.md",
+      title: "meeting-notes.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+      editable: true,
+      metadata: {},
+    })
+
+    expect(shouldShowArtifactInDocsTab(document)).toBe(true)
+  })
+
+  it("keeps PDF attachments visible when detected by content type", () => {
+    const document = artifact("message-pdf", {
+      path: "messages/input-1/resume",
+      title: "Professional Resume.pdf",
+      artifactType: "attachment",
+      fileType: "document",
+      contentType: "application/pdf",
+      originalFilename: "Professional Resume.pdf",
+      metadata: {},
+    })
+
+    expect(shouldShowArtifactInDocsTab(document)).toBe(true)
+  })
+
+  it("keeps PDF attachments visible when detected by filename extension", () => {
+    const document = artifact("memory-pdf", {
+      path: "memories/course-guide.pdf",
+      title: "Course Guide",
+      artifactType: "attachment",
+      fileType: "document",
+      contentType: "application/octet-stream",
+      metadata: {},
+    })
+
+    expect(shouldShowArtifactInDocsTab(document)).toBe(true)
+  })
+
+  it("hides whole project folders from the Docs tree by excluding their files", () => {
+    const projectFiles = [
+      artifact("project-index", {
+        path: "spark-app/index.html.md",
+        title: "index.html.md",
+        artifactType: "markdown",
+        fileType: "markdown",
+        contentType: "text/markdown",
+        editable: true,
+        metadata: {
+          projectDir: "spark-app",
+          projectType: "app",
+        },
+      }),
+      artifact("project-readme", {
+        path: "spark-app/README.md",
+        title: "README.md",
+        artifactType: "markdown",
+        fileType: "markdown",
+        contentType: "text/markdown",
+        editable: true,
+        metadata: {
+          projectDir: "spark-app",
+          projectType: "app",
+        },
+      }),
+    ]
+
+    const tree = buildArtifactTree(
+      projectFiles.filter(shouldShowArtifactInDocsTab).map((item) => ({
+        id: item.id,
+        artifact: item,
+        timestamp: 1,
+      })),
+      "docs"
+    )
+
+    expect(tree).toEqual([])
+  })
+})
+
+describe("artifact list layout", () => {
+  it("shows Docs in the grouped tree layout so folder hierarchy is preserved", () => {
+    expect(shouldUseFlatArtifactList("markdown")).toBe(false)
+  })
+
+  it("keeps Bookmarks in the grouped tree layout", () => {
+    expect(shouldUseFlatArtifactList("bookmark")).toBe(false)
   })
 })
 

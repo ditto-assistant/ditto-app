@@ -1,14 +1,19 @@
 import {
+  Archive,
   Bot,
   FlaskConical,
+  Import,
   Info,
   KeyRound,
   LayoutGrid,
+  Luggage,
   MemoryStick,
   Palette,
   Skull,
   SlidersHorizontal,
+  Terminal,
   UserCircle,
+  Users,
   Volume2,
 } from "lucide-solid"
 import { JSX } from "solid-js"
@@ -36,6 +41,11 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <Palette size={16} />,
   },
   {
+    id: "friends",
+    label: "Friends",
+    icon: <Users size={16} />,
+  },
+  {
     id: "usage",
     label: "Usage",
     icon: <KeyRound size={16} />,
@@ -49,6 +59,17 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "agents",
     label: "Agents",
     icon: <Bot size={16} />,
+  },
+  {
+    id: "archived",
+    label: "Archived",
+    icon: <Archive size={16} />,
+  },
+  {
+    id: "ditto-code",
+    label: "Ditto Code",
+    pageTitle: "Ditto Code",
+    icon: <Terminal size={16} />,
   },
   {
     id: "models",
@@ -69,6 +90,16 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "mcp",
     label: "MCP",
     icon: <KeyRound size={16} />,
+  },
+  {
+    id: "import",
+    label: "Import",
+    icon: <Import size={16} />,
+  },
+  {
+    id: "passport",
+    label: "Passport",
+    icon: <Luggage size={16} />,
   },
   ...(isDevAPIBaseSelectionEnabled()
     ? [

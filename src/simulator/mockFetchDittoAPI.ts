@@ -75,6 +75,7 @@ type SimulatorArtifactShare = {
   agentId: string
   shareId: string
   published: boolean
+  visibility: string
   publicUrl: string
   username: string
   title: string
@@ -317,6 +318,114 @@ const simulatorUserResponse = () => ({
   ...simulatorUser,
   avatarURL: getSimulatorProfileAvatarURL(),
 })
+
+let simulatorFusionSelection = {
+  models: [] as string[],
+  enabled: false,
+}
+
+// --- Friends + user search (Settings → Friends, share visibility) ---
+
+type SimulatorFriendUser = {
+  uid: string
+  username: string
+  firstName: string
+  lastName: string
+}
+
+const simulatorFriendDirectory: Array<SimulatorFriendUser & { email: string }> =
+  [
+    {
+      uid: "sim-friend-1",
+      username: "jordanlee",
+      firstName: "Jordan",
+      lastName: "Lee",
+      email: "jordan@example.com",
+    },
+    {
+      uid: "sim-friend-2",
+      username: "sampatel",
+      firstName: "Sam",
+      lastName: "Patel",
+      email: "sam@example.com",
+    },
+    {
+      uid: "sim-friend-3",
+      username: "rivertan",
+      firstName: "River",
+      lastName: "Tan",
+      email: "river@example.com",
+    },
+  ]
+
+const toSimulatorFriendUser = (user: {
+  uid: string
+  username: string
+  firstName: string
+  lastName: string
+}): SimulatorFriendUser => ({
+  uid: user.uid,
+  username: user.username,
+  firstName: user.firstName,
+  lastName: user.lastName,
+})
+
+const simulatorSelfFriendUser: SimulatorFriendUser = {
+  uid: SIMULATOR_USER_ID,
+  username: simulatorUser.username,
+  firstName: simulatorUser.firstName,
+  lastName: simulatorUser.lastName,
+}
+
+type SimulatorFriendship = {
+  id: number
+  status: string
+  direction: string
+  requester: SimulatorFriendUser
+  recipient: SimulatorFriendUser | null
+  friend: SimulatorFriendUser | null
+  friendEmail: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+let simulatorFriendshipIdCounter = 2
+let simulatorFriendships: SimulatorFriendship[] = [
+  {
+    id: 1,
+    status: "accepted",
+    direction: "outgoing",
+    requester: simulatorSelfFriendUser,
+    recipient: toSimulatorFriendUser(simulatorFriendDirectory[0]),
+    friend: toSimulatorFriendUser(simulatorFriendDirectory[0]),
+    friendEmail: null,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+  {
+    id: 2,
+    status: "pending",
+    direction: "incoming",
+    requester: toSimulatorFriendUser(simulatorFriendDirectory[1]),
+    recipient: simulatorSelfFriendUser,
+    friend: toSimulatorFriendUser(simulatorFriendDirectory[1]),
+    friendEmail: null,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+]
+
+type SimulatorShareAccessGrant = {
+  id: string
+  share_id: string
+  granted_to_user_id: string | null
+  granted_to_email: string | null
+  permission: string
+  created_at: string
+}
+
+let simulatorShareAccessGrants: SimulatorShareAccessGrant[] = []
+let simulatorShareAccessIdCounter = 0
 
 const simulatorKeyStorageProviders = [
   {
@@ -592,6 +701,7 @@ const makeUnpublishedSimulatorShare = (
   agentId,
   shareId: "",
   published: false,
+  visibility: "",
   publicUrl: "",
   username: simulatorUser.username,
   title: artifact.title,
@@ -603,7 +713,8 @@ const makeUnpublishedSimulatorShare = (
 const makePublishedSimulatorShare = (
   agentId: string,
   artifact: SimulatorArtifact,
-  existing?: SimulatorArtifactShare
+  existing?: SimulatorArtifactShare,
+  visibility = "public"
 ): SimulatorArtifactShare => {
   const now = new Date().toISOString()
   const shareId = existing?.shareId || getSimulatorShareId(artifact.id)
@@ -612,6 +723,7 @@ const makePublishedSimulatorShare = (
     agentId,
     shareId,
     published: true,
+    visibility,
     publicUrl: `https://share.heyditto.ai/s/${shareId}`,
     username: simulatorUser.username,
     title: artifact.title,
@@ -1237,6 +1349,38 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path === "/api/v5/models/fusion") {
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorFusionSelection,
+      }
+    }
+
+    if (method === "PUT") {
+      const selection =
+        (options.body as { models?: unknown; enabled?: unknown } | undefined) ??
+        {}
+      simulatorFusionSelection = {
+        models: Array.isArray(selection.models)
+          ? selection.models
+              .filter((model): model is string => typeof model === "string")
+              .slice(0, 5)
+          : [],
+        enabled:
+          typeof selection.enabled === "boolean" ? selection.enabled : false,
+      }
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorFusionSelection,
+      }
+    }
+
+    return { handled: true, status: 405 }
+  }
+
   if (
     (method === "PUT" || method === "DELETE") &&
     path.startsWith("/api/v5/models/stars")
@@ -1635,14 +1779,34 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/atlas\/status(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        lastBuiltAt: simulatorTimestamp,
+        graphStale: false,
+        pendingCount: 0,
+        pendingSubjects: [],
+        totalSubjects: simulatorTopSubjects.length,
+        edgeCount: Math.max(0, simulatorTopSubjects.length - 1),
+      },
+    }
+  }
+
   // Memories "Map" — subject knowledge graph (nodes + edges).
   if (/^\/api\/v4\/users\/[^/]+\/kg\/graph(?:\?|$)/.test(path)) {
+    // Split subjects across a couple of persisted clusters so the cluster-name
+    // overlay + legend are exercised (mirrors the backend's clusterId/clusters
+    // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
+    const clusterIdFor = (i: number) => (i % 3 === 2 ? 1 : 0)
     const nodes = simulatorTopSubjects.map((s, i) => ({
       id: s.id,
       title: s.title,
       description: s.description,
       pairCount: s.pairCount,
       isKey: i === 0,
+      clusterId: clusterIdFor(i),
       sourceMix: {
         Ditto: Math.ceil(s.pairCount / 2),
         ChatGPT: s.pairCount >> 1,
@@ -1656,7 +1820,26 @@ const handleSimulatorRequest = (
       weight: 0.4 + i * 0.1,
       pairCount: s.pairCount,
     }))
-    return { handled: true, status: 200, body: { nodes, edges } }
+    const sizeOf = (cid: number) =>
+      simulatorTopSubjects.filter((_, i) => clusterIdFor(i) === cid).length
+    // One confident cluster and one deliberately borderline (below the tentative
+    // threshold) so the map exercises both the solid and "emerging" render paths.
+    const clusters = [
+      {
+        id: 0,
+        label: "Daily Life & Planning",
+        size: sizeOf(0),
+        coherence: 0.82,
+      },
+      { id: 1, label: "Work & Projects", size: sizeOf(1), coherence: 0.45 },
+    ].filter((c) => c.size > 0)
+    const clusterEdges =
+      clusters.length > 1 ? [{ src: 0, dst: 1, weight: 0.5 }] : []
+    return {
+      handled: true,
+      status: 200,
+      body: { nodes, edges, clusters, clusterEdges },
+    }
   }
 
   // Memories "Insights" — latest insight report.
@@ -1792,6 +1975,182 @@ const handleSimulatorRequest = (
       status: 200,
       body: { memory: simulatorMemoryForSourcePairID(sourcePairID) },
     }
+  }
+
+  if (method === "GET" && path.startsWith("/api/v4/users/search")) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const query = (params.get("q") ?? "").trim().toLowerCase()
+    const matches =
+      query.length < 2
+        ? []
+        : simulatorFriendDirectory.filter((user) => {
+            const fullName = `${user.firstName} ${user.lastName}`.toLowerCase()
+            return (
+              user.username.toLowerCase().startsWith(query) ||
+              fullName.startsWith(query) ||
+              user.email.toLowerCase() === query
+            )
+          })
+    return {
+      handled: true,
+      status: 200,
+      // The real search endpoint returns snake_case name fields, unlike the
+      // friends endpoints.
+      body: matches.slice(0, 20).map((user) => ({
+        uid: user.uid,
+        username: user.username,
+        first_name: user.firstName,
+        last_name: user.lastName,
+      })),
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/friends\/requests(?:\?|$)/.test(path)) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const direction = params.get("direction") ?? "all"
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorFriendships.filter(
+        (item) =>
+          item.status === "pending" &&
+          (direction === "all" || item.direction === direction)
+      ),
+    }
+  }
+
+  const friendshipDetailMatch = path.match(
+    /^\/api\/v4\/users\/[^/]+\/friends\/(\d+)(?:\?|$)/
+  )
+  if (friendshipDetailMatch) {
+    const friendshipId = Number(friendshipDetailMatch[1])
+    const friendship = simulatorFriendships.find(
+      (item) => item.id === friendshipId
+    )
+    if (!friendship) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "friendship not found" },
+      }
+    }
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as { status?: string }
+      const nextStatus = body.status === "blocked" ? "blocked" : "accepted"
+      simulatorFriendships = simulatorFriendships.map((item) =>
+        item.id === friendshipId
+          ? { ...item, status: nextStatus, updatedAt: new Date().toISOString() }
+          : item
+      )
+      return { handled: true, status: 204 }
+    }
+    if (method === "DELETE") {
+      simulatorFriendships = simulatorFriendships.filter(
+        (item) => item.id !== friendshipId
+      )
+      return { handled: true, status: 204 }
+    }
+    return { handled: true, status: 405 }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/friends(?:\?|$)/.test(path)) {
+    if (method === "POST") {
+      const body = (options.body ?? {}) as { username?: string; email?: string }
+      const username = (body.username ?? "").trim().toLowerCase()
+      const email = (body.email ?? "").trim().toLowerCase()
+      const target = simulatorFriendDirectory.find((user) =>
+        username
+          ? user.username.toLowerCase() === username
+          : user.email.toLowerCase() === email
+      )
+      if (!target && !email) {
+        return { handled: true, status: 400, body: { error: "user not found" } }
+      }
+      const counterpart = target ? toSimulatorFriendUser(target) : null
+      if (
+        counterpart &&
+        simulatorFriendships.some(
+          (item) => item.friend?.uid === counterpart.uid
+        )
+      ) {
+        return {
+          handled: true,
+          status: 409,
+          body: { error: "friendship already exists" },
+        }
+      }
+      const now = new Date().toISOString()
+      const friendship: SimulatorFriendship = {
+        id: ++simulatorFriendshipIdCounter,
+        status: "pending",
+        direction: "outgoing",
+        requester: simulatorSelfFriendUser,
+        recipient: counterpart,
+        friend: counterpart,
+        friendEmail: counterpart ? null : email || null,
+        createdAt: now,
+        updatedAt: now,
+      }
+      simulatorFriendships = [...simulatorFriendships, friendship]
+      return { handled: true, status: 201, body: friendship }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorFriendships.filter((item) => item.status === "accepted"),
+    }
+  }
+
+  const shareAccessDetailMatch = path.match(
+    /^\/api\/v4\/users\/[^/]+\/shares\/([^/]+)\/access\/([^/?]+)(?:\?|$)/
+  )
+  if (shareAccessDetailMatch) {
+    if (method !== "DELETE") return { handled: true, status: 405 }
+    const accessId = decodeURIComponent(shareAccessDetailMatch[2])
+    simulatorShareAccessGrants = simulatorShareAccessGrants.filter(
+      (grant) => grant.id !== accessId
+    )
+    return { handled: true, status: 204 }
+  }
+
+  const shareAccessMatch = path.match(
+    /^\/api\/v4\/users\/[^/]+\/shares\/([^/]+)\/access(?:\?|$)/
+  )
+  if (shareAccessMatch) {
+    const shareId = decodeURIComponent(shareAccessMatch[1])
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        username?: string
+        permission?: string
+      }
+      const username = (body.username ?? "").trim().toLowerCase()
+      const target = simulatorFriendDirectory.find(
+        (user) => user.username.toLowerCase() === username
+      )
+      if (!target) {
+        return { handled: true, status: 400, body: { error: "user not found" } }
+      }
+      const grant: SimulatorShareAccessGrant = {
+        id: `sim-share-access-${++simulatorShareAccessIdCounter}`,
+        share_id: shareId,
+        granted_to_user_id: target.uid,
+        granted_to_email: null,
+        permission: body.permission || "view",
+        created_at: new Date().toISOString(),
+      }
+      simulatorShareAccessGrants = [...simulatorShareAccessGrants, grant]
+      return { handled: true, status: 201, body: grant }
+    }
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorShareAccessGrants.filter(
+          (grant) => grant.share_id === shareId
+        ),
+      }
+    }
+    return { handled: true, status: 405 }
   }
 
   if (/^\/api\/v4\/users\/[^/]+\/collections/.test(path)) {
@@ -1943,10 +2302,18 @@ const handleSimulatorRequest = (
         }
       }
 
+      const requestedVisibility = (
+        (options.body ?? {}) as { visibility?: string }
+      ).visibility
+      const visibility =
+        requestedVisibility === "friends" || requestedVisibility === "shared"
+          ? requestedVisibility
+          : "public"
       const share = makePublishedSimulatorShare(
         agentId,
         artifact,
-        existingShare
+        existingShare,
+        visibility
       )
       simulatorArtifactShares.set(shareKey, share)
       return { handled: true, status: 200, body: share }
@@ -1957,6 +2324,7 @@ const handleSimulatorRequest = (
         simulatorArtifactShares.set(shareKey, {
           ...existingShare,
           published: false,
+          visibility: "",
           publicUrl: "",
           updatedAt: new Date().toISOString(),
         })
@@ -2150,7 +2518,10 @@ export async function fetchDittoAPIOrThrow<TSchema extends ZodType<unknown>>(
   return result.ok
 }
 
-function parseDittoErrorResponse(response: Response, text: string): Error {
+export function parseDittoErrorResponse(
+  response: Response,
+  text: string
+): Error {
   const contentType = response.headers.get("content-type") ?? ""
   const trimmedText = text.trim()
 

@@ -70,9 +70,9 @@ export function colorForName(name: string): string {
 // Okabe–Ito: the reference colorblind-safe qualitative palette (distinguishable
 // under deuteranopia/protanopia/tritanopia). Ordered so consecutive ranks sit far
 // apart in hue — no two near-duplicate blues or purples next to each other, the
-// single biggest readability win over a Tailwind rainbow. We cap displayed
-// regions at the palette length (see MAX_REGIONS) so colors never cycle into
-// near-duplicates; the long tail renders neutral instead.
+// single biggest readability win over a Tailwind rainbow. The largest regions get
+// these curated colors; smaller regions beyond the palette get synthesized hues
+// (see clusterColor) so every cluster still gets its own distinct color + net.
 const REGION_PALETTE = [
   "#0072b2", // blue
   "#e69f00", // orange
@@ -84,14 +84,28 @@ const REGION_PALETTE = [
   "#999999", // neutral gray (distinct from the muted out-of-region tone)
 ]
 
-// Number of distinct region colors available — used to cap how many topic
-// regions we name/color so the palette never wraps into near-duplicates.
+// Number of curated colorblind-safe colors — the top regions use these before we
+// fall through to synthesized hues for the long tail.
 export const REGION_PALETTE_SIZE = REGION_PALETTE.length
 
+// Golden-angle hue step: successive synthesized regions land ~137.5° apart, the
+// maximally-spread spacing, so even a long run of generated colors stays mutually
+// distinct (no two adjacent ranks read as the same hue).
+const GOLDEN_ANGLE_DEG = 137.50776
+
 // Distinct, stable full-strength color per topic region (region label + hull,
-// and the highlight color when a region/node is focused).
+// and the highlight color when a region/node is focused). The first
+// REGION_PALETTE_SIZE ranks use the curated colorblind-safe palette; every rank
+// beyond it gets a synthesized golden-angle hue so a graph with many clusters
+// gives EACH cluster its own color and territory net — never cycling back into a
+// palette color and never leaving the long tail uncolored.
 export function clusterColor(rank: number): string {
-  return REGION_PALETTE[rank % REGION_PALETTE.length]
+  if (rank < REGION_PALETTE.length) return REGION_PALETTE[rank]
+  // Offset the start so generated hues don't collide with the palette's, and
+  // alternate lightness so neighbors in the generated run separate even further.
+  const i = rank - REGION_PALETTE.length
+  const hue = (24 + GOLDEN_ANGLE_DEG * (i + 1)) % 360
+  return hslToHex(hue, 64, i % 2 === 0 ? 58 : 47)
 }
 
 // A calmer tone of a region color for the resting node fill, so the organic
@@ -156,3 +170,12 @@ export const NEUTRAL_NODE_COLOR = "#94a3b8"
 // graph edges haven't been built yet. Matches the pending node ring so the
 // separate disc reads as one cohesive "still ingesting" group.
 export const PENDING_REGION_COLOR = "#38bdf8"
+
+// A `#rrggbb` color as a canvas-ready `rgba(...)` at the given alpha — used for
+// the translucent territory fills.
+export function hexToRgba(hex: string, alpha: number): string {
+  const r = parseInt(hex.slice(1, 3), 16)
+  const g = parseInt(hex.slice(3, 5), 16)
+  const b = parseInt(hex.slice(5, 7), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
