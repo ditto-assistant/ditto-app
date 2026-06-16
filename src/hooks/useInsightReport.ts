@@ -4,6 +4,7 @@ import { toast } from "sonner-solid"
 import {
   DAILY_ON_DEMAND_INSIGHT_LIMIT,
   generateInsight,
+  getInsight,
   getLatestInsight,
   InsightReport,
   InsightScopeInput,
@@ -15,6 +16,35 @@ import { hasErrorStatus } from "@/types/errors"
 // import worker), check this often and give up after this long.
 const POLL_INTERVAL_MS = 5000
 const POLL_TIMEOUT_MS = 3 * 60 * 1000
+
+// On-demand generation is async too: POST returns a "pending" report and a
+// background worker fills it in. We poll the report by id until it settles. The
+// timeout sits just above the backend's build timeout so we don't give up early.
+const GEN_POLL_INTERVAL_MS = 2500
+const GEN_POLL_TIMEOUT_MS = 5.5 * 60 * 1000
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Poll a pending report by id until its build settles (ready/failed) or the
+ * timeout passes. Transient fetch errors are retried; a 404 (report gone) ends
+ * the poll. Returns the settled report, or null on timeout/disappearance.
+ */
+async function pollUntilSettled(
+  reportId: string
+): Promise<InsightReport | null> {
+  const deadline = Date.now() + GEN_POLL_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    await sleep(GEN_POLL_INTERVAL_MS)
+    const res = await getInsight(reportId)
+    if (res.err) {
+      if (hasErrorStatus(res.err, 404)) return null
+      continue // transient — keep polling
+    }
+    if (res.ok && res.ok.status !== "pending") return res.ok
+  }
+  return null
+}
 
 function insightQueryKey(uid: string | undefined) {
   return ["insight-latest", uid]
@@ -58,9 +88,13 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
 
   /**
    * Generate a report on demand. Pass a `scope` to restrict it to a time window
-   * and/or subject group; omit it for a whole-graph digest. The freshly stored
-   * report becomes the latest, so we prime that cache and refresh the browsable
-   * history list.
+   * and/or subject group; omit it for a whole-graph digest.
+   *
+   * Generation is async: the POST returns a "pending" report, which we show
+   * immediately (building state) and then poll by id until it becomes ready or
+   * failed. `generating()` stays true for the whole build so the UI keeps its
+   * busy state. The settled report becomes the latest and we refresh the
+   * browsable history + rate-limit accounting.
    */
   const generate = async (
     scope?: InsightScopeInput
@@ -92,15 +126,38 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
         }
         return null
       }
-      queryClient.setQueryData(insightQueryKey(uid), res.ok)
-      queryClient.invalidateQueries({
-        queryKey: ["insight-history", uid],
-      })
-      // A fresh report consumes a slot — re-account for the daily cap.
+
+      const pending = res.ok ?? null
+      if (!pending) return null
+      // Show the pending report right away (building state) and account for the
+      // slot it just consumed.
+      queryClient.setQueryData(insightQueryKey(uid), pending)
       queryClient.invalidateQueries({
         queryKey: ["insight-rate-limit", uid],
       })
-      return res.ok
+
+      const final = await pollUntilSettled(pending.id)
+      if (!final) {
+        toast.error(
+          "Insights are taking longer than expected — check back shortly."
+        )
+        return pending
+      }
+      if (final.status === "failed") {
+        toast.error(
+          final.error
+            ? `Couldn't generate insights: ${final.error}.`
+            : "Couldn't generate insights. Try again."
+        )
+      }
+      queryClient.setQueryData(insightQueryKey(uid), final)
+      queryClient.invalidateQueries({
+        queryKey: ["insight-history", uid],
+      })
+      queryClient.invalidateQueries({
+        queryKey: ["insight-rate-limit", uid],
+      })
+      return final
     } finally {
       setGenerating(false)
     }

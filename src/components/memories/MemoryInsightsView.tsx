@@ -1,5 +1,12 @@
-import { type Component, createMemo, createSignal, Show } from "solid-js"
-import { Clock, Loader2, Sparkles } from "lucide-solid"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
+import { AlertTriangle, Clock, Loader2, Sparkles } from "lucide-solid"
 import {
   type InsightReport as InsightReportData,
   type InsightScopeInput,
@@ -92,7 +99,12 @@ const MemoryInsightsView: Component = () => {
                   <span class="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
                     {scopeSummary(report())}
                   </span>
-                  <Show when={formatCreatedAt(report().createdAt)}>
+                  <Show
+                    when={
+                      report().status === "ready" &&
+                      formatCreatedAt(report().createdAt)
+                    }
+                  >
                     <span class="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                       <Clock class="h-3 w-3" aria-hidden="true" />
                       Generated {formatCreatedAt(report().createdAt)}
@@ -100,18 +112,59 @@ const MemoryInsightsView: Component = () => {
                   </Show>
                 </div>
 
-                <InsightReport
-                  report={report()}
-                  onOpenSubject={(id, name) => {
-                    setActiveSubject({ id, name })
-                    setMemoriesTab("subjects")
-                  }}
-                />
+                <Switch>
+                  {/* Async build in progress — poll keeps generating() true. */}
+                  <Match when={report().status === "pending"}>
+                    <div class="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card py-16 text-center">
+                      <Loader2
+                        class="h-7 w-7 animate-spin text-primary"
+                        aria-hidden="true"
+                      />
+                      <p class="font-serif text-lg font-semibold text-foreground">
+                        Building your insights…
+                      </p>
+                      <p class="max-w-sm text-sm text-muted-foreground">
+                        Ditto is reading across your memories, clustering
+                        topics, and writing up what it finds. This can take a
+                        little while on a large memory graph.
+                      </p>
+                    </div>
+                  </Match>
 
-                <InsightHistoryList
-                  activeId={report().id}
-                  onSelect={(r) => setSelected(r)}
-                />
+                  {/* Build failed — surface the reason and let them retry above. */}
+                  <Match when={report().status === "failed"}>
+                    <div class="flex flex-col items-center justify-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+                      <AlertTriangle
+                        class="h-7 w-7 text-destructive"
+                        aria-hidden="true"
+                      />
+                      <p class="font-serif text-lg font-semibold text-foreground">
+                        Couldn't build this report
+                      </p>
+                      <p class="max-w-sm text-sm text-muted-foreground">
+                        {report().error
+                          ? `${report().error}.`
+                          : "Something went wrong while generating insights."}{" "}
+                        Try again with the controls above.
+                      </p>
+                    </div>
+                  </Match>
+
+                  <Match when={report().status === "ready"}>
+                    <InsightReport
+                      report={report()}
+                      onOpenSubject={(id, name) => {
+                        setActiveSubject({ id, name })
+                        setMemoriesTab("subjects")
+                      }}
+                    />
+
+                    <InsightHistoryList
+                      activeId={report().id}
+                      onSelect={(r) => setSelected(r)}
+                    />
+                  </Match>
+                </Switch>
               </div>
             )}
           </Show>
