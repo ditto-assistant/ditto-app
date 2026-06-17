@@ -497,8 +497,8 @@ export default function SendMessage(props: SendMessageProps) {
   const handleUpgradeSubscription = () => openUsageTab()
   const handleAddApiKey = () => openUsageTab()
   const handleBuyTokens = async () => {
-    // Native builds must keep billing in the external browser — hand off to the
-    // Usage surface (which links out to heyditto.ai) instead of in-app Stripe.
+    // Native builds must never surface in-app Stripe checkout; subscription
+    // upgrades route through the platform-specific Usage billing surface.
     if (isNativeApp) {
       openUsageTab()
       return

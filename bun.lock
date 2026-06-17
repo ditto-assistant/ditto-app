@@ -15,6 +15,7 @@
         "@codemirror/view": "^6.43.0",
         "@kobalte/core": "^0.13.11",
         "@lobehub/icons-static-svg": "1.90.0",
+        "@revenuecat/purchases-capacitor": "^13.1.7",
         "@ricky0123/vad-web": "^0.0.30",
         "@sigma/edge-curve": "^3.1.0",
         "@sigma/node-border": "^3.0.0",
@@ -750,6 +751,10 @@
     "@protobufjs/pool": ["@protobufjs/pool@1.1.0", "", {}, "sha512-0kELaGSIDBKvcgS4zkjz1PeddatrjYcmMWOlAuAPwAeccUrPHdUqo/J6LiymHHEiJT5NrF1UVwxY14f+fy4WQw=="],
 
     "@protobufjs/utf8": ["@protobufjs/utf8@1.1.0", "", {}, "sha512-Vvn3zZrhQZkkBE8LSuW3em98c0FwgO4nxzv6OdSxPKJIEKY2bGbHn+mhGIPerzI4twdxaP8/0+06HBpwf345Lw=="],
+
+    "@revenuecat/purchases-capacitor": ["@revenuecat/purchases-capacitor@13.1.7", "", { "dependencies": { "@revenuecat/purchases-typescript-internal-esm": "18.14.1" }, "peerDependencies": { "@capacitor/core": ">=8.0.0" } }, "sha512-qKrJeuNgdgaNXtVBs9PA5O/G2U4s6t6RkQ7jrahewOpkD/ij20wGQsre1kd/mXDFoJdA0w9YKKMpvb8LzgqYyA=="],
+
+    "@revenuecat/purchases-typescript-internal-esm": ["@revenuecat/purchases-typescript-internal-esm@18.14.1", "", {}, "sha512-Gw1MIPNQvcnGUGwtN94fmlcClgElC4cJURJ7Z3haeZCWAyxFvwKBxB5WtoarMyP3DMN0bKZOV0vMLu4PUE+Ggw=="],
 
     "@ricky0123/vad-web": ["@ricky0123/vad-web@0.0.30", "", { "dependencies": { "onnxruntime-web": "^1.17.0" } }, "sha512-cJyYrh4YeeUBJcbR9Bic/bFDyB9qBkAepvpuWM3vLxnAi7bC3VHzf51UeNdT+OtY4D7MLAgV8iJMc4z41ZnaWg=="],
 

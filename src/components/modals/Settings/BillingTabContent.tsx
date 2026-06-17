@@ -25,9 +25,10 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
-import { isNativePlatform } from "@/lib/platform"
+import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import NativeBillingLink from "./NativeBillingLink"
+import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
 
 const INFERENCE_TOKENS_PER_DOLLAR = 1_000_000_000
 
@@ -305,8 +306,17 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   )
 }
 
+const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => (
+  <Show when={isNativeIOSPlatform()} fallback={<NativeBillingLink />}>
+    <NativeRevenueCatBillingCard embedded={props.embedded} />
+  </Show>
+)
+
 const BillingTabContent: Component<{ embedded?: boolean }> = (props) => (
-  <Show when={!isNativePlatform()} fallback={<NativeBillingLink />}>
+  <Show
+    when={!isNativePlatform()}
+    fallback={<NativeBillingTabContent embedded={props.embedded} />}
+  >
     <WebBillingTabContent embedded={props.embedded} />
   </Show>
 )

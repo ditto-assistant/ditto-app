@@ -74,6 +74,15 @@ describe("apiBase", () => {
     )
   })
 
+  it("allows build env to override the default API backend", () => {
+    expect(getDefaultAPIBaseURL("capacitor", false, "staging-api-2")).toBe(
+      "https://staging-api-2.heyditto.ai"
+    )
+    expect(
+      getDefaultAPIBaseURL("capacitor", false, "https://example.com")
+    ).toBe("https://api.heyditto.ai")
+  })
+
   it("maps API backend selections to matching share hosts", () => {
     expect(getShareBaseURL("https://staging-api.heyditto.ai")).toBe(
       "https://staging-share.heyditto.ai"

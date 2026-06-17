@@ -129,8 +129,12 @@ export function isDevAPIBaseSelectionEnabled(mode = MODE) {
 
 export function getDefaultAPIBaseURL(
   mode = MODE,
-  isViteDevServer = IS_VITE_DEV_SERVER
+  isViteDevServer = IS_VITE_DEV_SERVER,
+  envAPIBaseURL = import.meta.env.VITE_DITTO_API_BASE
 ) {
+  const configuredDefault = normalizeDevAPIBaseURL(envAPIBaseURL)
+  if (configuredDefault) return configuredDefault
+
   switch (mode) {
     case "simulator":
       return import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"

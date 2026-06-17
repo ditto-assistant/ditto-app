@@ -21,6 +21,8 @@ export const SubscriptionResponseSchema = z.object({
   tiers: z.array(SubscriptionTierSchema),
 })
 
+export const RevenueCatRefreshResponseSchema = z.object({}).passthrough()
+
 export type SubscriptionTier = z.infer<typeof SubscriptionTierSchema>
 
 const SessionURLResponseSchema = z.object({
@@ -76,6 +78,16 @@ export function createBillingPortalSession(
         stripeCustomerID: params.stripeCustomerID,
         sessionID: params.sessionID,
       },
+    }
+  )
+}
+
+export function refreshRevenueCatSubscription() {
+  return fetchDittoAPIOrThrow(
+    (userId) => `/api/v2/users/${userId}/billing/revenuecat/refresh`,
+    RevenueCatRefreshResponseSchema,
+    {
+      method: "POST",
     }
   )
 }

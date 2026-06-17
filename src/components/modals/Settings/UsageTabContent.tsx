@@ -1,9 +1,7 @@
 import { CreditCard, KeyRound } from "lucide-solid"
-import { Component, Show } from "solid-js"
+import { Component } from "solid-js"
 import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"
-import NativeBillingLink from "@/components/modals/Settings/NativeBillingLink"
-import { isNativePlatform } from "@/lib/platform"
 
 const UsageTabContent: Component = () => (
   <div class="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
@@ -27,9 +25,7 @@ const UsageTabContent: Component = () => (
     </div>
 
     <APIKeysTabContent embedded />
-    <Show when={isNativePlatform()} fallback={<BillingTabContent embedded />}>
-      <NativeBillingLink />
-    </Show>
+    <BillingTabContent embedded />
   </div>
 )
 

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   getSubscriptionTiers,
+  refreshRevenueCatSubscription,
+  RevenueCatRefreshResponseSchema,
   SubscriptionResponseSchema,
 } from "./subscriptions"
 
@@ -369,5 +371,28 @@ describe("getSubscriptionTiers", () => {
 
     const [url] = mockFetchDittoAPIOrThrow.mock.calls[0]
     expect(typeof url).toBe("string")
+  })
+})
+
+describe("refreshRevenueCatSubscription", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("posts to the RevenueCat refresh endpoint for the current user", async () => {
+    const response = { refreshed: true }
+    mockFetchDittoAPIOrThrow.mockResolvedValue(response)
+
+    const result = await refreshRevenueCatSubscription()
+
+    expect(result).toEqual(response)
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledOnce()
+    const [url, schema, options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(typeof url).toBe("function")
+    expect((url as (userId: string) => string)("user-1")).toBe(
+      "/api/v2/users/user-1/billing/revenuecat/refresh"
+    )
+    expect(schema).toBe(RevenueCatRefreshResponseSchema)
+    expect(options).toEqual({ method: "POST" })
   })
 })
