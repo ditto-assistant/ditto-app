@@ -1417,6 +1417,21 @@ const handleSimulatorRequest = (
     }
   }
 
+  // App Store surfaces — the simulator has no apps/invites, so these render
+  // their empty states. The publish-request 404 = "never submitted".
+  if (method === "GET" && path === "/api/v5/apps") {
+    return { handled: true, status: 200, body: { apps: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/app-invites") {
+    return { handled: true, status: 200, body: { invites: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/admin/app/invites") {
+    return { handled: true, status: 200, body: { invites: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/admin/app/publish-request") {
+    return { handled: true, status: 404, body: { error: "not found" } }
+  }
+
   if (method === "GET" && path.startsWith("/api/v5/user-acknowledgements")) {
     return {
       handled: true,

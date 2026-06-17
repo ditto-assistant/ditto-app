@@ -83,6 +83,7 @@ export type SettingsSurfaceTab =
   | "graphs"
   | "usage"
   | "apps"
+  | "app-store"
   | "agents"
   | "archived"
   | "ditto-code"
@@ -107,6 +108,7 @@ export const normalizeSettingsSurfaceTab = (
     case "graphs":
     case "usage":
     case "apps":
+    case "app-store":
     case "agents":
     case "archived":
     case "ditto-code":

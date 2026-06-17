@@ -14,6 +14,10 @@ export const AppGrantSchema = z.object({
   grantedAt: z.coerce.date(),
   expiresAt: z.coerce.date().optional().nullable(),
   revokedAt: z.coerce.date().optional().nullable(),
+  // Populated on PENDING requests so the consent screen is auditable: the
+  // requesting app's display name and the admin account's owner email.
+  appName: z.string().optional().default(""),
+  adminEmail: z.string().optional().default(""),
 })
 
 export const AppGrantsResponseSchema = z.object({
