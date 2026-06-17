@@ -379,6 +379,8 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         events={eventsQuery.events()}
         isRunning={isRunning()}
         jobCreatedAt={props.job.createdAt}
+        cloudRunStatus={props.job.cloudRunStatus}
+        firstEventAt={props.job.firstEventAt}
       />
 
       {/* Error */}
