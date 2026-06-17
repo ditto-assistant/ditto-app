@@ -1,10 +1,11 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { ShieldCheck } from "lucide-solid"
-import { createEffect, createSignal, Show } from "solid-js"
+import { createEffect, createSignal, For, Show } from "solid-js"
 import { createOAuthAuthorize } from "@/api/oauth"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
+import { scopeLabels } from "@/lib/oauthScopes"
 import { getErrorMessage } from "@/types/errors"
 
 type ConsentState = "idle" | "authorizing" | "error"
@@ -45,6 +46,7 @@ export default function OAuthConsent() {
   const codeChallengeMethod = () => searchParams.code_challenge_method ?? ""
   const responseType = () => searchParams.response_type ?? ""
   const scope = () => searchParams.scope ?? ""
+  const scopeItems = () => scopeLabels(scope())
 
   const hasValidParams = () =>
     clientId() &&
@@ -132,6 +134,23 @@ export default function OAuthConsent() {
             </Button>
           </Show>
           <Show when={hasValidParams()}>
+            <Show when={scopeItems().length > 0}>
+              <div class="rounded-lg border bg-muted/40 p-3">
+                <p class="text-xs font-medium text-muted-foreground mb-2">
+                  This will allow it to:
+                </p>
+                <ul class="space-y-1.5">
+                  <For each={scopeItems()}>
+                    {(label) => (
+                      <li class="flex items-start gap-2 text-sm">
+                        <ShieldCheck class="h-4 w-4 mt-0.5 shrink-0 text-primary" />
+                        <span>{label}</span>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </div>
+            </Show>
             <Show when={consentState() === "error"}>
               <p class="text-sm text-destructive">{errorMessage()}</p>
             </Show>
