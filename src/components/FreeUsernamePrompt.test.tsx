@@ -43,6 +43,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => mocks.userQuery,
+  useStableUserData: () => ({
+    query: mocks.userQuery,
+    user: () => mocks.userQuery.data,
+  }),
   useSetDittoHandle: () => mocks.setHandle,
 }))
 

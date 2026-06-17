@@ -9,23 +9,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { useUser } from "@/hooks/useUser"
+import { useStableUserData } from "@/hooks/useUser"
 
 type FreeUsernamePromptProps = {
   blocked?: boolean
 }
 
 const FreeUsernamePrompt: Component<FreeUsernamePromptProps> = (props) => {
-  const userQuery = useUser()
+  const { user: stableUser } = useStableUserData()
   const [dismissedThisSession, setDismissedThisSession] = createSignal(false)
 
-  const currentHandle = () =>
-    userQuery.isLoading ? "" : (userQuery.data?.handle?.trim() ?? "")
+  const currentHandle = () => stableUser()?.handle?.trim() ?? ""
   const shouldOpen = () =>
     !props.blocked &&
     !dismissedThisSession() &&
-    !userQuery.isLoading &&
-    Boolean(userQuery.data) &&
+    Boolean(stableUser()) &&
     !currentHandle()
 
   const handleOpenChange = (isOpen: boolean) => {

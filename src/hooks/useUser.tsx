@@ -3,6 +3,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/solid-query"
+import { type Accessor, createEffect, createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { normalizeUserHandle, User, UserSchema } from "@/api/getUser"
 import {
@@ -36,6 +37,31 @@ export function useUser() {
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: true,
   })
+}
+
+export function useStableUserData(): {
+  query: ReturnType<typeof useUser>
+  user: Accessor<User | undefined>
+} {
+  const { user: authUser } = useAuth()
+  const query = useUser()
+  const [stableUser, setStableUser] = createSignal<User | undefined>(undefined)
+  let stableUserId: string | undefined
+
+  createEffect(() => {
+    const userId = authUser()?.uid
+    if (userId === stableUserId) return
+    stableUserId = userId
+    setStableUser(() => undefined)
+  })
+
+  createEffect(() => {
+    if (query.isLoading || query.isPending) return
+    const data = query.data
+    setStableUser(() => data)
+  })
+
+  return { query, user: stableUser }
 }
 
 /**

@@ -54,7 +54,7 @@ import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
-import { useUser } from "@/hooks/useUser"
+import { useStableUserData } from "@/hooks/useUser"
 import {
   type StreamingAssistant,
   useConversationHistory,
@@ -142,11 +142,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
-  const userQuery = useUser()
+  const { user: stableUser } = useStableUserData()
   const { activeThreadId, sessions } = useThreads()
   const liveMode = useLiveMode()
   const userAvatarSource = createMemo(
-    () => userQuery.data?.avatarURL || authUser()?.photoURL
+    () => stableUser()?.avatarURL || authUser()?.photoURL
   )
   const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
   let pendingMessageScrollRun = 0

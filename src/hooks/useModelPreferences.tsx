@@ -8,7 +8,7 @@ import {
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { ModelPreferences } from "@/types/llm"
 import { useAuth } from "@/hooks/useAuth"
-import { useUser } from "./useUser"
+import { useStableUserData } from "./useUser"
 
 export function mergeUserProfileUpdate(
   currentUser: User | undefined,
@@ -46,7 +46,7 @@ export function useModelPreferences() {
 
   // Get user profile from API which includes preferences
   // Don't destructure - maintain SolidJS store reactivity
-  const userQuery = useUser()
+  const { query: userQuery, user: stableUser } = useStableUserData()
 
   // Derive model preferences from user profile data using createMemo
   // This eliminates the query waterfall since we're not creating a dependent query
@@ -54,7 +54,7 @@ export function useModelPreferences() {
     // Return defaults only before the first profile payload arrives. During
     // background refetches, keep deriving from cached user data so the model
     // picker and handle-gated surfaces do not briefly fall back.
-    const profile = userQuery.data
+    const profile = stableUser()
     if (!profile) return DEFAULT_PREFERENCES
 
     // Start with defaults
@@ -180,7 +180,7 @@ export function useModelPreferences() {
     },
     updatePreferences: mutation.mutate,
     get isLoading() {
-      if (userQuery.isLoading) return !userQuery.data
+      if (userQuery.isLoading || userQuery.isPending) return !stableUser()
       return false
     },
     get isError() {

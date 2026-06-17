@@ -9,9 +9,11 @@ const mocks = vi.hoisted(() => ({
   userQuery: {
     data: undefined as User | undefined,
     isLoading: true,
+    isPending: true,
     isError: false,
     error: null as Error | null,
   },
+  stableUser: undefined as User | undefined,
   updateUserPreferences: vi.fn(),
 }))
 
@@ -22,7 +24,10 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("./useUser", () => ({
-  useUser: () => mocks.userQuery,
+  useStableUserData: () => ({
+    query: mocks.userQuery,
+    user: () => mocks.stableUser,
+  }),
 }))
 
 vi.mock("@/api/userPreferences", () => ({
@@ -74,10 +79,16 @@ describe("useModelPreferences", () => {
         mutations: { retry: false },
       },
     })
-    mocks.userQuery.data = undefined
+    Object.defineProperty(mocks.userQuery, "data", {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    })
     mocks.userQuery.isLoading = true
+    mocks.userQuery.isPending = true
     mocks.userQuery.isError = false
     mocks.userQuery.error = null
+    mocks.stableUser = undefined
     mocks.updateUserPreferences.mockReset()
   })
 
@@ -113,8 +124,9 @@ describe("useModelPreferences", () => {
   })
 
   it("keeps cached profile preferences while the user query refetches", () => {
-    mocks.userQuery.data = makeUser("openrouter/deepseek/deepseek-v3.2")
+    mocks.stableUser = makeUser("openrouter/deepseek/deepseek-v3.2")
     mocks.userQuery.isLoading = true
+    mocks.userQuery.isPending = true
 
     const preferences = renderPreferences()
 
@@ -123,6 +135,25 @@ describe("useModelPreferences", () => {
     )
     expect(preferences().preferences.memory.shortTermMemoryCount).toBe(7)
     expect(preferences().preferences.reasoningEffort).toBe("medium")
+    expect(preferences().isLoading).toBe(false)
+  })
+
+  it("does not read raw query data while the user query is pending", () => {
+    mocks.stableUser = makeUser("openrouter/deepseek/deepseek-v3.2")
+    mocks.userQuery.isLoading = false
+    mocks.userQuery.isPending = true
+    Object.defineProperty(mocks.userQuery, "data", {
+      configurable: true,
+      get() {
+        throw new Error("pending query data was read")
+      },
+    })
+
+    const preferences = renderPreferences()
+
+    expect(preferences().preferences.mainModel).toBe(
+      "openrouter/deepseek/deepseek-v3.2"
+    )
     expect(preferences().isLoading).toBe(false)
   })
 })

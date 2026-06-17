@@ -11,7 +11,7 @@ import { normalizeUserHandle } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useUser } from "@/hooks/useUser"
+import { useStableUserData } from "@/hooks/useUser"
 import {
   Appearance,
   APPEARANCE_STORAGE_KEY,
@@ -38,7 +38,7 @@ const AppearanceContext = createContext<AppearanceContextValue>()
 
 export function AppearanceProvider(props: { children: JSX.Element }) {
   const { user: authUser } = useAuth()
-  const user = useUser()
+  const { user: stableUser } = useStableUserData()
   const queryClient = useQueryClient()
   const prefersDark = useMediaQuery("(prefers-color-scheme: dark)")
 
@@ -79,10 +79,11 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
   // the backend is authoritative on load.
   let reconciled = false
   createEffect(() => {
-    if (user.isLoading) return
     if (reconciled) return
+    const profile = stableUser()
+    if (!profile) return
     reconciled = true
-    const prefs = user.data?.preferences
+    const prefs = profile.preferences
     const remote = prefs?.appearance
     if (remote && Object.keys(remote).length > 0) {
       const merged = normalizeAppearance({ ...appearance(), ...remote })

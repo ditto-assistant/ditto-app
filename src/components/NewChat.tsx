@@ -12,7 +12,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { requestThreadView } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
-import { useUser } from "@/hooks/useUser"
+import { useStableUserData } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import {
@@ -50,7 +50,7 @@ function formatRelativeTime(dateString: string): string {
 
 const NewChat: Component = () => {
   const { user } = useAuth()
-  const userQuery = useUser()
+  const { user: stableUser } = useStableUserData()
   const modal = useModal()
   const { sessions, setActiveThreadId, setEditingSession } = useThreads()
   const { focusMainInput, registerBeforeSubmitCallback } = useComposeContext()
@@ -59,7 +59,7 @@ const NewChat: Component = () => {
   )
 
   const firstName = createMemo(() => {
-    const profile = userQuery.isLoading ? undefined : userQuery.data
+    const profile = stableUser()
     return profile?.firstName || user()?.displayName?.split(" ")[0] || ""
   })
 

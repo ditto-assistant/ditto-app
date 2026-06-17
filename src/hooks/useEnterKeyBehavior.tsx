@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal } from "solid-js"
 import { EnterKeyBehavior } from "@/api/getUser"
-import { useUser, useUserPreferences } from "@/hooks/useUser"
+import { useStableUserData, useUserPreferences } from "@/hooks/useUser"
 
 const defaultEnterKeyBehavior: EnterKeyBehavior = "send"
 const storageKey = "ditto-enter-key-behavior"
@@ -25,14 +25,13 @@ function persistEnterKeyBehavior(value: EnterKeyBehavior) {
 }
 
 export function useEnterKeyBehavior() {
-  const user = useUser()
+  const { user: stableUser } = useStableUserData()
   const updatePreferences = useUserPreferences()
   const [localEnterKeyBehavior, setLocalEnterKeyBehavior] =
     createSignal<EnterKeyBehavior>(readStoredEnterKeyBehavior())
 
   createEffect(() => {
-    if (user.isLoading) return
-    const serverPreference = user.data?.preferences?.enterKeyBehavior
+    const serverPreference = stableUser()?.preferences?.enterKeyBehavior
     if (!serverPreference) return
 
     setLocalEnterKeyBehavior(serverPreference)
@@ -40,11 +39,9 @@ export function useEnterKeyBehavior() {
   })
 
   const enterKeyBehavior = createMemo((): EnterKeyBehavior => {
-    if (user.isLoading) {
-      return localEnterKeyBehavior()
-    }
-
-    return user.data?.preferences?.enterKeyBehavior || localEnterKeyBehavior()
+    return (
+      stableUser()?.preferences?.enterKeyBehavior || localEnterKeyBehavior()
+    )
   })
 
   const setEnterKeyBehavior = (value: EnterKeyBehavior) => {

@@ -79,6 +79,10 @@ const mockUserData = {
   planTier: 1,
   preferences: { enterKeyBehavior: "send" as EnterKeyBehavior },
 }
+let mockStableUserData: typeof mockUserData | undefined = mockUserData
+let mockUserQueryIsLoading = false
+let mockUserQueryIsPending = false
+let mockUserQueryDataThrows = false
 const mockModelPreferences = {
   mainModel: "claude-sonnet-4-20250514",
 }
@@ -236,9 +240,29 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
-    data: mockUserData,
-    isLoading: false,
+    get data() {
+      if (mockUserQueryDataThrows) {
+        throw new Promise(() => {})
+      }
+      return mockUserData
+    },
+    isLoading: mockUserQueryIsLoading,
+    isPending: mockUserQueryIsPending,
     refetch: mockUserRefetch,
+  }),
+  useStableUserData: () => ({
+    query: {
+      get data() {
+        if (mockUserQueryDataThrows) {
+          throw new Promise(() => {})
+        }
+        return mockUserData
+      },
+      isLoading: mockUserQueryIsLoading,
+      isPending: mockUserQueryIsPending,
+      refetch: mockUserRefetch,
+    },
+    user: () => mockStableUserData,
   }),
 }))
 
@@ -403,6 +427,7 @@ type MockUseGitHubReposOptions = {
 type MockUseGitHubReposResult = {
   data: GitHubRepo[] | undefined
   isLoading: boolean
+  isPending: boolean
 }
 type MockRepoMentionPopoverProps = {
   repos: GitHubRepo[]
@@ -413,6 +438,7 @@ const mockUseGitHubRepos = vi.hoisted(() =>
     (_: MockUseGitHubReposOptions = {}): MockUseGitHubReposResult => ({
       data: [],
       isLoading: false,
+      isPending: false,
     })
   )
 )
@@ -471,6 +497,7 @@ vi.mock("@tanstack/solid-query", () => ({
   useQuery: () => ({
     data: { isStreaming: false },
     isLoading: false,
+    isPending: false,
     isPlaceholderData: true,
   }),
   useMutation: () => ({
@@ -697,6 +724,10 @@ beforeEach(() => {
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
   mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
+  mockStableUserData = mockUserData
+  mockUserQueryIsLoading = false
+  mockUserQueryIsPending = false
+  mockUserQueryDataThrows = false
   mockModelPreferencesIsLoading = false
   mockModelPreferencesIsError = false
   mockModelDetailsData = {
@@ -721,7 +752,11 @@ beforeEach(() => {
   mockIsNativePlatform = false
 
   // Reset mock implementations
-  mockUseGitHubRepos.mockReturnValue({ data: [], isLoading: false })
+  mockUseGitHubRepos.mockReturnValue({
+    data: [],
+    isLoading: false,
+    isPending: false,
+  })
   mockRepoMentionPopover.mockReturnValue(null)
   mockRollbackOptimisticMessage.mockReturnValue(null)
   mockBeforeSubmit.mockReturnValue(undefined)
@@ -778,7 +813,11 @@ describe("SendMessage", () => {
     })
 
     it("isolates GitHub repo loading to the mention popover", () => {
-      mockUseGitHubRepos.mockReturnValue({ data: undefined, isLoading: true })
+      mockUseGitHubRepos.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isPending: true,
+      })
 
       renderSendMessage()
 
@@ -879,6 +918,28 @@ describe("SendMessage", () => {
         otherInput.remove()
         vi.useRealTimers()
       }
+    })
+
+    it("keeps the focused textarea mounted while raw user query data is pending", () => {
+      mockUserQueryIsLoading = false
+      mockUserQueryIsPending = true
+      mockUserQueryDataThrows = true
+      mockStableUserData = mockUserData
+
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      textarea.focus()
+
+      fireEvent.input(textarea, {
+        target: { value: "plain alphanumeric typing" },
+      })
+
+      expect(screen.getByTestId("message-textarea")).toBe(textarea)
+      expect(document.activeElement).toBe(textarea)
+      expect(mockSetMessage).toHaveBeenCalledWith("plain alphanumeric typing")
     })
 
     it("renders the send button", () => {

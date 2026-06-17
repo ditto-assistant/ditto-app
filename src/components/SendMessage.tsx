@@ -85,7 +85,7 @@ import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
-import { useUser } from "@/hooks/useUser"
+import { useStableUserData } from "@/hooks/useUser"
 import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
@@ -444,7 +444,7 @@ export default function SendMessage(props: SendMessageProps) {
     requestSettings()
   }
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
-  const user = useUser()
+  const { query: user, user: stableUser } = useStableUserData()
   const [paymentError, setPaymentError] = createSignal(false)
   const { gate, isSimulator } = useSimulatorGate()
   const { info: cameraInfo } = useCameraAvailability()
@@ -461,14 +461,13 @@ export default function SendMessage(props: SendMessageProps) {
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const { ensureAIDataConsent } = useAIDataConsent()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
-  const hasOpenRouterBYOK = () =>
-    user.isLoading ? false : !!user.data?.openRouterKey?.enabled
+  const hasOpenRouterBYOK = () => !!stableUser()?.openRouterKey?.enabled
   const showSalesPitch = createMemo(() => {
     if (hasOpenRouterBYOK()) return false
-    return (
-      paymentError() ||
-      (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
-    )
+    if (paymentError()) return true
+    const profile = stableUser()
+    if (!profile) return false
+    return (profile.balance ?? 1_000_000_000) <= 0
   })
 
   // Subscription tiers — only needed to know whether the user is already on the
@@ -483,14 +482,13 @@ export default function SendMessage(props: SendMessageProps) {
   // Highest available paid tier. Defaults to Infinity while loading/unknown so
   // the upgrade CTA shows by default rather than being hidden prematurely.
   const maxPlanTier = createMemo(() => {
-    if (tiersQuery.isLoading) return Number.POSITIVE_INFINITY
+    if (tiersQuery.isLoading || tiersQuery.isPending)
+      return Number.POSITIVE_INFINITY
     const tiers = tiersQuery.data?.tiers ?? []
     if (tiers.length === 0) return Number.POSITIVE_INFINITY
     return Math.max(...tiers.map((tier) => tier.planTier))
   })
-  const currentPlanTier = createMemo(() =>
-    user.isLoading ? 0 : effectivePlanTier(user.data)
-  )
+  const currentPlanTier = createMemo(() => effectivePlanTier(stableUser()))
   // Hide "Upgrade subscription" once the user is already on the highest tier.
   const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
 
@@ -523,8 +521,10 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
+  const isMentionReposLoading = () =>
+    githubRepos.isLoading || githubRepos.isPending
   const mentionRepos = createMemo(() =>
-    githubRepos.isLoading ? [] : (githubRepos.data ?? [])
+    isMentionReposLoading() ? [] : (githubRepos.data ?? [])
   )
 
   const mentionFiltered = createMemo(() => {
@@ -2046,7 +2046,7 @@ export default function SendMessage(props: SendMessageProps) {
                 <RepoMentionPopover
                   query={mentionQuery()}
                   repos={mentionRepos()}
-                  isLoading={githubRepos.isLoading}
+                  isLoading={isMentionReposLoading()}
                   visible={mentionActive()}
                   selectedIndex={mentionIndex()}
                   onSelect={handleMentionSelect}
