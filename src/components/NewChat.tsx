@@ -113,7 +113,7 @@ const NewChat: Component = () => {
   })
 
   return (
-    <div class="flex-1 flex items-start justify-center px-5 pb-10 pt-[calc(22vh+10px)] sm:px-6 sm:pt-[24vh]">
+    <div class="home-hero flex-1 flex items-start justify-center px-5 pb-10 sm:px-6">
       <div class="w-full max-w-4xl space-y-7">
         {/* Greeting */}
         <div class="flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
