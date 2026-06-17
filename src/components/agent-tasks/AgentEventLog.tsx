@@ -14,6 +14,10 @@ interface AgentEventLogProps {
   isRunning: boolean
   /** ISO timestamp of when the job was created — drives startup phase text. */
   jobCreatedAt?: string
+  /** Cloud Run execution status (PENDING/RUNNING) — drives the provisioning step. */
+  cloudRunStatus?: string | null
+  /** Stamped when the agent emits its first work event — marks "agent ready". */
+  firstEventAt?: string | null
 }
 
 type StepKind =
@@ -135,6 +139,8 @@ function isNoiseEvent(event: AgentJobEvent): boolean {
   if (event.eventType === "user_message") return false
   // agent_answer is surfaced in the dedicated Q&A panel, not the raw activity log.
   if (event.eventType === "agent_answer") return true
+  // startup_phase events drive the boot stepper (StartupProgress), not the log.
+  if (event.eventType === "startup_phase") return true
   const p = event.payload as Record<string, unknown>
   const content = ((p?.content as string) ?? "").trim()
   const label = ((p?.label as string) ?? "").trim()
@@ -413,23 +419,69 @@ function EventCard(props: {
 }
 
 // ---------------------------------------------------------------------------
-// Startup progress phases — shown while the job is running but no agent
-// events have arrived yet. Times are rough Cloud Run cold-start milestones.
+// Startup progress — shown while the job is booting but no agent work events
+// have arrived yet. The 3-5 min wait is mostly Cloud Run cold-start (container
+// scheduling + image pull) which happens *before* the runner executes, so the
+// only signals across the whole window are: the job's cloudRunStatus
+// (PENDING → RUNNING), the runner's `startup_phase` events once the container
+// is live, firstEventAt (agent actually working), and elapsed time as a
+// conservative fallback. An aurora background drawn from the active theme's
+// colors makes the wait feel alive.
 // ---------------------------------------------------------------------------
 
-interface StartupPhase {
-  /** Minimum elapsed seconds before this phase shows. */
-  after: number
-  label: string
-}
+type StartupStepId =
+  | "queued"
+  | "provisioning"
+  | "container"
+  | "workspace"
+  | "runtime"
+  | "ready"
 
-const STARTUP_PHASES: StartupPhase[] = [
-  { after: 0, label: "Preparing workspace…" },
-  { after: 30, label: "Starting agent…" },
-  { after: 75, label: "Agent is loading…" },
+const STARTUP_STEPS: { id: StartupStepId; label: string; hint?: string }[] = [
+  { id: "queued", label: "Queued" },
+  {
+    id: "provisioning",
+    label: "Provisioning compute",
+    hint: "First start spins up a fresh container — this is the longest step.",
+  },
+  { id: "container", label: "Starting container" },
+  { id: "workspace", label: "Preparing workspace" },
+  { id: "runtime", label: "Initializing AI runtime" },
+  { id: "ready", label: "Agent ready" },
 ]
 
-function StartupProgress(props: { createdAt: string }) {
+// Runner `startup_phase` payload.phase → step id. Kept in sync with the
+// post_event "startup_phase" calls in runner/entrypoint.sh.
+const PHASE_TO_STEP: Record<string, StartupStepId> = {
+  container_started: "container",
+  preparing_workspace: "workspace",
+  initializing_runtime: "runtime",
+  ready: "ready",
+}
+
+// Elapsed-seconds fallback → furthest step claimed from time alone. Capped
+// below "ready": readiness is only ever shown from a real signal (firstEventAt
+// or a `ready` event), never guessed from the clock.
+const TIME_FALLBACK: { after: number; step: StartupStepId }[] = [
+  { after: 0, step: "provisioning" },
+  { after: 150, step: "container" },
+  { after: 170, step: "workspace" },
+  { after: 188, step: "runtime" },
+]
+
+function stepIndex(id: StartupStepId): number {
+  return STARTUP_STEPS.findIndex((s) => s.id === id)
+}
+
+interface StartupProgressProps {
+  createdAt: string
+  cloudRunStatus?: string | null
+  firstEventAt?: string | null
+  /** Raw events for the job — `startup_phase` events drive the live stepper. */
+  events: AgentJobEvent[]
+}
+
+function StartupProgress(props: StartupProgressProps) {
   const createdTime = new Date(props.createdAt).getTime()
   if (isNaN(createdTime)) {
     console.error("Invalid createdAt date:", props.createdAt)
@@ -439,43 +491,127 @@ function StartupProgress(props: { createdAt: string }) {
   const [elapsed, setElapsed] = createSignal(
     Math.max(0, (Date.now() - createdTime) / 1000)
   )
-
   const interval = setInterval(() => {
     setElapsed(Math.max(0, (Date.now() - createdTime) / 1000))
   }, 1000)
-
   onCleanup(() => clearInterval(interval))
 
-  const phase = createMemo(() => {
-    const s = elapsed()
-    let current = STARTUP_PHASES[0]
-    for (const p of STARTUP_PHASES) {
-      if (s >= p.after) current = p
+  // Furthest step reached, taking the max over every available signal.
+  const reached = createMemo(() => {
+    let idx = stepIndex("queued") // a pending/running job is at least queued
+
+    // Cloud Run status: RUNNING means the container is live (past provisioning).
+    const crs = (props.cloudRunStatus ?? "").toUpperCase()
+    idx = Math.max(
+      idx,
+      stepIndex(crs === "RUNNING" ? "container" : "provisioning")
+    )
+
+    // Runner startup_phase events (authoritative once the container is up).
+    for (const ev of props.events) {
+      if (ev.eventType !== "startup_phase") continue
+      const phase = (ev.payload as Record<string, unknown>)?.phase
+      const step = typeof phase === "string" ? PHASE_TO_STEP[phase] : undefined
+      if (step) idx = Math.max(idx, stepIndex(step))
     }
-    return current
+
+    // Time-based forward motion so the stepper never looks frozen during the
+    // long pre-container window where there are no events at all.
+    const s = elapsed()
+    for (const t of TIME_FALLBACK) {
+      if (s >= t.after) idx = Math.max(idx, stepIndex(t.step))
+    }
+
+    // Real readiness signal wins outright.
+    if (props.firstEventAt) idx = stepIndex("ready")
+    return idx
   })
 
+  const headline = createMemo(
+    () => STARTUP_STEPS[reached()]?.label ?? "Loading"
+  )
+  const hint = createMemo(() => STARTUP_STEPS[reached()]?.hint)
+
   return (
-    <div class="flex flex-col items-center justify-center gap-3 py-8">
-      {/* pulsing dots animation */}
-      <div class="flex items-center gap-1">
-        <span
-          class="inline-block h-1.5 w-1.5 rounded-full bg-primary animate-pulse"
-          style={{ "animation-delay": "0ms" }}
-        />
-        <span
-          class="inline-block h-1.5 w-1.5 rounded-full bg-primary animate-pulse"
-          style={{ "animation-delay": "300ms" }}
-        />
-        <span
-          class="inline-block h-1.5 w-1.5 rounded-full bg-primary animate-pulse"
-          style={{ "animation-delay": "600ms" }}
-        />
+    <div class="relative w-full overflow-hidden rounded-xl border border-white/[0.06]">
+      {/* Theme-driven aurora background */}
+      <div class="aurora" aria-hidden="true">
+        <div class="aurora-blob aurora-blob-1" />
+        <div class="aurora-blob aurora-blob-2" />
+        <div class="aurora-blob aurora-blob-3" />
       </div>
-      <span class="text-sm text-muted-foreground">{phase().label}</span>
-      <span class="text-[10px] tabular-nums text-muted-foreground/50">
-        {Math.floor(elapsed())}s
-      </span>
+
+      <div class="relative z-10 flex flex-col gap-5 px-5 py-7">
+        <div class="flex flex-col items-center gap-1.5 text-center">
+          <span class="text-[13px] font-medium text-foreground/90">
+            {headline()}…
+          </span>
+          <span class="text-[10px] tabular-nums text-muted-foreground/60">
+            {Math.floor(elapsed())}s elapsed
+          </span>
+          <Show when={hint()}>
+            <span class="mt-0.5 max-w-[18rem] text-[10px] leading-relaxed text-muted-foreground/50">
+              {hint()}
+            </span>
+          </Show>
+        </div>
+
+        <ol class="mx-auto flex w-full max-w-[16rem] flex-col gap-2.5">
+          <For each={STARTUP_STEPS}>
+            {(step, i) => {
+              const state = () =>
+                i() < reached() ? "done" : i() === reached() ? "active" : "todo"
+              return (
+                <li class="flex items-center gap-2.5">
+                  <span class="flex h-4 w-4 shrink-0 items-center justify-center">
+                    <Show
+                      when={state() === "done"}
+                      fallback={
+                        <Show
+                          when={state() === "active"}
+                          fallback={
+                            <span class="h-1.5 w-1.5 rounded-full bg-muted-foreground/30" />
+                          }
+                        >
+                          <span class="h-3.5 w-3.5 animate-spin rounded-full border-[1.5px] border-primary/30 border-t-primary" />
+                        </Show>
+                      }
+                    >
+                      <span class="flex h-4 w-4 items-center justify-center rounded-full bg-primary/20 text-primary">
+                        <svg
+                          aria-hidden="true"
+                          class="h-2.5 w-2.5"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          stroke-width={3}
+                        >
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            d="M5 13l4 4L19 7"
+                          />
+                        </svg>
+                      </span>
+                    </Show>
+                  </span>
+                  <span
+                    class={`text-[12px] ${
+                      state() === "todo"
+                        ? "text-muted-foreground/40"
+                        : state() === "active"
+                          ? "font-medium text-foreground/90"
+                          : "text-muted-foreground/70"
+                    }`}
+                  >
+                    {step.label}
+                  </span>
+                </li>
+              )
+            }}
+          </For>
+        </ol>
+      </div>
     </div>
   )
 }
@@ -657,7 +793,14 @@ export function AgentEventLog(props: AgentEventLogProps) {
                       </div>
                     }
                   >
-                    {(createdAt) => <StartupProgress createdAt={createdAt()} />}
+                    {(createdAt) => (
+                      <StartupProgress
+                        createdAt={createdAt()}
+                        cloudRunStatus={props.cloudRunStatus}
+                        firstEventAt={props.firstEventAt}
+                        events={seenEvents()}
+                      />
+                    )}
                   </Show>
                 </Show>
               </div>

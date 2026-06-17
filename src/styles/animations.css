@@ -180,3 +180,102 @@
     transform: rotateY(360deg);
   }
 }
+
+/* ---------------------------------------------------------------------------
+ * Aurora loading background
+ * Slow-drifting fields of the *current theme's* colors (--primary / --accent /
+ * --status-positive), layered behind the agent startup panel. Colors are read
+ * from CSS variables so the aurora re-themes automatically (light / dark /
+ * sepia / midnight / custom). `screen` blend makes the colors glow over the
+ * panel's dark canvas; opacity keeps it subtle.
+ * ------------------------------------------------------------------------- */
+.aurora {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  isolation: isolate;
+}
+
+.aurora-blob {
+  position: absolute;
+  width: 65%;
+  height: 65%;
+  border-radius: 9999px;
+  filter: blur(46px);
+  opacity: 0.5;
+  mix-blend-mode: screen;
+  will-change: transform;
+}
+
+.aurora-blob-1 {
+  top: -15%;
+  left: -10%;
+  background: radial-gradient(
+    circle at center,
+    color-mix(in oklch, var(--primary) 90%, transparent),
+    transparent 68%
+  );
+  animation: aurora-drift-1 14s ease-in-out infinite;
+}
+
+.aurora-blob-2 {
+  bottom: -20%;
+  right: -10%;
+  background: radial-gradient(
+    circle at center,
+    color-mix(in oklch, var(--accent) 90%, transparent),
+    transparent 68%
+  );
+  animation: aurora-drift-2 18s ease-in-out infinite;
+}
+
+.aurora-blob-3 {
+  top: 20%;
+  right: 15%;
+  width: 50%;
+  height: 50%;
+  background: radial-gradient(
+    circle at center,
+    color-mix(in oklch, var(--status-positive) 75%, transparent),
+    transparent 68%
+  );
+  animation: aurora-drift-3 22s ease-in-out infinite;
+}
+
+@keyframes aurora-drift-1 {
+  0%,
+  100% {
+    transform: translate(-8%, -6%) scale(1);
+  }
+  50% {
+    transform: translate(22%, 16%) scale(1.25);
+  }
+}
+
+@keyframes aurora-drift-2 {
+  0%,
+  100% {
+    transform: translate(12%, 6%) scale(1.1);
+  }
+  50% {
+    transform: translate(-16%, -18%) scale(0.9);
+  }
+}
+
+@keyframes aurora-drift-3 {
+  0%,
+  100% {
+    transform: translate(0%, 14%) scale(1);
+  }
+  50% {
+    transform: translate(-14%, -12%) scale(1.2);
+  }
+}
+
+/* Respect reduced-motion: keep the colored glow, drop the drifting. */
+@media (prefers-reduced-motion: reduce) {
+  .aurora-blob {
+    animation: none;
+  }
+}

@@ -53,6 +53,10 @@ export const AgentJobSchema = z.object({
     .optional()
     .transform((v) => v ?? 1),
   workspaceArchiveUrl: z.string().nullable().optional(),
+  // Cloud Run execution status (PENDING/RUNNING/SUCCEEDED/FAILED). Drives the
+  // "provisioning compute" step of the startup stepper during the cold-start
+  // window before the runner emits its own startup_phase events.
+  cloudRunStatus: z.string().nullable().optional(),
   createdAt: z.string(),
   startedAt: z.string().nullable().optional(),
   // Stamped when the agent emits its first work event — i.e. it has actually
