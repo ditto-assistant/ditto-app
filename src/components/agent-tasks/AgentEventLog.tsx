@@ -12,6 +12,8 @@ import type { AgentJobEvent } from "@/api/agentJobs"
 interface AgentEventLogProps {
   events: AgentJobEvent[]
   isRunning: boolean
+  /** Job id — resets the event accumulator on a real job switch. */
+  jobId?: string
   /** ISO timestamp of when the job was created — drives startup phase text. */
   jobCreatedAt?: string
   /** Cloud Run execution status (PENDING/RUNNING) — drives the provisioning step. */
@@ -631,11 +633,12 @@ export function AgentEventLog(props: AgentEventLogProps) {
   // reappear over live activity.
   const [seenEvents, setSeenEvents] = createSignal<AgentJobEvent[]>([])
 
-  // Reset only on a real job switch. props.jobCreatedAt is read off props.job — a
+  // Reset only on a real job switch. props.jobId is read off props.job — a
   // fresh object on every poll — so memoize it; createMemo notifies only on a real
   // value change, avoiding a per-poll reset (the bug that defeated the earlier
-  // attempt at this).
-  const jobKey = createMemo(() => props.jobCreatedAt)
+  // attempt at this). Keyed on the job id, not createdAt: two jobs created in the
+  // same instant share a createdAt and would otherwise bleed events into each other.
+  const jobKey = createMemo(() => props.jobId)
   createEffect(on(jobKey, () => setSeenEvents([]), { defer: true }))
 
   // Merge each incoming batch by id, preserving id order. Empty batches are
