@@ -591,8 +591,8 @@
   height: 100%;
   max-width: none;
   grid-template-columns:
-    minmax(300px, 360px) minmax(720px, 1fr)
-    minmax(340px, 400px);
+    minmax(340px, 400px) minmax(680px, 1fr)
+    minmax(330px, 390px);
   gap: 0;
   padding: 0;
 }
@@ -604,7 +604,7 @@
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-details-collapsed {
-  grid-template-columns: minmax(300px, 360px) minmax(820px, 1fr) 48px;
+  grid-template-columns: minmax(340px, 420px) minmax(820px, 1fr) 48px;
 }
 
 .workspace-ide-shell
@@ -722,10 +722,119 @@
   padding: 8px 12px;
 }
 
+.workspace-ide-shell .code-workspace-lifecycle {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  border-bottom: 1px solid var(--workspace-glass-border);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 14%, transparent);
+  padding: 8px 12px;
+}
+
+.workspace-ide-shell .code-workspace-lifecycle-step {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  border-radius: 7px;
+  border: 1px solid var(--workspace-glass-border);
+  background: var(--workspace-glass-sheen), var(--workspace-glass-card);
+  padding: 7px 8px;
+  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+}
+
+.workspace-ide-shell .code-workspace-lifecycle-dot {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--foreground) 16%, transparent);
+  background: color-mix(in oklch, var(--card) 34%, transparent);
+  color: var(--muted-foreground);
+}
+
+.workspace-ide-shell .code-workspace-lifecycle-copy {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.workspace-ide-shell .code-workspace-lifecycle-copy > span,
+.workspace-ide-shell .code-workspace-lifecycle-copy > small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-ide-shell .code-workspace-lifecycle-copy > span {
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 720;
+}
+
+.workspace-ide-shell .code-workspace-lifecycle-copy > small {
+  color: var(--muted-foreground);
+  font-size: 9px;
+  font-weight: 620;
+}
+
+.workspace-ide-shell .code-workspace-lifecycle-rail {
+  position: absolute;
+  right: -8px;
+  width: 8px;
+  height: 1px;
+  background: var(--workspace-glass-border);
+}
+
+.workspace-ide-shell
+  .code-workspace-lifecycle-step-complete
+  .code-workspace-lifecycle-dot {
+  border-color: color-mix(in oklch, var(--primary) 28%, transparent);
+  background: color-mix(in oklch, var(--primary) 16%, transparent);
+  color: var(--primary);
+}
+
+.workspace-ide-shell
+  .code-workspace-lifecycle-step-active
+  .code-workspace-lifecycle-dot {
+  border-color: color-mix(in oklch, var(--primary) 34%, transparent);
+  background: color-mix(in oklch, var(--primary) 20%, transparent);
+  color: var(--primary);
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--primary) 8%, transparent);
+}
+
+.workspace-ide-shell
+  .code-workspace-lifecycle-step-failed
+  .code-workspace-lifecycle-dot {
+  border-color: color-mix(in oklch, var(--destructive) 34%, transparent);
+  background: color-mix(in oklch, var(--destructive) 14%, transparent);
+  color: var(--destructive);
+}
+
+.workspace-ide-shell
+  .code-workspace-lifecycle-step-waiting
+  .code-workspace-lifecycle-copy {
+  opacity: 0.72;
+}
+
 .workspace-ide-shell .code-workspace-review-body {
   flex: 1;
   min-height: 0;
   padding: 12px;
+}
+
+.workspace-ide-shell .code-workspace-review-target-card {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  justify-content: space-between;
 }
 
 .workspace-ide-shell .code-workspace-launch-panel {
@@ -832,6 +941,48 @@
   min-height: 0;
   overflow-y: auto;
   padding-right: 2px;
+}
+
+.workspace-ide-shell .code-workspace-task-card {
+  min-height: 78px;
+  border-color: var(--workspace-glass-border);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 24%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--workspace-glass-highlight),
+    0 14px 34px -32px color-mix(in oklch, var(--foreground) 44%, transparent);
+  backdrop-filter: blur(26px) saturate(1.24);
+  -webkit-backdrop-filter: blur(26px) saturate(1.24);
+}
+
+.workspace-ide-shell .code-workspace-task-card:hover {
+  border-color: color-mix(in oklch, var(--primary) 18%, transparent);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 34%, transparent);
+}
+
+.workspace-ide-shell .code-workspace-task-card-selected {
+  border-color: var(--workspace-selection-border);
+  background: var(--workspace-selection);
+}
+
+.workspace-ide-shell .code-workspace-task-card-meter {
+  background: linear-gradient(
+    90deg,
+    color-mix(in oklch, var(--primary) 64%, transparent),
+    color-mix(in oklch, var(--accent) 70%, var(--primary))
+  );
+  box-shadow: 0 0 14px color-mix(in oklch, var(--primary) 20%, transparent);
+  transition: width 220ms ease;
+}
+
+.workspace-ide-shell
+  .code-workspace-task-card-stopped
+  .code-workspace-task-card-meter {
+  background: color-mix(in oklch, var(--destructive) 56%, transparent);
+  box-shadow: none;
 }
 
 .workspace-ide-shell
@@ -1246,14 +1397,14 @@
 
 @media (max-width: 1440px) {
   .workspace-ide-shell .code-workspace-embedded-grid {
-    grid-template-columns: minmax(300px, 340px) minmax(0, 1fr);
+    grid-template-columns: minmax(330px, 390px) minmax(0, 1fr);
   }
 
   .workspace-ide-shell
     .code-workspace-embedded-grid.code-workspace-details-collapsed:not(
       .code-workspace-navigator-collapsed
     ) {
-    grid-template-columns: minmax(300px, 340px) minmax(0, 1fr);
+    grid-template-columns: minmax(330px, 410px) minmax(0, 1fr);
   }
 
   .workspace-ide-shell
@@ -1262,6 +1413,14 @@
   }
 
   .workspace-ide-shell .code-workspace-embedded-pane-right {
+    display: none;
+  }
+
+  .workspace-ide-shell .code-workspace-lifecycle {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .workspace-ide-shell .code-workspace-lifecycle-rail {
     display: none;
   }
 }

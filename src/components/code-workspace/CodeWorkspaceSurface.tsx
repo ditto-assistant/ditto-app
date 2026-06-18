@@ -86,10 +86,17 @@ import {
 
 type PlanStatus = "completed" | "inProgress" | "queued"
 type DetailPanelId = "context" | "repository" | "activity"
+type TaskStageStatus = "complete" | "active" | "waiting" | "failed"
 
 interface PlanStep {
   status: PlanStatus
   label: string
+}
+
+interface TaskStage {
+  label: string
+  detail: string
+  status: TaskStageStatus
 }
 
 const isRunnableStatus = (job: AgentJob | undefined) =>
@@ -183,6 +190,88 @@ const eventSummary = (payload: Record<string, unknown>) => {
   if (message) return message
   if (content) return truncate(content, 90)
   return ""
+}
+
+const taskProgress = (job: AgentJob) => {
+  switch (job.status) {
+    case "pending":
+      return 18
+    case "awaiting_approval":
+      return 36
+    case "running":
+      return job.firstEventAt ? 68 : 48
+    case "completed":
+      return 100
+    case "failed":
+    case "cancelled":
+      return 100
+  }
+}
+
+const taskLifecycleStages = (
+  job: AgentJob,
+  eventCount: number,
+  fileCount: number
+): TaskStage[] => {
+  const terminal = isTerminalStatus(job)
+  const failed = job.status === "failed" || job.status === "cancelled"
+  const hasRunnerSignal = !!job.firstEventAt || eventCount > 0 || terminal
+  const hasReviewSignal = fileCount > 0 || !!job.output || !!job.errorMessage
+
+  return [
+    {
+      label: "Queued",
+      detail: "Task accepted",
+      status: "complete",
+    },
+    {
+      label: "Boot",
+      detail: hasRunnerSignal ? "Runner connected" : "Waiting for runner",
+      status:
+        failed && !hasRunnerSignal
+          ? "failed"
+          : hasRunnerSignal
+            ? "complete"
+            : "active",
+    },
+    {
+      label: "Work",
+      detail: eventCount > 0 ? `${eventCount} events` : "Agent activity",
+      status:
+        failed && !hasReviewSignal
+          ? "failed"
+          : hasReviewSignal
+            ? "complete"
+            : hasRunnerSignal && isRunnableStatus(job)
+              ? "active"
+              : "waiting",
+    },
+    {
+      label: "Review",
+      detail: fileCount > 0 ? `${fileCount} files` : "Files pending",
+      status: failed
+        ? "failed"
+        : job.status === "completed"
+          ? "complete"
+          : fileCount > 0
+            ? "active"
+            : "waiting",
+    },
+    {
+      label: failed ? "Stopped" : "Done",
+      detail:
+        job.status === "completed"
+          ? "Completed"
+          : failed
+            ? job.status
+            : "In progress",
+      status: failed
+        ? "failed"
+        : job.status === "completed"
+          ? "complete"
+          : "waiting",
+    },
+  ]
 }
 
 export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
@@ -680,9 +769,14 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                         </button>
                       </div>
                     </div>
+                    <TaskLifecycleStrip
+                      job={job()}
+                      eventCount={events().length}
+                      fileCount={fileChanges().length}
+                    />
                     <div class="code-workspace-review-body">
                       <div class="grid h-full min-h-0 gap-3 lg:grid-cols-[minmax(0,1fr)_240px]">
-                        <div class="min-w-0 rounded-md border border-border bg-background p-3">
+                        <div class="code-workspace-review-target-card min-w-0 rounded-md border border-border bg-background p-3">
                           <div class="flex min-w-0 items-start justify-between gap-3">
                             <div class="min-w-0">
                               <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1359,6 +1453,64 @@ function ActivityDetailPanel(props: {
   )
 }
 
+function TaskLifecycleStrip(props: {
+  job: AgentJob
+  eventCount: number
+  fileCount: number
+}) {
+  const stages = createMemo(() =>
+    taskLifecycleStages(props.job, props.eventCount, props.fileCount)
+  )
+
+  return (
+    <div
+      class="code-workspace-lifecycle"
+      aria-label={`Task lifecycle for ${taskTitle(props.job)}`}
+    >
+      <For each={stages()}>
+        {(stage, index) => (
+          <div
+            class={cn(
+              "code-workspace-lifecycle-step",
+              `code-workspace-lifecycle-step-${stage.status}`
+            )}
+          >
+            <span class="code-workspace-lifecycle-dot" aria-hidden="true">
+              <Show
+                when={stage.status === "complete"}
+                fallback={
+                  <Show
+                    when={stage.status === "active"}
+                    fallback={
+                      <Show
+                        when={stage.status === "failed"}
+                        fallback={<Circle class="h-2 w-2" />}
+                      >
+                        <Circle class="h-2.5 w-2.5 fill-current" />
+                      </Show>
+                    }
+                  >
+                    <Loader2 class="h-3 w-3 animate-spin" />
+                  </Show>
+                }
+              >
+                <Check class="h-3 w-3" />
+              </Show>
+            </span>
+            <span class="code-workspace-lifecycle-copy">
+              <span>{stage.label}</span>
+              <small>{stage.detail}</small>
+            </span>
+            <Show when={index() < stages().length - 1}>
+              <span class="code-workspace-lifecycle-rail" aria-hidden="true" />
+            </Show>
+          </div>
+        )}
+      </For>
+    </div>
+  )
+}
+
 function TimeRemainingBadge(props: {
   startISO: string
   timeoutSeconds: number
@@ -1509,16 +1661,20 @@ function RunButton(props: {
   onSelect: () => void
   compact?: boolean
 }) {
+  const progress = createMemo(() => taskProgress(props.job))
+
   return (
     <button
       type="button"
       onClick={props.onSelect}
       class={cn(
-        "w-full rounded-md border text-left transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+        "code-workspace-task-card w-full rounded-md border text-left transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
         props.compact ? "p-2" : "p-3",
         props.selected
-          ? "border-primary/35 bg-primary/10"
-          : "border-border bg-background hover:bg-muted"
+          ? "code-workspace-task-card-selected border-primary/35 bg-primary/10"
+          : "border-border bg-background hover:bg-muted",
+        (props.job.status === "failed" || props.job.status === "cancelled") &&
+          "code-workspace-task-card-stopped"
       )}
     >
       <div class="flex items-center justify-between gap-2">
@@ -1535,6 +1691,12 @@ function RunButton(props: {
           </span>
         </div>
       </div>
+      <div class="mt-2 h-1 overflow-hidden rounded-full bg-muted/45">
+        <div
+          class="code-workspace-task-card-meter h-full rounded-full"
+          style={{ width: `${progress()}%` }}
+        />
+      </div>
       <p
         class={cn(
           "line-clamp-2 leading-snug text-foreground",
@@ -1543,16 +1705,21 @@ function RunButton(props: {
       >
         {taskTitle(props.job)}
       </p>
-      <Show when={props.job.repoUrl}>
-        <div
-          class={cn(
-            "truncate font-mono text-[10px] text-muted-foreground",
-            props.compact ? "mt-1" : "mt-2"
-          )}
-        >
-          {deriveRepoFullName(props.job.repoUrl!)}
+      <div
+        class={cn(
+          "flex min-w-0 items-center justify-between gap-3 text-[10px] text-muted-foreground",
+          props.compact ? "mt-1" : "mt-2"
+        )}
+      >
+        <div class="min-w-0 truncate font-mono">
+          <Show when={props.job.repoUrl} fallback="No repository">
+            {(repoUrl) => deriveRepoFullName(repoUrl())}
+          </Show>
         </div>
-      </Show>
+        <span class="shrink-0 tabular-nums">
+          {formatRuntime(props.job.runtimeSeconds)}
+        </span>
+      </div>
     </button>
   )
 }
