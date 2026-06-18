@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   AdminAccountSchema,
@@ -109,10 +110,19 @@ export function useAdminScopeCatalog() {
   })
 }
 
-export function useAdminKeysList() {
+// Per-app admin keys. One Ditto Admin account owns N apps, each with its own
+// keys.
+//
+// IMPORTANT: this hook must stay mounted per app row (inside the row's
+// `<Show when={expandedAppId() === app.appID}>`) where appId is always truthy.
+// The function-form queryKey includes appId() so per-app caches don't collide;
+// if hoisted above the <Show>, two apps would share one cache entry and bleed
+// keys across each other. No `enabled` gate is used: a disabled query is
+// pending+idle and an isLoading-guarded read of it would still suspend.
+export function useAdminKeysList(appId: Accessor<string>) {
   return useDittoQuery({
-    queryKey: "adminKeys",
-    url: "/api/v5/admin/keys",
+    queryKey: () => ["adminKeys", appId()],
+    url: () => `/api/v5/admin/apps/${encodeURIComponent(appId())}/keys`,
     schema: AdminKeyListResponseSchema,
     staleTime: 30 * 1000,
   })
@@ -123,9 +133,14 @@ export function useCreateAdminKey() {
   const queryClient = useQueryClient()
 
   return useMutation(() => ({
-    mutationFn: async (input: { name: string; scopes: string[] }) => {
+    mutationFn: async (input: {
+      appId: string
+      name: string
+      scopes: string[]
+    }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await createAdminKey(input)
+      const { appId, ...body } = input
+      const result = await createAdminKey(appId, body)
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to create admin key")
       }
@@ -134,8 +149,10 @@ export function useCreateAdminKey() {
     // The response carries the one-time plaintext key; don't retain it in the
     // mutation cache after the component consumes it.
     gcTime: 0,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["adminKeys"] })
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ["adminKeys", variables.appId],
+      })
     },
     onError: (error: Error) => {
       toast.error(error.message || "Failed to create admin key")
@@ -144,6 +161,7 @@ export function useCreateAdminKey() {
 }
 
 export interface UpdateAdminKeyInput {
+  appId: string
   id: number
   name?: string
   scopes?: string[]
@@ -154,16 +172,18 @@ export function useUpdateAdminKey() {
   const queryClient = useQueryClient()
 
   return useMutation(() => ({
-    mutationFn: async ({ id, name, scopes }: UpdateAdminKeyInput) => {
+    mutationFn: async ({ appId, id, name, scopes }: UpdateAdminKeyInput) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await updateAdminKey(id, { name, scopes })
+      const result = await updateAdminKey(appId, id, { name, scopes })
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to update admin key")
       }
       return result.ok
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["adminKeys"] })
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ["adminKeys", variables.appId],
+      })
       toast.success("Key updated")
     },
     onError: (error: Error) => {
@@ -173,6 +193,7 @@ export function useUpdateAdminKey() {
 }
 
 export interface RevokeAdminKeyInput {
+  appId: string
   id: number
   name?: string
 }
@@ -182,16 +203,18 @@ export function useRevokeAdminKey() {
   const queryClient = useQueryClient()
 
   return useMutation(() => ({
-    mutationFn: async ({ id }: RevokeAdminKeyInput) => {
+    mutationFn: async ({ appId, id }: RevokeAdminKeyInput) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await revokeAdminKey(id)
+      const result = await revokeAdminKey(appId, id)
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to revoke admin key")
       }
       return result.ok
     },
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["adminKeys"] })
+      queryClient.invalidateQueries({
+        queryKey: ["adminKeys", variables.appId],
+      })
       toast.success(`${adminKeyDisplayName(variables.name)} revoked`)
     },
     onError: (error: Error, variables) => {

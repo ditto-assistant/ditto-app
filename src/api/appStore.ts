@@ -2,6 +2,49 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
+// ===== apps (one Ditto Admin account owns N apps) =====
+
+// One app owned by the admin account. Mirrors the backend AppResponse; all
+// fields tolerant so backend additions / partial rows don't break parsing.
+export const AppResponseSchema = z.object({
+  appID: z.string().optional().default(""),
+  name: z.string().optional().default(""),
+  enabled: z.boolean().optional().default(false),
+  createdAt: z.string().optional().default(""),
+})
+export type AppResponse = z.infer<typeof AppResponseSchema>
+
+export const AppsListResponseSchema = z.object({
+  apps: z.array(AppResponseSchema).default([]),
+})
+
+export function listApps(): Promise<
+  Result<z.infer<typeof AppsListResponseSchema>>
+> {
+  return fetchDittoAPI("/api/v5/admin/apps", AppsListResponseSchema)
+}
+
+export function createApp(name: string): Promise<Result<AppResponse>> {
+  return fetchDittoAPI("/api/v5/admin/apps", AppResponseSchema, {
+    method: "POST",
+    body: { name },
+  })
+}
+
+export function updateApp(
+  appId: string,
+  updates: { name?: string; enabled?: boolean }
+): Promise<Result<AppResponse>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}`,
+    AppResponseSchema,
+    {
+      method: "PATCH",
+      body: updates,
+    }
+  )
+}
+
 // ===== publish request (dev-facing) =====
 
 // A developer's request to make their app publicly discoverable. Mirrors the
@@ -29,19 +72,22 @@ export interface PublishRequestInput {
   iconURL?: string
 }
 
-export function getPublishRequest(): Promise<Result<PublishRequest>> {
+export function getPublishRequest(
+  appId: string
+): Promise<Result<PublishRequest>> {
   // 404 when the dev has never submitted — callers treat that as "no request".
   return fetchDittoAPI(
-    "/api/v5/admin/app/publish-request",
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/publish-request`,
     PublishRequestSchema
   )
 }
 
 export function submitPublishRequest(
+  appId: string,
   input: PublishRequestInput
 ): Promise<Result<PublishRequest>> {
   return fetchDittoAPI(
-    "/api/v5/admin/app/publish-request",
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/publish-request`,
     PublishRequestSchema,
     {
       method: "POST",
@@ -51,13 +97,18 @@ export function submitPublishRequest(
 }
 
 export function uploadAppIcon(
+  appId: string,
   contentType: string,
   dataBase64: string
 ): Promise<Result<z.infer<typeof IconUploadSchema>>> {
-  return fetchDittoAPI("/api/v5/admin/app/icon", IconUploadSchema, {
-    method: "POST",
-    body: { contentType, dataBase64 },
-  })
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/icon`,
+    IconUploadSchema,
+    {
+      method: "POST",
+      body: { contentType, dataBase64 },
+    }
+  )
 }
 
 // ===== TestFlight invites (dev-facing) =====
@@ -81,18 +132,24 @@ const CreateInviteResponseSchema = z.object({
   acceptURL: z.string().optional().default(""),
 })
 
-export function listAppInvites(): Promise<
-  Result<z.infer<typeof AppInvitesResponseSchema>>
-> {
-  return fetchDittoAPI("/api/v5/admin/app/invites", AppInvitesResponseSchema)
+export function listAppInvites(
+  appId: string
+): Promise<Result<z.infer<typeof AppInvitesResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/invites`,
+    AppInvitesResponseSchema
+  )
 }
 
-export function createAppInvite(input: {
-  email?: string
-  username?: string
-}): Promise<Result<z.infer<typeof CreateInviteResponseSchema>>> {
+export function createAppInvite(
+  appId: string,
+  input: {
+    email?: string
+    username?: string
+  }
+): Promise<Result<z.infer<typeof CreateInviteResponseSchema>>> {
   return fetchDittoAPI(
-    "/api/v5/admin/app/invites",
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/invites`,
     CreateInviteResponseSchema,
     {
       method: "POST",

@@ -67,6 +67,10 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("account")).toBe("general")
     expect(normalizeSettingsSurfaceTab("unknown")).toBeNull()
   })
+
+  it("redirects the removed app-store tab to apps", () => {
+    expect(normalizeSettingsSurfaceTab("app-store")).toBe("apps")
+  })
 })
 
 describe("useHomeScreen files navigation", () => {
