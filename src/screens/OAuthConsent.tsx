@@ -1,5 +1,5 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
-import { ShieldCheck } from "lucide-solid"
+import { CheckCircle, ShieldCheck } from "lucide-solid"
 import { createEffect, createSignal, Show } from "solid-js"
 import { createOAuthAuthorize } from "@/api/oauth"
 import { Button } from "@/components/ui/button"
@@ -7,7 +7,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { getErrorMessage } from "@/types/errors"
 
-type ConsentState = "idle" | "authorizing" | "error"
+type ConsentState = "idle" | "authorizing" | "success" | "error"
+
+/**
+ * A redirect_uri whose scheme is not http(s) (e.g. cursor://, vscode://) hands off
+ * to a native app without unloading this tab, so the page stays put. We must render
+ * an explicit success screen for those; http(s) targets navigate away on their own.
+ */
+function isAppRedirect(redirectUri: string): boolean {
+  return !/^https?:\/\//i.test(redirectUri.trim())
+}
 
 export default function OAuthConsent() {
   const navigate = useNavigate()
@@ -86,8 +95,18 @@ export default function OAuthConsent() {
       return
     }
     if (result.ok?.redirect_url) {
+      // Trigger the redirect, then show success. For native-app schemes
+      // (cursor://, vscode://) the browser hands off to the app but leaves this
+      // tab on the consent page, so the success screen tells the user they can
+      // close it. For http(s) targets the tab navigates away before it renders.
       window.location.href = result.ok.redirect_url
+      setConsentState("success")
+      return
     }
+    // A 2xx with no redirect_url should not happen, but never strand the user on
+    // a spinner: surface it as an error instead of an indefinite "Authorizing…".
+    setConsentState("error")
+    setErrorMessage("Authorization did not return a redirect. Please try again.")
   }
 
   const handleDeny = () => {
@@ -132,26 +151,50 @@ export default function OAuthConsent() {
             </Button>
           </Show>
           <Show when={hasValidParams()}>
-            <Show when={consentState() === "error"}>
-              <p class="text-sm text-destructive">{errorMessage()}</p>
+            <Show
+              when={consentState() === "success"}
+              fallback={
+                <>
+                  <Show when={consentState() === "error"}>
+                    <p class="text-sm text-destructive">{errorMessage()}</p>
+                  </Show>
+                  <div class="flex gap-3">
+                    <Button
+                      class="flex-1"
+                      onClick={handleAllow}
+                      disabled={consentState() === "authorizing"}
+                    >
+                      {consentState() === "authorizing"
+                        ? "Authorizing..."
+                        : "Allow"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      class="flex-1"
+                      onClick={handleDeny}
+                      disabled={consentState() === "authorizing"}
+                    >
+                      Deny
+                    </Button>
+                  </div>
+                </>
+              }
+            >
+              <div class="flex flex-col items-center gap-3 py-2 text-center">
+                <CheckCircle class="h-16 w-16 text-green-500" />
+                <h3 class="text-lg font-semibold">Authorization complete</h3>
+                <p class="text-sm text-muted-foreground">
+                  You've authorized{" "}
+                  <strong>{clientDisplayName(clientId())}</strong>.{" "}
+                  <Show
+                    when={isAppRedirect(redirectUri())}
+                    fallback="Redirecting you back…"
+                  >
+                    You can close this window and return to the application.
+                  </Show>
+                </p>
+              </div>
             </Show>
-            <div class="flex gap-3">
-              <Button
-                class="flex-1"
-                onClick={handleAllow}
-                disabled={consentState() === "authorizing"}
-              >
-                {consentState() === "authorizing" ? "Authorizing..." : "Allow"}
-              </Button>
-              <Button
-                variant="outline"
-                class="flex-1"
-                onClick={handleDeny}
-                disabled={consentState() === "authorizing"}
-              >
-                Deny
-              </Button>
-            </div>
           </Show>
         </CardContent>
       </Card>
