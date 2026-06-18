@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
@@ -92,6 +93,41 @@ export const AgentJobEventsResponseSchema = z.object({
     .nullable()
     .transform((v) => v ?? []),
 })
+
+// One row of the run's file manifest: every file a run produced and what
+// happened to it. `persisted` files also appear in `artifacts`; the others
+// (skipped_*, repo_placeholder, failed) are listed here with a reason so the
+// run's full output is accountable even when a file wasn't saved as an artifact.
+export const AgentJobArtifactManifestEntrySchema = z.object({
+  sourcePath: z.string(),
+  disposition: z.string(),
+  artifactPath: z.string().optional().default(""),
+  artifactId: z.string().optional().default(""),
+  reason: z.string().optional().default(""),
+  sizeBytes: z.number().optional().nullable(),
+})
+export type AgentJobArtifactManifestEntry = z.infer<
+  typeof AgentJobArtifactManifestEntrySchema
+>
+
+export const AgentJobArtifactsResponseSchema = z.object({
+  artifacts: z
+    .array(AgentArtifactSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+  total: z.number(),
+  limit: z.number().optional().default(0),
+  offset: z.number().optional().default(0),
+  truncated: z.boolean().optional().default(false),
+  manifest: z
+    .array(AgentJobArtifactManifestEntrySchema)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+})
+export type AgentJobArtifactsResponse = z.infer<
+  typeof AgentJobArtifactsResponseSchema
+>
 
 // --- API Functions ---
 
@@ -251,6 +287,21 @@ export async function listAgentJobEvents(
     AgentJobEventsResponseSchema
   )
   return res.events
+}
+
+/**
+ * Fetch everything a run produced: the persisted artifacts plus the full file
+ * manifest (including files that were skipped or failed, with a reason). This is
+ * the canonical "view all artifacts from this DittoCode run" surface.
+ */
+export async function getAgentJobArtifacts(
+  userId: string,
+  jobId: string
+): Promise<AgentJobArtifactsResponse> {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/artifacts`,
+    AgentJobArtifactsResponseSchema
+  )
 }
 
 export async function deleteAgentApp(

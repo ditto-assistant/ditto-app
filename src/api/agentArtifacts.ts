@@ -22,6 +22,8 @@ export const AgentArtifactSchema = z.object({
   messageRole: z.string().optional().default(""),
   contentIndex: z.number().optional().nullable(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  // The DittoCode run (agent job) that produced this artifact, when applicable.
+  jobID: z.string().optional(),
   revision: z.number(),
   editable: z.boolean(),
   sizeBytes: z.number(),

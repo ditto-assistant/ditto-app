@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, on } from "solid-js"
 import {
+  AgentJobArtifactsResponseSchema,
   type AgentJobEvent,
   AgentJobEventsResponseSchema,
   AgentJobListResponseSchema,
@@ -52,6 +53,24 @@ export function useAgentJobDetail(jobId: () => string | undefined) {
       return terminal ? false : 5_000
     },
     staleTime: 0,
+  })
+}
+
+/**
+ * Fetch the artifacts + file manifest a run produced. Enabled by default; pass
+ * an `enabled` accessor (e.g. only once the job has reached a terminal state) to
+ * defer the fetch. Not polled — a run's output is settled once it's recorded.
+ */
+export function useAgentJobArtifacts(
+  jobId: () => string | undefined,
+  enabled?: () => boolean
+) {
+  return useDittoQuery({
+    queryKey: () => ["agent-job-artifacts", jobId() ?? ""],
+    url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}/artifacts`,
+    schema: AgentJobArtifactsResponseSchema,
+    enabled: () => !!jobId() && (enabled ? enabled() : true),
+    staleTime: 30_000,
   })
 }
 

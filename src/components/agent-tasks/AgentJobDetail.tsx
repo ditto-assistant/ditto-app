@@ -37,6 +37,7 @@ import { queryClient } from "@/lib/queryClient"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection } from "./CollapsibleSection"
 import { AgentEventLog } from "./AgentEventLog"
+import { AgentJobArtifacts } from "./AgentJobArtifacts"
 import { JobQAPanel } from "./JobQAPanel"
 
 interface AgentJobDetailProps {
@@ -132,6 +133,12 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const agentReady = () => isLive() && !!props.job.firstEventAt
   const startISO = () => props.job.startedAt ?? props.job.createdAt
   const isAwaitingApproval = () => props.job.status === "awaiting_approval"
+  // A run's files are uploaded when it ends (success, failure, or timeout-backup
+  // on cancel), so only fetch the per-run artifact manifest once it's terminal.
+  const isTerminal = () =>
+    props.job.status === "completed" ||
+    props.job.status === "failed" ||
+    props.job.status === "cancelled"
 
   const handlePauseResume = async () => {
     const uid = user()?.uid
@@ -369,6 +376,12 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           <Briefcase class="h-4 w-4" />
           View project in Files
         </button>
+      </Show>
+
+      {/* Per-run artifacts + manifest: every file this run produced, including
+          ones that weren't saved (with a reason). */}
+      <Show when={isTerminal()}>
+        <AgentJobArtifacts jobId={props.job.id} enabled={isTerminal} />
       </Show>
 
       {/* Q&A — your /ask questions paired with the agent's answers */}
