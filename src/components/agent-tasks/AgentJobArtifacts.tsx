@@ -12,7 +12,7 @@ import { createMemo, For, type JSX, Show } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { AgentJobArtifactManifestEntry } from "@/api/agentJobs"
 import { useAgentJobArtifacts } from "@/hooks/useAgentJobs"
-import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { setRightPaneTab, useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { CollapsibleSection } from "./CollapsibleSection"
 
 interface AgentJobArtifactsProps {
@@ -80,6 +80,26 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
   const query = useAgentJobArtifacts(() => props.jobId, props.enabled)
   const { viewArtifact } = useArtifactViewer()
 
+  // This panel lives in the agent-tasks pane, so requesting the artifact isn't
+  // enough — viewArtifact opens the sidebar but doesn't switch the active tab,
+  // and the Files surface (ArtifactsWorkspace) only renders on the "files" tab.
+  // Bring it forward the same way AgentJobDetail's "View project in Files" does.
+  const openInFiles = (artifactId: string, agentId?: string | null) => {
+    viewArtifact(artifactId, agentId ?? null)
+    if (typeof document !== "undefined") {
+      const filesInCenter = document.querySelector(
+        '[data-main-surface="files"]'
+      )
+      if (filesInCenter) {
+        window.dispatchEvent(
+          new CustomEvent("ditto:set-files-tab", { detail: { tab: "files" } })
+        )
+        return
+      }
+    }
+    setRightPaneTab("files")
+  }
+
   const artifacts = createMemo<AgentArtifact[]>(
     () => query.data?.artifacts ?? []
   )
@@ -136,7 +156,7 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
   }) => (
     <button
       type="button"
-      onClick={() => viewArtifact(p.artifactId, p.agentId ?? null)}
+      onClick={() => openInFiles(p.artifactId, p.agentId ?? null)}
       class="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/50"
       title={`Open ${p.path} in Files`}
     >
