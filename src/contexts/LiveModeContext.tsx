@@ -40,6 +40,7 @@ export type LiveClientMessage =
 export const MIN_SUMMARIZABLE_LIVE_SESSION_MS = 10_000
 export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
 export const MAX_PENDING_CLIENT_MESSAGES = 240
+export const LIVE_MODE_RECONNECT_DELAYS_MS = [250, 750, 1500]
 
 export function queuePendingLiveClientMessage(
   pendingClientMessages: LiveClientMessage[],
@@ -148,6 +149,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let wakeLock: WakeLockSentinel | null = null
   let sessionStartedAt = 0
   let startLiveModeInFlight = false
+  let currentWsUrl = ""
+  let reconnectAttempts = 0
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  const pendingClientMessages: LiveClientMessage[] = []
 
   // Track last audio received time to detect silence after tool responses
   let lastAudioTime = 0
@@ -223,6 +228,80 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         }
       }
     }, SILENCE_TIMEOUT_MS)
+  }
+
+  function clearReconnectTimer(): void {
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    reconnectTimer = null
+  }
+
+  function sendLiveMessage(message: LiveClientMessage) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(message))
+      return
+    }
+    queuePendingLiveClientMessage(pendingClientMessages, message)
+  }
+
+  function flushPendingClientMessages(socket: WebSocket): void {
+    for (const message of pendingClientMessages) {
+      socket.send(JSON.stringify(message))
+    }
+    pendingClientMessages.length = 0
+  }
+
+  function scheduleLiveModeReconnect(): void {
+    if (!currentWsUrl || !isActive()) return
+
+    if (reconnectAttempts >= LIVE_MODE_RECONNECT_DELAYS_MS.length) {
+      toast.error("Live mode disconnected unexpectedly")
+      cleanupSession()
+      return
+    }
+
+    const delayMs = LIVE_MODE_RECONNECT_DELAYS_MS[reconnectAttempts]
+    reconnectAttempts += 1
+    setState("connecting")
+    ws = null
+
+    clearReconnectTimer()
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      if (!isActive() || !currentWsUrl) return
+      connectLiveModeWebSocket(currentWsUrl, true)
+    }, delayMs)
+  }
+
+  function connectLiveModeWebSocket(wsUrl: string, isReconnect = false): void {
+    const socket = new WebSocket(wsUrl)
+    ws = socket
+
+    socket.onopen = () => {
+      if (ws !== socket) return
+      clearReconnectTimer()
+      flushPendingClientMessages(socket)
+      setState("listening")
+      if (isReconnect) {
+        reconnectAttempts = 0
+        track("Live Mode Reconnected")
+      }
+    }
+
+    socket.onmessage = handleMessage
+
+    socket.onerror = () => {
+      // Browsers normally follow this with onclose, where we can distinguish
+      // clean shutdown from deploy/network reconnect.
+    }
+
+    socket.onclose = (event) => {
+      if (ws !== socket || !isActive()) return
+      if (event.code === 1000) {
+        cleanupSession()
+        return
+      }
+      scheduleLiveModeReconnect()
+    }
   }
 
   function handleMessage(event: MessageEvent) {
@@ -386,15 +465,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
 
     try {
-      const pendingClientMessages: LiveClientMessage[] = []
-      const sendLiveMessage = (message: LiveClientMessage) => {
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify(message))
-          return
-        }
-        queuePendingLiveClientMessage(pendingClientMessages, message)
-      }
-
       // Start audio capture first to request mic permissions
       const captureMode = await audio.startCapture({
         onAudioChunk: (base64) => {
@@ -420,35 +490,21 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         wsParams.set("activity_detection", "client_vad")
       }
       const wsUrl = `${wsBase}/api/v2/realtime/ws?${wsParams.toString()}`
+      currentWsUrl = wsUrl
 
-      ws = new WebSocket(wsUrl)
-
-      ws.onopen = () => {
-        for (const message of pendingClientMessages) {
-          ws?.send(JSON.stringify(message))
-        }
-        pendingClientMessages.length = 0
-        setState("listening")
-        track("Live Mode Started", {
-          wakeLock: wakeLock != null,
-          captureMode,
-        })
-      }
-
-      ws.onmessage = handleMessage
-
-      ws.onerror = () => {
-        toast.error("Live mode connection error")
-        cleanupSession()
-      }
-
-      ws.onclose = (event) => {
-        if (isActive()) {
-          // Unexpected close
-          if (event.code !== 1000) {
-            toast.error("Live mode disconnected unexpectedly")
-          }
-          cleanupSession()
+      connectLiveModeWebSocket(wsUrl)
+      const socket = ws
+      if (socket) {
+        socket.onopen = () => {
+          if (ws !== socket) return
+          clearReconnectTimer()
+          flushPendingClientMessages(socket)
+          setState("listening")
+          reconnectAttempts = 0
+          track("Live Mode Started", {
+            wakeLock: wakeLock != null,
+            captureMode,
+          })
         }
       }
 
@@ -535,8 +591,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
     resetSilenceTimer()
     resetToolResultGraceTimer()
+    clearReconnectTimer()
     if (speakingEndTimer) clearTimeout(speakingEndTimer)
     speakingEndTimer = null
+    pendingClientMessages.length = 0
     camera.stopCamera()
     audio.stopCapture()
     audio.flushPlayback()
@@ -566,6 +624,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setIsActive(false)
     setActiveToolCall(null)
     sessionStartedAt = 0
+    currentWsUrl = ""
+    reconnectAttempts = 0
   }
 
   function sendText(text: string) {
