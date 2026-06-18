@@ -22,6 +22,10 @@ export function scopeLabel(scope: string): string {
       return "Write to its own app memory"
     case "memories:read:subscriptions":
       return "Read the memory graphs you've subscribed to"
+    case "profile:read:name":
+      return "Read your name"
+    case "profile:read:username":
+      return "Read your username (@handle)"
     default:
       return scope
   }

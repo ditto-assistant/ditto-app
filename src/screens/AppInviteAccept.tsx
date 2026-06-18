@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate, useParams } from "@solidjs/router"
 import { CheckCircle, Loader2, Store, XCircle } from "lucide-solid"
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
@@ -18,6 +19,7 @@ export default function AppInviteAccept() {
   const params = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const token = () => params.token ?? ""
 
   const [state, setState] = createSignal<AcceptState>("idle")
@@ -48,6 +50,10 @@ export default function AppInviteAccept() {
       setState("error")
       return
     }
+    // Accepting provisioned a new app KG and consumed the invite: refresh the
+    // invite list and the accessible-graphs list so the UI reflects both.
+    queryClient.invalidateQueries({ queryKey: ["myAppInvites"] })
+    queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
     setState("success")
   }
 

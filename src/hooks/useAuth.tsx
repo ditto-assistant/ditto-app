@@ -13,6 +13,7 @@ import { auth } from "../lib/firebase"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "../lib/apiBase"
 import { prefetchQueries } from "../lib/prefetchQueries"
 import { clearQueryCaches } from "../lib/queryClient"
+import { setSelectedKgAlias } from "./useHomeScreen"
 import { preloadAvatar } from "./useUserAvatar"
 
 type AuthContextType = {
@@ -97,6 +98,9 @@ export const AuthProvider = (props: AuthProviderProps) => {
     await auth.signOut()
     clearQueryCaches()
     setUser(null)
+    // Reset the Memories KG selection so an app-KG alias from the previous
+    // session can't carry into the next user's session (wrong ?kg= / data).
+    setSelectedKgAlias("main")
   }
 
   const getToken = async (): Promise<string | undefined> => {
