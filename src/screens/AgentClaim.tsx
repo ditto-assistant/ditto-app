@@ -1,4 +1,4 @@
-import { useNavigate } from "@solidjs/router"
+import { useNavigate, useSearchParams } from "@solidjs/router"
 import { Bot, CheckCircle, KeyRound, Loader2, XCircle } from "lucide-solid"
 import {
   createEffect,
@@ -16,6 +16,16 @@ import { useAuth } from "@/hooks/useAuth"
 
 type ClaimState = "idle" | "claiming" | "success" | "error"
 
+/**
+ * Extracts the claim token from a query string, accepting only an explicit
+ * claim-token parameter.
+ *
+ * It deliberately does NOT fall back to the whole query string: the auto-claim
+ * effect used to read the live window.location.search, which during the
+ * post-login redirect is the /login URL ("?authReason=…&redirect=…"). With a
+ * raw fallback that entire string was shipped as the claim token, hashing to
+ * nothing and 404-ing ("agent account not found"). No param → empty string.
+ */
 function tokenFromSearch(search: string) {
   const query = search.replace(/^\?/, "").trim()
   if (!query) return ""
@@ -24,7 +34,7 @@ function tokenFromSearch(search: string) {
     params.get("t") ||
     params.get("token") ||
     params.get("claimToken") ||
-    query
+    ""
   ).trim()
 }
 
@@ -46,6 +56,17 @@ export default function AgentClaim() {
   const navigate = useNavigate()
   const { user, isLoading } = useAuth()
   const claimMutation = useClaimAgentAccount()
+  // Read the token from the matched /agent/claim route's params (reactive,
+  // route-bound) rather than window.location.search. The auto-claim effect is
+  // reactive on auth state, which can settle mid-redirect; a raw DOM read could
+  // see the /login URL's query and claim with the wrong value.
+  const [searchParams] = useSearchParams<{
+    t?: string
+    token?: string
+    claimToken?: string
+  }>()
+  const urlToken = () =>
+    (searchParams.t ?? searchParams.token ?? searchParams.claimToken ?? "").trim()
 
   const [claimInput, setClaimInput] = createSignal("")
   const [claimState, setClaimState] = createSignal<ClaimState>("idle")
@@ -78,7 +99,7 @@ export default function AgentClaim() {
   let autoClaimAttempted = false
 
   onMount(() => {
-    const token = tokenFromSearch(window.location.search)
+    const token = urlToken()
     if (token) setClaimInput(token)
   })
 
@@ -88,7 +109,7 @@ export default function AgentClaim() {
   // AuthenticatedRoute handles the signed-out redirect.
   createEffect(() => {
     if (autoClaimAttempted || isLoading() || !user()) return
-    const token = tokenFromSearch(window.location.search)
+    const token = urlToken()
     if (!token) return
     autoClaimAttempted = true
     void claim(token)
