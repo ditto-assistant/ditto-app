@@ -187,11 +187,17 @@ const Login = () => {
     next?: string
     authReason?: string
   }>()
-  // SolidJS router: searchParams is a reactive object, access properties directly
+  // Snapshot the post-login destination ONCE at mount. searchParams is reactive
+  // and is cleared the instant we navigate away from /login. Two call sites
+  // navigate(redirectTo()) after sign-in — the auth createEffect and the social
+  // handler (which navigates only AFTER an awaited getUser()). Whichever runs
+  // second would re-read the now-empty `redirect` as "/" and bounce the user
+  // home, silently dropping an in-progress OAuth / cursor-mcp flow. Capturing it
+  // up front makes every navigate target the original destination.
   // `next` is accepted as an alias for `redirect` so externally-documented URLs
   // like /login?next=/mcp/newkey work without changes here.
-  const redirectTo = (): string =>
-    searchParams.redirect ?? searchParams.next ?? "/"
+  const postLoginDestination = searchParams.redirect ?? searchParams.next ?? "/"
+  const redirectTo = (): string => postLoginDestination
 
   let verificationResendCooldownTimeout:
     | ReturnType<typeof setTimeout>
