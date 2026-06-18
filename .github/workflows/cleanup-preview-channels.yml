@@ -8,7 +8,7 @@ on:
 
 jobs:
   cleanup:
-    runs-on: [self-hosted, linux]
+    runs-on: [self-hosted]
     permissions:
       pull-requests: read
     steps:
@@ -44,7 +44,7 @@ jobs:
           DELETED=0
           for CHANNEL_ID in $CHANNELS; do
             # Extract PR number from channel ID (format: pr<number>-<branch>)
-            PR_NUM=$(echo "$CHANNEL_ID" | grep -oP '(?<=^pr)\d+' || true)
+            PR_NUM=$(echo "$CHANNEL_ID" | sed -nE 's/^pr([0-9]+).*/\1/p')
             if [ -z "$PR_NUM" ]; then
               echo "Skipping $CHANNEL_ID (no PR number found)"
               continue

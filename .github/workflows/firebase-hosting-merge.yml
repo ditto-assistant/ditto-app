@@ -11,7 +11,7 @@ on:
       - "src/**"
 jobs:
   build_and_deploy:
-    runs-on: [self-hosted, linux]
+    runs-on: [self-hosted]
     steps:
       - uses: oven-sh/setup-bun@v2
         with:

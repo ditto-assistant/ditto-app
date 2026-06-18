@@ -9,7 +9,7 @@ on:
 
 jobs:
   changes:
-    runs-on: [self-hosted, linux]
+    runs-on: [self-hosted]
     outputs:
       js: ${{ steps.changed.outputs.js }}
     steps:
@@ -53,7 +53,7 @@ jobs:
   lint:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: [self-hosted, linux]
+    runs-on: [self-hosted]
 
     steps:
       - name: Checkout
@@ -77,7 +77,7 @@ jobs:
   knip:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: [self-hosted, linux]
+    runs-on: [self-hosted]
 
     steps:
       - name: Checkout
@@ -101,7 +101,7 @@ jobs:
   typecheck:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: [self-hosted, linux]
+    runs-on: [self-hosted]
 
     steps:
       - name: Checkout
@@ -125,7 +125,7 @@ jobs:
   test:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: [self-hosted, linux]
+    runs-on: [self-hosted]
 
     steps:
       - name: Checkout

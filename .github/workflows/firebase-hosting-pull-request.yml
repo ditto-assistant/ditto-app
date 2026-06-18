@@ -9,7 +9,7 @@ permissions:
   pull-requests: write
 jobs:
   changes:
-    runs-on: [self-hosted, linux]
+    runs-on: [self-hosted]
     outputs:
       preview: ${{ steps.changed.outputs.preview }}
     steps:
@@ -36,7 +36,7 @@ jobs:
   build_and_preview:
     needs: changes
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.preview == 'true' }}
-    runs-on: [self-hosted, linux]
+    runs-on: [self-hosted]
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
