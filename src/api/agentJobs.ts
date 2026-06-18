@@ -124,6 +124,8 @@ export const AgentJobArtifactsResponseSchema = z.object({
     .nullable()
     .optional()
     .transform((v) => v ?? []),
+  manifestTotal: z.number().optional().default(0),
+  manifestTruncated: z.boolean().optional().default(false),
 })
 export type AgentJobArtifactsResponse = z.infer<
   typeof AgentJobArtifactsResponseSchema

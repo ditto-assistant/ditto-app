@@ -391,6 +391,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       <AgentEventLog
         events={eventsQuery.events()}
         isRunning={isRunning()}
+        jobId={props.job.id}
         jobCreatedAt={props.job.createdAt}
         cloudRunStatus={props.job.cloudRunStatus}
         firstEventAt={props.job.firstEventAt}
