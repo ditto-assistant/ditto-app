@@ -7,25 +7,40 @@ import { isNativeIOSPlatform } from "@/lib/platform"
 
 export interface NativePurchasePlan {
   id: string
+  billingPeriod: NativeBillingPeriod
   packageIdentifier: string
   packageType: PurchasesPackage["packageType"]
   productId: string
+  price: number
   title: string
   description: string
   priceText: string
+  pricePerMonthText?: string
   periodText: string
   introOfferText?: string
+  tierNumber: number
 }
+
+export type NativeBillingPeriod = "monthly" | "yearly" | "other"
 
 export interface NativePurchaseResult {
   customerInfo: CustomerInfo
   productIdentifier: string
   entitlementActive: boolean
+  purchaseActive: boolean
 }
+
+type RevenueCatPurchases = Awaited<
+  ReturnType<typeof getRevenueCatModule>
+>["Purchases"]
 
 const DEFAULT_REVENUECAT_ENTITLEMENT_ID = "pro"
 const PURCHASE_CANCELLED_ERROR_CODE = "1"
 const LOG_OUT_ANONYMOUS_USER_ERROR_CODE = "22"
+const ENABLE_REVENUECAT_DEBUG =
+  import.meta.env.VITE_REVENUECAT_DEBUG === "true" ||
+  import.meta.env.MODE === "capacitor" ||
+  import.meta.env.DEV
 
 let configuredAppUserID: string | null = null
 let configurePromise: Promise<void> | null = null
@@ -73,12 +88,84 @@ function requireRevenueCatAPIKey(): string {
   return apiKey
 }
 
-async function configureRevenueCatForUser(appUserID: string): Promise<void> {
+function activeEntitlementIDs(customerInfo: CustomerInfo): string[] {
+  return Object.keys(customerInfo.entitlements.active ?? {})
+}
+
+function logCustomerInfo(label: string, customerInfo: CustomerInfo) {
+  if (!ENABLE_REVENUECAT_DEBUG) return
+
+  console.info(`[RevenueCat] ${label}`, {
+    activeEntitlements: activeEntitlementIDs(customerInfo),
+    activeSubscriptions: customerInfo.activeSubscriptions,
+    allPurchasedProductIdentifiers: customerInfo.allPurchasedProductIdentifiers,
+  })
+}
+
+function logRevenueCatDebug(label: string, value?: unknown) {
+  if (!ENABLE_REVENUECAT_DEBUG) return
+
+  if (typeof value === "undefined") {
+    console.info(`[RevenueCat] ${label}`)
+    return
+  }
+  console.info(`[RevenueCat] ${label}`, value)
+}
+
+async function setRevenueCatEmail(
+  Purchases: RevenueCatPurchases,
+  email: string | undefined
+) {
+  if (!email) return
+
+  try {
+    await Purchases.setEmail({ email })
+    logRevenueCatDebug("email attribute synced")
+  } catch (error) {
+    logRevenueCatDebug("email attribute sync failed", error)
+  }
+}
+
+async function syncAndReloadCustomerInfo(
+  Purchases: RevenueCatPurchases,
+  reason: string
+): Promise<CustomerInfo | null> {
+  logRevenueCatDebug(`syncing purchases after ${reason}`)
+
+  try {
+    await Purchases.syncPurchases()
+  } catch (error) {
+    logRevenueCatDebug("syncPurchases failed", error)
+  }
+
+  try {
+    await Purchases.invalidateCustomerInfoCache()
+  } catch (error) {
+    logRevenueCatDebug("customer info cache invalidation failed", error)
+  }
+
+  try {
+    const { customerInfo } = await Purchases.getCustomerInfo()
+    logCustomerInfo(`customer info after ${reason} sync`, customerInfo)
+    return customerInfo
+  } catch (error) {
+    logRevenueCatDebug("customer info reload failed", error)
+    return null
+  }
+}
+
+async function configureRevenueCatForUser(
+  appUserID: string,
+  email?: string
+): Promise<void> {
   requireIOSPurchaseSupport()
   const apiKey = requireRevenueCatAPIKey()
   const { LOG_LEVEL, Purchases } = await getRevenueCatModule()
 
-  if (import.meta.env.DEV) {
+  if (ENABLE_REVENUECAT_DEBUG) {
+    await Purchases.setLogHandler((level, message) => {
+      console.info(`[RevenueCat:${level}] ${message}`)
+    }).catch(() => {})
     await Purchases.setLogLevel({ level: LOG_LEVEL.DEBUG }).catch(() => {})
   }
 
@@ -87,27 +174,44 @@ async function configureRevenueCatForUser(appUserID: string): Promise<void> {
   }))
   if (configuration.isConfigured) {
     const current = await Purchases.getAppUserID().catch(() => null)
-    if (current?.appUserID === appUserID) return
+    if (current?.appUserID === appUserID) {
+      if (ENABLE_REVENUECAT_DEBUG) {
+        console.info("[RevenueCat] already configured", { appUserID })
+        const info = await Purchases.getCustomerInfo().catch(() => null)
+        if (info)
+          logCustomerInfo("customer info after configure", info.customerInfo)
+      }
+      await setRevenueCatEmail(Purchases, email)
+      return
+    }
 
     await Purchases.logIn({ appUserID })
+    await setRevenueCatEmail(Purchases, email)
+    const info = await Purchases.getCustomerInfo().catch(() => null)
+    if (info) logCustomerInfo("customer info after logIn", info.customerInfo)
     return
   }
 
   await Purchases.configure({
     apiKey,
     appUserID,
+    diagnosticsEnabled: ENABLE_REVENUECAT_DEBUG,
   })
+  await setRevenueCatEmail(Purchases, email)
+  const info = await Purchases.getCustomerInfo().catch(() => null)
+  if (info) logCustomerInfo("customer info after configure", info.customerInfo)
 }
 
 export async function initRevenueCatPurchases(
-  appUserID: string | undefined
+  appUserID: string | undefined,
+  email?: string | null
 ): Promise<void> {
   if (!appUserID || !isRevenueCatIOSAvailable()) return
   if (configuredAppUserID === appUserID && configurePromise) {
     return configurePromise
   }
 
-  const nextPromise = configureRevenueCatForUser(appUserID)
+  const nextPromise = configureRevenueCatForUser(appUserID, email ?? undefined)
   configuredAppUserID = appUserID
   configurePromise = nextPromise
 
@@ -175,6 +279,52 @@ function formatPeriodText(aPackage: PurchasesPackage): string {
   }
 }
 
+function billingPeriodForPackage(
+  aPackage: PurchasesPackage
+): NativeBillingPeriod {
+  const subscriptionPeriod = aPackage.product.subscriptionPeriod
+  if (subscriptionPeriod === "P1M") return "monthly"
+  if (subscriptionPeriod === "P1Y") return "yearly"
+
+  switch (aPackage.packageType) {
+    case "MONTHLY":
+      return "monthly"
+    case "ANNUAL":
+      return "yearly"
+    default:
+      break
+  }
+
+  const productText = [
+    aPackage.identifier,
+    aPackage.product.identifier,
+    aPackage.product.title,
+  ]
+    .join(" ")
+    .toLowerCase()
+
+  if (
+    productText.includes("annual") ||
+    productText.includes("yearly") ||
+    productText.includes("year")
+  ) {
+    return "yearly"
+  }
+  if (productText.includes("monthly") || productText.includes("month")) {
+    return "monthly"
+  }
+
+  return "other"
+}
+
+function pricePerMonthTextForPackage(
+  aPackage: PurchasesPackage,
+  billingPeriod: NativeBillingPeriod
+): string | undefined {
+  if (billingPeriod !== "yearly") return undefined
+  return aPackage.product.pricePerMonthString ?? undefined
+}
+
 function formatIntroOfferText(aPackage: PurchasesPackage): string | undefined {
   const introPrice = aPackage.product.introPrice
   if (!introPrice) return undefined
@@ -203,18 +353,49 @@ function planIdForPackage(aPackage: PurchasesPackage): string {
 
 function mapPackageToPlan(aPackage: PurchasesPackage): NativePurchasePlan {
   const product = aPackage.product
+  const billingPeriod = billingPeriodForPackage(aPackage)
 
   return {
     id: planIdForPackage(aPackage),
+    billingPeriod,
     packageIdentifier: aPackage.identifier,
     packageType: aPackage.packageType,
     productId: product.identifier,
+    price: product.price,
     title: cleanProductTitle(product.title || aPackage.identifier),
     description: product.description || "Ditto subscription access",
     priceText: product.priceString,
+    pricePerMonthText: pricePerMonthTextForPackage(aPackage, billingPeriod),
     periodText: formatPeriodText(aPackage),
     introOfferText: formatIntroOfferText(aPackage),
+    tierNumber: 0,
   }
+}
+
+function comparePlans(a: NativePurchasePlan, b: NativePurchasePlan): number {
+  const periodOrder: Record<NativeBillingPeriod, number> = {
+    monthly: 0,
+    yearly: 1,
+    other: 2,
+  }
+  const periodDelta =
+    periodOrder[a.billingPeriod] - periodOrder[b.billingPeriod]
+  if (periodDelta !== 0) return periodDelta
+
+  const priceDelta = a.price - b.price
+  if (priceDelta !== 0) return priceDelta
+
+  return a.title.localeCompare(b.title)
+}
+
+function assignTierNumbers(plans: NativePurchasePlan[]): NativePurchasePlan[] {
+  const counts = new Map<NativeBillingPeriod, number>()
+
+  return [...plans].sort(comparePlans).map((plan) => {
+    const nextTierNumber = (counts.get(plan.billingPeriod) ?? 0) + 1
+    counts.set(plan.billingPeriod, nextTierNumber)
+    return { ...plan, tierNumber: nextTierNumber }
+  })
 }
 
 export async function loadRevenueCatPlans(
@@ -232,13 +413,34 @@ export async function loadRevenueCatPlans(
       : undefined) ?? offerings.current
   const packages = offering?.availablePackages ?? []
 
-  latestPackagesByPlanId = new Map()
+  if (ENABLE_REVENUECAT_DEBUG) {
+    console.info("[RevenueCat] offerings loaded", {
+      currentOffering: offerings.current?.identifier,
+      selectedOffering: offering?.identifier,
+      defaultOfferingIdentifier,
+      packageCount: packages.length,
+      productIds: packages.map((aPackage) => aPackage.product.identifier),
+    })
+  }
 
-  return packages.map((aPackage) => {
+  const packagesByPlanId = new Map<string, PurchasesPackage>()
+  const plans = packages.map((aPackage) => {
     const plan = mapPackageToPlan(aPackage)
-    latestPackagesByPlanId.set(plan.id, aPackage)
+    packagesByPlanId.set(plan.id, aPackage)
     return plan
   })
+  const rankedPlans = assignTierNumbers(plans)
+
+  latestPackagesByPlanId = new Map(
+    rankedPlans
+      .map((plan) => [plan.id, packagesByPlanId.get(plan.id)] as const)
+      .filter(
+        (entry): entry is readonly [string, PurchasesPackage] =>
+          typeof entry[1] !== "undefined"
+      )
+  )
+
+  return rankedPlans
 }
 
 async function getPackageForPlan(
@@ -266,6 +468,66 @@ export function hasActiveRevenueCatEntitlement(
   )
 }
 
+export function hasActiveRevenueCatPurchase(
+  customerInfo: CustomerInfo,
+  productIdentifier?: string
+): boolean {
+  if (hasActiveRevenueCatEntitlement(customerInfo)) return true
+
+  const activeSubscriptions = customerInfo.activeSubscriptions ?? []
+  if (productIdentifier) {
+    return activeSubscriptions.includes(productIdentifier)
+  }
+  return activeSubscriptions.length > 0
+}
+
+export function hasRevenueCatCancelledRenewal(
+  customerInfo: CustomerInfo
+): boolean {
+  return (customerInfo.activeSubscriptions ?? []).some((productIdentifier) => {
+    const subscription =
+      customerInfo.subscriptionsByProductIdentifier?.[productIdentifier]
+    return (
+      subscription?.willRenew === false || !!subscription?.unsubscribeDetectedAt
+    )
+  })
+}
+
+export async function loadRevenueCatCustomerInfo(
+  appUserID: string | undefined
+): Promise<CustomerInfo> {
+  if (!appUserID) {
+    throw new Error("A signed-in Ditto account is required to load purchases.")
+  }
+
+  await initRevenueCatPurchases(appUserID)
+  requireIOSPurchaseSupport()
+
+  const { Purchases } = await getRevenueCatModule()
+  const { customerInfo } = await Purchases.getCustomerInfo()
+  logCustomerInfo("customer info loaded", customerInfo)
+  return customerInfo
+}
+
+export async function syncRevenueCatCustomerInfo(
+  appUserID: string | undefined,
+  reason: string
+): Promise<CustomerInfo> {
+  await initRevenueCatPurchases(appUserID)
+  requireIOSPurchaseSupport()
+
+  const { Purchases } = await getRevenueCatModule()
+  const customerInfo = await syncAndReloadCustomerInfo(Purchases, reason)
+  if (customerInfo) return customerInfo
+
+  const fallback = await Purchases.getCustomerInfo()
+  logCustomerInfo(
+    `customer info after ${reason} fallback`,
+    fallback.customerInfo
+  )
+  return fallback.customerInfo
+}
+
 export async function purchaseRevenueCatPlan(
   appUserID: string | undefined,
   planId: string
@@ -276,11 +538,24 @@ export async function purchaseRevenueCatPlan(
   const result: MakePurchaseResult = await Purchases.purchasePackage({
     aPackage,
   })
+  const productIdentifier =
+    result.productIdentifier || aPackage.product.identifier
+  let customerInfo = result.customerInfo
+  logCustomerInfo("customer info after purchase", customerInfo)
+
+  if (!hasActiveRevenueCatPurchase(customerInfo, productIdentifier)) {
+    customerInfo =
+      (await syncAndReloadCustomerInfo(Purchases, "purchase")) ?? customerInfo
+  }
 
   return {
-    customerInfo: result.customerInfo,
-    productIdentifier: result.productIdentifier,
-    entitlementActive: hasActiveRevenueCatEntitlement(result.customerInfo),
+    customerInfo,
+    productIdentifier,
+    entitlementActive: hasActiveRevenueCatEntitlement(customerInfo),
+    purchaseActive: hasActiveRevenueCatPurchase(
+      customerInfo,
+      productIdentifier
+    ),
   }
 }
 
@@ -290,14 +565,22 @@ export async function restoreRevenueCatPurchases(
   await initRevenueCatPurchases(appUserID)
   const { Purchases } = await getRevenueCatModule()
   const result = await Purchases.restorePurchases()
+  let customerInfo = result.customerInfo
+  logCustomerInfo("customer info after restore", customerInfo)
+
+  if (!hasActiveRevenueCatPurchase(customerInfo)) {
+    customerInfo =
+      (await syncAndReloadCustomerInfo(Purchases, "restore")) ?? customerInfo
+  }
 
   return {
-    customerInfo: result.customerInfo,
+    customerInfo,
     productIdentifier:
-      result.customerInfo.activeSubscriptions[0] ??
-      result.customerInfo.allPurchasedProductIdentifiers[0] ??
+      customerInfo.activeSubscriptions[0] ??
+      customerInfo.allPurchasedProductIdentifiers[0] ??
       "",
-    entitlementActive: hasActiveRevenueCatEntitlement(result.customerInfo),
+    entitlementActive: hasActiveRevenueCatEntitlement(customerInfo),
+    purchaseActive: hasActiveRevenueCatPurchase(customerInfo),
   }
 }
 

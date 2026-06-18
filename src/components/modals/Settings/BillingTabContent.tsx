@@ -25,29 +25,14 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import {
+  formatDollarBalance,
+  formatSubscriptionStatus,
+} from "@/lib/billingFormat"
 import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
-
-const INFERENCE_TOKENS_PER_DOLLAR = 1_000_000_000
-
-function formatDollarBalance(balance?: number) {
-  return new Intl.NumberFormat("en-US", {
-    currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-    style: "currency",
-  }).format((balance ?? 0) / INFERENCE_TOKENS_PER_DOLLAR)
-}
-
-function formatStatus(status?: string) {
-  if (!status) return "Free"
-  return status
-    .split("_")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ")
-}
 
 function monthlyPriceForTier(tier?: SubscriptionTier) {
   return tier?.prices.find((item) => item.interval === "month")
@@ -173,7 +158,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                 Status
               </div>
               <div class="mt-1 text-sm font-medium">
-                {formatStatus(user()?.subscriptionStatus)}
+                {formatSubscriptionStatus(user()?.subscriptionStatus)}
               </div>
             </div>
             <div class="rounded-md border bg-background/60 p-3">

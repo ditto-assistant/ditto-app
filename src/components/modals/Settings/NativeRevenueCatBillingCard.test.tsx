@@ -1,0 +1,437 @@
+/// <reference lib="dom" />
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
+
+const mocks = vi.hoisted(() => ({
+  authUser: { email: "test@example.com", uid: "user-1" } as {
+    email: string
+    uid: string
+  } | null,
+  hasRevenueCatCancelledRenewal: vi.fn(() => false),
+  refreshRevenueCatSubscription: vi.fn(() => Promise.resolve({})),
+  showNativeSubscriptionManagement: vi.fn(() => Promise.resolve()),
+  syncRevenueCatCustomerInfo: vi.fn(() =>
+    Promise.resolve({
+      activeSubscriptions: [] as string[],
+      managementURL: null as string | null,
+      subscriptionsByProductIdentifier: {},
+    })
+  ),
+  plansQuery: {
+    data: [
+      {
+        billingPeriod: "monthly",
+        description: "Monthly Ditto access",
+        id: "default:$rc_monthly:ditto_plus_monthly",
+        introOfferText: "7 days free",
+        packageIdentifier: "$rc_monthly",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        price: 9.99,
+        priceText: "$9.99",
+        productId: "ditto_plus_monthly",
+        tierNumber: 1,
+        title: "Ditto Plus",
+      },
+      {
+        billingPeriod: "yearly",
+        description: "Yearly Ditto access",
+        id: "default:$rc_annual:ditto_plus_annual",
+        packageIdentifier: "$rc_annual",
+        packageType: "ANNUAL",
+        periodText: "Yearly",
+        price: 99.99,
+        pricePerMonthText: "$8.33",
+        priceText: "$99.99",
+        productId: "ditto_plus_annual",
+        tierNumber: 1,
+        title: "Ditto Plus Annual",
+      },
+    ],
+    isError: false,
+    isLoading: false,
+    isPending: false,
+  },
+  customerInfoQuery: {
+    data: {
+      activeSubscriptions: [] as string[],
+      managementURL: null as string | null,
+      subscriptionsByProductIdentifier: {} as Record<
+        string,
+        {
+          unsubscribeDetectedAt?: string | null
+          willRenew?: boolean
+        }
+      >,
+    },
+    isError: false,
+    isLoading: false,
+    isPending: false,
+    refetch: vi.fn(),
+  },
+  userQuery: {
+    data: {
+      balance: 0,
+      planTier: 0,
+      subscriptionStatus: "free",
+    } as {
+      balance: number
+      cancelAtPeriodEnd?: boolean
+      planTier: number
+      stripeCustomerID?: string
+      subscriptionStatus: string
+    },
+    isLoading: false,
+    isPending: false,
+    refetch: vi.fn(),
+  },
+}))
+
+vi.mock("@tanstack/solid-query", () => ({
+  useQuery: (factory: () => { queryKey: unknown[] }) => {
+    const options = factory()
+    return options.queryKey[0] === "revenuecat-customer-info"
+      ? mocks.customerInfoQuery
+      : mocks.plansQuery
+  },
+}))
+
+vi.mock("sonner-solid", () => ({
+  toast: {
+    error: vi.fn(),
+    info: vi.fn(),
+    success: vi.fn(),
+  },
+}))
+
+vi.mock("@/api/subscriptions", () => ({
+  refreshRevenueCatSubscription: mocks.refreshRevenueCatSubscription,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => mocks.authUser,
+  }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => mocks.userQuery,
+}))
+
+vi.mock("@/lib/nativeSubscriptionManagement", () => ({
+  showNativeSubscriptionManagement: mocks.showNativeSubscriptionManagement,
+}))
+
+vi.mock("@/lib/revenueCatPurchases", () => ({
+  getRevenueCatEntitlementId: () => "pro",
+  hasRevenueCatCancelledRenewal: mocks.hasRevenueCatCancelledRenewal,
+  isRevenueCatPurchaseCancelled: () => false,
+  loadRevenueCatCustomerInfo: vi.fn(),
+  loadRevenueCatPlans: vi.fn(),
+  purchaseRevenueCatPlan: vi.fn(),
+  restoreRevenueCatPurchases: vi.fn(),
+  syncRevenueCatCustomerInfo: mocks.syncRevenueCatCustomerInfo,
+}))
+
+describe("NativeRevenueCatBillingCard", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: [],
+      managementURL: null,
+      subscriptionsByProductIdentifier: {},
+    }
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      subscriptionStatus: "free",
+    }
+    mocks.userQuery.refetch.mockImplementation(() =>
+      Promise.resolve({ data: mocks.userQuery.data })
+    )
+    mocks.syncRevenueCatCustomerInfo.mockResolvedValue({
+      activeSubscriptions: [],
+      managementURL: null,
+      subscriptionsByProductIdentifier: {},
+    })
+    mocks.hasRevenueCatCancelledRenewal.mockReturnValue(false)
+    mocks.refreshRevenueCatSubscription.mockResolvedValue({})
+  })
+
+  it("shows purchase tiers for unsubscribed users", () => {
+    mocks.userQuery.data = {
+      balance: 2_500_000_000,
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      subscriptionStatus: "free",
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getByText("Status")).toBeInTheDocument()
+    expect(screen.getByText("Free")).toBeInTheDocument()
+    expect(screen.getByText("Balance")).toBeInTheDocument()
+    expect(screen.getByText("$2.50")).toBeInTheDocument()
+    expect(screen.getByText("Ditto Plus")).toBeInTheDocument()
+    expect(screen.getByText("$9.99")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Monthly" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByRole("button", { name: "Yearly" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    ).toBeInTheDocument()
+  })
+
+  it("switches between monthly and yearly tiers", () => {
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+
+    expect(screen.getByText("Ditto Plus Annual")).toBeInTheDocument()
+    expect(screen.getByText("$99.99")).toBeInTheDocument()
+    expect(screen.getByText("$8.33 / month")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Yearly" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
+
+  it("shows purchase tiers and management actions for subscribed users", async () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      planTier: 1,
+      subscriptionStatus: "active",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["ditto_plus_monthly"],
+      managementURL: "https://apps.apple.com/account/subscriptions",
+      subscriptionsByProductIdentifier: {
+        ditto_plus_monthly: {
+          unsubscribeDetectedAt: null,
+          willRenew: true,
+        },
+      },
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getByText("Subscription active")).toBeInTheDocument()
+    expect(screen.getByText("Ditto Plus - Monthly")).toBeInTheDocument()
+    expect(screen.getByText("Ditto Plus")).toBeInTheDocument()
+    expect(screen.getAllByText("Current plan").length).toBeGreaterThan(0)
+    expect(
+      screen.queryByRole("button", { name: /Subscribe with Apple/i })
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: /Cancel subscription/i })
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Restore/i })).toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Cancel subscription/i })
+    )
+
+    expect(mocks.showNativeSubscriptionManagement).not.toHaveBeenCalled()
+    expect(screen.getByText("Cancel subscription?")).toBeInTheDocument()
+    expect(screen.getByText("Keep subscription")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue to Apple/i }))
+
+    await waitFor(() =>
+      expect(mocks.showNativeSubscriptionManagement).toHaveBeenCalledOnce()
+    )
+    await waitFor(() =>
+      expect(mocks.syncRevenueCatCustomerInfo).toHaveBeenCalledWith(
+        "user-1",
+        "subscription management"
+      )
+    )
+    await waitFor(() =>
+      expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledOnce()
+    )
+    expect(mocks.userQuery.refetch).toHaveBeenCalled()
+  })
+
+  it("syncs backend cancellation after Apple disables renewal", async () => {
+    const cancelledCustomerInfo = {
+      activeSubscriptions: ["ditto_plus_monthly"],
+      managementURL: null,
+      subscriptionsByProductIdentifier: {
+        ditto_plus_monthly: {
+          unsubscribeDetectedAt: "2026-06-18T12:00:00Z",
+          willRenew: false,
+        },
+      },
+    }
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      planTier: 1,
+      subscriptionStatus: "active",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["ditto_plus_monthly"],
+      managementURL: null,
+      subscriptionsByProductIdentifier: {
+        ditto_plus_monthly: {
+          unsubscribeDetectedAt: null,
+          willRenew: true,
+        },
+      },
+    }
+    mocks.syncRevenueCatCustomerInfo.mockResolvedValue(cancelledCustomerInfo)
+    mocks.hasRevenueCatCancelledRenewal.mockReturnValue(true)
+    mocks.userQuery.refetch.mockImplementation(() => {
+      mocks.userQuery.data = {
+        balance: 0,
+        cancelAtPeriodEnd: true,
+        planTier: 1,
+        subscriptionStatus: "active",
+      }
+      return Promise.resolve({ data: mocks.userQuery.data })
+    })
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Cancel subscription/i })
+    )
+    fireEvent.click(screen.getByRole("button", { name: /Continue to Apple/i }))
+
+    await waitFor(() =>
+      expect(mocks.syncRevenueCatCustomerInfo).toHaveBeenCalledWith(
+        "user-1",
+        "subscription management"
+      )
+    )
+    expect(mocks.hasRevenueCatCancelledRenewal).toHaveBeenCalledWith(
+      cancelledCustomerInfo
+    )
+    await waitFor(() =>
+      expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledOnce()
+    )
+    expect(mocks.userQuery.refetch).toHaveBeenCalled()
+  })
+
+  it("shows active canceled subscriptions as ending instead of current", () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: true,
+      planTier: 1,
+      subscriptionStatus: "active",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["ditto_plus_monthly"],
+      managementURL: null,
+      subscriptionsByProductIdentifier: {
+        ditto_plus_monthly: {
+          unsubscribeDetectedAt: "2026-06-18T12:00:00Z",
+          willRenew: false,
+        },
+      },
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getAllByText("Subscription ending").length).toBeGreaterThan(0)
+    expect(screen.getByText("Ending")).toBeInTheDocument()
+    expect(screen.queryByText("Current")).toBeNull()
+    expect(screen.queryByText("Current plan")).toBeNull()
+  })
+
+  it("uses the backend cancellation flag when RevenueCat renewal info is stale", () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: true,
+      planTier: 1,
+      subscriptionStatus: "active",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["ditto_plus_monthly"],
+      managementURL: null,
+      subscriptionsByProductIdentifier: {
+        ditto_plus_monthly: {
+          unsubscribeDetectedAt: null,
+          willRenew: true,
+        },
+      },
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getAllByText("Subscription ending").length).toBeGreaterThan(0)
+    expect(screen.getByText("Ending")).toBeInTheDocument()
+    expect(screen.queryByText("Current")).toBeNull()
+    expect(screen.queryByText("Current plan")).toBeNull()
+  })
+
+  it("auto-syncs the backend when RevenueCat already shows renewal disabled", async () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      planTier: 1,
+      subscriptionStatus: "active",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["ditto_plus_monthly"],
+      managementURL: null,
+      subscriptionsByProductIdentifier: {
+        ditto_plus_monthly: {
+          unsubscribeDetectedAt: "2026-06-18T12:00:00Z",
+          willRenew: false,
+        },
+      },
+    }
+    mocks.hasRevenueCatCancelledRenewal.mockReturnValue(true)
+    mocks.userQuery.refetch.mockImplementation(() => {
+      mocks.userQuery.data = {
+        balance: 0,
+        cancelAtPeriodEnd: true,
+        planTier: 1,
+        subscriptionStatus: "active",
+      }
+      return Promise.resolve({ data: mocks.userQuery.data })
+    })
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    await waitFor(() =>
+      expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledOnce()
+    )
+    expect(mocks.userQuery.refetch).toHaveBeenCalled()
+  })
+
+  it("points web-managed subscriptions back to web billing", () => {
+    mocks.userQuery.data = {
+      balance: 5_000_000_000,
+      cancelAtPeriodEnd: false,
+      planTier: 2,
+      stripeCustomerID: "cus_test",
+      subscriptionStatus: "active",
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getByText("Status")).toBeInTheDocument()
+    expect(screen.getByText("Active")).toBeInTheDocument()
+    expect(screen.getByText("$5.00")).toBeInTheDocument()
+    expect(screen.getByText("Billing managed on the web")).toBeInTheDocument()
+    expect(
+      screen.getByText("Manage your existing subscription on the web.")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: /Open web billing/i })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Subscribe with Apple/i })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Cancel subscription/i })
+    ).toBeNull()
+  })
+})

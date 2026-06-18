@@ -3,11 +3,20 @@ import {
   AlertCircle,
   Check,
   CreditCard,
+  ExternalLink,
+  Globe,
   Loader2,
   RotateCcw,
   Sparkles,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import { refreshRevenueCatSubscription } from "@/api/subscriptions"
 import { Button } from "@/components/ui/button"
@@ -22,17 +31,36 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
 import {
+  formatDollarBalance,
+  formatSubscriptionStatus,
+} from "@/lib/billingFormat"
+import { showNativeSubscriptionManagement } from "@/lib/nativeSubscriptionManagement"
+import {
+  getRevenueCatEntitlementId,
+  hasRevenueCatCancelledRenewal,
   isRevenueCatPurchaseCancelled,
+  loadRevenueCatCustomerInfo,
   loadRevenueCatPlans,
+  type NativeBillingPeriod,
+  type NativePurchasePlan,
   purchaseRevenueCatPlan,
   restoreRevenueCatPurchases,
+  syncRevenueCatCustomerInfo,
 } from "@/lib/revenueCatPurchases"
+import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
 
 const RECONCILE_ATTEMPTS = 4
 const RECONCILE_DELAY_MS = 1250
 const TERMS_URL = "https://heyditto.ai/terms"
 const PRIVACY_URL = "https://heyditto.ai/privacy"
+const BILLING_PERIOD_TABS: Array<{
+  label: string
+  value: Extract<NativeBillingPeriod, "monthly" | "yearly">
+}> = [
+  { label: "Monthly", value: "monthly" },
+  { label: "Yearly", value: "yearly" },
+]
 
 function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -42,34 +70,222 @@ function isSubscribed(user: ReturnType<typeof useUser>["data"] | undefined) {
   return (user?.planTier ?? 0) > 0 || user?.subscriptionStatus === "active"
 }
 
+function hasSyncedCancellation(
+  user: ReturnType<typeof useUser>["data"] | undefined
+) {
+  if (!user) return false
+  return (
+    user?.cancelAtPeriodEnd === true ||
+    user?.subscriptionStatus === "canceled" ||
+    !isSubscribed(user)
+  )
+}
+
 const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   props
 ) => {
   const { user: authUser } = useAuth()
   const userQuery = useUser()
+  const account = () =>
+    userQuery.isLoading || userQuery.isPending ? undefined : userQuery.data
+  const hasWebBilling = () => !!account()?.stripeCustomerID
+  const canUseRevenueCatBilling = () =>
+    !!authUser()?.uid &&
+    !userQuery.isLoading &&
+    !userQuery.isPending &&
+    !hasWebBilling()
   const plansQuery = useQuery(() => ({
     queryKey: ["revenuecat-plans", authUser()?.uid],
     queryFn: () => loadRevenueCatPlans(authUser()?.uid),
-    enabled: !!authUser()?.uid,
+    enabled: canUseRevenueCatBilling(),
     staleTime: 5 * 60 * 1000,
   }))
+  const customerInfoQuery = useQuery(() => ({
+    queryKey: ["revenuecat-customer-info", authUser()?.uid],
+    queryFn: () => loadRevenueCatCustomerInfo(authUser()?.uid),
+    enabled: canUseRevenueCatBilling(),
+    staleTime: 30 * 1000,
+  }))
   const [selectedPlanId, setSelectedPlanId] = createSignal<string | null>(null)
+  const [selectedBillingPeriod, setSelectedBillingPeriod] =
+    createSignal<NativeBillingPeriod>("monthly")
   const [purchasePlanId, setPurchasePlanId] = createSignal<string | null>(null)
   const [isRestoring, setIsRestoring] = createSignal(false)
+  const [isManaging, setIsManaging] = createSignal(false)
+  const [isConfirmingCancellation, setIsConfirmingCancellation] =
+    createSignal(false)
   const [isReconciling, setIsReconciling] = createSignal(false)
+  const [lastAutoSyncedCancellation, setLastAutoSyncedCancellation] =
+    createSignal("")
 
   const plans = createMemo(() =>
     plansQuery.isLoading || plansQuery.isPending ? [] : (plansQuery.data ?? [])
   )
+  const customerInfo = createMemo(() =>
+    customerInfoQuery.isLoading ||
+    customerInfoQuery.isPending ||
+    customerInfoQuery.isError
+      ? null
+      : (customerInfoQuery.data ?? null)
+  )
+  const activeProductIds = createMemo(
+    () => new Set(customerInfo()?.activeSubscriptions ?? [])
+  )
+  const hasSubscription = () => isSubscribed(account())
+  const activePlan = createMemo<NativePurchasePlan | null>(() => {
+    const activeProducts = activeProductIds()
+    return plans().find((plan) => activeProducts.has(plan.productId)) ?? null
+  })
+  const visibleBillingPeriod = createMemo<NativeBillingPeriod>(() => {
+    const selected = selectedBillingPeriod()
+    if (!selectedPlanId() && hasSubscription() && activePlan()) {
+      return activePlan()?.billingPeriod ?? selected
+    }
+    if (plans().some((plan) => plan.billingPeriod === selected)) {
+      return selected
+    }
+    if (plans().some((plan) => plan.billingPeriod === "monthly")) {
+      return "monthly"
+    }
+    if (plans().some((plan) => plan.billingPeriod === "yearly")) {
+      return "yearly"
+    }
+    return plans()[0]?.billingPeriod ?? selected
+  })
+  const visiblePlans = createMemo(() =>
+    plans().filter((plan) => plan.billingPeriod === visibleBillingPeriod())
+  )
+  const currentPlan = createMemo<NativePurchasePlan | null>(() => {
+    const currentActivePlan = activePlan()
+    if (currentActivePlan) return currentActivePlan
+
+    if (customerInfo() || !hasSubscription()) return null
+
+    const planTier = account()?.planTier ?? 0
+    if (planTier <= 0) return null
+    return (
+      visiblePlans().find((plan) => plan.tierNumber === planTier) ??
+      plans().find((plan) => plan.tierNumber === planTier) ??
+      null
+    )
+  })
+  const isCurrentPlan = (plan: NativePurchasePlan) => {
+    const activeProducts = activeProductIds()
+    if (activeProducts.has(plan.productId)) return true
+    if (customerInfo()) return false
+
+    return hasSubscription() && plan.tierNumber === (account()?.planTier ?? 0)
+  }
+  const subscriptionInfoForPlan = (plan: NativePurchasePlan | null) => {
+    if (!plan) return null
+    return (
+      customerInfo()?.subscriptionsByProductIdentifier?.[plan.productId] ?? null
+    )
+  }
+  const backendSubscriptionIsEnding = () =>
+    account()?.cancelAtPeriodEnd === true ||
+    account()?.subscriptionStatus === "canceled"
+  const isPlanEnding = (plan: NativePurchasePlan | null) => {
+    if (!plan || !isCurrentPlan(plan)) return false
+
+    const subscriptionInfo = subscriptionInfoForPlan(plan)
+    if (subscriptionInfo) {
+      return (
+        subscriptionInfo.willRenew === false ||
+        !!subscriptionInfo.unsubscribeDetectedAt ||
+        backendSubscriptionIsEnding()
+      )
+    }
+
+    return backendSubscriptionIsEnding()
+  }
+  const currentSubscriptionIsEnding = () => {
+    const plan = currentPlan()
+    if (plan) return isPlanEnding(plan)
+    return backendSubscriptionIsEnding()
+  }
+  const revenueCatCancellationSignature = createMemo(() => {
+    const info = customerInfo()
+    if (!info || !hasRevenueCatCancelledRenewal(info)) return ""
+
+    return (info.activeSubscriptions ?? [])
+      .filter((productIdentifier) => {
+        const subscription =
+          info.subscriptionsByProductIdentifier?.[productIdentifier]
+        return (
+          subscription?.willRenew === false ||
+          !!subscription?.unsubscribeDetectedAt
+        )
+      })
+      .sort()
+      .join("|")
+  })
+  const planStatusLabel = (plan: NativePurchasePlan) => {
+    if (!isCurrentPlan(plan)) return null
+    return isPlanEnding(plan) ? "Ending" : "Current"
+  }
   const selectedPlan = createMemo(
     () =>
-      plans().find((plan) => plan.id === selectedPlanId()) ?? plans()[0] ?? null
+      visiblePlans().find((plan) => plan.id === selectedPlanId()) ??
+      (currentPlan()?.billingPeriod === visibleBillingPeriod()
+        ? currentPlan()
+        : null) ??
+      visiblePlans()[0] ??
+      plans()[0] ??
+      null
   )
-  const account = () =>
-    userQuery.isLoading || userQuery.isPending ? undefined : userQuery.data
-  const hasSubscription = () => isSubscribed(account())
   const isBusy = () =>
-    purchasePlanId() !== null || isRestoring() || isReconciling()
+    purchasePlanId() !== null ||
+    isRestoring() ||
+    isManaging() ||
+    isReconciling()
+  const hasPlanForPeriod = (period: NativeBillingPeriod) =>
+    plans().some((plan) => plan.billingPeriod === period)
+  const planActionLabel = (plan: NativePurchasePlan | null) => {
+    if (!hasSubscription()) return "Subscribe with Apple"
+    if (!plan) return "Select a plan"
+    if (isCurrentPlan(plan)) {
+      return isPlanEnding(plan) ? "Subscription ending" : "Current plan"
+    }
+
+    const current = currentPlan()
+    if (!current) return "Switch plan"
+    if (
+      plan.billingPeriod !== current.billingPeriod &&
+      plan.tierNumber === current.tierNumber
+    ) {
+      return plan.billingPeriod === "yearly"
+        ? "Switch to yearly"
+        : "Switch to monthly"
+    }
+    if (plan.tierNumber > current.tierNumber) return "Upgrade plan"
+    if (plan.tierNumber < current.tierNumber) return "Downgrade plan"
+    return "Switch plan"
+  }
+  const primaryActionDisabled = () => {
+    const plan = selectedPlan()
+    return (
+      isBusy() ||
+      plans().length === 0 ||
+      !plan ||
+      (hasSubscription() && isCurrentPlan(plan))
+    )
+  }
+
+  const selectBillingPeriod = (period: NativeBillingPeriod) => {
+    if (!hasPlanForPeriod(period) || isBusy()) return
+
+    const currentSelection = selectedPlan()
+    setSelectedBillingPeriod(period)
+    const nextPlan =
+      plans().find(
+        (plan) =>
+          plan.billingPeriod === period &&
+          currentSelection &&
+          plan.tierNumber === currentSelection.tierNumber
+      ) ?? plans().find((plan) => plan.billingPeriod === period)
+    setSelectedPlanId(nextPlan?.id ?? null)
+  }
 
   const reconcileAccount = async (): Promise<boolean> => {
     let lastError: unknown
@@ -99,20 +315,88 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     return false
   }
 
+  const reconcileAccountAfterManagement = async (
+    expectCancellation: boolean
+  ): Promise<ReturnType<typeof useUser>["data"] | undefined> => {
+    let lastError: unknown
+    let latestAccount: ReturnType<typeof useUser>["data"] | undefined
+    setIsReconciling(true)
+    try {
+      for (let attempt = 0; attempt < RECONCILE_ATTEMPTS; attempt += 1) {
+        try {
+          await refreshRevenueCatSubscription()
+        } catch (error) {
+          lastError = error
+        }
+
+        const result = await userQuery.refetch()
+        latestAccount = result.data
+        if (!expectCancellation || hasSyncedCancellation(latestAccount)) {
+          return latestAccount
+        }
+
+        if (attempt < RECONCILE_ATTEMPTS - 1) {
+          await wait(RECONCILE_DELAY_MS)
+        }
+      }
+    } finally {
+      setIsReconciling(false)
+    }
+
+    if (lastError instanceof Error) {
+      throw lastError
+    }
+    return latestAccount
+  }
+
+  createEffect(() => {
+    const cancellationSignature = revenueCatCancellationSignature()
+    if (
+      !cancellationSignature ||
+      !hasSubscription() ||
+      hasSyncedCancellation(account()) ||
+      isBusy() ||
+      lastAutoSyncedCancellation() === cancellationSignature
+    ) {
+      return
+    }
+
+    setLastAutoSyncedCancellation(cancellationSignature)
+    void reconcileAccountAfterManagement(true).catch((error) => {
+      console.warn(
+        "[RevenueCat] Unable to sync cancelled renewal with backend",
+        error
+      )
+    })
+  })
+
   const handlePurchase = async () => {
     const plan = selectedPlan()
     const appUserID = authUser()?.uid
-    if (!plan || !appUserID) return
+    if (!plan || !appUserID || (hasSubscription() && isCurrentPlan(plan))) {
+      return
+    }
 
+    const wasSubscribed = hasSubscription()
     setPurchasePlanId(plan.id)
     try {
-      await purchaseRevenueCatPlan(appUserID, plan.id)
+      const purchase = await purchaseRevenueCatPlan(appUserID, plan.id)
+      await customerInfoQuery.refetch()
       const confirmed = await reconcileAccount()
       if (confirmed) {
-        toast.success("Subscription activated")
-      } else {
-        toast.info("Purchase received. We are still confirming your account.")
+        toast.success(
+          wasSubscribed ? "Subscription updated" : "Subscription activated"
+        )
+        return
       }
+
+      if (!purchase.purchaseActive || !purchase.entitlementActive) {
+        throw new Error(
+          `Apple completed the purchase, but Ditto could not confirm an active RevenueCat subscription for the ${getRevenueCatEntitlementId()} entitlement yet. Tap Restore purchases or try again in a moment.`
+        )
+      }
+
+      toast.info("Purchase received. We are still confirming your account.")
     } catch (error) {
       if (isRevenueCatPurchaseCancelled(error)) return
       toast.error(
@@ -132,6 +416,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     setIsRestoring(true)
     try {
       await restoreRevenueCatPurchases(appUserID)
+      await customerInfoQuery.refetch()
       const confirmed = await reconcileAccount()
       if (confirmed) {
         toast.success("Purchases restored")
@@ -144,6 +429,43 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       )
     } finally {
       setIsRestoring(false)
+    }
+  }
+
+  const handleManageSubscription = async () => {
+    const appUserID = authUser()?.uid
+    if (!appUserID) return
+
+    setIsManaging(true)
+    try {
+      await showNativeSubscriptionManagement()
+      setIsConfirmingCancellation(false)
+      const syncedCustomerInfo = await syncRevenueCatCustomerInfo(
+        appUserID,
+        "subscription management"
+      )
+      const expectCancellation =
+        hasRevenueCatCancelledRenewal(syncedCustomerInfo)
+      await customerInfoQuery.refetch()
+      const latestAccount =
+        await reconcileAccountAfterManagement(expectCancellation)
+      if (expectCancellation) {
+        if (hasSyncedCancellation(latestAccount)) {
+          toast.success("Subscription cancellation synced")
+        } else {
+          toast.info(
+            "Apple confirmed cancellation. Ditto is still syncing your subscription status."
+          )
+        }
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to show subscription management"
+      )
+    } finally {
+      setIsManaging(false)
     }
   }
 
@@ -162,178 +484,370 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             Ditto billing
           </CardTitle>
           <CardDescription>
-            Subscribe with your Apple account. Ditto unlocks access after your
-            account confirms the purchase.
+            <Show
+              when={hasWebBilling()}
+              fallback={
+                <>
+                  Subscribe with your Apple account, change plans, or manage
+                  cancellation through Apple.
+                </>
+              }
+            >
+              Manage your existing Ditto subscription on the web.
+            </Show>
           </CardDescription>
         </CardHeader>
         <CardContent class="space-y-5">
-          <Show when={hasSubscription()}>
-            <div class="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/10 p-3 text-sm">
-              <Check class="mt-0.5 h-4 w-4 text-primary" />
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="rounded-md border bg-background/60 p-3">
+              <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Status
+              </div>
+              <div class="mt-1 text-sm font-medium">
+                {formatSubscriptionStatus(account()?.subscriptionStatus)}
+              </div>
+            </div>
+            <div class="rounded-md border bg-background/60 p-3">
+              <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                Balance
+              </div>
+              <div class="mt-1 text-sm font-medium">
+                {formatDollarBalance(account()?.balance)}
+              </div>
+            </div>
+          </div>
+
+          <Show
+            when={hasWebBilling()}
+            fallback={
+              <>
+                <Show when={hasSubscription()}>
+                  <div class="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/10 p-3 text-sm">
+                    <Check class="mt-0.5 h-4 w-4 text-primary" />
+                    <div>
+                      <div class="font-medium">
+                        {currentSubscriptionIsEnding()
+                          ? "Subscription ending"
+                          : "Subscription active"}
+                      </div>
+                      <div class="mt-0.5 text-muted-foreground">
+                        <Show
+                          when={currentPlan()}
+                          fallback={`Plan tier: ${account()?.planTier ?? 0}`}
+                        >
+                          {(plan) => (
+                            <>
+                              {plan().title} - {plan().periodText}
+                            </>
+                          )}
+                        </Show>
+                      </div>
+                    </div>
+                  </div>
+                </Show>
+
+                <Show
+                  when={!plansQuery.isLoading && !plansQuery.isPending}
+                  fallback={
+                    <div class="-mx-1 flex gap-3 overflow-hidden px-1 pb-1">
+                      <Skeleton class="h-44 w-[min(76vw,18rem)] shrink-0 rounded-lg sm:w-72" />
+                      <Skeleton class="h-44 w-[min(76vw,18rem)] shrink-0 rounded-lg sm:w-72" />
+                      <Skeleton class="h-44 w-[min(76vw,18rem)] shrink-0 rounded-lg sm:w-72" />
+                    </div>
+                  }
+                >
+                  <Show
+                    when={!plansQuery.isError}
+                    fallback={
+                      <div class="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm">
+                        <AlertCircle class="mt-0.5 h-4 w-4 text-destructive" />
+                        <div>
+                          <div class="font-medium">
+                            Subscriptions unavailable
+                          </div>
+                          <div class="mt-0.5 text-muted-foreground">
+                            RevenueCat could not load the current offering.
+                          </div>
+                        </div>
+                      </div>
+                    }
+                  >
+                    <Show
+                      when={plans().length > 0}
+                      fallback={
+                        <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
+                          Subscription plans are not available right now.
+                        </div>
+                      }
+                    >
+                      <div class="space-y-3">
+                        <div class="inline-grid grid-cols-2 rounded-lg border bg-muted/40 p-1">
+                          <For each={BILLING_PERIOD_TABS}>
+                            {(tab) => {
+                              const isActive = () =>
+                                visibleBillingPeriod() === tab.value
+                              const isAvailable = () =>
+                                hasPlanForPeriod(tab.value)
+                              return (
+                                <button
+                                  type="button"
+                                  class={cn(
+                                    "min-w-24 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40",
+                                    isActive()
+                                      ? "bg-background text-foreground shadow-sm"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  )}
+                                  disabled={!isAvailable() || isBusy()}
+                                  aria-pressed={isActive()}
+                                  onClick={() => selectBillingPeriod(tab.value)}
+                                >
+                                  {tab.label}
+                                </button>
+                              )
+                            }}
+                          </For>
+                        </div>
+
+                        <div class="-mx-4 overflow-x-auto px-4 pb-2">
+                          <div class="flex gap-3">
+                            <For each={visiblePlans()}>
+                              {(plan) => {
+                                const isSelected = () =>
+                                  selectedPlan()?.id === plan.id
+                                const isPurchasing = () =>
+                                  purchasePlanId() === plan.id
+                                const isCurrent = () => isCurrentPlan(plan)
+                                const statusLabel = () => planStatusLabel(plan)
+                                return (
+                                  <button
+                                    type="button"
+                                    class={cn(
+                                      "flex min-h-48 w-[min(78vw,18rem)] shrink-0 flex-col rounded-lg border bg-background/60 p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-72",
+                                      isSelected()
+                                        ? "border-primary bg-primary/10 text-foreground"
+                                        : "hover:bg-muted/45"
+                                    )}
+                                    onClick={() => setSelectedPlanId(plan.id)}
+                                    disabled={isBusy()}
+                                    aria-pressed={isSelected()}
+                                  >
+                                    <div class="flex items-start justify-between gap-3">
+                                      <div>
+                                        <div class="text-xs font-medium uppercase text-muted-foreground">
+                                          Tier {plan.tierNumber}
+                                        </div>
+                                        <div class="mt-1 text-sm font-semibold">
+                                          {plan.title}
+                                        </div>
+                                        <div class="mt-2 text-2xl font-semibold tracking-tight">
+                                          {plan.priceText}
+                                        </div>
+                                        <div class="mt-1 text-xs font-medium uppercase text-muted-foreground">
+                                          {plan.periodText}
+                                        </div>
+                                        <Show when={plan.pricePerMonthText}>
+                                          <div class="mt-1 text-xs text-muted-foreground">
+                                            {plan.pricePerMonthText} / month
+                                          </div>
+                                        </Show>
+                                      </div>
+                                      <div class="flex flex-col items-end gap-1">
+                                        <Show when={statusLabel()}>
+                                          {(label) => (
+                                            <span
+                                              class={cn(
+                                                "rounded-full px-2 py-0.5 text-[11px] font-medium",
+                                                label() === "Ending"
+                                                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                                                  : "bg-primary text-primary-foreground"
+                                              )}
+                                            >
+                                              {label()}
+                                            </span>
+                                          )}
+                                        </Show>
+                                        <Show when={plan.introOfferText}>
+                                          <span class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
+                                            <Sparkles class="h-3 w-3" />
+                                            {plan.introOfferText}
+                                          </span>
+                                        </Show>
+                                      </div>
+                                    </div>
+                                    <p class="mt-3 line-clamp-2 text-sm text-muted-foreground">
+                                      {plan.description}
+                                    </p>
+                                    <Show
+                                      when={
+                                        isSelected() ||
+                                        isPurchasing() ||
+                                        isCurrent()
+                                      }
+                                    >
+                                      <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
+                                        <Show
+                                          when={isPurchasing()}
+                                          fallback={
+                                            <Check class="h-3.5 w-3.5" />
+                                          }
+                                        >
+                                          <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                                        </Show>
+                                        {isPurchasing()
+                                          ? hasSubscription()
+                                            ? "Updating"
+                                            : "Purchasing"
+                                          : isCurrent()
+                                            ? isPlanEnding(plan)
+                                              ? "Subscription ending"
+                                              : "Current plan"
+                                            : "Selected"}
+                                      </span>
+                                    </Show>
+                                  </button>
+                                )
+                              }}
+                            </For>
+                          </div>
+                        </div>
+                      </div>
+                    </Show>
+                  </Show>
+                </Show>
+
+                <div class="flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    class="w-full"
+                    disabled={primaryActionDisabled()}
+                    onClick={handlePurchase}
+                  >
+                    <Show
+                      when={purchasePlanId() || isReconciling()}
+                      fallback={
+                        <>
+                          <CreditCard class="h-4 w-4" />
+                          {planActionLabel(selectedPlan())}
+                        </>
+                      }
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                      {isReconciling() ? "Finishing setup" : "Opening Apple"}
+                    </Show>
+                  </Button>
+                  <Show when={hasSubscription()}>
+                    <Show
+                      when={isConfirmingCancellation()}
+                      fallback={
+                        <Button
+                          class="w-full sm:w-auto"
+                          variant="outline"
+                          disabled={isBusy()}
+                          onClick={() => setIsConfirmingCancellation(true)}
+                        >
+                          <AlertCircle class="h-4 w-4" />
+                          Cancel subscription
+                        </Button>
+                      }
+                    >
+                      <div class="w-full rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm sm:flex-1">
+                        <div class="font-medium">Cancel subscription?</div>
+                        <div class="mt-1 text-muted-foreground">
+                          Apple will open a subscription sheet next. Your plan
+                          remains active until Apple confirms cancellation.
+                        </div>
+                        <div class="mt-3 flex flex-col gap-2 sm:flex-row">
+                          <Button
+                            class="w-full sm:w-auto"
+                            variant="outline"
+                            disabled={isManaging()}
+                            onClick={() => setIsConfirmingCancellation(false)}
+                          >
+                            Keep subscription
+                          </Button>
+                          <Button
+                            class="w-full sm:w-auto"
+                            disabled={isBusy()}
+                            onClick={handleManageSubscription}
+                          >
+                            <Show
+                              when={isManaging()}
+                              fallback="Continue to Apple"
+                            >
+                              <Loader2 class="h-4 w-4 animate-spin" />
+                              Opening
+                            </Show>
+                          </Button>
+                        </div>
+                      </div>
+                    </Show>
+                  </Show>
+                  <Button
+                    class={cn("w-full", !hasSubscription() && "sm:w-auto")}
+                    variant="outline"
+                    disabled={isBusy()}
+                    onClick={handleRestore}
+                  >
+                    <Show
+                      when={isRestoring()}
+                      fallback={
+                        <>
+                          <RotateCcw class="h-4 w-4" />
+                          Restore
+                        </>
+                      }
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                      Restoring
+                    </Show>
+                  </Button>
+                </div>
+
+                <p class="text-xs leading-5 text-muted-foreground">
+                  Apple handles payment, plan changes, and cancellation. By
+                  subscribing, you agree to Ditto's{" "}
+                  <a
+                    href={TERMS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    Terms
+                  </a>{" "}
+                  and{" "}
+                  <a
+                    href={PRIVACY_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    Privacy Policy
+                  </a>
+                  .
+                </p>
+              </>
+            }
+          >
+            <div class="flex items-start gap-2 rounded-md border bg-background/60 p-3 text-sm">
+              <Globe class="mt-0.5 h-4 w-4 text-muted-foreground" />
               <div>
-                <div class="font-medium">Subscription active</div>
+                <div class="font-medium">Billing managed on the web</div>
                 <div class="mt-0.5 text-muted-foreground">
-                  Current plan tier: {account()?.planTier ?? 0}
+                  Manage your existing subscription on the web.
                 </div>
               </div>
             </div>
-          </Show>
-
-          <Show
-            when={!plansQuery.isLoading && !plansQuery.isPending}
-            fallback={
-              <div class="grid gap-3 md:grid-cols-2">
-                <Skeleton class="h-36 rounded-lg" />
-                <Skeleton class="h-36 rounded-lg" />
-              </div>
-            }
-          >
-            <Show
-              when={!plansQuery.isError}
-              fallback={
-                <div class="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm">
-                  <AlertCircle class="mt-0.5 h-4 w-4 text-destructive" />
-                  <div>
-                    <div class="font-medium">Subscriptions unavailable</div>
-                    <div class="mt-0.5 text-muted-foreground">
-                      RevenueCat could not load the current offering.
-                    </div>
-                  </div>
-                </div>
-              }
-            >
-              <Show
-                when={plans().length > 0}
-                fallback={
-                  <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
-                    Subscription plans are not available right now.
-                  </div>
-                }
-              >
-                <div class="grid gap-3 md:grid-cols-2">
-                  <For each={plans()}>
-                    {(plan) => {
-                      const isSelected = () => selectedPlan()?.id === plan.id
-                      const isPurchasing = () => purchasePlanId() === plan.id
-                      return (
-                        <button
-                          type="button"
-                          class={cn(
-                            "flex min-h-40 w-full flex-col rounded-lg border bg-background/60 p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                            isSelected()
-                              ? "border-primary bg-primary/10 text-foreground"
-                              : "hover:bg-muted/45"
-                          )}
-                          onClick={() => setSelectedPlanId(plan.id)}
-                          disabled={isBusy()}
-                          aria-pressed={isSelected()}
-                        >
-                          <div class="flex items-start justify-between gap-3">
-                            <div>
-                              <div class="text-sm font-semibold">
-                                {plan.title}
-                              </div>
-                              <div class="mt-1 text-2xl font-semibold tracking-tight">
-                                {plan.priceText}
-                              </div>
-                              <div class="mt-1 text-xs font-medium uppercase text-muted-foreground">
-                                {plan.periodText}
-                              </div>
-                            </div>
-                            <Show when={plan.introOfferText}>
-                              <span class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
-                                <Sparkles class="h-3 w-3" />
-                                {plan.introOfferText}
-                              </span>
-                            </Show>
-                          </div>
-                          <p class="mt-3 line-clamp-2 text-sm text-muted-foreground">
-                            {plan.description}
-                          </p>
-                          <Show when={isSelected() || isPurchasing()}>
-                            <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
-                              <Show
-                                when={isPurchasing()}
-                                fallback={<Check class="h-3.5 w-3.5" />}
-                              >
-                                <Loader2 class="h-3.5 w-3.5 animate-spin" />
-                              </Show>
-                              {isPurchasing() ? "Purchasing" : "Selected"}
-                            </span>
-                          </Show>
-                        </button>
-                      )
-                    }}
-                  </For>
-                </div>
-              </Show>
-            </Show>
-          </Show>
-
-          <div class="flex flex-col gap-2 sm:flex-row">
             <Button
+              as="a"
+              href={DITTO_WEB_USAGE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
               class="w-full"
-              disabled={isBusy() || plans().length === 0 || !selectedPlan()}
-              onClick={handlePurchase}
-            >
-              <Show
-                when={purchasePlanId() || isReconciling()}
-                fallback={
-                  <>
-                    <CreditCard class="h-4 w-4" />
-                    {hasSubscription()
-                      ? "Change subscription"
-                      : "Subscribe with Apple"}
-                  </>
-                }
-              >
-                <Loader2 class="h-4 w-4 animate-spin" />
-                {isReconciling() ? "Finishing setup" : "Opening purchase"}
-              </Show>
-            </Button>
-            <Button
-              class="w-full sm:w-auto"
               variant="outline"
-              disabled={isBusy()}
-              onClick={handleRestore}
             >
-              <Show
-                when={isRestoring()}
-                fallback={
-                  <>
-                    <RotateCcw class="h-4 w-4" />
-                    Restore
-                  </>
-                }
-              >
-                <Loader2 class="h-4 w-4 animate-spin" />
-                Restoring
-              </Show>
+              <ExternalLink class="h-4 w-4" />
+              Open web billing
             </Button>
-          </div>
-
-          <p class="text-xs leading-5 text-muted-foreground">
-            Apple handles payment and subscription management. By subscribing,
-            you agree to Ditto's{" "}
-            <a
-              href={TERMS_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="font-medium text-primary underline-offset-4 hover:underline"
-            >
-              Terms
-            </a>{" "}
-            and{" "}
-            <a
-              href={PRIVACY_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="font-medium text-primary underline-offset-4 hover:underline"
-            >
-              Privacy Policy
-            </a>
-            .
-          </p>
+          </Show>
         </CardContent>
       </Card>
     </div>

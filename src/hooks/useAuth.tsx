@@ -92,7 +92,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     const currentUser = user()
     if (!currentUser) return
 
-    initRevenueCatPurchases(currentUser.uid).catch((err) => {
+    initRevenueCatPurchases(currentUser.uid, currentUser.email).catch((err) => {
       console.warn("[RevenueCat] Unable to initialize purchases", err)
     })
   })

@@ -112,7 +112,9 @@ export default function OAuthConsent() {
     // A 2xx with no redirect_url should not happen, but never strand the user on
     // a spinner: surface it as an error instead of an indefinite "Authorizing…".
     setConsentState("error")
-    setErrorMessage("Authorization did not return a redirect. Please try again.")
+    setErrorMessage(
+      "Authorization did not return a redirect. Please try again."
+    )
   }
 
   const handleDeny = () => {
