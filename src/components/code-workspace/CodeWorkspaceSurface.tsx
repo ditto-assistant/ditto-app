@@ -342,13 +342,13 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   const repos = createMemo<GitHubRepo[]>(() =>
     githubRepos.isLoading ? [] : (githubRepos.data ?? [])
   )
-  const repoUrl = createMemo(
+  const fallbackRepoUrl = createMemo(
     () =>
-      selectedJob()?.repoUrl ??
-      recentRepos()[0]?.url ??
-      repos()[0]?.htmlUrl ??
-      repos()[0]?.cloneUrl ??
-      ""
+      recentRepos()[0]?.url ?? repos()[0]?.htmlUrl ?? repos()[0]?.cloneUrl ?? ""
+  )
+  const selectedJobRepoUrl = createMemo(() => selectedJob()?.repoUrl ?? "")
+  const repoUrl = createMemo(() =>
+    selectedJob() ? selectedJobRepoUrl() : fallbackRepoUrl()
   )
   const repoLabel = createMemo(() =>
     repoUrl() ? deriveRepoFullName(repoUrl()) : "No repository selected"
@@ -382,8 +382,8 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
           : "Start or select a Ditto Code task.",
       },
       {
-        status: repoUrl() ? "completed" : "queued",
-        label: repoUrl()
+        status: selectedJobRepoUrl() ? "completed" : "queued",
+        label: selectedJobRepoUrl()
           ? `Targeting ${repoLabel()}.`
           : "Attach a repository in New Agent Task.",
       },
