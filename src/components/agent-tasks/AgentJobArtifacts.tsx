@@ -1,5 +1,6 @@
 import {
   Ban,
+  ExternalLink,
   FileText,
   FileWarning,
   Github,
@@ -27,6 +28,13 @@ function formatBytes(bytes: number): string {
   if (kb < 1024) return `${kb.toFixed(kb < 10 ? 1 : 0)} KB`
   const mb = kb / 1024
   return `${mb.toFixed(mb < 10 ? 1 : 0)} MB`
+}
+
+function extOf(path: string): string {
+  const slash = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"))
+  const base = slash >= 0 ? path.slice(slash + 1) : path
+  const dot = base.lastIndexOf(".")
+  return dot > 0 ? base.slice(dot + 1).toLowerCase() : ""
 }
 
 function artifactIcon(fileType: string): JSX.Element {
@@ -75,10 +83,31 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
   const artifacts = createMemo<AgentArtifact[]>(
     () => query.data?.artifacts ?? []
   )
-  // Only show manifest rows that AREN'T already represented by a persisted
-  // artifact above — the "what didn't make it" list.
-  const skipped = createMemo<AgentJobArtifactManifestEntry[]>(() =>
-    (query.data?.manifest ?? []).filter((m) => m.disposition !== "persisted")
+
+  // Ids already rendered in the "Files produced" list above, so the manifest
+  // sections don't duplicate them.
+  const shownIds = createMemo(() => new Set(artifacts().map((a) => a.id)))
+
+  const manifest = createMemo<AgentJobArtifactManifestEntry[]>(
+    () => query.data?.manifest ?? []
+  )
+
+  // Persisted files the manifest records that AREN'T in the artifacts page above
+  // — i.e. files saved beyond the server's page cap. They live in Files, so each
+  // gets an "Open in Files" link.
+  const moreSaved = createMemo(() =>
+    manifest().filter(
+      (m) =>
+        m.disposition === "persisted" &&
+        m.artifactId &&
+        !shownIds().has(m.artifactId)
+    )
+  )
+
+  // Files that did NOT make it into Files (skipped/failed/placeholder) — listed
+  // with a reason, no link.
+  const notSaved = createMemo(() =>
+    manifest().filter((m) => m.disposition !== "persisted")
   )
 
   // Total persisted count vs. what this page returned — the server caps the
@@ -91,7 +120,47 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
   )
 
   const hasAnything = createMemo(
-    () => artifacts().length > 0 || skipped().length > 0
+    () =>
+      artifacts().length > 0 || moreSaved().length > 0 || notSaved().length > 0
+  )
+
+  // A clickable file row that opens the artifact in the Files pane. Used for both
+  // the persisted artifacts and the manifest's saved-but-off-page entries.
+  const FileRow = (p: {
+    artifactId: string
+    agentId?: string | null
+    fileType: string
+    title: string
+    path: string
+    sizeBytes: number
+  }) => (
+    <button
+      type="button"
+      onClick={() => viewArtifact(p.artifactId, p.agentId ?? null)}
+      class="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/50"
+      title={`Open ${p.path} in Files`}
+    >
+      <span class="shrink-0 text-muted-foreground">
+        {artifactIcon(p.fileType)}
+      </span>
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-[12px] font-medium text-foreground/90">
+          {p.title || p.path}
+        </span>
+        <span class="block truncate text-[10px] text-muted-foreground">
+          {p.path}
+        </span>
+      </span>
+      <Show when={p.sizeBytes > 0}>
+        <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+          {formatBytes(p.sizeBytes)}
+        </span>
+      </Show>
+      <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
+        <ExternalLink class="h-3 w-3" />
+        Open in Files
+      </span>
+    </button>
   )
 
   return (
@@ -126,43 +195,42 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
           <div class="flex flex-col gap-1.5">
             <For each={artifacts()}>
               {(artifact) => (
-                <button
-                  type="button"
-                  onClick={() => viewArtifact(artifact.id, artifact.agentId)}
-                  class="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/50"
-                  title={artifact.path}
-                >
-                  <span class="shrink-0 text-muted-foreground">
-                    {artifactIcon(artifact.fileType)}
-                  </span>
-                  <span class="min-w-0 flex-1">
-                    <span class="block truncate text-[12px] font-medium text-foreground/90">
-                      {artifact.title || artifact.path}
-                    </span>
-                    <span class="block truncate text-[10px] text-muted-foreground">
-                      {artifact.path}
-                    </span>
-                  </span>
-                  <Show when={artifact.sizeBytes > 0}>
-                    <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-                      {formatBytes(artifact.sizeBytes)}
-                    </span>
-                  </Show>
-                </button>
+                <FileRow
+                  artifactId={artifact.id}
+                  agentId={artifact.agentId}
+                  fileType={artifact.fileType}
+                  title={artifact.title}
+                  path={artifact.path}
+                  sizeBytes={artifact.sizeBytes}
+                />
               )}
             </For>
 
-            <Show when={truncated()}>
-              <div class="px-1 py-1 text-[10px] text-muted-foreground/70">
-                Showing the first {artifacts().length} of {total()} saved files.
+            <Show when={moreSaved().length > 0}>
+              <div class="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                More files in this run ({moreSaved().length})
               </div>
+              <For each={moreSaved()}>
+                {(entry) => {
+                  const label = entry.artifactPath || entry.sourcePath
+                  return (
+                    <FileRow
+                      artifactId={entry.artifactId}
+                      fileType={extOf(label)}
+                      title={label}
+                      path={label}
+                      sizeBytes={entry.sizeBytes ?? 0}
+                    />
+                  )
+                }}
+              </For>
             </Show>
 
-            <Show when={skipped().length > 0}>
+            <Show when={notSaved().length > 0}>
               <div class="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                Not saved ({skipped().length})
+                Not saved ({notSaved().length})
               </div>
-              <For each={skipped()}>
+              <For each={notSaved()}>
                 {(entry) => (
                   <div
                     class="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/10 px-3 py-1.5"
@@ -185,11 +253,12 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
                   </div>
                 )}
               </For>
-              <Show when={manifestTruncated()}>
-                <div class="px-1 py-1 text-[10px] text-muted-foreground/70">
-                  Some entries aren't shown here (manifest truncated).
-                </div>
-              </Show>
+            </Show>
+
+            <Show when={manifestTruncated()}>
+              <div class="px-1 py-1 text-[10px] text-muted-foreground/70">
+                Some entries aren't shown here (manifest truncated).
+              </div>
             </Show>
           </div>
         </Show>
