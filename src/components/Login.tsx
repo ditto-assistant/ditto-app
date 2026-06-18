@@ -249,6 +249,15 @@ const Login = () => {
   // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
   createEffect(() => {
     const currentUser = authUser()
+    // A brand-new social (non-password) user passes canAccessAuthenticatedRoutes
+    // immediately — emailVerified is irrelevant for social providers — so this
+    // effect fires the moment onAuthStateChanged propagates, BEFORE
+    // handlePostSocialSignIn finishes its awaited getUser()/createUser() calls
+    // and shows the TOS gate. Without this guard the navigate() would unmount
+    // Login (and its TOS modal) and bounce the user away before they can accept.
+    // The TOS-accept handler (handleSignUp) navigates to redirectTo() itself, so
+    // suppressing the effect here does not strand the user on /login.
+    if (isNewSocialUser()) return
     if (canAccessAuthenticatedRoutes(currentUser)) {
       navigate(redirectTo())
     }
@@ -290,6 +299,17 @@ const Login = () => {
   const handleSignUp = async () => {
     // This is called after TOS acceptance, so just finish the signup process
     try {
+      // A new social user is already authenticated and has just cleared the TOS
+      // gate. The redirect createEffect was suppressed while isNewSocialUser()
+      // was true, so navigate to the captured destination here — preserving an
+      // in-progress OAuth / cursor-mcp flow (e.g. /oauth/consent) rather than
+      // dropping the user on home or stranding them on /login.
+      if (isNewSocialUser()) {
+        setIsNewSocialUser(false)
+        navigate(redirectTo())
+        return
+      }
+
       setVerificationMessage(VERIFICATION_MESSAGES.VERIFICATION_SENT)
 
       // Switch back to sign-in mode and clear fields after successful signup
