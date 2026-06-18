@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -38,7 +38,13 @@ vi.mock("@/api/agentWorkflows", () => ({
 }))
 
 vi.mock("@/components/agent-tasks/RepoPicker", () => ({
-  RepoPicker: () => <div data-testid="repo-picker" />,
+  RepoPicker: (props: { value: string; onChange: (value: string) => void }) => (
+    <input
+      data-testid="repo-picker"
+      value={props.value}
+      onInput={(event) => props.onChange(event.currentTarget.value)}
+    />
+  ),
 }))
 
 vi.mock("@/components/modals/Modal", () => ({
@@ -105,7 +111,11 @@ vi.mock("@/lib/scroll-preservation", () => ({
   ) => mockWithScrollPreservationSync(action, options),
 }))
 
-import { NewAgentModal } from "@/components/agent-tasks/NewAgentModal"
+import { createAgentJob } from "@/api/agentJobs"
+import {
+  NewAgentModal,
+  setNewAgentTaskDefaults,
+} from "@/components/agent-tasks/NewAgentModal"
 
 describe("NewAgentModal", () => {
   beforeEach(() => {
@@ -136,5 +146,29 @@ describe("NewAgentModal", () => {
       { durationMs: 1800 }
     )
     expect(mockCloseHandler).toHaveBeenCalledOnce()
+  })
+
+  it("uses the Code workspace repo default when dispatching a task", async () => {
+    const repoUrl = "https://github.com/ditto-assistant/backend"
+    vi.mocked(createAgentJob).mockResolvedValue({ id: "job-123" } as never)
+    setNewAgentTaskDefaults({ repoUrl })
+
+    render(() => <NewAgentModal />)
+
+    expect((screen.getByTestId("repo-picker") as HTMLInputElement).value).toBe(
+      repoUrl
+    )
+
+    fireEvent.input(screen.getByPlaceholderText(/Describe what/), {
+      target: { value: "Build the project" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+
+    await waitFor(() =>
+      expect(createAgentJob).toHaveBeenCalledWith(
+        "user-123",
+        expect.objectContaining({ repoUrl })
+      )
+    )
   })
 })

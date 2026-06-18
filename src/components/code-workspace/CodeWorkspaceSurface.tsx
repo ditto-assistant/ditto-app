@@ -50,6 +50,7 @@ import {
 } from "@/api/agentJobs"
 import type { GitHubRepo } from "@/api/github"
 import { JobQAPanel } from "@/components/agent-tasks/JobQAPanel"
+import { setNewAgentTaskDefaults } from "@/components/agent-tasks/NewAgentModal"
 import { StatusBadge } from "@/components/agent-tasks/StatusBadge"
 import { useAuth } from "@/hooks/useAuth"
 import type { Subject } from "@/types/common"
@@ -350,6 +351,9 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   const repoUrl = createMemo(() =>
     selectedJob() ? selectedJobRepoUrl() : fallbackRepoUrl()
   )
+  const newTaskRepoUrl = createMemo(
+    () => selectedJobRepoUrl() || fallbackRepoUrl()
+  )
   const repoLabel = createMemo(() =>
     repoUrl() ? deriveRepoFullName(repoUrl()) : "No repository selected"
   )
@@ -433,6 +437,10 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   })
 
   const openAgentTaskModal = () => {
+    const defaultRepoUrl = newTaskRepoUrl()
+    setNewAgentTaskDefaults(
+      defaultRepoUrl ? { repoUrl: defaultRepoUrl } : undefined
+    )
     track("code-workspace", { action: "new_agent_task" })
     openNewAgent()
   }

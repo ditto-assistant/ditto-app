@@ -54,6 +54,24 @@ const WORKFLOW_TEMPLATES: { label: string; goal: string }[] = [
   },
 ]
 
+interface NewAgentTaskDefaults {
+  repoUrl?: string
+}
+
+let pendingTaskDefaults: NewAgentTaskDefaults | undefined
+
+export function setNewAgentTaskDefaults(
+  defaults: NewAgentTaskDefaults | undefined
+) {
+  pendingTaskDefaults = defaults
+}
+
+function takeNewAgentTaskDefaults(): NewAgentTaskDefaults {
+  const defaults = pendingTaskDefaults ?? {}
+  pendingTaskDefaults = undefined
+  return defaults
+}
+
 function formatCost(millicents: number): string {
   if (!Number.isFinite(millicents) || millicents <= 0) return "$0.00"
   return `$${(millicents / 100_000).toFixed(4)}`
@@ -63,6 +81,7 @@ export function NewAgentModal() {
   const modal = useModal()
   const { user } = useAuth()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const taskDefaults = takeNewAgentTaskDefaults()
 
   const rawClose = modal.createCloseHandler(ModalId.newAgent)
   const close = () => {
@@ -82,7 +101,13 @@ export function NewAgentModal() {
           id: "single",
           label: "Single task",
           icon: <Terminal class="h-3.5 w-3.5" />,
-          content: <SingleAgentTab close={close} userId={user()?.uid} />,
+          content: (
+            <SingleAgentTab
+              close={close}
+              userId={user()?.uid}
+              initialRepoUrl={taskDefaults.repoUrl}
+            />
+          ),
         },
         {
           id: "workflow",
@@ -95,9 +120,13 @@ export function NewAgentModal() {
   )
 }
 
-function SingleAgentTab(props: { close: () => void; userId?: string }) {
+function SingleAgentTab(props: {
+  close: () => void
+  userId?: string
+  initialRepoUrl?: string
+}) {
   const [prompt, setPrompt] = createSignal("")
-  const [repoUrl, setRepoUrl] = createSignal("")
+  const [repoUrl, setRepoUrl] = createSignal(props.initialRepoUrl ?? "")
   const [billingMode, setBillingMode] = createSignal<
     "ditto_tokens" | "byok_openrouter"
   >("ditto_tokens")
