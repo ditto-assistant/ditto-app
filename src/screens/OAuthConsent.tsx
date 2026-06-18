@@ -5,6 +5,7 @@ import { createOAuthAuthorize } from "@/api/oauth"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
+import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { getErrorMessage } from "@/types/errors"
 
 type ConsentState = "idle" | "authorizing" | "success" | "error"
@@ -34,11 +35,16 @@ export default function OAuthConsent() {
   const [consentState, setConsentState] = createSignal<ConsentState>("idle")
   const [errorMessage, setErrorMessage] = createSignal("")
 
-  // Redirect to login if not authenticated, preserving OAuth params for return
+  // Redirect to login if not authenticated, preserving OAuth params for return.
+  // Use the shared canAccessAuthenticatedRoutes gate — the same one Login uses
+  // to decide where to send a signed-in user. A raw !emailVerified check here
+  // disagreed with it for non-password providers (social logins are allowed in
+  // without email verification), causing an infinite /oauth/consent <-> /login
+  // redirect loop ("Too many redirects").
   createEffect(() => {
     if (isLoading()) return
     const currentUser = user()
-    if (!currentUser || !currentUser.emailVerified) {
+    if (!canAccessAuthenticatedRoutes(currentUser)) {
       const current = new URLSearchParams(window.location.search)
       const redirectPath = `/oauth/consent?${current.toString()}`
       navigate(`/login?redirect=${encodeURIComponent(redirectPath)}`, {
