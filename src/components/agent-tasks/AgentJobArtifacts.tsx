@@ -158,8 +158,14 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
 
   // Repos whose canonical home is Ditto (no GitHub link / unpushed / dirty) —
   // their non-ignored files were copied into Ditto. Reported in the manifest.
+  // Dedup against linked repos so a repo can't appear in both lists.
+  const linkedDirs = createMemo(
+    () => new Set(repoLinks().map((r) => metaStr(r.metadata, "projectDir")))
+  )
   const storedRepos = createMemo(() =>
-    manifest().filter((m) => m.disposition === "repo_stored")
+    manifest().filter(
+      (m) => m.disposition === "repo_stored" && !linkedDirs().has(m.sourcePath)
+    )
   )
 
   // Persisted files the manifest records that AREN'T in the artifacts page above
@@ -182,10 +188,8 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
     manifest().filter((m) => !SKIP_HIDDEN.has(m.disposition))
   )
 
-  // Total persisted count vs. what this page returned — the server caps the
-  // page, so surface the gap rather than silently showing a partial list as
-  // if it were the run's complete output.
-  const total = createMemo(() => query.data?.total ?? allArtifacts().length)
+  // The server caps the artifacts page; truncated() says more files exist than
+  // this page returned, surfaced as a "+" in the section title.
   const truncated = createMemo(() => query.data?.truncated ?? false)
   const manifestTruncated = createMemo(
     () => query.data?.manifestTruncated ?? false
@@ -244,14 +248,21 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
     </button>
   )
 
+  // Title reflects only the file rows shown. artifacts() excludes repo
+  // placeholders, so it must NOT be compared against the server total() (which
+  // counts them) — that produced false "N of total"/truncation. A trailing "+"
+  // signals the page was capped; repo-only runs drop the file count entirely.
+  const sectionTitle = createMemo(() => {
+    const n = artifacts().length
+    if (n === 0 && (repoLinks().length > 0 || storedRepos().length > 0))
+      return "Run output"
+    return `Files produced (${n}${truncated() ? "+" : ""})`
+  })
+
   return (
     <Show when={!query.isPending && (hasAnything() || query.isError)}>
       <CollapsibleSection
-        title={`Files produced (${
-          truncated()
-            ? `${artifacts().length} of ${total()}`
-            : artifacts().length
-        })`}
+        title={sectionTitle()}
         icon={<Package class="h-4 w-4" />}
         defaultExpanded={false}
       >
@@ -333,14 +344,10 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
                     repo.title ||
                     repo.path
                   const branch = metaStr(repo.metadata, "branch")
-                  return (
-                    <a
-                      href={url || "#"}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/50"
-                      title={url ? `Open ${name} on GitHub` : name}
-                    >
+                  const rowClass =
+                    "flex w-full items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-left"
+                  const Inner = () => (
+                    <>
                       <span class="shrink-0 text-muted-foreground">
                         <Github class="h-3.5 w-3.5" />
                       </span>
@@ -355,11 +362,33 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
                         </Show>
                       </span>
                       <StorageBadge kind="github" label="On GitHub" />
-                      <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
-                        <ExternalLink class="h-3 w-3" />
-                        View
-                      </span>
-                    </a>
+                    </>
+                  )
+                  // Only render a clickable link when we actually have a URL;
+                  // otherwise an href="#" is a dead "View" that looks actionable.
+                  return (
+                    <Show
+                      when={url}
+                      fallback={
+                        <div class={rowClass} title={name}>
+                          <Inner />
+                        </div>
+                      }
+                    >
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class={`${rowClass} transition-colors hover:bg-muted/50`}
+                        title={`Open ${name} on GitHub`}
+                      >
+                        <Inner />
+                        <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
+                          <ExternalLink class="h-3 w-3" />
+                          View
+                        </span>
+                      </a>
+                    </Show>
                   )
                 }}
               </For>
