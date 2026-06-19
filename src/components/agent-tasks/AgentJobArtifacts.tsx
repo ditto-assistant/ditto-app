@@ -1,10 +1,12 @@
 import {
   Ban,
+  Database,
   ExternalLink,
   FileText,
   FileWarning,
   Github,
   Image as ImageIcon,
+  Info,
   Music,
   Package,
 } from "lucide-solid"
@@ -13,6 +15,7 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { AgentJobArtifactManifestEntry } from "@/api/agentJobs"
 import { useAgentJobArtifacts } from "@/hooks/useAgentJobs"
 import { setRightPaneTab, useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { cn } from "@/lib/utils"
 import { CollapsibleSection } from "./CollapsibleSection"
 
 interface AgentJobArtifactsProps {
@@ -57,7 +60,9 @@ const DISPOSITION_LABELS: Record<string, string> = {
   skipped_binary: "Unsupported binary",
   skipped_empty: "Empty",
   skipped_read_error: "Couldn't read",
+  skipped_ignored: "Ignored (.gitignore)",
   repo_placeholder: "Linked to GitHub",
+  repo_stored: "Stored in Ditto",
   failed: "Failed to save",
 }
 
@@ -67,14 +72,43 @@ function dispositionLabel(d: string): string {
 
 function dispositionIcon(d: string): JSX.Element {
   if (d === "repo_placeholder") return <Github class="h-3.5 w-3.5" />
+  if (d === "repo_stored") return <Database class="h-3.5 w-3.5" />
   if (d === "failed") return <FileWarning class="h-3.5 w-3.5" />
   return <Ban class="h-3.5 w-3.5" />
 }
 
+type Meta = Record<string, unknown> | undefined
+const metaStr = (m: Meta, k: string): string => {
+  const v = m?.[k]
+  return typeof v === "string" ? v : ""
+}
+const metaBool = (m: Meta, k: string): boolean => m?.[k] === true
+
+// A small "where does this live" chip. Every file Ditto keeps is stored in Ditto
+// and opens in Files; GitHub-backed repos are linked, not copied.
+const StorageBadge = (p: { kind: "ditto" | "github"; label?: string }) => (
+  <span
+    class={cn(
+      "shrink-0 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-medium",
+      p.kind === "github"
+        ? "border-border bg-muted/40 text-muted-foreground"
+        : "border-primary/30 bg-primary/10 text-primary"
+    )}
+  >
+    {p.kind === "github" ? (
+      <Github class="h-2.5 w-2.5" />
+    ) : (
+      <Database class="h-2.5 w-2.5" />
+    )}
+    {p.label ?? (p.kind === "github" ? "GitHub" : "In Ditto")}
+  </span>
+)
+
 /**
  * Per-run artifact panel: lists the files a DittoCode run persisted (click to
- * open in the artifact viewer) plus a manifest of files that were NOT saved,
- * each with a reason — so a run's full output is always accountable.
+ * open in the artifact viewer), the repositories it touched (linked to GitHub or
+ * stored in Ditto), plus a manifest of files that were NOT saved with a reason —
+ * so a run's full output, and where each part lives, is always accountable.
  */
 export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
   const query = useAgentJobArtifacts(() => props.jobId, props.enabled)
@@ -100,16 +134,32 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
     setRightPaneTab("files")
   }
 
-  const artifacts = createMemo<AgentArtifact[]>(
+  const allArtifacts = createMemo<AgentArtifact[]>(
     () => query.data?.artifacts ?? []
+  )
+
+  // GitHub-backed repos are persisted as placeholder artifacts (a link card),
+  // not real file copies — pull them out so they render as repositories, not as
+  // an ordinary "file produced".
+  const repoLinks = createMemo(() =>
+    allArtifacts().filter((a) => metaBool(a.metadata, "isRepoPlaceholder"))
+  )
+  const artifacts = createMemo(() =>
+    allArtifacts().filter((a) => !metaBool(a.metadata, "isRepoPlaceholder"))
   )
 
   // Ids already rendered in the "Files produced" list above, so the manifest
   // sections don't duplicate them.
-  const shownIds = createMemo(() => new Set(artifacts().map((a) => a.id)))
+  const shownIds = createMemo(() => new Set(allArtifacts().map((a) => a.id)))
 
   const manifest = createMemo<AgentJobArtifactManifestEntry[]>(
     () => query.data?.manifest ?? []
+  )
+
+  // Repos whose canonical home is Ditto (no GitHub link / unpushed / dirty) —
+  // their non-ignored files were copied into Ditto. Reported in the manifest.
+  const storedRepos = createMemo(() =>
+    manifest().filter((m) => m.disposition === "repo_stored")
   )
 
   // Persisted files the manifest records that AREN'T in the artifacts page above
@@ -124,16 +174,18 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
     )
   )
 
-  // Files that did NOT make it into Files (skipped/failed/placeholder) — listed
-  // with a reason, no link.
+  // Files that did NOT make it into Files (skipped/failed) — listed with a
+  // reason, no link. Repo link/store outcomes are shown above as repositories,
+  // not as failures, so they're excluded here.
+  const SKIP_HIDDEN = new Set(["persisted", "repo_placeholder", "repo_stored"])
   const notSaved = createMemo(() =>
-    manifest().filter((m) => m.disposition !== "persisted")
+    manifest().filter((m) => !SKIP_HIDDEN.has(m.disposition))
   )
 
   // Total persisted count vs. what this page returned — the server caps the
   // page, so surface the gap rather than silently showing a partial list as
   // if it were the run's complete output.
-  const total = createMemo(() => query.data?.total ?? artifacts().length)
+  const total = createMemo(() => query.data?.total ?? allArtifacts().length)
   const truncated = createMemo(() => query.data?.truncated ?? false)
   const manifestTruncated = createMemo(
     () => query.data?.manifestTruncated ?? false
@@ -141,7 +193,11 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
 
   const hasAnything = createMemo(
     () =>
-      artifacts().length > 0 || moreSaved().length > 0 || notSaved().length > 0
+      artifacts().length > 0 ||
+      repoLinks().length > 0 ||
+      storedRepos().length > 0 ||
+      moreSaved().length > 0 ||
+      notSaved().length > 0
   )
 
   // A clickable file row that opens the artifact in the Files pane. Used for both
@@ -153,6 +209,7 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
     title: string
     path: string
     sizeBytes: number
+    fromRepo?: boolean
   }) => (
     <button
       type="button"
@@ -171,6 +228,10 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
           {p.path}
         </span>
       </span>
+      <StorageBadge
+        kind="ditto"
+        label={p.fromRepo ? "In Ditto · repo" : "In Ditto"}
+      />
       <Show when={p.sizeBytes > 0}>
         <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground">
           {formatBytes(p.sizeBytes)}
@@ -213,6 +274,18 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
           }
         >
           <div class="flex flex-col gap-1.5">
+            {/* Plain-language explainer of where this run's output lives. */}
+            <div class="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/10 px-3 py-2 text-[10.5px] leading-relaxed text-muted-foreground">
+              <Info class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                Files this run created are saved in{" "}
+                <span class="font-medium text-foreground/80">Ditto</span> and
+                open in Files. Repos connected to GitHub stay on GitHub (not
+                copied here); a repo with no GitHub link is stored in Ditto.
+                Build outputs and <code>.gitignore</code>d files are skipped.
+              </span>
+            </div>
+
             <For each={artifacts()}>
               {(artifact) => (
                 <FileRow
@@ -222,6 +295,7 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
                   title={artifact.title}
                   path={artifact.path}
                   sizeBytes={artifact.sizeBytes}
+                  fromRepo={metaBool(artifact.metadata, "isStoredRepo")}
                 />
               )}
             </For>
@@ -243,6 +317,67 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
                     />
                   )
                 }}
+              </For>
+            </Show>
+
+            {/* Repositories: where code lives — GitHub link or Ditto copy. */}
+            <Show when={repoLinks().length > 0 || storedRepos().length > 0}>
+              <div class="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                Repositories ({repoLinks().length + storedRepos().length})
+              </div>
+              <For each={repoLinks()}>
+                {(repo) => {
+                  const url = metaStr(repo.metadata, "repoUrl")
+                  const name =
+                    metaStr(repo.metadata, "repoFullName") ||
+                    repo.title ||
+                    repo.path
+                  const branch = metaStr(repo.metadata, "branch")
+                  return (
+                    <a
+                      href={url || "#"}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/50"
+                      title={url ? `Open ${name} on GitHub` : name}
+                    >
+                      <span class="shrink-0 text-muted-foreground">
+                        <Github class="h-3.5 w-3.5" />
+                      </span>
+                      <span class="min-w-0 flex-1">
+                        <span class="block truncate text-[12px] font-medium text-foreground/90">
+                          {name}
+                        </span>
+                        <Show when={branch}>
+                          <span class="block truncate text-[10px] text-muted-foreground">
+                            branch {branch}
+                          </span>
+                        </Show>
+                      </span>
+                      <StorageBadge kind="github" label="On GitHub" />
+                      <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
+                        <ExternalLink class="h-3 w-3" />
+                        View
+                      </span>
+                    </a>
+                  )
+                }}
+              </For>
+              <For each={storedRepos()}>
+                {(entry) => (
+                  <div
+                    class="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-1.5"
+                    title={entry.reason || undefined}
+                  >
+                    <span class="shrink-0 text-primary/80">
+                      <Database class="h-3.5 w-3.5" />
+                    </span>
+                    <span class="min-w-0 flex-1 truncate text-[11px] text-foreground/80">
+                      {entry.sourcePath}
+                    </span>
+                    <StorageBadge kind="ditto" label="Stored in Ditto" />
+                  </div>
+                )}
               </For>
             </Show>
 
