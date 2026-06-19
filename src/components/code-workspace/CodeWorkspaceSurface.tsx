@@ -783,14 +783,14 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       fileCount={fileChanges().length}
                     />
                     <div class="code-workspace-review-body">
-                      <div class="grid h-full min-h-0 gap-3 lg:grid-cols-[minmax(0,1fr)_240px]">
-                        <div class="code-workspace-review-target-card min-w-0 rounded-md border border-border bg-background p-3">
-                          <div class="flex min-w-0 items-start justify-between gap-3">
+                      <div class="code-workspace-review-summary">
+                        <div class="code-workspace-review-target-card min-w-0">
+                          <div class="code-workspace-review-target-topline">
                             <div class="min-w-0">
                               <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                                 Active Review Target
                               </div>
-                              <div class="mt-1 truncate font-mono text-sm font-semibold text-foreground">
+                              <div class="mt-1 truncate font-mono text-base font-semibold text-foreground">
                                 <Show
                                   when={selectedChange()}
                                   fallback={repoLabel()}
@@ -809,47 +809,50 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                               )}
                             </Show>
                           </div>
-                          <p class="mt-3 line-clamp-3 text-sm leading-relaxed text-foreground">
+
+                          <p class="mt-3 max-w-4xl text-sm leading-relaxed text-foreground">
                             {job().prompt}
                           </p>
-                          <Show when={job().output}>
-                            <p class="mt-3 line-clamp-4 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
-                              {job().output}
-                            </p>
-                          </Show>
+
+                          <TaskDiagnosticNotice
+                            job={job()}
+                            fileCount={fileChanges().length}
+                            eventCount={events().length}
+                          />
                         </div>
 
-                        <div class="grid min-w-0 gap-3 sm:grid-cols-3 lg:grid-cols-1">
-                          <div class="rounded-md border border-border bg-background p-3">
-                            <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                              Files
-                            </div>
-                            <div class="mt-1 flex items-center justify-between gap-2">
-                              <span class="text-xl font-semibold tabular-nums text-foreground">
-                                {fileChanges().length}
-                              </span>
+                        <div
+                          class="code-workspace-review-meta-row"
+                          aria-label="Task review summary"
+                        >
+                          <div class="code-workspace-review-meta-item">
+                            <FileCode2 class="h-3.5 w-3.5 text-primary" />
+                            <span>Files</span>
+                            <strong>{fileChanges().length}</strong>
+                            <Show when={fileChanges().length > 0}>
                               <DiffStatLabel
                                 additions={totalStat().additions}
                                 deletions={totalStat().deletions}
                                 showParentheses
                               />
-                            </div>
+                            </Show>
                           </div>
-                          <div class="rounded-md border border-border bg-background p-3">
-                            <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                              Status
-                            </div>
-                            <div class="mt-2">
-                              <StatusBadge status={job().status} />
-                            </div>
+                          <div class="code-workspace-review-meta-item">
+                            <History class="h-3.5 w-3.5 text-primary" />
+                            <span>Events</span>
+                            <strong>{events().length}</strong>
                           </div>
-                          <div class="rounded-md border border-border bg-background p-3">
-                            <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                              Runtime
-                            </div>
-                            <div class="mt-1 text-sm font-semibold text-foreground">
+                          <div class="code-workspace-review-meta-item">
+                            <Timer class="h-3.5 w-3.5 text-primary" />
+                            <span>Runtime</span>
+                            <strong>
                               {formatRuntime(job().runtimeSeconds)}
-                            </div>
+                            </strong>
+                          </div>
+                          <div class="code-workspace-review-meta-item">
+                            <Circle class="h-3.5 w-3.5 text-primary" />
+                            <span>Status</span>
+                            <StatusBadge status={job().status} />
                           </div>
                         </div>
                       </div>
@@ -904,7 +907,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                             : "space-y-4"
                         )}
                       >
-                        <div class="rounded-md border border-border bg-background p-3">
+                        <div class="code-workspace-output-brief rounded-md border border-border bg-background p-3">
                           <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                             Task
                           </div>
@@ -1019,7 +1022,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                         <JobQAPanel events={events()} />
 
                         <Show when={job().output}>
-                          <div class="rounded-md border border-border bg-background p-3">
+                          <div class="code-workspace-output-block rounded-md border border-border bg-background p-3">
                             <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                               Output
                             </div>
@@ -1035,7 +1038,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                         </Show>
 
                         <Show when={job().errorMessage}>
-                          <div class="rounded-md border border-destructive/30 bg-destructive/10 p-3">
+                          <div class="code-workspace-output-block code-workspace-output-error rounded-md border border-destructive/30 bg-destructive/10 p-3">
                             <div class="text-[10px] font-semibold uppercase tracking-wide text-destructive">
                               Error
                             </div>
@@ -1045,7 +1048,20 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                           </div>
                         </Show>
 
-                        <div class="grid gap-3 sm:grid-cols-3">
+                        <Show
+                          when={
+                            !job().output &&
+                            !job().errorMessage &&
+                            events().length === 0 &&
+                            !isLiveJob(job())
+                          }
+                        >
+                          <div class="code-workspace-output-empty">
+                            No agent output has been recorded for this task yet.
+                          </div>
+                        </Show>
+
+                        <div class="code-workspace-output-meta">
                           <StatCard
                             icon={Timer}
                             label="Runtime"
@@ -1343,6 +1359,52 @@ function ContextMetric(props: { label: string; value: string | number }) {
   )
 }
 
+function TaskDiagnosticNotice(props: {
+  job: AgentJob
+  fileCount: number
+  eventCount: number
+}) {
+  const failed = () =>
+    props.job.status === "failed" || props.job.status === "cancelled"
+  const completedWithoutFiles = () =>
+    props.job.status === "completed" && props.fileCount === 0
+  const shouldShow = () =>
+    failed() || !!props.job.errorMessage || completedWithoutFiles()
+  const title = () => {
+    if (props.job.errorMessage) return "Task needs attention"
+    if (failed()) return "Task stopped before review files landed"
+    return "No files were attached to this task"
+  }
+  const body = () => {
+    if (props.job.errorMessage) return props.job.errorMessage
+    if (failed()) {
+      return props.eventCount > 0
+        ? "The runner reported activity, but the task ended before a reviewable file set was available."
+        : "The runner did not send enough activity to build a review target."
+    }
+    return "Ditto completed the task without detecting generated or edited files. Check Activity for raw events, or start a new task with a repository attached."
+  }
+
+  return (
+    <Show when={shouldShow()}>
+      <div
+        class={cn(
+          "code-workspace-review-notice",
+          failed() || props.job.errorMessage
+            ? "code-workspace-review-notice-error"
+            : "code-workspace-review-notice-quiet"
+        )}
+      >
+        <Terminal class="h-3.5 w-3.5 shrink-0" />
+        <div class="min-w-0">
+          <div class="text-xs font-semibold">{title()}</div>
+          <p class="mt-0.5 line-clamp-3 text-xs leading-relaxed">{body()}</p>
+        </div>
+      </div>
+    </Show>
+  )
+}
+
 function RepositoryDetailPanel(props: {
   connected: boolean
   statusLabel: string
@@ -1413,43 +1475,50 @@ function ActivityDetailPanel(props: {
 }) {
   return (
     <div class="code-workspace-activity-body space-y-3 p-3">
-      <div class="rounded-md border border-border bg-background">
-        <div class="flex items-center gap-2 border-b border-border px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-          <ListChecks class="h-3.5 w-3.5 text-primary" />
-          Task Plan
-        </div>
-        <RunPlanPanel
-          steps={props.steps}
-          canStop={props.canStop}
-          onStop={props.onStop}
-        />
-      </div>
+      <Show when={props.canStop}>
+        <button
+          type="button"
+          onClick={props.onStop}
+          class="code-workspace-stop-task-button inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/35 bg-destructive/10 px-3 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/15 focus:outline-none focus:ring-2 focus:ring-destructive/30"
+        >
+          <Pause class="h-3.5 w-3.5" />
+          Stop task
+        </button>
+      </Show>
 
       <div class="rounded-md border border-border bg-background">
         <div class="flex items-center gap-2 border-b border-border px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
           <Terminal class="h-3.5 w-3.5 text-primary" />
-          Recent Events
+          Activity Timeline
         </div>
         <div class="space-y-1 p-2 font-mono text-[11px] text-muted-foreground">
           <Show
             when={props.events.length > 0}
             fallback={
-              <div class="rounded-md bg-muted/45 px-2.5 py-2">
-                Select a task with agent activity.
+              <div class="code-workspace-activity-checkpoints space-y-1">
+                <For each={props.steps}>
+                  {(step) => (
+                    <div class="code-workspace-activity-checkpoint">
+                      <PlanStatusIcon status={step.status} />
+                      <span>{step.label}</span>
+                    </div>
+                  )}
+                </For>
               </div>
             }
           >
-            <For each={props.events.slice(-5)}>
+            <For each={props.events.slice(-8)}>
               {(event) => {
                 const summary = eventSummary(
                   event.payload as Record<string, unknown>
                 )
                 return (
-                  <div class="rounded-md bg-muted/45 px-2.5 py-2">
+                  <div class="code-workspace-activity-event">
                     <span class="text-primary">{event.eventType}</span>
-                    <Show when={summary}>
-                      <span class="text-muted-foreground"> {summary}</span>
-                    </Show>
+                    <span class="text-muted-foreground">
+                      {" "}
+                      {summary || "recorded"}
+                    </span>
                   </div>
                 )
               }}
@@ -1597,49 +1666,6 @@ function DetailTab(props: {
       <props.icon class="h-3.5 w-3.5 shrink-0" />
       <span class="truncate">{props.label}</span>
     </button>
-  )
-}
-
-function RunPlanPanel(props: {
-  steps: PlanStep[]
-  canStop: boolean
-  onStop: () => void
-}) {
-  return (
-    <div class="code-workspace-plan-list space-y-1 p-3">
-      <Show when={props.canStop}>
-        <button
-          type="button"
-          onClick={props.onStop}
-          class="mb-2 inline-flex h-7 items-center gap-1.5 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 text-[11px] font-semibold text-destructive transition-colors hover:bg-destructive/15 focus:outline-none focus:ring-2 focus:ring-destructive/30"
-        >
-          Stop task
-        </button>
-      </Show>
-      <For each={props.steps}>
-        {(step) => (
-          <div
-            class={cn(
-              "code-workspace-plan-step flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors",
-              step.status === "inProgress" && "bg-primary/10",
-              step.status === "completed" && "bg-muted/60"
-            )}
-          >
-            <PlanStatusIcon status={step.status} />
-            <p
-              class={cn(
-                "text-sm leading-snug",
-                step.status === "completed"
-                  ? "text-muted-foreground line-through decoration-muted-foreground/25"
-                  : "text-foreground"
-              )}
-            >
-              {step.label}
-            </p>
-          </div>
-        )}
-      </For>
-    </div>
   )
 }
 
