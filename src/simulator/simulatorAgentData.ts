@@ -1,10 +1,9 @@
 /**
  * Success-scenario data for the agent-tasks surface (jobs + workflows).
  *
- * Kept deliberately small and terminal-state: the two standalone jobs are
- * `completed`/`failed` (not `running`/`pending`) so `AgentJobsList`'s
- * auto-select-running-job effect doesn't pull the UI into the detail view —
- * the list stays rendered, which is what most simulator tests exercise.
+ * Kept deliberately small and terminal-state: the standalone jobs are
+ * `completed`/`failed` (not `running`/`pending`) so the Code workspace stays in
+ * a stable review state for simulator tests.
  */
 
 import type {
@@ -80,7 +79,7 @@ const SIMULATOR_AGENT_JOB_EVENTS: Record<string, AgentJobEvent[]> = {
       eventType: "tool_call",
       payload: {
         tool: "write_file",
-        path: "src/components/agent-tasks/AgentJobsList.tsx",
+        path: "src/components/code-workspace/CodeWorkspaceSurface.tsx",
       },
       createdAt: "2026-06-07T18:02:00.000Z",
     },
