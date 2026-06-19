@@ -20,6 +20,7 @@ import {
   type KnowledgeGraphSubscription,
   subscriberDisplayName,
 } from "@/api/knowledgeGraphs"
+import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -192,14 +193,12 @@ function SubscribePanel() {
         </p>
       </div>
       <div class="flex max-w-md gap-2">
-        <Input
+        <UsernameAutocomplete
           value={username()}
           placeholder="@minos"
-          autocomplete="off"
-          onInput={(event) => setUsername(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") submit()
-          }}
+          onInput={setUsername}
+          onSelect={setUsername}
+          onEnter={submit}
         />
         <Button
           disabled={!normalized() || subscribe.isPending}
