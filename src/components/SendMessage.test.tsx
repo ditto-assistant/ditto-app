@@ -2638,6 +2638,20 @@ describe("SendMessage", () => {
       expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
     })
 
+    it("still blocks composer when only TestFlight balance is available", () => {
+      Object.assign(mockUserData, {
+        balance: 0,
+        planTier: 0,
+        testBalance: 5_000_000_000,
+        testPlanTier: 1,
+        testSubscriptionStatus: "active",
+      })
+      renderSendMessage()
+
+      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+    })
+
     it("offers upgrade, buy tokens, and BYOK CTAs for users without BYOK", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()

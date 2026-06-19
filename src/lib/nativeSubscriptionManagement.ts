@@ -3,6 +3,9 @@ import { isNativeIOSPlatform } from "@/lib/platform"
 
 interface DittoSubscriptionManagementPlugin {
   showManageSubscriptions(): Promise<void>
+  getStorefrontCountryCode(): Promise<{
+    countryCode?: string | null
+  }>
 }
 
 const DittoSubscriptionManagement =
@@ -16,4 +19,14 @@ export async function showNativeSubscriptionManagement(): Promise<void> {
   }
 
   await DittoSubscriptionManagement.showManageSubscriptions()
+}
+
+export async function getNativeStorefrontCountryCode(): Promise<string | null> {
+  if (!isNativeIOSPlatform()) {
+    return null
+  }
+
+  const result = await DittoSubscriptionManagement.getStorefrontCountryCode()
+  const countryCode = result.countryCode?.trim().toUpperCase()
+  return countryCode || null
 }

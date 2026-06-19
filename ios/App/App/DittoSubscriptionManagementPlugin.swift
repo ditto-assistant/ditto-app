@@ -8,7 +8,8 @@ public class DittoSubscriptionManagementPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "DittoSubscriptionManagementPlugin"
     public let jsName = "DittoSubscriptionManagement"
     public let pluginMethods: [CAPPluginMethod] = [
-        CAPPluginMethod(name: "showManageSubscriptions", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "showManageSubscriptions", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "getStorefrontCountryCode", returnType: CAPPluginReturnPromise)
     ]
 
     @objc func showManageSubscriptions(_ call: CAPPluginCall) {
@@ -28,6 +29,23 @@ public class DittoSubscriptionManagementPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve()
             } catch {
                 call.reject("Unable to show subscription management.", nil, error)
+            }
+        }
+    }
+
+    @objc func getStorefrontCountryCode(_ call: CAPPluginCall) {
+        guard #available(iOS 15.0, *) else {
+            call.resolve(["countryCode": NSNull()])
+            return
+        }
+
+        Task { @MainActor in
+            let storefront = await Storefront.current
+            let countryCode = storefront?.countryCode
+            if let countryCode {
+                call.resolve(["countryCode": countryCode])
+            } else {
+                call.resolve(["countryCode": NSNull()])
             }
         }
     }

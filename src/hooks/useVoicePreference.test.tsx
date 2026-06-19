@@ -42,6 +42,9 @@ function makeUser(readAloudVoice?: string): User {
     subscriptionStatus: "free",
     cancelAtPeriodEnd: false,
     planTier: 0,
+    testBalance: 0,
+    testSubscriptionStatus: "none",
+    testPlanTier: 0,
     preferences: {
       preferredModels: {
         mainModel:

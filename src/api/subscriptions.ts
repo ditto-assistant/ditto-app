@@ -21,9 +21,21 @@ export const SubscriptionResponseSchema = z.object({
   tiers: z.array(SubscriptionTierSchema),
 })
 
-export const RevenueCatRefreshResponseSchema = z.object({}).passthrough()
+export const RevenueCatRefreshResponseSchema = z
+  .object({
+    active: z.boolean().optional(),
+    planTier: z.number().optional(),
+    subscriptionStatus: z.string().optional(),
+    testActive: z.boolean().optional(),
+    testPlanTier: z.number().optional(),
+    testSubscriptionStatus: z.string().optional(),
+  })
+  .passthrough()
 
 export type SubscriptionTier = z.infer<typeof SubscriptionTierSchema>
+export type RevenueCatRefreshResponse = z.infer<
+  typeof RevenueCatRefreshResponseSchema
+>
 
 const SessionURLResponseSchema = z.object({
   url: z.string().url(),

@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   refreshRevenueCatSubscription: vi.fn(() => Promise.resolve({})),
   restoreRevenueCatPurchases: vi.fn(),
   showNativeSubscriptionManagement: vi.fn(() => Promise.resolve()),
+  storefrontCountryCode: null as string | null,
+  storefrontLoading: false,
+  storefrontUnavailable: true,
   syncRevenueCatCustomerInfo: vi.fn(() =>
     Promise.resolve({
       activeSubscriptions: [] as string[],
@@ -83,6 +86,9 @@ const mocks = vi.hoisted(() => ({
       planTier: number
       stripeCustomerID?: string
       subscriptionStatus: string
+      testBalance?: number
+      testPlanTier?: number
+      testSubscriptionStatus?: string
     },
     isLoading: false,
     isPending: false,
@@ -118,6 +124,16 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAppStorefront", () => ({
+  useAppStorefront: () => ({
+    countryCode: () => mocks.storefrontCountryCode,
+    isLoading: () => mocks.storefrontLoading,
+    isUnavailable: () => mocks.storefrontUnavailable,
+    isUSAppStorefront: () =>
+      !mocks.storefrontLoading && mocks.storefrontCountryCode === "USA",
+  }),
+}))
+
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => mocks.userQuery,
 }))
@@ -145,6 +161,9 @@ describe("NativeRevenueCatBillingCard", () => {
       managementURL: null,
       subscriptionsByProductIdentifier: {},
     }
+    mocks.storefrontCountryCode = null
+    mocks.storefrontLoading = false
+    mocks.storefrontUnavailable = true
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -199,6 +218,37 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     ).toBeInTheDocument()
+  })
+
+  it("shows TestFlight balance separately from real billing state", () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      subscriptionStatus: "free",
+      testBalance: 5_000_000_000,
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: [],
+      managementURL: "https://apps.apple.com/account/subscriptions",
+      subscriptionsByProductIdentifier: {},
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getByText("Free")).toBeInTheDocument()
+    expect(screen.getByText("Balance")).toBeInTheDocument()
+    expect(screen.getByText("Test Balance")).toBeInTheDocument()
+    expect(screen.getByText("$5.00")).toBeInTheDocument()
+    expect(screen.getByText("TestFlight purchase active")).toBeInTheDocument()
+    expect(screen.getByText("Ditto Plus - Monthly")).toBeInTheDocument()
+    expect(
+      screen
+        .getAllByRole("button", { name: /TestFlight active/i })
+        .some((button) => button.hasAttribute("disabled"))
+    ).toBe(true)
   })
 
   it("switches between monthly and yearly tiers", () => {
@@ -307,6 +357,39 @@ describe("NativeRevenueCatBillingCard", () => {
     )
     expect(mocks.toast.success).not.toHaveBeenCalled()
     expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(4)
+  })
+
+  it("confirms TestFlight purchases from backend sandbox state", async () => {
+    mocks.refreshRevenueCatSubscription.mockResolvedValue({
+      testActive: true,
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    })
+    mocks.userQuery.refetch.mockImplementation(() => {
+      mocks.userQuery.data = {
+        balance: 0,
+        cancelAtPeriodEnd: false,
+        planTier: 0,
+        subscriptionStatus: "free",
+        testBalance: 5_000_000_000,
+        testPlanTier: 1,
+        testSubscriptionStatus: "active",
+      }
+      return Promise.resolve({ data: mocks.userQuery.data })
+    })
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    )
+
+    await waitFor(() =>
+      expect(mocks.toast.success).toHaveBeenCalledWith(
+        "TestFlight purchase verified"
+      )
+    )
+    expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledOnce()
   })
 
   it("syncs backend cancellation after Apple disables renewal", async () => {
@@ -458,7 +541,40 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(mocks.userQuery.refetch).toHaveBeenCalled()
   })
 
-  it("points web-managed subscriptions back to web billing", () => {
+  it("hides external web billing for active web subscriptions outside the US storefront", () => {
+    mocks.userQuery.data = {
+      balance: 5_000_000_000,
+      cancelAtPeriodEnd: false,
+      planTier: 2,
+      stripeCustomerID: "cus_test",
+      subscriptionStatus: "active",
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getByText("Status")).toBeInTheDocument()
+    expect(screen.getByText("Active")).toBeInTheDocument()
+    expect(screen.getByText("$5.00")).toBeInTheDocument()
+    expect(
+      screen.queryByText("Billing managed on the web")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Manage your existing subscription on the web.")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: /Open web billing/i })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Subscribe with Apple/i })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Cancel subscription/i })
+    ).toBeNull()
+  })
+
+  it("points active web subscriptions back to web billing in the US storefront", () => {
+    mocks.storefrontCountryCode = "USA"
+    mocks.storefrontUnavailable = false
     mocks.userQuery.data = {
       balance: 5_000_000_000,
       cancelAtPeriodEnd: false,
@@ -485,5 +601,47 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(
       screen.queryByRole("button", { name: /Cancel subscription/i })
     ).toBeNull()
+  })
+
+  it("shows Apple and neutral web purchase options for unsubscribed US storefront users", () => {
+    mocks.storefrontCountryCode = "USA"
+    mocks.storefrontUnavailable = false
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      subscriptionStatus: "free",
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: /Subscribe on web/i })
+    ).toBeInTheDocument()
+  })
+
+  it("uses Apple purchase options for inactive Stripe customers outside the US storefront", () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      stripeCustomerID: "cus_test",
+      subscriptionStatus: "canceled",
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: /Open web billing/i })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: /Subscribe on web/i })
+    ).not.toBeInTheDocument()
   })
 })
