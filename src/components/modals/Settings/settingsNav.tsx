@@ -26,6 +26,12 @@ export interface SettingsNavItem {
   pageTitle?: string
   icon: JSX.Element
   customClass?: "danger"
+  /**
+   * Extra search terms users might type when looking for this tab in
+   * Quick Search (⌘K). The label and id are already searchable — aliases
+   * cover synonyms and common alternative names.
+   */
+  aliases?: string[]
 }
 
 export const settingsNavItems = (): SettingsNavItem[] => [
@@ -34,72 +40,101 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "Account",
     pageTitle: "Account Controls",
     icon: <UserCircle size={16} />,
+    aliases: ["profile", "user", "email", "password", "name"],
   },
   {
     id: "preferences",
-    label: "Preferences",
+    label: "Personalize",
+    pageTitle: "Personalize",
     icon: <Palette size={16} />,
+    aliases: [
+      "preferences",
+      "customize",
+      "appearance",
+      "theme",
+      "dark mode",
+      "light mode",
+      "font",
+      "fonts",
+      "colors",
+      "palette",
+      "density",
+      "ui",
+      "look",
+    ],
   },
   {
     id: "friends",
     label: "Friends",
     icon: <Users size={16} />,
+    aliases: ["people", "contacts", "social"],
   },
   {
     id: "usage",
     label: "Usage",
     icon: <KeyRound size={16} />,
+    aliases: ["credits", "tokens", "billing", "subscription", "plan"],
   },
   {
     id: "apps",
     label: "Apps",
     icon: <LayoutGrid size={16} />,
+    aliases: ["applications", "extensions", "integrations"],
   },
   {
     id: "agents",
     label: "Agents",
     icon: <Bot size={16} />,
+    aliases: ["bots", "assistants"],
   },
   {
     id: "archived",
     label: "Archived",
     icon: <Archive size={16} />,
+    aliases: ["archive", "history", "old", "stored"],
   },
   {
     id: "ditto-code",
     label: "Ditto Code",
     pageTitle: "Ditto Code",
     icon: <Terminal size={16} />,
+    aliases: ["code", "developer"],
   },
   {
     id: "models",
     label: "Models",
     icon: <SlidersHorizontal size={16} />,
+    aliases: ["ai", "llm", "claude", "openai", "gpt", "gemini"],
   },
   {
     id: "memory",
     label: "Memory",
     icon: <MemoryStick size={16} />,
+    aliases: ["memories", "remember", "recall", "context"],
   },
   {
     id: "voice",
     label: "Voice",
     icon: <Volume2 size={16} />,
+    aliases: ["audio", "speech", "microphone", "mic", "tts", "stt"],
   },
   {
     id: "mcp",
     label: "MCP",
     icon: <KeyRound size={16} />,
+    aliases: ["api keys", "tools"],
   },
   {
     id: "import",
     label: "Import",
     icon: <Import size={16} />,
+    aliases: ["upload"],
   },
   {
     id: "passport",
     label: "Passport",
     icon: <Luggage size={16} />,
+    aliases: ["export", "backup"],
   },
   ...(isDevAPIBaseSelectionEnabled()
     ? [
@@ -107,6 +142,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
           id: "dev" as const,
           label: "Dev",
           icon: <FlaskConical size={16} />,
+          aliases: ["development", "debug", "api base", "staging"],
         },
       ]
     : []),
@@ -115,12 +151,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "About",
     pageTitle: "About Ditto",
     icon: <Info size={16} />,
+    aliases: ["version", "info", "credits", "build"],
   },
   {
     id: "danger",
     label: "Danger Zone",
     icon: <Skull size={16} />,
     customClass: "danger",
+    aliases: ["delete account"],
   },
 ]
 
