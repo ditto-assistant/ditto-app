@@ -77,6 +77,9 @@ const trace = (...args: unknown[]) => {
   }
 }
 
+const WAIT_FOR_SIMULATOR_ATTEMPTS = 3
+const WAIT_FOR_SIMULATOR_ATTEMPT_TIMEOUT_MS = 15_000
+
 const isGoodReading = (reading: ScrollReading): reading is GoodScrollReading =>
   !("error" in reading)
 
@@ -211,19 +214,30 @@ async function dismissBlockingOverlays(page: Page) {
 
 async function waitForSimulator(page: Page) {
   await prepareSimulatorContext(page)
-  trace("waitForSimulator: goto")
-  await page.goto(process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/", {
-    waitUntil: "commit",
-    timeout: 20_000,
-  })
-  trace("waitForSimulator: waiting for globals")
-  try {
-    await page.waitForFunction(
-      () => !!window.__dittoSimulator && !!window.__dittoReadChatScroll,
-      undefined,
-      { timeout: 45_000 }
-    )
-  } catch (error) {
+
+  let lastError: unknown
+  let lastDiagnostics: unknown = null
+
+  for (let attempt = 1; attempt <= WAIT_FOR_SIMULATOR_ATTEMPTS; attempt += 1) {
+    trace(`waitForSimulator: goto attempt ${attempt}`)
+    try {
+      await page.goto(process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/", {
+        waitUntil: "commit",
+        timeout: 20_000,
+      })
+      trace(`waitForSimulator: waiting for globals attempt ${attempt}`)
+      await page.waitForFunction(
+        () => !!window.__dittoSimulator && !!window.__dittoReadChatScroll,
+        undefined,
+        { timeout: WAIT_FOR_SIMULATOR_ATTEMPT_TIMEOUT_MS }
+      )
+      lastError = undefined
+      lastDiagnostics = null
+      break
+    } catch (error) {
+      lastError = error
+    }
+
     const diagnostics = await page
       .evaluate(() => ({
         title: document.title,
@@ -234,12 +248,25 @@ async function waitForSimulator(page: Page) {
         hasScrollReader: !!window.__dittoReadChatScroll,
       }))
       .catch(() => null)
+    lastDiagnostics = diagnostics
+
+    if (attempt < WAIT_FOR_SIMULATOR_ATTEMPTS) {
+      trace(
+        `waitForSimulator: globals unavailable on attempt ${attempt}`,
+        diagnostics
+      )
+      await page.waitForTimeout(1_000)
+    }
+  }
+
+  if (lastError) {
     throw new Error(
-      `simulator globals unavailable: ${
-        error instanceof Error ? error.message : String(error)
-      }; diagnostics=${JSON.stringify(diagnostics)}`
+      `simulator globals unavailable after ${WAIT_FOR_SIMULATOR_ATTEMPTS} attempts: ${
+        lastError instanceof Error ? lastError.message : String(lastError)
+      }; diagnostics=${JSON.stringify(lastDiagnostics)}`
     )
   }
+
   trace("waitForSimulator: dismissing overlays")
   await dismissBlockingOverlays(page)
   trace("waitForSimulator: ready")

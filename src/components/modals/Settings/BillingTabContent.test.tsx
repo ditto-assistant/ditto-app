@@ -6,6 +6,14 @@ import BillingTabContent from "./BillingTabContent"
 const mocks = vi.hoisted(() => ({
   isNative: false,
   isNativeIOS: false,
+  userData: {
+    balance: 0,
+    billingProvider: "none",
+    cancelAtPeriodEnd: false,
+    planTier: 0,
+    stripeCustomerID: undefined as string | undefined,
+    subscriptionStatus: "free",
+  },
 }))
 
 vi.mock("@/lib/platform", () => ({
@@ -29,18 +37,31 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
-    data: {
-      balance: 0,
-      planTier: 0,
-      subscriptionStatus: "free",
-    },
+    data: mocks.userData,
     isLoading: false,
   }),
 }))
 
 vi.mock("@tanstack/solid-query", () => ({
   useQuery: () => ({
-    data: { tiers: [] },
+    data: {
+      tiers: [
+        {
+          description: "Monthly Ditto access",
+          mostPopular: true,
+          name: "Pro",
+          planTier: 1,
+          prices: [
+            {
+              amount: 1000,
+              currency: "usd",
+              interval: "month",
+              lookupKey: "pro_monthly",
+            },
+          ],
+        },
+      ],
+    },
     isLoading: false,
   }),
 }))
@@ -49,6 +70,14 @@ describe("BillingTabContent", () => {
   beforeEach(() => {
     mocks.isNative = false
     mocks.isNativeIOS = false
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+    }
     vi.clearAllMocks()
   })
 
@@ -78,5 +107,38 @@ describe("BillingTabContent", () => {
 
     expect(screen.getByText("Browser handoff billing")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
+  })
+
+  it("shows Stripe portal management only when a Stripe customer is present", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "stripe",
+      cancelAtPeriodEnd: false,
+      planTier: 1,
+      stripeCustomerID: "cus_test",
+      subscriptionStatus: "active",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Manage subscription")).toBeInTheDocument()
+    expect(screen.queryByText("Managed through Apple")).toBeNull()
+  })
+
+  it("does not open Stripe management for RevenueCat subscriptions on web", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "revenuecat",
+      cancelAtPeriodEnd: false,
+      planTier: 1,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "active",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Managed through Apple")).toBeInTheDocument()
+    expect(screen.queryByText("Manage subscription")).toBeNull()
+    expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
   })
 })

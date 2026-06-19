@@ -82,12 +82,16 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     paidTiers().find((tier) => tier.planTier === selectedPlanTier()) ??
     fallbackTier()
 
-  const canManageSubscription = () => {
+  const hasPaidSubscription = () => {
     const status = user()?.subscriptionStatus
-    return (
-      !!user()?.stripeCustomerID ||
-      (status && status !== "free" && status !== "canceled")
-    )
+    return !!status && status !== "free" && status !== "canceled"
+  }
+  const isRevenueCatManagedSubscription = () =>
+    hasPaidSubscription() &&
+    (user()?.billingProvider === "revenuecat" || !user()?.stripeCustomerID)
+  const canManageStripeSubscription = () => {
+    if (isRevenueCatManagedSubscription()) return false
+    return !!user()?.stripeCustomerID
   }
 
   const handleSubscribe = async () => {
@@ -238,52 +242,70 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
           </Show>
 
           <Show
-            when={canManageSubscription()}
+            when={isRevenueCatManagedSubscription()}
             fallback={
-              <Button
-                class="w-full"
-                disabled={
-                  billingAction() !== null ||
-                  tiersQuery.isLoading ||
-                  !selectedTier()
+              <Show
+                when={canManageStripeSubscription()}
+                fallback={
+                  <Button
+                    class="w-full"
+                    disabled={
+                      billingAction() !== null ||
+                      tiersQuery.isLoading ||
+                      !selectedTier()
+                    }
+                    onClick={handleSubscribe}
+                  >
+                    <Show
+                      when={billingAction() === "checkout"}
+                      fallback={
+                        <>
+                          <CreditCard class="h-4 w-4" />
+                          Set up Ditto billing for{" "}
+                          {formatMonthlyPrice(selectedTier())}
+                        </>
+                      }
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                      Opening checkout
+                    </Show>
+                  </Button>
                 }
-                onClick={handleSubscribe}
               >
-                <Show
-                  when={billingAction() === "checkout"}
-                  fallback={
-                    <>
-                      <CreditCard class="h-4 w-4" />
-                      Set up Ditto billing for{" "}
-                      {formatMonthlyPrice(selectedTier())}
-                    </>
-                  }
+                <Button
+                  class="w-full"
+                  variant="outline"
+                  disabled={billingAction() !== null}
+                  onClick={handleManageSubscription}
                 >
-                  <Loader2 class="h-4 w-4 animate-spin" />
-                  Opening checkout
-                </Show>
-              </Button>
+                  <Show
+                    when={billingAction() === "portal"}
+                    fallback={
+                      <>
+                        <ExternalLink class="h-4 w-4" />
+                        Manage subscription
+                      </>
+                    }
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                    Opening portal
+                  </Show>
+                </Button>
+              </Show>
             }
           >
-            <Button
-              class="w-full"
-              variant="outline"
-              disabled={billingAction() !== null}
-              onClick={handleManageSubscription}
+            <div
+              class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground"
+              role="status"
             >
-              <Show
-                when={billingAction() === "portal"}
-                fallback={
-                  <>
-                    <ExternalLink class="h-4 w-4" />
-                    Manage subscription
-                  </>
-                }
-              >
-                <Loader2 class="h-4 w-4 animate-spin" />
-                Opening portal
-              </Show>
-            </Button>
+              <div class="font-medium text-foreground">
+                Managed through Apple
+              </div>
+              <p class="mt-1">
+                Open Ditto on iOS or Apple subscriptions to make changes to this
+                plan.
+              </p>
+            </div>
           </Show>
         </CardContent>
       </Card>

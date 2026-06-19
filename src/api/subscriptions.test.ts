@@ -379,6 +379,25 @@ describe("refreshRevenueCatSubscription", () => {
     vi.clearAllMocks()
   })
 
+  it("parses account fields returned by RevenueCat reconciliation", () => {
+    const result = RevenueCatRefreshResponseSchema.parse({
+      active: false,
+      balance: 0,
+      billingProvider: "revenuecat",
+      cancelAtPeriodEnd: false,
+      testActive: true,
+      testBalance: 5_000_000_000,
+      testCurrentPeriodEnd: "2026-07-01T00:00:00Z",
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    })
+
+    expect(result.testActive).toBe(true)
+    expect(result.testBalance).toBe(5_000_000_000)
+    expect(result.testCurrentPeriodEnd).toBeInstanceOf(Date)
+    expect(result.billingProvider).toBe("revenuecat")
+  })
+
   it("posts to the RevenueCat refresh endpoint for the current user", async () => {
     const response = { refreshed: true }
     mockFetchDittoAPIOrThrow.mockResolvedValue(response)

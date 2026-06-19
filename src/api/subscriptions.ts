@@ -17,6 +17,18 @@ const SubscriptionTierSchema = z.object({
   planTier: z.number(),
 })
 
+const SubscriptionStatusSchema = z.enum([
+  "free",
+  "active",
+  "incomplete",
+  "incomplete_expired",
+  "past_due",
+  "canceled",
+  "unpaid",
+])
+
+const BillingProviderSchema = z.enum(["none", "stripe", "revenuecat"])
+
 export const SubscriptionResponseSchema = z.object({
   tiers: z.array(SubscriptionTierSchema),
 })
@@ -24,11 +36,18 @@ export const SubscriptionResponseSchema = z.object({
 export const RevenueCatRefreshResponseSchema = z
   .object({
     active: z.boolean().optional(),
+    balance: z.number().optional(),
+    billingProvider: BillingProviderSchema.optional(),
+    cancelAtPeriodEnd: z.boolean().optional(),
+    currentPeriodEnd: z.coerce.date().optional(),
     planTier: z.number().optional(),
-    subscriptionStatus: z.string().optional(),
+    subscriptionStatus: SubscriptionStatusSchema.optional(),
     testActive: z.boolean().optional(),
+    testBalance: z.number().optional(),
+    testCurrentPeriodEnd: z.coerce.date().optional(),
     testPlanTier: z.number().optional(),
     testSubscriptionStatus: z.string().optional(),
+    trialEnd: z.coerce.date().optional(),
   })
   .passthrough()
 

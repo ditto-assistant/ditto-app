@@ -82,6 +82,7 @@ const mocks = vi.hoisted(() => ({
       subscriptionStatus: "free",
     } as {
       balance: number
+      billingProvider?: "none" | "stripe" | "revenuecat"
       cancelAtPeriodEnd?: boolean
       planTier: number
       stripeCustomerID?: string
@@ -206,10 +207,12 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.getByText("Status")).toBeInTheDocument()
     expect(screen.getByText("Free")).toBeInTheDocument()
-    expect(screen.getByText("Balance")).toBeInTheDocument()
-    expect(screen.getByText("$2.50")).toBeInTheDocument()
+    expect(screen.getByText("Tokens")).toBeInTheDocument()
+    expect(screen.getByText("2.500B tokens")).toBeInTheDocument()
     expect(screen.getByText("Ditto Plus")).toBeInTheDocument()
     expect(screen.getByText("$9.99")).toBeInTheDocument()
+    expect(screen.getByText("Token grant")).toBeInTheDocument()
+    expect(screen.getByText("5.000B tokens")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Monthly" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -220,7 +223,7 @@ describe("NativeRevenueCatBillingCard", () => {
     ).toBeInTheDocument()
   })
 
-  it("shows TestFlight balance separately from real billing state", () => {
+  it("shows TestFlight balance separately from real billing state", async () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -239,9 +242,9 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     expect(screen.getByText("Free")).toBeInTheDocument()
-    expect(screen.getByText("Balance")).toBeInTheDocument()
-    expect(screen.getByText("Test Balance")).toBeInTheDocument()
-    expect(screen.getByText("$5.00")).toBeInTheDocument()
+    expect(screen.getByText("Tokens")).toBeInTheDocument()
+    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
+    expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
     expect(screen.getByText("TestFlight purchase active")).toBeInTheDocument()
     expect(screen.getByText("Ditto Plus - Monthly")).toBeInTheDocument()
     expect(
@@ -249,6 +252,22 @@ describe("NativeRevenueCatBillingCard", () => {
         .getAllByRole("button", { name: /TestFlight active/i })
         .some((button) => button.hasAttribute("disabled"))
     ).toBe(true)
+    expect(
+      screen.getByRole("button", { name: /Cancel subscription/i })
+    ).toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Cancel subscription/i })
+    )
+
+    expect(mocks.showNativeSubscriptionManagement).not.toHaveBeenCalled()
+    expect(screen.getByText("Cancel subscription?")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue to Apple/i }))
+
+    await waitFor(() =>
+      expect(mocks.showNativeSubscriptionManagement).toHaveBeenCalledOnce()
+    )
   })
 
   it("switches between monthly and yearly tiers", () => {
@@ -259,6 +278,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("Ditto Plus Annual")).toBeInTheDocument()
     expect(screen.getByText("$99.99")).toBeInTheDocument()
     expect(screen.getByText("$8.33 / month")).toBeInTheDocument()
+    expect(screen.getByText("50.000B tokens")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Yearly" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -268,8 +288,10 @@ describe("NativeRevenueCatBillingCard", () => {
   it("shows purchase tiers and management actions for subscribed users", async () => {
     mocks.userQuery.data = {
       balance: 0,
+      billingProvider: "revenuecat",
       cancelAtPeriodEnd: false,
       planTier: 1,
+      stripeCustomerID: "cus_stale",
       subscriptionStatus: "active",
     }
     mocks.customerInfoQuery.data = {
@@ -357,6 +379,33 @@ describe("NativeRevenueCatBillingCard", () => {
     )
     expect(mocks.toast.success).not.toHaveBeenCalled()
     expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(4)
+  })
+
+  it("shows TestFlight tokens from refresh when the user refetch is stale", async () => {
+    mocks.refreshRevenueCatSubscription.mockResolvedValue({
+      testActive: true,
+      testBalance: 5_000_000_000,
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    })
+    mocks.userQuery.refetch.mockImplementation(() =>
+      Promise.resolve({ data: mocks.userQuery.data })
+    )
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    )
+
+    await waitFor(() =>
+      expect(mocks.toast.success).toHaveBeenCalledWith(
+        "TestFlight purchase verified"
+      )
+    )
+    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
+    expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
+    expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledOnce()
   })
 
   it("confirms TestFlight purchases from backend sandbox state", async () => {
@@ -453,6 +502,41 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(mocks.userQuery.refetch).toHaveBeenCalled()
   })
 
+  it("allows a new TestFlight purchase after backend clears cancelled test state", () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      subscriptionStatus: "free",
+      testBalance: 5_000_000_000,
+      testPlanTier: 0,
+      testSubscriptionStatus: "none",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["ditto_plus_monthly"],
+      managementURL: null,
+      subscriptionsByProductIdentifier: {
+        ditto_plus_monthly: {
+          unsubscribeDetectedAt: "2026-06-18T12:00:00Z",
+          willRenew: false,
+        },
+      },
+    }
+    mocks.hasRevenueCatCancelledRenewal.mockReturnValue(true)
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.queryByText("TestFlight purchase active")).toBeNull()
+    expect(screen.queryByText("Ending")).toBeNull()
+    expect(screen.queryByText("Subscription ending")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    ).not.toBeDisabled()
+    expect(
+      screen.queryByRole("button", { name: /Cancel subscription/i })
+    ).toBeNull()
+  })
+
   it("shows active canceled subscriptions as ending instead of current", () => {
     mocks.userQuery.data = {
       balance: 0,
@@ -541,9 +625,10 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(mocks.userQuery.refetch).toHaveBeenCalled()
   })
 
-  it("hides external web billing for active web subscriptions outside the US storefront", () => {
+  it("shows only balance for active web subscriptions outside the US storefront", () => {
     mocks.userQuery.data = {
       balance: 5_000_000_000,
+      billingProvider: "stripe",
       cancelAtPeriodEnd: false,
       planTier: 2,
       stripeCustomerID: "cus_test",
@@ -552,9 +637,10 @@ describe("NativeRevenueCatBillingCard", () => {
 
     render(() => <NativeRevenueCatBillingCard embedded />)
 
-    expect(screen.getByText("Status")).toBeInTheDocument()
-    expect(screen.getByText("Active")).toBeInTheDocument()
+    expect(screen.getByText("Balance")).toBeInTheDocument()
     expect(screen.getByText("$5.00")).toBeInTheDocument()
+    expect(screen.queryByText("Status")).not.toBeInTheDocument()
+    expect(screen.queryByText("Active")).not.toBeInTheDocument()
     expect(
       screen.queryByText("Billing managed on the web")
     ).not.toBeInTheDocument()
@@ -572,11 +658,12 @@ describe("NativeRevenueCatBillingCard", () => {
     ).toBeNull()
   })
 
-  it("points active web subscriptions back to web billing in the US storefront", () => {
+  it("shows only balance for active web subscriptions in the US storefront", () => {
     mocks.storefrontCountryCode = "USA"
     mocks.storefrontUnavailable = false
     mocks.userQuery.data = {
       balance: 5_000_000_000,
+      billingProvider: "stripe",
       cancelAtPeriodEnd: false,
       planTier: 2,
       stripeCustomerID: "cus_test",
@@ -585,16 +672,19 @@ describe("NativeRevenueCatBillingCard", () => {
 
     render(() => <NativeRevenueCatBillingCard embedded />)
 
-    expect(screen.getByText("Status")).toBeInTheDocument()
-    expect(screen.getByText("Active")).toBeInTheDocument()
+    expect(screen.getByText("Balance")).toBeInTheDocument()
     expect(screen.getByText("$5.00")).toBeInTheDocument()
-    expect(screen.getByText("Billing managed on the web")).toBeInTheDocument()
+    expect(screen.queryByText("Status")).not.toBeInTheDocument()
+    expect(screen.queryByText("Active")).not.toBeInTheDocument()
     expect(
-      screen.getByText("Manage your existing subscription on the web.")
-    ).toBeInTheDocument()
+      screen.queryByText("Billing managed on the web")
+    ).not.toBeInTheDocument()
     expect(
-      screen.getByRole("link", { name: /Open web billing/i })
-    ).toBeInTheDocument()
+      screen.queryByText("Manage your existing subscription on the web.")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: /Open web billing/i })
+    ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: /Subscribe with Apple/i })
     ).toBeNull()

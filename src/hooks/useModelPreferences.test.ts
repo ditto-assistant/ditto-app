@@ -39,6 +39,7 @@ function makeUser(overrides: Partial<User> = {}): User {
       reasoningEffort: "",
     },
     ...overrides,
+    billingProvider: overrides.billingProvider ?? "none",
   }
 }
 

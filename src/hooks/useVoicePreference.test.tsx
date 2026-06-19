@@ -45,6 +45,7 @@ function makeUser(readAloudVoice?: string): User {
     testBalance: 0,
     testSubscriptionStatus: "none",
     testPlanTier: 0,
+    billingProvider: "none",
     preferences: {
       preferredModels: {
         mainModel:

@@ -4,7 +4,6 @@ import {
   Check,
   CreditCard,
   ExternalLink,
-  Globe,
   Loader2,
   RotateCcw,
   Sparkles,
@@ -37,6 +36,7 @@ import { useUser } from "@/hooks/useUser"
 import {
   formatDollarBalance,
   formatSubscriptionStatus,
+  formatTokenBalance,
 } from "@/lib/billingFormat"
 import { showNativeSubscriptionManagement } from "@/lib/nativeSubscriptionManagement"
 import {
@@ -51,6 +51,7 @@ import {
   restoreRevenueCatPurchases,
   syncRevenueCatCustomerInfo,
 } from "@/lib/revenueCatPurchases"
+import { formatSubscriptionTokenGrant } from "@/lib/subscriptionTokenGrants"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
 
@@ -65,6 +66,9 @@ const BILLING_PERIOD_TABS: Array<{
   { label: "Monthly", value: "monthly" },
   { label: "Yearly", value: "yearly" },
 ]
+
+type Account = NonNullable<ReturnType<typeof useUser>["data"]>
+type AccountPatch = Partial<Account>
 
 function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -98,7 +102,75 @@ function hasSyncedCancellation(
   return (
     user?.cancelAtPeriodEnd === true ||
     user?.subscriptionStatus === "canceled" ||
-    !isSubscribed(user)
+    (!isSubscribed(user) && !hasActiveTestFlightSubscription(user))
+  )
+}
+
+function hasOwnField<T extends object>(value: T, field: PropertyKey): boolean {
+  return Object.prototype.hasOwnProperty.call(value, field)
+}
+
+function accountPatchFromRevenueCatRefresh(
+  refresh: RevenueCatRefreshResponse | null
+): AccountPatch | null {
+  if (!refresh) return null
+
+  const patch: AccountPatch = {}
+
+  if (hasOwnField(refresh, "balance")) patch.balance = refresh.balance
+  if (hasOwnField(refresh, "billingProvider")) {
+    patch.billingProvider = refresh.billingProvider
+  }
+  if (hasOwnField(refresh, "cancelAtPeriodEnd")) {
+    patch.cancelAtPeriodEnd = refresh.cancelAtPeriodEnd
+  }
+  if (hasOwnField(refresh, "currentPeriodEnd")) {
+    patch.currentPeriodEnd = refresh.currentPeriodEnd
+  }
+  if (hasOwnField(refresh, "planTier")) patch.planTier = refresh.planTier
+  if (hasOwnField(refresh, "subscriptionStatus")) {
+    patch.subscriptionStatus = refresh.subscriptionStatus
+  } else if (refresh.active === true) {
+    patch.subscriptionStatus = "active"
+  }
+  if (hasOwnField(refresh, "testBalance")) {
+    patch.testBalance = refresh.testBalance
+  }
+  if (hasOwnField(refresh, "testCurrentPeriodEnd")) {
+    patch.testCurrentPeriodEnd = refresh.testCurrentPeriodEnd
+  }
+  if (hasOwnField(refresh, "testPlanTier")) {
+    patch.testPlanTier = refresh.testPlanTier
+  }
+  if (hasOwnField(refresh, "testSubscriptionStatus")) {
+    patch.testSubscriptionStatus = refresh.testSubscriptionStatus
+  } else if (refresh.testActive === true) {
+    patch.testSubscriptionStatus = "active"
+  }
+  if (hasOwnField(refresh, "trialEnd")) patch.trialEnd = refresh.trialEnd
+
+  return Object.keys(patch).length > 0 ? patch : null
+}
+
+function applyAccountPatch(
+  user: ReturnType<typeof useUser>["data"] | undefined,
+  patch: AccountPatch | null
+) {
+  if (!user || !patch) return user
+  return {
+    ...user,
+    ...patch,
+  }
+}
+
+function refreshShowsActiveTestFlight(
+  refresh: RevenueCatRefreshResponse | null
+) {
+  return (
+    refresh?.testActive === true ||
+    refresh?.testSubscriptionStatus === "active" ||
+    refresh?.testSubscriptionStatus === "trialing" ||
+    (refresh?.testPlanTier ?? 0) > 0
   )
 }
 
@@ -123,11 +195,11 @@ function accountMatchesReconciliation(
   }
 
   if (
-    refresh?.testActive === true &&
     hasActiveTestFlightSubscription(user) &&
+    refreshShowsActiveTestFlight(refresh) &&
     (typeof options.expectedPlanTier !== "number" ||
       user?.testPlanTier === options.expectedPlanTier ||
-      refresh.testPlanTier === options.expectedPlanTier)
+      refresh?.testPlanTier === options.expectedPlanTier)
   ) {
     return "testflight"
   }
@@ -141,15 +213,31 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const { user: authUser } = useAuth()
   const userQuery = useUser()
   const appStorefront = useAppStorefront()
+  const [refreshAccountPatch, setRefreshAccountPatch] =
+    createSignal<AccountPatch | null>(null)
   const account = () =>
-    userQuery.isLoading || userQuery.isPending ? undefined : userQuery.data
+    userQuery.isLoading || userQuery.isPending
+      ? undefined
+      : applyAccountPatch(userQuery.data, refreshAccountPatch())
   const hasSubscription = () => isSubscribed(account())
   const hasStripeCustomer = () => !!account()?.stripeCustomerID
   const hasActiveWebBilling = () =>
-    hasStripeCustomer() && account()?.subscriptionStatus === "active"
+    hasStripeCustomer() &&
+    account()?.billingProvider === "stripe" &&
+    account()?.subscriptionStatus === "active"
+  const hasAppleManagedSubscription = () =>
+    hasSubscription() || hasActiveTestFlightSubscription(account())
   const canShowExternalWebBilling = () => appStorefront.isUSAppStorefront()
   const shouldShowExternalSubscribeOption = () =>
     canShowExternalWebBilling() && !hasSubscription()
+  const shouldShowTokenBalances = () => !hasActiveWebBilling()
+  const balanceLabel = () => (shouldShowTokenBalances() ? "Tokens" : "Balance")
+  const testBalanceLabel = () =>
+    shouldShowTokenBalances() ? "Test Tokens" : "Test Balance"
+  const formatVisibleBalance = (balance?: number) =>
+    shouldShowTokenBalances()
+      ? formatTokenBalance(balance)
+      : formatDollarBalance(balance)
   const canUseRevenueCatBilling = () =>
     !!authUser()?.uid &&
     !userQuery.isLoading &&
@@ -189,9 +277,14 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       ? null
       : (customerInfoQuery.data ?? null)
   )
-  const activeProductIds = createMemo(
-    () => new Set(customerInfo()?.activeSubscriptions ?? [])
-  )
+  const activeProductIds = createMemo(() => {
+    const info = customerInfo()
+    if (!info) return new Set<string>()
+    if (!hasAppleManagedSubscription() && hasRevenueCatCancelledRenewal(info)) {
+      return new Set<string>()
+    }
+    return new Set(info.activeSubscriptions ?? [])
+  })
   const activePlan = createMemo<NativePurchasePlan | null>(() => {
     const activeProducts = activeProductIds()
     return plans().find((plan) => activeProducts.has(plan.productId)) ?? null
@@ -377,14 +470,25 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       for (let attempt = 0; attempt < RECONCILE_ATTEMPTS; attempt += 1) {
         try {
           latestRefresh = await refreshRevenueCatSubscription()
+          const patch = accountPatchFromRevenueCatRefresh(latestRefresh)
+          if (patch) {
+            setRefreshAccountPatch((current) => ({
+              ...(current ?? {}),
+              ...patch,
+            }))
+          }
           sawSuccessfulRefresh = true
         } catch (error) {
           lastError = error
         }
 
         const result = await userQuery.refetch()
-        const match = accountMatchesReconciliation(
+        const patchedAccount = applyAccountPatch(
           result.data,
+          accountPatchFromRevenueCatRefresh(latestRefresh)
+        )
+        const match = accountMatchesReconciliation(
+          patchedAccount,
           options,
           latestRefresh
         )
@@ -415,7 +519,14 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     try {
       for (let attempt = 0; attempt < RECONCILE_ATTEMPTS; attempt += 1) {
         try {
-          await refreshRevenueCatSubscription()
+          const refresh = await refreshRevenueCatSubscription()
+          const patch = accountPatchFromRevenueCatRefresh(refresh)
+          if (patch) {
+            setRefreshAccountPatch((current) => ({
+              ...(current ?? {}),
+              ...patch,
+            }))
+          }
         } catch (error) {
           lastError = error
         }
@@ -595,40 +706,46 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                 </>
               }
             >
-              <Show
-                when={canShowExternalWebBilling()}
-                fallback={<>Your Ditto subscription is active.</>}
-              >
-                Manage your existing Ditto subscription on the web.
-              </Show>
+              Your current balance is shown below.
             </Show>
           </CardDescription>
         </CardHeader>
         <CardContent class="space-y-5">
-          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <div class="rounded-md border bg-background/60 p-3">
-              <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Status
-              </div>
-              <div class="mt-1 text-sm font-medium">
-                {formatSubscriptionStatus(account()?.subscriptionStatus)}
-              </div>
-            </div>
-            <div class="rounded-md border bg-background/60 p-3">
-              <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Balance
-              </div>
-              <div class="mt-1 text-sm font-medium">
-                {formatDollarBalance(account()?.balance)}
-              </div>
-            </div>
-            <Show when={hasVisibleTestBalance(account())}>
-              <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
-                <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                  Test Balance
+          <div
+            class={cn(
+              "grid gap-3",
+              hasActiveWebBilling()
+                ? "sm:grid-cols-1"
+                : "sm:grid-cols-2 lg:grid-cols-3"
+            )}
+          >
+            <Show when={!hasActiveWebBilling()}>
+              <div class="rounded-md border bg-background/60 p-3">
+                <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Status
                 </div>
                 <div class="mt-1 text-sm font-medium">
-                  {formatDollarBalance(account()?.testBalance)}
+                  {formatSubscriptionStatus(account()?.subscriptionStatus)}
+                </div>
+              </div>
+            </Show>
+            <div class="rounded-md border bg-background/60 p-3">
+              <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {balanceLabel()}
+              </div>
+              <div class="mt-1 text-sm font-medium">
+                {formatVisibleBalance(account()?.balance)}
+              </div>
+            </div>
+            <Show
+              when={!hasActiveWebBilling() && hasVisibleTestBalance(account())}
+            >
+              <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
+                <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                  {testBalanceLabel()}
+                </div>
+                <div class="mt-1 text-sm font-medium">
+                  {formatVisibleBalance(account()?.testBalance)}
                 </div>
               </div>
             </Show>
@@ -760,6 +877,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                   purchasePlanId() === plan.id
                                 const isCurrent = () => isCurrentPlan(plan)
                                 const statusLabel = () => planStatusLabel(plan)
+                                const tokenGrantLabel = () =>
+                                  formatSubscriptionTokenGrant(
+                                    plan.tierNumber,
+                                    plan.billingPeriod
+                                  )
                                 return (
                                   <button
                                     type="button"
@@ -791,6 +913,18 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                           <div class="mt-1 text-xs text-muted-foreground">
                                             {plan.pricePerMonthText} / month
                                           </div>
+                                        </Show>
+                                        <Show when={tokenGrantLabel()}>
+                                          {(tokenGrant) => (
+                                            <div class="mt-3">
+                                              <div class="text-xs font-medium uppercase text-muted-foreground">
+                                                Token grant
+                                              </div>
+                                              <div class="mt-0.5 text-sm font-semibold text-foreground">
+                                                {tokenGrant()}
+                                              </div>
+                                            </div>
+                                          )}
                                         </Show>
                                       </div>
                                       <div class="flex flex-col items-end gap-1">
@@ -881,7 +1015,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                       {isReconciling() ? "Finishing setup" : "Opening Apple"}
                     </Show>
                   </Button>
-                  <Show when={hasSubscription()}>
+                  <Show when={hasAppleManagedSubscription()}>
                     <Show
                       when={isConfirmingCancellation()}
                       fallback={
@@ -988,30 +1122,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               </>
             }
           >
-            <Show when={canShowExternalWebBilling()}>
-              <div class="space-y-3">
-                <div class="flex items-start gap-2 rounded-md border bg-background/60 p-3 text-sm">
-                  <Globe class="mt-0.5 h-4 w-4 text-muted-foreground" />
-                  <div>
-                    <div class="font-medium">Billing managed on the web</div>
-                    <div class="mt-0.5 text-muted-foreground">
-                      Manage your existing subscription on the web.
-                    </div>
-                  </div>
-                </div>
-                <Button
-                  as="a"
-                  href={DITTO_WEB_USAGE_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="w-full"
-                  variant="outline"
-                >
-                  <ExternalLink class="h-4 w-4" />
-                  Open web billing
-                </Button>
-              </div>
-            </Show>
+            {null}
           </Show>
         </CardContent>
       </Card>
