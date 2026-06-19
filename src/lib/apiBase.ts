@@ -130,9 +130,13 @@ export function isDevAPIBaseSelectionEnabled(mode = MODE) {
 export function getDefaultAPIBaseURL(
   mode = MODE,
   isViteDevServer = IS_VITE_DEV_SERVER,
-  envAPIBaseURL = import.meta.env.VITE_DITTO_API_BASE
+  envAPIBaseURL = import.meta.env.VITE_DITTO_API_BASE,
+  allowEnvAPIBaseOverride = import.meta.env.VITE_ALLOW_DITTO_API_BASE_OVERRIDE
 ) {
-  const configuredDefault = normalizeDevAPIBaseURL(envAPIBaseURL)
+  const configuredDefault =
+    mode !== "production" && allowEnvAPIBaseOverride === "true"
+      ? normalizeDevAPIBaseURL(envAPIBaseURL)
+      : null
   if (configuredDefault) return configuredDefault
 
   switch (mode) {

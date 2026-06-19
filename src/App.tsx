@@ -84,6 +84,8 @@ const isOnboardingEntry =
   (window.location.pathname.startsWith("/mcp") ||
     window.location.pathname.startsWith("/connect/"))
 
+const MOBILE_KEYBOARD_DISMISSED_EVENT = "ditto:mobile-keyboard-dismissed"
+
 function applySnapshotThemeOverride() {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
   const theme = new URL(window.location.href).searchParams.get("snapshotTheme")
@@ -117,23 +119,76 @@ function App() {
     }
 
     // --- iOS keyboard handling ---
-    // Detects keyboard open/close for CSS targeting (ios-keyboard-open class)
-    let initialHeight = window.visualViewport?.height ?? 0
+    // Detects keyboard open/close for CSS targeting. Gate the compressed state
+    // on editable focus so toolbar/chrome viewport changes do not make the app
+    // behave as if the software keyboard is present.
+    let initialHeight = window.visualViewport?.height ?? window.innerHeight
+    const hasEditableFocus = () => {
+      const activeElement = document.activeElement
+      if (!(activeElement instanceof HTMLElement)) return false
+      if (activeElement.isContentEditable) return true
+      return (
+        activeElement instanceof HTMLInputElement ||
+        activeElement instanceof HTMLTextAreaElement ||
+        activeElement instanceof HTMLSelectElement
+      )
+    }
     const handleKeyboard = () => {
       const vv = window.visualViewport
       if (!vv) return
 
-      const keyboardHeight = initialHeight - vv.height
-      const isKeyboardOpen = keyboardHeight > 150
+      const keyboardHeight = Math.max(0, initialHeight - vv.height)
+      const isKeyboardOpen = hasEditableFocus() && keyboardHeight > 150
+
+      if (!isKeyboardOpen) {
+        initialHeight = Math.max(initialHeight, vv.height)
+      }
 
       document.documentElement.style.setProperty(
         "--ios-keyboard-height",
         isKeyboardOpen ? `${keyboardHeight}px` : "0px"
       )
+      document.documentElement.style.setProperty(
+        "--ios-visual-viewport-height",
+        `${vv.height}px`
+      )
+      document.documentElement.style.setProperty(
+        "--ios-visual-viewport-offset-top",
+        `${vv.offsetTop}px`
+      )
       document.body.classList.toggle("ios-keyboard-open", isKeyboardOpen)
     }
+
+    const clearKeyboardState = () => {
+      document.documentElement.style.setProperty("--ios-keyboard-height", "0px")
+      document.body.classList.remove("ios-keyboard-open")
+    }
+
+    let keyboardFocusRaf: number | undefined
+    const handleKeyboardAfterFocusChange = () => {
+      if (keyboardFocusRaf !== undefined) {
+        cancelAnimationFrame(keyboardFocusRaf)
+      }
+      keyboardFocusRaf = requestAnimationFrame(() => {
+        keyboardFocusRaf = undefined
+        handleKeyboard()
+      })
+    }
+    const handleKeyboardDismissed = () => {
+      clearKeyboardState()
+      handleKeyboardAfterFocusChange()
+    }
+
     if (isIOS && window.visualViewport) {
       window.visualViewport.addEventListener("resize", handleKeyboard)
+      window.visualViewport.addEventListener("scroll", handleKeyboard)
+      window.addEventListener("focusin", handleKeyboard)
+      window.addEventListener("focusout", handleKeyboardAfterFocusChange)
+      window.addEventListener(
+        MOBILE_KEYBOARD_DISMISSED_EVENT,
+        handleKeyboardDismissed
+      )
+      handleKeyboard()
     }
 
     onCleanup(() => {
@@ -146,7 +201,24 @@ function App() {
 
       if (isIOS) {
         window.visualViewport?.removeEventListener("resize", handleKeyboard)
+        window.visualViewport?.removeEventListener("scroll", handleKeyboard)
+        window.removeEventListener("focusin", handleKeyboard)
+        window.removeEventListener("focusout", handleKeyboardAfterFocusChange)
+        window.removeEventListener(
+          MOBILE_KEYBOARD_DISMISSED_EVENT,
+          handleKeyboardDismissed
+        )
+        if (keyboardFocusRaf !== undefined) {
+          cancelAnimationFrame(keyboardFocusRaf)
+        }
         document.body.classList.remove("ios-keyboard-open")
+        document.documentElement.style.removeProperty("--ios-keyboard-height")
+        document.documentElement.style.removeProperty(
+          "--ios-visual-viewport-height"
+        )
+        document.documentElement.style.removeProperty(
+          "--ios-visual-viewport-offset-top"
+        )
       }
     })
   })

@@ -38,9 +38,7 @@ const DEFAULT_REVENUECAT_ENTITLEMENT_ID = "pro"
 const PURCHASE_CANCELLED_ERROR_CODE = "1"
 const LOG_OUT_ANONYMOUS_USER_ERROR_CODE = "22"
 const ENABLE_REVENUECAT_DEBUG =
-  import.meta.env.VITE_REVENUECAT_DEBUG === "true" ||
-  import.meta.env.MODE === "capacitor" ||
-  import.meta.env.DEV
+  import.meta.env.VITE_REVENUECAT_DEBUG === "true" || import.meta.env.DEV
 
 let configuredAppUserID: string | null = null
 let configurePromise: Promise<void> | null = null

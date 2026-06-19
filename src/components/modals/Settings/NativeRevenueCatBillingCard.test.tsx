@@ -9,7 +9,9 @@ const mocks = vi.hoisted(() => ({
     uid: string
   } | null,
   hasRevenueCatCancelledRenewal: vi.fn(() => false),
+  purchaseRevenueCatPlan: vi.fn(),
   refreshRevenueCatSubscription: vi.fn(() => Promise.resolve({})),
+  restoreRevenueCatPurchases: vi.fn(),
   showNativeSubscriptionManagement: vi.fn(() => Promise.resolve()),
   syncRevenueCatCustomerInfo: vi.fn(() =>
     Promise.resolve({
@@ -86,6 +88,11 @@ const mocks = vi.hoisted(() => ({
     isPending: false,
     refetch: vi.fn(),
   },
+  toast: {
+    error: vi.fn(),
+    info: vi.fn(),
+    success: vi.fn(),
+  },
 }))
 
 vi.mock("@tanstack/solid-query", () => ({
@@ -98,11 +105,7 @@ vi.mock("@tanstack/solid-query", () => ({
 }))
 
 vi.mock("sonner-solid", () => ({
-  toast: {
-    error: vi.fn(),
-    info: vi.fn(),
-    success: vi.fn(),
-  },
+  toast: mocks.toast,
 }))
 
 vi.mock("@/api/subscriptions", () => ({
@@ -129,8 +132,8 @@ vi.mock("@/lib/revenueCatPurchases", () => ({
   isRevenueCatPurchaseCancelled: () => false,
   loadRevenueCatCustomerInfo: vi.fn(),
   loadRevenueCatPlans: vi.fn(),
-  purchaseRevenueCatPlan: vi.fn(),
-  restoreRevenueCatPurchases: vi.fn(),
+  purchaseRevenueCatPlan: mocks.purchaseRevenueCatPlan,
+  restoreRevenueCatPurchases: mocks.restoreRevenueCatPurchases,
   syncRevenueCatCustomerInfo: mocks.syncRevenueCatCustomerInfo,
 }))
 
@@ -157,7 +160,19 @@ describe("NativeRevenueCatBillingCard", () => {
       subscriptionsByProductIdentifier: {},
     })
     mocks.hasRevenueCatCancelledRenewal.mockReturnValue(false)
+    mocks.purchaseRevenueCatPlan.mockResolvedValue({
+      customerInfo: {},
+      entitlementActive: true,
+      productIdentifier: "ditto_plus_annual",
+      purchaseActive: true,
+    })
     mocks.refreshRevenueCatSubscription.mockResolvedValue({})
+    mocks.restoreRevenueCatPurchases.mockResolvedValue({
+      customerInfo: {},
+      entitlementActive: true,
+      productIdentifier: "ditto_plus_monthly",
+      purchaseActive: true,
+    })
   })
 
   it("shows purchase tiers for unsubscribed users", () => {
@@ -255,6 +270,43 @@ describe("NativeRevenueCatBillingCard", () => {
       expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledOnce()
     )
     expect(mocks.userQuery.refetch).toHaveBeenCalled()
+  })
+
+  it("does not confirm an active subscriber update from stale account state when backend refresh fails", async () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      planTier: 1,
+      subscriptionStatus: "active",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["ditto_plus_monthly"],
+      managementURL: null,
+      subscriptionsByProductIdentifier: {
+        ditto_plus_monthly: {
+          unsubscribeDetectedAt: null,
+          willRenew: true,
+        },
+      },
+    }
+    mocks.refreshRevenueCatSubscription.mockRejectedValue(
+      new Error("refresh failed")
+    )
+    mocks.userQuery.refetch.mockImplementation(() =>
+      Promise.resolve({ data: mocks.userQuery.data })
+    )
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    fireEvent.click(screen.getByRole("button", { name: /Switch to yearly/i }))
+
+    await waitFor(
+      () => expect(mocks.toast.error).toHaveBeenCalledWith("refresh failed"),
+      { timeout: 7000 }
+    )
+    expect(mocks.toast.success).not.toHaveBeenCalled()
+    expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(4)
   })
 
   it("syncs backend cancellation after Apple disables renewal", async () => {

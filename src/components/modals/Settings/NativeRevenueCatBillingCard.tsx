@@ -81,6 +81,25 @@ function hasSyncedCancellation(
   )
 }
 
+type ReconcileAccountOptions = {
+  expectedPlanTier?: number
+  requireRefreshSuccess?: boolean
+}
+
+function accountMatchesReconciliation(
+  user: ReturnType<typeof useUser>["data"] | undefined,
+  options: ReconcileAccountOptions
+) {
+  if (!isSubscribed(user)) return false
+  if (
+    typeof options.expectedPlanTier === "number" &&
+    user?.planTier !== options.expectedPlanTier
+  ) {
+    return false
+  }
+  return true
+}
+
 const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   props
 ) => {
@@ -287,19 +306,28 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     setSelectedPlanId(nextPlan?.id ?? null)
   }
 
-  const reconcileAccount = async (): Promise<boolean> => {
+  const reconcileAccount = async (
+    options: ReconcileAccountOptions = {}
+  ): Promise<boolean> => {
     let lastError: unknown
+    let sawSuccessfulRefresh = false
     setIsReconciling(true)
     try {
       for (let attempt = 0; attempt < RECONCILE_ATTEMPTS; attempt += 1) {
         try {
           await refreshRevenueCatSubscription()
+          sawSuccessfulRefresh = true
         } catch (error) {
           lastError = error
         }
 
         const result = await userQuery.refetch()
-        if (isSubscribed(result.data)) return true
+        if (
+          accountMatchesReconciliation(result.data, options) &&
+          (!options.requireRefreshSuccess || sawSuccessfulRefresh)
+        ) {
+          return true
+        }
 
         if (attempt < RECONCILE_ATTEMPTS - 1) {
           await wait(RECONCILE_DELAY_MS)
@@ -382,7 +410,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     try {
       const purchase = await purchaseRevenueCatPlan(appUserID, plan.id)
       await customerInfoQuery.refetch()
-      const confirmed = await reconcileAccount()
+      const confirmed = await reconcileAccount({
+        expectedPlanTier: plan.tierNumber,
+        requireRefreshSuccess: wasSubscribed,
+      })
       if (confirmed) {
         toast.success(
           wasSubscribed ? "Subscription updated" : "Subscription activated"
@@ -417,7 +448,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     try {
       await restoreRevenueCatPurchases(appUserID)
       await customerInfoQuery.refetch()
-      const confirmed = await reconcileAccount()
+      const confirmed = await reconcileAccount({
+        requireRefreshSuccess: hasSubscription(),
+      })
       if (confirmed) {
         toast.success("Purchases restored")
       } else {
