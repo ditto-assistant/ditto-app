@@ -1,7 +1,11 @@
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import type { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
+import { UserSearchResultsSchema } from "@/api/friends"
 import {
+  dismissKnowledgeGraphShare,
   KnowledgeGraphFriendSharesSchema,
+  KnowledgeGraphSharesToMeSchema,
   KnowledgeGraphSharingSettingsSchema,
   KnowledgeGraphSubscribersSchema,
   KnowledgeGraphSubscriptionsSchema,
@@ -27,6 +31,19 @@ export const knowledgeGraphSubscribersQueryKey = [
 export const knowledgeGraphFriendSharesQueryKey = [
   "knowledge-graph-friend-shares",
 ] as const
+export const knowledgeGraphSharesToMeQueryKey = [
+  "knowledge-graph-shares-to-me",
+] as const
+
+export function useKnowledgeGraphSharesToMe() {
+  return useDittoQuery({
+    queryKey: knowledgeGraphSharesToMeQueryKey,
+    url: (userId) => `/api/v4/users/${userId}/kg/shared-with-me`,
+    schema: KnowledgeGraphSharesToMeSchema,
+    fallback: [],
+    staleTime: 60 * 1000,
+  })
+}
 
 export function useKnowledgeGraphFriendShares() {
   return useDittoQuery({
@@ -35,6 +52,23 @@ export function useKnowledgeGraphFriendShares() {
     schema: KnowledgeGraphFriendSharesSchema,
     fallback: [],
     staleTime: 60 * 1000,
+  })
+}
+
+// useSubscribableGraphSearch powers the "Subscribe to a graph" autocomplete: it
+// only returns usernames the caller can actually subscribe to (public or
+// friend-shared, not already subscribed), so the field never suggests a username
+// that would 404 on Subscribe. Same result shape as useUserSearch.
+export function useSubscribableGraphSearch(term: Accessor<string>) {
+  const normalized = () => term().trim().replace(/^@/, "")
+  return useDittoQuery({
+    queryKey: () => ["kg-subscribable", normalized()],
+    url: (userId) =>
+      `/api/v4/users/${userId}/kg/subscribable?q=${encodeURIComponent(normalized())}`,
+    schema: UserSearchResultsSchema,
+    enabled: () => normalized().length >= 2,
+    fallback: [],
+    staleTime: 30 * 1000,
   })
 }
 
@@ -82,7 +116,26 @@ function useInvalidateKnowledgeGraphQueries() {
     queryClient.invalidateQueries({
       queryKey: knowledgeGraphFriendSharesQueryKey,
     })
+    queryClient.invalidateQueries({
+      queryKey: knowledgeGraphSharesToMeQueryKey,
+    })
   }
+}
+
+export function useDismissKnowledgeGraphShare() {
+  const invalidate = useInvalidateKnowledgeGraphQueries()
+
+  return createMutation(() => ({
+    mutationFn: (username: string) => dismissKnowledgeGraphShare(username),
+    onSuccess: () => {
+      invalidate()
+      toast.success("Dismissed")
+    },
+    onError: (error) => {
+      console.error("Failed to dismiss knowledge graph share:", error)
+      toast.error(getErrorMessage(error))
+    },
+  }))
 }
 
 export function useShareKnowledgeGraphWithFriend() {

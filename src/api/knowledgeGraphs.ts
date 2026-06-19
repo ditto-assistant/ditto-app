@@ -126,6 +126,53 @@ export async function revokeKnowledgeGraphFriendShare(username: string) {
   return await fetchDittoAPIOrThrow(url, z.void(), { method: "DELETE" })
 }
 
+// ===== incoming shares (graphs friends have shared WITH me) =====
+
+export const KnowledgeGraphShareToMeSchema = z.object({
+  id: z.number(),
+  graphUserId: z.string(),
+  graphUsername: z.string(),
+  graphFirstName: z.string().optional().default(""),
+  graphLastName: z.string().optional().default(""),
+  graphTitle: z.string().optional().default(""),
+  graphDescription: z.string().optional().default(""),
+  createdAt: z.string().optional().default(""),
+  updatedAt: z.string().optional().default(""),
+})
+export type KnowledgeGraphShareToMe = z.infer<
+  typeof KnowledgeGraphShareToMeSchema
+>
+export const KnowledgeGraphSharesToMeSchema = z.array(
+  KnowledgeGraphShareToMeSchema
+)
+
+export async function listKnowledgeGraphSharesToMe() {
+  const url = (userId: string) => `/api/v4/users/${userId}/kg/shared-with-me`
+  return await fetchDittoAPIOrThrow(url, KnowledgeGraphSharesToMeSchema)
+}
+
+export async function dismissKnowledgeGraphShare(username: string) {
+  const normalized = username.trim().replace(/^@/, "")
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/kg/shared-with-me/${encodeURIComponent(normalized)}/dismiss`
+  return await fetchDittoAPIOrThrow(url, z.void(), { method: "POST" })
+}
+
+export function shareToMeDisplayName(
+  share: Pick<
+    KnowledgeGraphShareToMe,
+    "graphFirstName" | "graphLastName" | "graphUsername" | "graphTitle"
+  >
+) {
+  const title = share.graphTitle.trim()
+  if (title) return title
+  const name = [share.graphFirstName, share.graphLastName]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(" ")
+  return name || `@${share.graphUsername}`
+}
+
 export function friendShareDisplayName(
   share: Pick<
     KnowledgeGraphFriendShare,

@@ -1,8 +1,21 @@
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  type Accessor,
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import type { FriendUser } from "@/api/friends"
 import { Input } from "@/components/ui/input"
 import { useUserSearch } from "@/hooks/useFriends"
 import { cn } from "@/lib/utils"
+
+/** A search hook compatible with useUserSearch: takes a term, returns results. */
+type SuggestionSource = (term: Accessor<string>) => {
+  data?: FriendUser[]
+  isLoading: boolean
+}
 
 /**
  * A username text input with a live suggestions dropdown. Backed by
@@ -20,11 +33,18 @@ export const UsernameAutocomplete: Component<{
   placeholder?: string
   /** Optional submit-on-Enter (when the dropdown isn't capturing it). */
   onEnter?: () => void
+  /**
+   * Override the suggestion source. Defaults to a general username search; pass
+   * e.g. useSubscribableGraphSearch to scope suggestions to subscribable graphs.
+   */
+  useSuggestions?: SuggestionSource
   class?: string
 }> = (props) => {
   const [open, setOpen] = createSignal(false)
   const term = () => props.value.trim().replace(/^@/, "")
-  const search = useUserSearch(term)
+  // The source is fixed for the component's lifetime, so calling it once here is
+  // safe (Solid sets up the query in this scope just like the default).
+  const search = (props.useSuggestions ?? useUserSearch)(term)
   // Suspense-safe: never read search.data unless the query is enabled
   // (term >= 2, matching useUserSearch) AND not loading — a disabled query is
   // pending+idle and reading .data would suspend the whole app.
