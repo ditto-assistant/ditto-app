@@ -108,6 +108,9 @@ const isTerminalStatus = (job: AgentJob | undefined) =>
   job?.status === "failed" ||
   job?.status === "cancelled"
 
+const taskNeedsAttention = (job: AgentJob | undefined) =>
+  !!job?.errorMessage || job?.status === "failed" || job?.status === "cancelled"
+
 const statusRank = (job: AgentJob) => {
   switch (job.status) {
     case "running":
@@ -216,8 +219,11 @@ const taskLifecycleStages = (
 ): TaskStage[] => {
   const terminal = isTerminalStatus(job)
   const failed = job.status === "failed" || job.status === "cancelled"
+  const attention = taskNeedsAttention(job)
+  const completedWithoutFiles = job.status === "completed" && fileCount === 0
   const hasRunnerSignal = !!job.firstEventAt || eventCount > 0 || terminal
-  const hasReviewSignal = fileCount > 0 || !!job.output || !!job.errorMessage
+  const hasReviewSignal = fileCount > 0 || !!job.output
+  const reviewBlocked = attention || completedWithoutFiles
 
   return [
     {
@@ -249,8 +255,8 @@ const taskLifecycleStages = (
     },
     {
       label: "Review",
-      detail: fileCount > 0 ? `${fileCount} files` : "Files pending",
-      status: failed
+      detail: fileCount > 0 ? `${fileCount} files` : "No review files",
+      status: reviewBlocked
         ? "failed"
         : job.status === "completed"
           ? "complete"
@@ -260,13 +266,14 @@ const taskLifecycleStages = (
     },
     {
       label: failed ? "Stopped" : "Done",
-      detail:
-        job.status === "completed"
+      detail: attention
+        ? "Needs attention"
+        : job.status === "completed"
           ? "Completed"
           : failed
             ? job.status
             : "In progress",
-      status: failed
+      status: attention
         ? "failed"
         : job.status === "completed"
           ? "complete"
@@ -609,7 +616,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                               : "Ditto Code task context"}
                           </span>
                           <Show when={selectedJob()}>
-                            {(job) => <StatusBadge status={job().status} />}
+                            {(job) => <TaskHealthBadge job={job()} />}
                           </Show>
                         </div>
                       </div>
@@ -852,7 +859,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                           <div class="code-workspace-review-meta-item">
                             <Circle class="h-3.5 w-3.5 text-primary" />
                             <span>Status</span>
-                            <StatusBadge status={job().status} />
+                            <TaskHealthBadge job={job()} />
                           </div>
                         </div>
                       </div>
@@ -1037,7 +1044,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                           </div>
                         </Show>
 
-                        <Show when={job().errorMessage}>
+                        <Show when={job().errorMessage && !props.embedded}>
                           <div class="code-workspace-output-block code-workspace-output-error rounded-md border border-destructive/30 bg-destructive/10 p-3">
                             <div class="text-[10px] font-semibold uppercase tracking-wide text-destructive">
                               Error
@@ -1061,23 +1068,25 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                           </div>
                         </Show>
 
-                        <div class="code-workspace-output-meta">
-                          <StatCard
-                            icon={Timer}
-                            label="Runtime"
-                            value={formatRuntime(job().runtimeSeconds)}
-                          />
-                          <StatCard
-                            icon={Boxes}
-                            label="Tokens"
-                            value={job().totalTokens.toLocaleString()}
-                          />
-                          <StatCard
-                            icon={Archive}
-                            label="Cost"
-                            value={formatCost(job().estimatedCostMillicents)}
-                          />
-                        </div>
+                        <Show when={!props.embedded}>
+                          <div class="code-workspace-output-meta">
+                            <StatCard
+                              icon={Timer}
+                              label="Runtime"
+                              value={formatRuntime(job().runtimeSeconds)}
+                            />
+                            <StatCard
+                              icon={Boxes}
+                              label="Tokens"
+                              value={job().totalTokens.toLocaleString()}
+                            />
+                            <StatCard
+                              icon={Archive}
+                              label="Cost"
+                              value={formatCost(job().estimatedCostMillicents)}
+                            />
+                          </div>
+                        </Show>
                       </div>
                     </div>
                   </section>
@@ -1163,7 +1172,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     />
                     <DetailTab
                       icon={Github}
-                      label="Repository"
+                      label="Repo"
                       selected={activeDetailPanel() === "repository"}
                       onClick={() => setActiveDetailPanel("repository")}
                     />
@@ -1401,6 +1410,28 @@ function TaskDiagnosticNotice(props: {
           <p class="mt-0.5 line-clamp-3 text-xs leading-relaxed">{body()}</p>
         </div>
       </div>
+    </Show>
+  )
+}
+
+function TaskHealthBadge(props: { job: AgentJob }) {
+  return (
+    <Show
+      when={taskNeedsAttention(props.job)}
+      fallback={<StatusBadge status={props.job.status} />}
+    >
+      <span
+        class="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-2 text-[11px] font-semibold text-destructive"
+        title={
+          props.job.errorMessage ||
+          (props.job.status === "cancelled"
+            ? "Task was cancelled"
+            : "Task failed")
+        }
+      >
+        <Circle class="h-2 w-2 fill-current" />
+        Attention
+      </span>
     </Show>
   )
 }
@@ -1712,7 +1743,7 @@ function RunButton(props: {
       )}
     >
       <div class="flex items-center justify-between gap-2">
-        <StatusBadge status={props.job.status} />
+        <TaskHealthBadge job={props.job} />
         <div class="flex shrink-0 items-center gap-1.5">
           <Show when={isRunnableStatus(props.job)}>
             <TimeRemainingBadge
