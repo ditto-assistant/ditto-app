@@ -134,11 +134,14 @@ const ReadableThreadsPicker: Component<{
     setThreads.mutate({ id: props.agent.id, threadIds: [] })
   }
 
+  // Label is driven by the live allow-list (the threads query), not the agent's
+  // readScope field: selecting threads updates the grants immediately, while the
+  // agents-list readScope can lag a refetch. Empty allow-list = reads every
+  // thread; otherwise restricted to the N selected. (The backend keeps read_scope
+  // in lockstep with this list.)
   const summary = createMemo(() => {
     const count = selectedIds().length
-    if (props.agent.readScope === "all" || count === 0) {
-      return "All threads"
-    }
+    if (count === 0) return "All threads"
     return `${count} thread${count === 1 ? "" : "s"}`
   })
 

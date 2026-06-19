@@ -165,7 +165,13 @@ export function useSetAgentThreads() {
       return result.ok
     },
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: [AGENTS_QUERY_KEY] })
+      // Only invalidate the per-agent threads query — NOT the agents list.
+      // Invalidating AGENTS_QUERY_KEY refetches the list, which hands <For> fresh
+      // AgentAccount objects; since <For> keys by reference, every row (incl. the
+      // open ReadableThreadsPicker) is disposed and recreated, collapsing the
+      // popover mid-selection. The picker's label is driven by this threads query,
+      // so the list doesn't need to refetch here. (Backend couples read_scope to
+      // the allow-list; the list's readScope field refreshes on its next load.)
       queryClient.invalidateQueries({
         queryKey: [AGENT_THREADS_QUERY_KEY, variables.id],
       })

@@ -463,8 +463,7 @@ const EnableAdmin: Component = () => {
           <Label for="admin-org-name">Organization name</Label>
           <p class="text-xs text-muted-foreground">
             This is your admin org's display name — separate from your personal
-            Ditto handle. You can rename it later, but its stable ID is fixed
-            once you enable.
+            Ditto handle. You can rename it later.
           </p>
           <div class="flex flex-col gap-2 sm:flex-row">
             <Input
