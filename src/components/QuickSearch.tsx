@@ -177,7 +177,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     if (!term) return []
 
     return settingsNavItems().filter((item) => {
-      const searchableText = [item.label, item.pageTitle, item.id]
+      const searchableText = [
+        item.label,
+        item.pageTitle,
+        item.id,
+        ...(item.aliases ?? []),
+      ]
         .filter(Boolean)
         .join(" ")
         .toLowerCase()
