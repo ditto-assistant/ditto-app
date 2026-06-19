@@ -135,7 +135,11 @@ export const AppInviteSchema = z.object({
   token: z.string().optional().default(""),
   appId: z.string().optional().default(""),
   invitedEmail: z.string().nullable().optional(),
-  invitedUserId: z.string().nullable().optional(),
+  // The invitee's resolved handle/name (when the invite targeted a user). The
+  // raw user id is intentionally NOT exposed by the API.
+  invitedUsername: z.string().optional().default(""),
+  invitedFirstName: z.string().optional().default(""),
+  invitedLastName: z.string().optional().default(""),
   status: z.string().optional().default("pending"),
   createdAt: z.string().optional().default(""),
 })

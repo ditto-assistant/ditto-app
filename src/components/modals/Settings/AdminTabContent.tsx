@@ -23,7 +23,7 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import type { AdminKey, AdminScope } from "@/api/adminKeys"
-import { type AppResponse, fileToBase64 } from "@/api/appStore"
+import { type AppInvite, type AppResponse, fileToBase64 } from "@/api/appStore"
 import AppIcon from "@/components/apps/AppIcon"
 import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
 import { Badge } from "@/components/ui/badge"
@@ -809,6 +809,20 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
   )
 }
 
+// inviteLabel renders a human-readable invitee — name, then @username, then
+// email — and never the raw user id (which the API no longer exposes). An
+// untargeted invite is a shareable link.
+function inviteLabel(inv: AppInvite): string {
+  const name = [inv.invitedFirstName, inv.invitedLastName]
+    .map((p) => p?.trim())
+    .filter(Boolean)
+    .join(" ")
+  if (name) return name
+  if (inv.invitedUsername) return `@${inv.invitedUsername}`
+  if (inv.invitedEmail) return inv.invitedEmail
+  return "shareable link"
+}
+
 // ===== dev: publish form + icon + tryout invites (per app) =====
 const PublishSection: Component<{ appId: string; appName: string }> = (
   props
@@ -976,9 +990,7 @@ const PublishSection: Component<{ appId: string; appName: string }> = (
             <For each={inviteList()}>
               {(inv) => (
                 <li class="flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-1.5 text-xs">
-                  <span class="truncate">
-                    {inv.invitedEmail || inv.invitedUserId || "shareable link"}
-                  </span>
+                  <span class="truncate">{inviteLabel(inv)}</span>
                   <span class="flex items-center gap-2">
                     <Badge
                       variant={
