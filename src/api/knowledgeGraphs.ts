@@ -85,6 +85,60 @@ export async function unsubscribeKnowledgeGraph(username: string) {
   return await fetchDittoAPIOrThrow(url, z.void(), { method: "DELETE" })
 }
 
+// ===== per-friend sharing (share your graph with specific friends) =====
+
+export const KnowledgeGraphFriendShareSchema = z.object({
+  id: z.number(),
+  ownerUserId: z.string(),
+  friendUserId: z.string(),
+  friendUsername: z.string().optional().default(""),
+  friendFirstName: z.string().optional().default(""),
+  friendLastName: z.string().optional().default(""),
+  status: z.string().optional().default("active"),
+  createdAt: z.string().optional().default(""),
+  updatedAt: z.string().optional().default(""),
+})
+export type KnowledgeGraphFriendShare = z.infer<
+  typeof KnowledgeGraphFriendShareSchema
+>
+export const KnowledgeGraphFriendSharesSchema = z.array(
+  KnowledgeGraphFriendShareSchema
+)
+
+export async function listKnowledgeGraphFriendShares() {
+  const url = (userId: string) => `/api/v4/users/${userId}/kg/friend-shares`
+  return await fetchDittoAPIOrThrow(url, KnowledgeGraphFriendSharesSchema)
+}
+
+export async function shareKnowledgeGraphWithFriend(username: string) {
+  const normalized = username.trim().replace(/^@/, "")
+  const url = (userId: string) => `/api/v4/users/${userId}/kg/friend-shares`
+  return await fetchDittoAPIOrThrow(url, KnowledgeGraphFriendShareSchema, {
+    method: "POST",
+    body: { username: normalized },
+  })
+}
+
+export async function revokeKnowledgeGraphFriendShare(username: string) {
+  const normalized = username.trim().replace(/^@/, "")
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/kg/friend-shares/${encodeURIComponent(normalized)}`
+  return await fetchDittoAPIOrThrow(url, z.void(), { method: "DELETE" })
+}
+
+export function friendShareDisplayName(
+  share: Pick<
+    KnowledgeGraphFriendShare,
+    "friendFirstName" | "friendLastName" | "friendUsername"
+  >
+) {
+  const name = [share.friendFirstName, share.friendLastName]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(" ")
+  return name || `@${share.friendUsername}`
+}
+
 export function knowledgeGraphDisplayName(
   graph: Pick<
     KnowledgeGraphSubscription,

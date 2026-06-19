@@ -1,9 +1,12 @@
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
+  KnowledgeGraphFriendSharesSchema,
   KnowledgeGraphSharingSettingsSchema,
   KnowledgeGraphSubscribersSchema,
   KnowledgeGraphSubscriptionsSchema,
+  revokeKnowledgeGraphFriendShare,
+  shareKnowledgeGraphWithFriend,
   subscribeKnowledgeGraph,
   unsubscribeKnowledgeGraph,
   updateKnowledgeGraphSharingSettings,
@@ -21,6 +24,19 @@ export const knowledgeGraphSubscriptionsQueryKey = [
 export const knowledgeGraphSubscribersQueryKey = [
   "knowledge-graph-subscribers",
 ] as const
+export const knowledgeGraphFriendSharesQueryKey = [
+  "knowledge-graph-friend-shares",
+] as const
+
+export function useKnowledgeGraphFriendShares() {
+  return useDittoQuery({
+    queryKey: knowledgeGraphFriendSharesQueryKey,
+    url: (userId) => `/api/v4/users/${userId}/kg/friend-shares`,
+    schema: KnowledgeGraphFriendSharesSchema,
+    fallback: [],
+    staleTime: 60 * 1000,
+  })
+}
 
 export function useKnowledgeGraphSharingSettings() {
   return useDittoQuery({
@@ -63,7 +79,46 @@ function useInvalidateKnowledgeGraphQueries() {
     queryClient.invalidateQueries({
       queryKey: knowledgeGraphSubscribersQueryKey,
     })
+    queryClient.invalidateQueries({
+      queryKey: knowledgeGraphFriendSharesQueryKey,
+    })
   }
+}
+
+export function useShareKnowledgeGraphWithFriend() {
+  const invalidate = useInvalidateKnowledgeGraphQueries()
+
+  return createMutation(() => ({
+    mutationFn: (username: string) => shareKnowledgeGraphWithFriend(username),
+    onSuccess: (share) => {
+      invalidate()
+      toast.success(`Shared your graph with @${share.friendUsername}`)
+    },
+    onError: (error) => {
+      console.error("Failed to share knowledge graph with friend:", error)
+      if (hasErrorStatus(error, 409)) {
+        toast.error("You can only share with an accepted friend")
+        return
+      }
+      toast.error(getErrorMessage(error))
+    },
+  }))
+}
+
+export function useRevokeKnowledgeGraphFriendShare() {
+  const invalidate = useInvalidateKnowledgeGraphQueries()
+
+  return createMutation(() => ({
+    mutationFn: (username: string) => revokeKnowledgeGraphFriendShare(username),
+    onSuccess: () => {
+      invalidate()
+      toast.success("Sharing revoked")
+    },
+    onError: (error) => {
+      console.error("Failed to revoke knowledge graph friend share:", error)
+      toast.error(getErrorMessage(error))
+    },
+  }))
 }
 
 export function useUpdateKnowledgeGraphSharingSettings() {

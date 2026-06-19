@@ -4,6 +4,7 @@ import {
   Network,
   RadioTower,
   UserRoundMinus,
+  UserRoundPlus,
 } from "lucide-solid"
 import {
   createEffect,
@@ -15,7 +16,9 @@ import {
   Show,
 } from "solid-js"
 import {
+  friendShareDisplayName,
   knowledgeGraphDisplayName,
+  type KnowledgeGraphFriendShare,
   type KnowledgeGraphSubscriber,
   type KnowledgeGraphSubscription,
   subscriberDisplayName,
@@ -26,10 +29,14 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
+  useKnowledgeGraphFriendShares,
   useKnowledgeGraphSharingSettings,
   useKnowledgeGraphSubscribers,
   useKnowledgeGraphSubscriptions,
+  useRevokeKnowledgeGraphFriendShare,
+  useShareKnowledgeGraphWithFriend,
   useSubscribeKnowledgeGraph,
   useUnsubscribeKnowledgeGraph,
   useUpdateKnowledgeGraphSharingSettings,
@@ -321,10 +328,116 @@ function SubscribersList() {
   )
 }
 
+function ShareWithFriendsPanel() {
+  const sharesQuery = useKnowledgeGraphFriendShares()
+  const share = useShareKnowledgeGraphWithFriend()
+  const revoke = useRevokeKnowledgeGraphFriendShare()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const [username, setUsername] = createSignal("")
+  const normalized = () => username().trim().replace(/^@/, "")
+  const shares = createMemo<KnowledgeGraphFriendShare[]>(() =>
+    sharesQuery.isLoading || sharesQuery.isPending
+      ? []
+      : (sharesQuery.data ?? [])
+  )
+
+  const submit = () => {
+    if (!normalized() || share.isPending) return
+    share.mutate(normalized(), { onSuccess: () => setUsername("") })
+  }
+
+  const confirmRevoke = (s: KnowledgeGraphFriendShare) => {
+    showConfirmationDialog({
+      title: "Revoke access",
+      content: `Revoke graph access for @${s.friendUsername}?`,
+      confirmLabel: "Revoke",
+      variant: "destructive",
+      onConfirm: () => revoke.mutate(s.friendUsername),
+    })
+  }
+
+  return (
+    <section aria-labelledby="kg-friend-share-heading" class="space-y-3">
+      <div>
+        <h3 id="kg-friend-share-heading" class="text-sm font-semibold">
+          Share with specific friends
+        </h3>
+        <p class="mt-1 text-sm text-muted-foreground">
+          Grant read access to chosen friends — separate from public sharing.
+          They can search and fetch your graph.
+        </p>
+      </div>
+      <div class="flex max-w-md gap-2">
+        <UsernameAutocomplete
+          value={username()}
+          placeholder="@friend"
+          onInput={setUsername}
+          onSelect={setUsername}
+          onEnter={submit}
+        />
+        <Button disabled={!normalized() || share.isPending} onClick={submit}>
+          <Show
+            when={share.isPending}
+            fallback={<UserRoundPlus class="h-4 w-4" />}
+          >
+            <Loader2 class="h-4 w-4 animate-spin" />
+          </Show>
+          Share
+        </Button>
+      </div>
+      <MatchSwitch>
+        <Match when={sharesQuery.isError && shares().length === 0}>
+          <p class="text-sm text-destructive">Could not load shares.</p>
+        </Match>
+        <Match when={sharesQuery.isLoading || sharesQuery.isPending}>
+          <div class="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 class="h-4 w-4 animate-spin" />
+            Loading…
+          </div>
+        </Match>
+        <Match when={shares().length === 0}>
+          <p class="text-sm text-muted-foreground">
+            Not shared with any friends yet.
+          </p>
+        </Match>
+        <Match when={shares().length > 0}>
+          <ul class="space-y-2" aria-label="Friends your graph is shared with">
+            <For each={shares()}>
+              {(s) => (
+                <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
+                  <div class="min-w-0">
+                    <p class="truncate text-sm font-medium">
+                      {friendShareDisplayName(s)}
+                    </p>
+                    <p class="truncate text-xs text-muted-foreground">
+                      @{s.friendUsername}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="text-destructive"
+                    disabled={revoke.isPending}
+                    onClick={() => confirmRevoke(s)}
+                  >
+                    <UserRoundMinus class="h-4 w-4" />
+                    Revoke
+                  </Button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Match>
+      </MatchSwitch>
+    </section>
+  )
+}
+
 export default function KnowledgeGraphsTabContent() {
   return (
     <div class="space-y-8 p-4">
       <SharingSettingsPanel />
+      <ShareWithFriendsPanel />
       <SubscribePanel />
       <SubscriptionsList />
       <SubscribersList />
