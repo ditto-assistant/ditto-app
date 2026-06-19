@@ -85,7 +85,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "agents",
     label: "Agents",
     icon: <Bot size={16} />,
-    aliases: ["bots", "assistants", "integrations"],
+    aliases: ["bots", "assistants"],
   },
   {
     id: "archived",
@@ -98,7 +98,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "Ditto Code",
     pageTitle: "Ditto Code",
     icon: <Terminal size={16} />,
-    aliases: ["code", "developer", "terminal", "cli"],
+    aliases: ["code", "developer"],
   },
   {
     id: "models",
@@ -122,19 +122,19 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "mcp",
     label: "MCP",
     icon: <KeyRound size={16} />,
-    aliases: ["api keys", "model context protocol", "servers", "tools"],
+    aliases: ["api keys", "tools"],
   },
   {
     id: "import",
     label: "Import",
     icon: <Import size={16} />,
-    aliases: ["upload", "export", "backup", "data"],
+    aliases: ["upload"],
   },
   {
     id: "passport",
     label: "Passport",
     icon: <Luggage size={16} />,
-    aliases: ["identity", "travel", "id"],
+    aliases: ["export", "backup"],
   },
   ...(isDevAPIBaseSelectionEnabled()
     ? [
@@ -158,7 +158,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "Danger Zone",
     icon: <Skull size={16} />,
     customClass: "danger",
-    aliases: ["delete account", "logout", "sign out", "reset"],
+    aliases: ["delete account"],
   },
 ]
 
