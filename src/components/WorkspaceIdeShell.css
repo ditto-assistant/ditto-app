@@ -591,25 +591,27 @@
   height: 100%;
   max-width: none;
   grid-template-columns:
-    minmax(340px, 400px) minmax(760px, 1fr)
-    minmax(360px, 440px);
+    minmax(320px, 380px) minmax(0, 1fr)
+    minmax(320px, 360px);
   gap: 0;
+  min-width: 0;
+  overflow: hidden;
   padding: 0;
 }
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-navigator-collapsed {
-  grid-template-columns: 48px minmax(720px, 1fr) minmax(360px, 420px);
+  grid-template-columns: 48px minmax(0, 1fr) minmax(320px, 360px);
 }
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-details-collapsed {
-  grid-template-columns: minmax(360px, 500px) minmax(780px, 1fr) 48px;
+  grid-template-columns: minmax(340px, 460px) minmax(0, 1fr) 48px;
 }
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-navigator-collapsed.code-workspace-details-collapsed {
-  grid-template-columns: 48px minmax(820px, 1fr) 48px;
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
 }
 
 .workspace-ide-shell
@@ -624,6 +626,7 @@
 .workspace-ide-shell .code-workspace-embedded-pane {
   height: 100%;
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
   padding: 12px;
   scrollbar-width: thin;
