@@ -71,10 +71,6 @@ export interface CreateBillingPortalSessionParams {
   sessionID?: string
 }
 
-export interface RefreshRevenueCatSubscriptionParams {
-  grantSandboxPurchase?: boolean
-}
-
 export function getSubscriptionTiers() {
   return fetchDittoAPIOrThrow(
     "/api/v2/subscriptions",
@@ -117,21 +113,12 @@ export function createBillingPortalSession(
   )
 }
 
-export function refreshRevenueCatSubscription(
-  params: RefreshRevenueCatSubscriptionParams = {}
-) {
+export function refreshRevenueCatSubscription() {
   return fetchDittoAPIOrThrow(
     (userId) => `/api/v2/users/${userId}/billing/revenuecat/refresh`,
     RevenueCatRefreshResponseSchema,
-    params.grantSandboxPurchase
-      ? {
-          method: "POST",
-          body: {
-            grantSandboxPurchase: true,
-          },
-        }
-      : {
-          method: "POST",
-        }
+    {
+      method: "POST",
+    }
   )
 }

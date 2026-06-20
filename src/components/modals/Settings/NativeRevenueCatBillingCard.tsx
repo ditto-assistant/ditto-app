@@ -176,7 +176,6 @@ function refreshShowsActiveTestFlight(
 
 type ReconcileAccountOptions = {
   expectedPlanTier?: number
-  grantSandboxPurchase?: boolean
   requireRefreshSuccess?: boolean
 }
 
@@ -478,11 +477,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     try {
       for (let attempt = 0; attempt < RECONCILE_ATTEMPTS; attempt += 1) {
         try {
-          latestRefresh = options.grantSandboxPurchase
-            ? await refreshRevenueCatSubscription({
-                grantSandboxPurchase: true,
-              })
-            : await refreshRevenueCatSubscription()
+          latestRefresh = await refreshRevenueCatSubscription()
           const patch = accountPatchFromRevenueCatRefresh(latestRefresh)
           if (patch) {
             setRefreshAccountPatch((current) => ({
@@ -605,7 +600,6 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       await customerInfoQuery.refetch()
       const confirmed = await reconcileAccount({
         expectedPlanTier: plan.tierNumber,
-        grantSandboxPurchase: true,
         requireRefreshSuccess: wasSubscribed,
       })
       if (confirmed === "production") {

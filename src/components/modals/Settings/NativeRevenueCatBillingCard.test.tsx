@@ -435,9 +435,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("Test Tokens")).toBeInTheDocument()
     expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
     expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledOnce()
-    expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledWith({
-      grantSandboxPurchase: true,
-    })
+    expect(mocks.refreshRevenueCatSubscription.mock.calls[0]).toEqual([])
   })
 
   it("confirms TestFlight purchases from backend sandbox state", async () => {
@@ -471,9 +469,7 @@ describe("NativeRevenueCatBillingCard", () => {
       )
     )
     expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledOnce()
-    expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledWith({
-      grantSandboxPurchase: true,
-    })
+    expect(mocks.refreshRevenueCatSubscription.mock.calls[0]).toEqual([])
   })
 
   it("syncs backend cancellation after Apple disables renewal", async () => {

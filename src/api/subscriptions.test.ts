@@ -414,23 +414,4 @@ describe("refreshRevenueCatSubscription", () => {
     expect(schema).toBe(RevenueCatRefreshResponseSchema)
     expect(options).toEqual({ method: "POST" })
   })
-
-  it("can request a sandbox purchase grant during purchase confirmation", async () => {
-    const response = { refreshed: true }
-    mockFetchDittoAPIOrThrow.mockResolvedValue(response)
-
-    const result = await refreshRevenueCatSubscription({
-      grantSandboxPurchase: true,
-    })
-
-    expect(result).toEqual(response)
-    const [, schema, options] = mockFetchDittoAPIOrThrow.mock.calls[0]
-    expect(schema).toBe(RevenueCatRefreshResponseSchema)
-    expect(options).toEqual({
-      method: "POST",
-      body: {
-        grantSandboxPurchase: true,
-      },
-    })
-  })
 })
