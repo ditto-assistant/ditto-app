@@ -270,7 +270,7 @@ describe("NativeRevenueCatBillingCard", () => {
     )
   })
 
-  it("blocks TestFlight plan changes until the sandbox subscription is cancelled", () => {
+  it("allows TestFlight plan changes to mirror production upgrades", async () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -285,17 +285,36 @@ describe("NativeRevenueCatBillingCard", () => {
       managementURL: "https://apps.apple.com/account/subscriptions",
       subscriptionsByProductIdentifier: {},
     }
+    mocks.refreshRevenueCatSubscription.mockResolvedValue({
+      testActive: true,
+      testBalance: 10_000_000_000,
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    })
 
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
 
     const primaryAction = screen.getByRole("button", {
-      name: /Cancel TestFlight first/i,
+      name: /Switch to yearly/i,
     })
-    expect(primaryAction).toBeDisabled()
+    expect(primaryAction).not.toBeDisabled()
     fireEvent.click(primaryAction)
-    expect(mocks.purchaseRevenueCatPlan).not.toHaveBeenCalled()
+
+    await waitFor(() =>
+      expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledWith(
+        "user-1",
+        "default:$rc_annual:ditto_plus_annual"
+      )
+    )
+    await waitFor(
+      () =>
+        expect(mocks.toast.success).toHaveBeenCalledWith(
+          "TestFlight purchase verified"
+        ),
+      { timeout: 7000 }
+    )
   })
 
   it("switches between monthly and yearly tiers", () => {

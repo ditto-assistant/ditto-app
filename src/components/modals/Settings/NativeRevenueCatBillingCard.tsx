@@ -405,10 +405,6 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   )
   const hasTestFlightOnlySubscription = () =>
     hasActiveTestFlightSubscription(account()) && !hasSubscription()
-  const selectedPlanRequiresTestFlightRestart = () => {
-    const plan = selectedPlan()
-    return !!plan && hasTestFlightOnlySubscription() && !isCurrentPlan(plan)
-  }
   const isBusy = () =>
     purchasePlanId() !== null ||
     isRestoring() ||
@@ -424,8 +420,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       }
       return isPlanEnding(plan) ? "Subscription ending" : "Current plan"
     }
-    if (hasTestFlightOnlySubscription()) return "Cancel TestFlight first"
-    if (!hasSubscription()) return "Subscribe with Apple"
+    if (!hasSubscription() && !hasTestFlightOnlySubscription()) {
+      return "Subscribe with Apple"
+    }
 
     const current = currentPlan()
     if (!current) return "Switch plan"
@@ -443,13 +440,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   }
   const primaryActionDisabled = () => {
     const plan = selectedPlan()
-    return (
-      isBusy() ||
-      plans().length === 0 ||
-      !plan ||
-      isCurrentPlan(plan) ||
-      selectedPlanRequiresTestFlightRestart()
-    )
+    return isBusy() || plans().length === 0 || !plan || isCurrentPlan(plan)
   }
 
   const selectBillingPeriod = (period: NativeBillingPeriod) => {
@@ -583,17 +574,15 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const handlePurchase = async () => {
     const plan = selectedPlan()
     const appUserID = authUser()?.uid
-    if (!plan || !appUserID || (hasSubscription() && isCurrentPlan(plan))) {
-      return
-    }
-    if (hasTestFlightOnlySubscription() && !isCurrentPlan(plan)) {
-      toast.info(
-        "Cancel the TestFlight subscription before starting a new plan."
-      )
+    if (
+      !plan ||
+      !appUserID ||
+      (hasAppleManagedSubscription() && isCurrentPlan(plan))
+    ) {
       return
     }
 
-    const wasSubscribed = hasSubscription()
+    const wasSubscribed = hasAppleManagedSubscription()
     setPurchasePlanId(plan.id)
     try {
       const purchase = await purchaseRevenueCatPlan(appUserID, plan.id)
@@ -985,7 +974,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                           <Loader2 class="h-3.5 w-3.5 animate-spin" />
                                         </Show>
                                         {isPurchasing()
-                                          ? hasSubscription()
+                                          ? hasAppleManagedSubscription()
                                             ? "Updating"
                                             : "Purchasing"
                                           : isCurrent()
