@@ -1142,7 +1142,29 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               </>
             }
           >
-            {null}
+            <Show when={canShowExternalWebBilling()}>
+              <div class="flex flex-col gap-3 rounded-md border bg-background/60 p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div class="font-medium text-foreground">
+                    Billing managed on the web
+                  </div>
+                  <div class="mt-1 text-muted-foreground">
+                    Manage your existing subscription on the web.
+                  </div>
+                </div>
+                <Button
+                  as="a"
+                  href={DITTO_WEB_USAGE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="w-full sm:w-auto"
+                  variant="outline"
+                >
+                  <ExternalLink class="h-4 w-4" />
+                  Open web billing
+                </Button>
+              </div>
+            </Show>
           </Show>
         </CardContent>
       </Card>

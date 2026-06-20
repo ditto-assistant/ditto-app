@@ -695,7 +695,7 @@ describe("NativeRevenueCatBillingCard", () => {
     ).toBeNull()
   })
 
-  it("shows only balance for active web subscriptions in the US storefront", () => {
+  it("shows web subscription management for active web subscriptions in the US storefront", () => {
     mocks.storefrontCountryCode = "USA"
     mocks.storefrontUnavailable = false
     mocks.userQuery.data = {
@@ -713,15 +713,14 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("$5.00")).toBeInTheDocument()
     expect(screen.queryByText("Status")).not.toBeInTheDocument()
     expect(screen.queryByText("Active")).not.toBeInTheDocument()
+    expect(screen.getByText("Billing managed on the web")).toBeInTheDocument()
     expect(
-      screen.queryByText("Billing managed on the web")
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByText("Manage your existing subscription on the web.")
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("link", { name: /Open web billing/i })
-    ).not.toBeInTheDocument()
+      screen.getByText("Manage your existing subscription on the web.")
+    ).toBeInTheDocument()
+    const webBillingLink = screen.getByRole("link", {
+      name: /Open web billing/i,
+    })
+    expect(webBillingLink).toHaveAttribute("target", "_blank")
     expect(
       screen.queryByRole("button", { name: /Subscribe with Apple/i })
     ).toBeNull()
