@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  acceptTryout,
   AppResponseSchema,
   AppsListResponseSchema,
   createApp,
-  createAppInvite,
   deleteApp,
   getPublishRequest,
+  getTryoutLink,
   listAppInvites,
   listApps,
+  putTryoutLink,
   submitPublishRequest,
+  TryoutLinkSchema,
   updateApp,
   uploadAppIcon,
 } from "./appStore"
@@ -155,11 +158,78 @@ describe("per-app dev API functions", () => {
     const [url] = mockFetchDittoAPI.mock.calls[0]
     expect(url).toBe("/api/v5/admin/apps/app-1/invites")
   })
+})
 
-  it("createAppInvite POSTs to per-app invites URL", async () => {
-    await createAppInvite("app-1", { email: "a@b.com" })
+// ============================================================================
+// Tryout link (the single per-app invite mechanism; per-user create is retired)
+// ============================================================================
+
+describe("TryoutLinkSchema", () => {
+  it("parses a full tryout link", () => {
+    const result = TryoutLinkSchema.parse({
+      appID: "app-1",
+      token: "tok",
+      acceptURL: "https://x/apps/tryout/tok",
+      enabled: true,
+      requestedScopes: ["memories:read:app"],
+      scopesLocked: true,
+      createdAt: "2026-01-01T00:00:00Z",
+      rotatedAt: null,
+    })
+    expect(result.token).toBe("tok")
+    expect(result.enabled).toBe(true)
+    expect(result.requestedScopes).toEqual(["memories:read:app"])
+    expect(result.scopesLocked).toBe(true)
+  })
+
+  it("applies tolerant defaults for missing fields", () => {
+    const result = TryoutLinkSchema.parse({})
+    expect(result.token).toBe("")
+    expect(result.enabled).toBe(false)
+    expect(result.requestedScopes).toEqual([])
+    expect(result.scopesLocked).toBe(false)
+  })
+})
+
+describe("tryout link API functions", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
+  })
+
+  it("getTryoutLink GETs the per-app tryout-link URL", async () => {
+    await getTryoutLink("a/b")
+    const [url] = mockFetchDittoAPI.mock.calls[0]
+    expect(url).toBe("/api/v5/admin/apps/a%2Fb/tryout-link")
+  })
+
+  it("putTryoutLink PUTs enabled + scopes + rotate", async () => {
+    await putTryoutLink("app-1", {
+      enabled: true,
+      requestedScopes: ["memories:read:app"],
+      rotate: true,
+    })
     const [url, , options] = mockFetchDittoAPI.mock.calls[0]
-    expect(url).toBe("/api/v5/admin/apps/app-1/invites")
-    expect(options.body).toEqual({ email: "a@b.com" })
+    expect(url).toBe("/api/v5/admin/apps/app-1/tryout-link")
+    expect(options.method).toBe("PUT")
+    expect(options.body).toEqual({
+      enabled: true,
+      requestedScopes: ["memories:read:app"],
+      rotate: true,
+    })
+  })
+
+  it("acceptTryout POSTs the encoded token with selected scopes", async () => {
+    await acceptTryout("t ok/1", ["memories:read:app"])
+    const [url, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(url).toBe("/api/v5/tryout/t%20ok%2F1/accept")
+    expect(options.method).toBe("POST")
+    expect(options.body).toEqual({ selectedScopes: ["memories:read:app"] })
+  })
+
+  it("acceptTryout sends an empty subset by default", async () => {
+    await acceptTryout("tok", [])
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options.body).toEqual({ selectedScopes: [] })
   })
 })

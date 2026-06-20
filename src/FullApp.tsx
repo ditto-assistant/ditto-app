@@ -62,6 +62,7 @@ const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
+const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 
 const PersonalitySkeletonModal = () => (
   <Modal
@@ -328,6 +329,18 @@ const FullApp = () => (
                                   <AuthenticatedRoute>
                                     <Layout class="device-auth-layout">
                                       <AppInviteAccept />
+                                    </Layout>
+                                  </AuthenticatedRoute>
+                                </Suspense>
+                              )}
+                            />
+                            <Route
+                              path="/apps/tryout/:token"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <AuthenticatedRoute>
+                                    <Layout class="device-auth-layout">
+                                      <TryoutAccept />
                                     </Layout>
                                   </AuthenticatedRoute>
                                 </Suspense>
