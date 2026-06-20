@@ -319,11 +319,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     if (hasActiveTestFlightSubscription(account()) && !hasSubscription()) {
       const testPlanTier = account()?.testPlanTier ?? 0
       if (testPlanTier <= 0) return null
-      return (
-        visiblePlans().find((plan) => plan.tierNumber === testPlanTier) ??
-        plans().find((plan) => plan.tierNumber === testPlanTier) ??
-        null
-      )
+      return plans().find((plan) => plan.tierNumber === testPlanTier) ?? null
     }
 
     if (customerInfo() || !hasSubscription()) return null
@@ -340,8 +336,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     const activeProducts = activeProductIds()
     if (activeProducts.has(plan.productId)) return true
     if (hasActiveTestFlightSubscription(account()) && !hasSubscription()) {
-      const testPlanTier = account()?.testPlanTier ?? 0
-      return testPlanTier > 0 && plan.tierNumber === testPlanTier
+      return currentPlan()?.id === plan.id
     }
     if (customerInfo()) return false
 
@@ -408,6 +403,12 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       plans()[0] ??
       null
   )
+  const hasTestFlightOnlySubscription = () =>
+    hasActiveTestFlightSubscription(account()) && !hasSubscription()
+  const selectedPlanRequiresTestFlightRestart = () => {
+    const plan = selectedPlan()
+    return !!plan && hasTestFlightOnlySubscription() && !isCurrentPlan(plan)
+  }
   const isBusy = () =>
     purchasePlanId() !== null ||
     isRestoring() ||
@@ -423,6 +424,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       }
       return isPlanEnding(plan) ? "Subscription ending" : "Current plan"
     }
+    if (hasTestFlightOnlySubscription()) return "Cancel TestFlight first"
     if (!hasSubscription()) return "Subscribe with Apple"
 
     const current = currentPlan()
@@ -441,7 +443,13 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   }
   const primaryActionDisabled = () => {
     const plan = selectedPlan()
-    return isBusy() || plans().length === 0 || !plan || isCurrentPlan(plan)
+    return (
+      isBusy() ||
+      plans().length === 0 ||
+      !plan ||
+      isCurrentPlan(plan) ||
+      selectedPlanRequiresTestFlightRestart()
+    )
   }
 
   const selectBillingPeriod = (period: NativeBillingPeriod) => {
@@ -576,6 +584,12 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     const plan = selectedPlan()
     const appUserID = authUser()?.uid
     if (!plan || !appUserID || (hasSubscription() && isCurrentPlan(plan))) {
+      return
+    }
+    if (hasTestFlightOnlySubscription() && !isCurrentPlan(plan)) {
+      toast.info(
+        "Cancel the TestFlight subscription before starting a new plan."
+      )
       return
     }
 

@@ -270,6 +270,34 @@ describe("NativeRevenueCatBillingCard", () => {
     )
   })
 
+  it("blocks TestFlight plan changes until the sandbox subscription is cancelled", () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      subscriptionStatus: "free",
+      testBalance: 5_000_000_000,
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: [],
+      managementURL: "https://apps.apple.com/account/subscriptions",
+      subscriptionsByProductIdentifier: {},
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+
+    const primaryAction = screen.getByRole("button", {
+      name: /Cancel TestFlight first/i,
+    })
+    expect(primaryAction).toBeDisabled()
+    fireEvent.click(primaryAction)
+    expect(mocks.purchaseRevenueCatPlan).not.toHaveBeenCalled()
+  })
+
   it("switches between monthly and yearly tiers", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
