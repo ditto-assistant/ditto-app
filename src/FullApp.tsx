@@ -349,7 +349,7 @@ const FullApp = () => (
                               path="*"
                               component={() => (
                                 <Suspense fallback={<AppSkeleton />}>
-                                  <AuthenticatedRoute>
+                                  <AuthenticatedRoute preserveRedirect={false}>
                                     <RegionGate>
                                       <Layout class="main-layout">
                                         <ViewUrlSync />
