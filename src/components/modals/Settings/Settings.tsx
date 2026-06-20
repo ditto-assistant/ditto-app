@@ -172,7 +172,7 @@ function useSettingsContent() {
         return <VoiceSettingsContent />
       case "mcp":
         return mcpTabContent
-      case "admin":
+      case "developer":
         return <AdminTabContent />
       case "import":
         return <ImportTabContent />
@@ -314,8 +314,8 @@ export function SettingsSurfaceContent(props: {
             <Match when={settingsSurfaceTab() === "mcp"}>
               {content.tabContent("mcp")}
             </Match>
-            <Match when={settingsSurfaceTab() === "admin"}>
-              {content.tabContent("admin")}
+            <Match when={settingsSurfaceTab() === "developer"}>
+              {content.tabContent("developer")}
             </Match>
             <Match when={settingsSurfaceTab() === "import"}>
               {content.tabContent("import")}

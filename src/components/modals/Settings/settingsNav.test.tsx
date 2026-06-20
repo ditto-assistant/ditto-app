@@ -26,9 +26,9 @@ describe("settingsNavItems", () => {
     )
   })
 
-  it("keeps the apps and admin tabs", () => {
+  it("keeps the apps and developer tabs", () => {
     const ids = settingsNavItems().map((item) => item.id)
     expect(ids).toContain("apps")
-    expect(ids).toContain("admin")
+    expect(ids).toContain("developer")
   })
 })

@@ -132,10 +132,11 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     aliases: ["api keys", "tools"],
   },
   {
-    id: "admin",
-    label: "Admin",
-    pageTitle: "Ditto Admin",
+    id: "developer",
+    label: "Developer",
+    pageTitle: "Developer",
     icon: <Handshake size={16} />,
+    aliases: ["admin", "api keys", "apps", "publish", "developer"],
   },
   {
     id: "import",

@@ -68,8 +68,8 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("unknown")).toBeNull()
   })
 
-  it("redirects the removed app-store tab to apps", () => {
-    expect(normalizeSettingsSurfaceTab("app-store")).toBe("apps")
+  it("resolves the developer tab", () => {
+    expect(normalizeSettingsSurfaceTab("developer")).toBe("developer")
   })
 })
 
