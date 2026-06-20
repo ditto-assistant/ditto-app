@@ -88,6 +88,7 @@ import {
 type PlanStatus = "completed" | "inProgress" | "queued"
 type DetailPanelId = "context" | "repository" | "activity"
 type TaskStageStatus = "complete" | "active" | "waiting" | "failed"
+type TaskListMode = "active" | "archived"
 
 interface PlanStep {
   status: PlanStatus
@@ -166,6 +167,40 @@ const isLiveJob = (job: AgentJob | undefined) => job?.status === "running"
 
 const agentIsReady = (job: AgentJob | undefined) =>
   isLiveJob(job) && !!job?.firstEventAt
+
+const TASK_ARCHIVE_STORAGE_PREFIX = "ditto:code-workspace:archived-job-ids"
+
+const archiveStorageKey = (userId: string) =>
+  `${TASK_ARCHIVE_STORAGE_PREFIX}:${userId}`
+
+const readArchivedTaskIds = (userId: string | undefined): string[] => {
+  if (!userId || typeof globalThis.localStorage === "undefined") return []
+  try {
+    const raw = globalThis.localStorage.getItem(archiveStorageKey(userId))
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((id): id is string => typeof id === "string")
+  } catch {
+    return []
+  }
+}
+
+const writeArchivedTaskIds = (
+  userId: string | undefined,
+  taskIds: readonly string[]
+) => {
+  if (!userId || typeof globalThis.localStorage === "undefined") return
+  try {
+    globalThis.localStorage.setItem(
+      archiveStorageKey(userId),
+      JSON.stringify([...new Set(taskIds)].slice(0, 500))
+    )
+  } catch {
+    // Archiving is a non-destructive UI preference. If storage is blocked, the
+    // backend job and artifacts still remain available from the normal task API.
+  }
+}
 
 const truncate = (value: string, max = 150) =>
   value.length <= max ? value : `${value.slice(0, max - 3)}...`
@@ -304,6 +339,8 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   const [navigatorCollapsed, setNavigatorCollapsed] = createSignal(false)
   const [detailsCollapsed, setDetailsCollapsed] = createSignal(false)
   const [reviewFilesOpen, setReviewFilesOpen] = createSignal(false)
+  const [taskListMode, setTaskListMode] = createSignal<TaskListMode>("active")
+  const [archivedTaskIds, setArchivedTaskIds] = createSignal<string[]>([])
   const [askMode, setAskMode] = createSignal(false)
   const [liveMessage, setLiveMessage] = createSignal("")
   const [controlBusy, setControlBusy] = createSignal(false)
@@ -315,8 +352,22 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
 
   onMount(() => setRecentRepos(getRecentRepos()))
 
-  const jobs = createMemo(() =>
+  createEffect(() => {
+    setArchivedTaskIds(readArchivedTaskIds(user()?.uid))
+  })
+
+  const allJobs = createMemo(() =>
     jobsQuery.isPending ? [] : sortedJobs(jobsQuery.data?.jobs ?? [])
+  )
+  const archivedTaskIdSet = createMemo(() => new Set(archivedTaskIds()))
+  const activeJobs = createMemo(() =>
+    allJobs().filter((job) => !archivedTaskIdSet().has(job.id))
+  )
+  const archivedJobs = createMemo(() =>
+    allJobs().filter((job) => archivedTaskIdSet().has(job.id))
+  )
+  const jobs = createMemo(() =>
+    taskListMode() === "archived" ? archivedJobs() : activeJobs()
   )
   const selectedJob = createMemo(() => {
     const id = selectedJobId()
@@ -465,6 +516,29 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
     await cancelJob(job.id)
     void jobsQuery.refetch()
   }
+  const archiveTask = (job: AgentJob) => {
+    if (!isTerminalStatus(job)) {
+      toast.error("Wait for the task to finish before archiving it")
+      return
+    }
+    const uid = user()?.uid
+    const next = [...new Set([...archivedTaskIds(), job.id])]
+    setArchivedTaskIds(next)
+    writeArchivedTaskIds(uid, next)
+    if (selectedJobId() === job.id) setSelectedJobId(undefined)
+    track("code-workspace", { action: "archive_task" })
+    toast.success("Task archived")
+  }
+  const restoreTask = (job: AgentJob) => {
+    const uid = user()?.uid
+    const next = archivedTaskIds().filter((id) => id !== job.id)
+    setArchivedTaskIds(next)
+    writeArchivedTaskIds(uid, next)
+    setSelectedJobId(job.id)
+    setTaskListMode("active")
+    track("code-workspace", { action: "restore_task" })
+    toast.success("Task restored")
+  }
   const pauseSelectedJob = async () => {
     const job = selectedJob()
     if (!job || !isLiveJob(job) || controlBusy()) return
@@ -586,7 +660,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   />
                   <RailButton
                     icon={History}
-                    label={`${jobs().length} tasks`}
+                    label={`${activeJobs().length} tasks`}
                     onClick={() => setNavigatorCollapsed(false)}
                   />
                 </section>
@@ -624,7 +698,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   </div>
 
                   <div class="grid grid-cols-4 border-b border-border">
-                    <Metric label="Tasks" value={jobs().length} />
+                    <Metric label="Tasks" value={activeJobs().length} />
                     <Metric label="Live" value={runningJobCount()} />
                     <Metric label="Files" value={fileChanges().length} />
                     <Metric label="Docs" value={artifactCount.data ?? 0} />
@@ -660,6 +734,13 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       </div>
                     </div>
 
+                    <TaskArchiveTabs
+                      mode={taskListMode()}
+                      activeCount={activeJobs().length}
+                      archivedCount={archivedJobs().length}
+                      onChange={setTaskListMode}
+                    />
+
                     <Switch>
                       <Match when={jobsQuery.isPending}>
                         <div class="space-y-2">
@@ -672,9 +753,24 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       </Match>
                       <Match when={jobs().length === 0}>
                         <EmptyPanel
-                          icon={Terminal}
-                          title="No Ditto Code tasks yet"
-                          body="Start an Agent Task and its repo, status, events, and touched files will collect here."
+                          icon={
+                            taskListMode() === "archived" ? Archive : Terminal
+                          }
+                          title={
+                            taskListMode() === "archived"
+                              ? "No archived tasks"
+                              : activeJobs().length === 0 &&
+                                  archivedJobs().length > 0
+                                ? "No active tasks"
+                                : "No Ditto Code tasks yet"
+                          }
+                          body={
+                            taskListMode() === "archived"
+                              ? "Archive completed, failed, or cancelled tasks to keep them out of the active navigator."
+                              : archivedJobs().length > 0
+                                ? "Archived tasks are still available from the Archived view."
+                                : "Start an Agent Task and its repo, status, events, and touched files will collect here."
+                          }
                         />
                       </Match>
                       <Match when={true}>
@@ -685,6 +781,9 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                                 job={job}
                                 selected={selectedJob()?.id === job.id}
                                 onSelect={() => setSelectedJobId(job.id)}
+                                archived={taskListMode() === "archived"}
+                                onArchive={() => archiveTask(job)}
+                                onRestore={() => restoreTask(job)}
                                 compact={props.embedded}
                               />
                             )}
@@ -1696,6 +1795,49 @@ function DetailTab(props: {
   )
 }
 
+function TaskArchiveTabs(props: {
+  mode: TaskListMode
+  activeCount: number
+  archivedCount: number
+  onChange: (mode: TaskListMode) => void
+}) {
+  const tabs = createMemo(() => [
+    { mode: "active" as const, label: "Active", count: props.activeCount },
+    {
+      mode: "archived" as const,
+      label: "Archived",
+      count: props.archivedCount,
+    },
+  ])
+
+  return (
+    <div
+      class="code-workspace-task-archive-tabs"
+      role="tablist"
+      aria-label="Task visibility"
+    >
+      <For each={tabs()}>
+        {(tab) => (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={props.mode === tab.mode}
+            class={cn(
+              "code-workspace-task-archive-tab",
+              props.mode === tab.mode &&
+                "code-workspace-task-archive-tab-active"
+            )}
+            onClick={() => props.onChange(tab.mode)}
+          >
+            <span>{tab.label}</span>
+            <span class="code-workspace-task-archive-count">{tab.count}</span>
+          </button>
+        )}
+      </For>
+    </div>
+  )
+}
+
 function DiffStatLabel(props: {
   additions: number
   deletions: number
@@ -1720,17 +1862,21 @@ function RunButton(props: {
   job: AgentJob
   selected: boolean
   onSelect: () => void
+  archived: boolean
+  onArchive: () => void
+  onRestore: () => void
   compact?: boolean
 }) {
   const progress = createMemo(() => taskProgress(props.job))
+  const canArchive = createMemo(() => isTerminalStatus(props.job))
+  const actionLabel = createMemo(() =>
+    props.archived ? "Restore task" : "Archive task"
+  )
 
   return (
-    <button
-      type="button"
-      onClick={props.onSelect}
+    <div
       class={cn(
-        "code-workspace-task-card w-full rounded-md border text-left transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-        props.compact ? "p-2" : "p-3",
+        "code-workspace-task-card relative w-full rounded-md border text-left transition-colors",
         props.selected
           ? "code-workspace-task-card-selected border-primary/35 bg-primary/10"
           : "border-border bg-background hover:bg-muted",
@@ -1738,50 +1884,80 @@ function RunButton(props: {
           "code-workspace-task-card-stopped"
       )}
     >
-      <div class="flex items-center justify-between gap-2">
-        <TaskHealthBadge job={props.job} />
-        <div class="flex shrink-0 items-center gap-1.5">
-          <Show when={isRunnableStatus(props.job)}>
-            <TimeRemainingBadge
-              startISO={props.job.startedAt ?? props.job.createdAt}
-              timeoutSeconds={props.job.timeoutSeconds}
-            />
-          </Show>
-          <span class="text-[10px] text-muted-foreground">
-            {formatTimeAgo(props.job.updatedAt)}
+      <button
+        type="button"
+        onClick={props.onSelect}
+        class={cn(
+          "block w-full text-left focus:outline-none focus:ring-2 focus:ring-primary/35",
+          props.compact ? "p-2" : "p-3",
+          (props.archived || canArchive()) && "pr-9"
+        )}
+      >
+        <div class="flex items-center justify-between gap-2">
+          <TaskHealthBadge job={props.job} />
+          <div class="flex shrink-0 items-center gap-1.5">
+            <Show when={isRunnableStatus(props.job)}>
+              <TimeRemainingBadge
+                startISO={props.job.startedAt ?? props.job.createdAt}
+                timeoutSeconds={props.job.timeoutSeconds}
+              />
+            </Show>
+            <span class="text-[10px] text-muted-foreground">
+              {formatTimeAgo(props.job.updatedAt)}
+            </span>
+          </div>
+        </div>
+        <div class="mt-2 h-1 overflow-hidden rounded-full bg-muted/45">
+          <div
+            class="code-workspace-task-card-meter h-full rounded-full"
+            style={{ width: `${progress()}%` }}
+          />
+        </div>
+        <p
+          class={cn(
+            "line-clamp-2 leading-snug text-foreground",
+            props.compact ? "mt-1 text-[11px]" : "mt-2 text-xs"
+          )}
+        >
+          {taskTitle(props.job)}
+        </p>
+        <div
+          class={cn(
+            "flex min-w-0 items-center justify-between gap-3 text-[10px] text-muted-foreground",
+            props.compact ? "mt-1" : "mt-2"
+          )}
+        >
+          <div class="min-w-0 truncate font-mono">
+            <Show when={props.job.repoUrl} fallback="No repository">
+              {(repoUrl) => deriveRepoFullName(repoUrl())}
+            </Show>
+          </div>
+          <span class="shrink-0 tabular-nums">
+            {formatRuntime(props.job.runtimeSeconds)}
           </span>
         </div>
-      </div>
-      <div class="mt-2 h-1 overflow-hidden rounded-full bg-muted/45">
-        <div
-          class="code-workspace-task-card-meter h-full rounded-full"
-          style={{ width: `${progress()}%` }}
-        />
-      </div>
-      <p
-        class={cn(
-          "line-clamp-2 leading-snug text-foreground",
-          props.compact ? "mt-1 text-[11px]" : "mt-2 text-xs"
-        )}
-      >
-        {taskTitle(props.job)}
-      </p>
-      <div
-        class={cn(
-          "flex min-w-0 items-center justify-between gap-3 text-[10px] text-muted-foreground",
-          props.compact ? "mt-1" : "mt-2"
-        )}
-      >
-        <div class="min-w-0 truncate font-mono">
-          <Show when={props.job.repoUrl} fallback="No repository">
-            {(repoUrl) => deriveRepoFullName(repoUrl())}
+      </button>
+      <Show when={props.archived || canArchive()}>
+        <button
+          type="button"
+          class="code-workspace-task-card-archive"
+          aria-label={actionLabel()}
+          title={actionLabel()}
+          onClick={(event) => {
+            event.stopPropagation()
+            if (props.archived) props.onRestore()
+            else props.onArchive()
+          }}
+        >
+          <Show
+            when={props.archived}
+            fallback={<Archive class="h-3.5 w-3.5" />}
+          >
+            <RefreshCw class="h-3.5 w-3.5" />
           </Show>
-        </div>
-        <span class="shrink-0 tabular-nums">
-          {formatRuntime(props.job.runtimeSeconds)}
-        </span>
-      </div>
-    </button>
+        </button>
+      </Show>
+    </div>
   )
 }
 
