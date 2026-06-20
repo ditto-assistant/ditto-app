@@ -1,5 +1,7 @@
+import { useInfiniteQuery } from "@tanstack/solid-query"
 import { createEffect, createMemo, createSignal, on } from "solid-js"
 import {
+  type AgentJobArtifactsResponse,
   AgentJobArtifactsResponseSchema,
   type AgentJobEvent,
   AgentJobEventsResponseSchema,
@@ -9,6 +11,7 @@ import {
   approveAgentJob,
   cancelAgentJob,
   deleteAgentJob,
+  getAgentJobArtifacts,
 } from "@/api/agentJobs"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
@@ -71,6 +74,73 @@ export function useAgentJobArtifacts(
     schema: AgentJobArtifactsResponseSchema,
     enabled: () => !!jobId() && (enabled ? enabled() : true),
     staleTime: 30_000,
+  })
+}
+
+/** Page params advancing the artifacts offset and the manifest offset together. */
+interface JobArtifactsPageParam {
+  offset: number
+  manifestOffset: number
+}
+const JOB_ARTIFACTS_PAGE = 100
+const JOB_MANIFEST_PAGE = 500
+
+/**
+ * Paginated variant of {@link useAgentJobArtifacts}: fetches the run's artifacts
+ * and manifest in pages and accumulates them, so a run with 1000s of files loads
+ * incrementally (via fetchNextPage) instead of one giant response. A page
+ * advances whichever of artifacts/manifest still has rows; it stops when both
+ * are exhausted.
+ */
+export function useAgentJobArtifactsInfinite(
+  jobId: () => string | undefined,
+  enabled?: () => boolean
+) {
+  const { user } = useAuth()
+  return useInfiniteQuery<
+    AgentJobArtifactsResponse,
+    Error,
+    { pages: AgentJobArtifactsResponse[]; pageParams: JobArtifactsPageParam[] },
+    (string | undefined)[],
+    JobArtifactsPageParam
+  >(() => {
+    const userId = user()?.uid
+    const id = jobId()
+    return {
+      queryKey: ["agent-job-artifacts-infinite", id, userId],
+      queryFn: ({ pageParam }) =>
+        getAgentJobArtifacts(userId as string, id as string, {
+          limit: JOB_ARTIFACTS_PAGE,
+          offset: pageParam.offset,
+          manifestLimit: JOB_MANIFEST_PAGE,
+          manifestOffset: pageParam.manifestOffset,
+        }),
+      initialPageParam: { offset: 0, manifestOffset: 0 },
+      getNextPageParam: (lastPage, allPages) => {
+        const loadedArtifacts = allPages.reduce(
+          (n, pg) => n + pg.artifacts.length,
+          0
+        )
+        const loadedManifest = allPages.reduce(
+          (n, pg) => n + pg.manifest.length,
+          0
+        )
+        const moreArtifacts = loadedArtifacts < lastPage.total
+        const moreManifest = loadedManifest < lastPage.manifestTotal
+        // Stop if nothing left, or if the last page made no progress (guards
+        // against an infinite loop on inconsistent totals).
+        if (
+          (!moreArtifacts && !moreManifest) ||
+          (lastPage.artifacts.length === 0 && lastPage.manifest.length === 0)
+        ) {
+          return undefined
+        }
+        return { offset: loadedArtifacts, manifestOffset: loadedManifest }
+      },
+      enabled: !!userId && !!id && (enabled ? enabled() : true),
+      staleTime: 30_000,
+      refetchOnWindowFocus: false,
+    }
   })
 }
 

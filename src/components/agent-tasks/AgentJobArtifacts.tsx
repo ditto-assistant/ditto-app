@@ -14,7 +14,7 @@ import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { AgentJobArtifactManifestEntry } from "@/api/agentJobs"
 import { VirtualizedList } from "@/components/ui/VirtualizedList"
-import { useAgentJobArtifacts } from "@/hooks/useAgentJobs"
+import { useAgentJobArtifactsInfinite } from "@/hooks/useAgentJobs"
 import { setRightPaneTab, useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { cn } from "@/lib/utils"
 import { CollapsibleSection } from "./CollapsibleSection"
@@ -308,7 +308,8 @@ function CappedList<T>(props: {
  * so a run's full output, and where each part lives, is always accountable.
  */
 export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
-  const query = useAgentJobArtifacts(() => props.jobId, props.enabled)
+  const query = useAgentJobArtifactsInfinite(() => props.jobId, props.enabled)
+  const pages = createMemo(() => query.data?.pages ?? [])
   const { viewArtifact } = useArtifactViewer()
 
   // This panel lives in the agent-tasks pane, so requesting the artifact isn't
@@ -331,8 +332,8 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
     setRightPaneTab("files")
   }
 
-  const allArtifacts = createMemo<AgentArtifact[]>(
-    () => query.data?.artifacts ?? []
+  const allArtifacts = createMemo<AgentArtifact[]>(() =>
+    pages().flatMap((p) => p.artifacts)
   )
 
   // GitHub-backed repos are persisted as placeholder artifacts (a link card),
@@ -349,8 +350,8 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
   // sections don't duplicate them.
   const shownIds = createMemo(() => new Set(allArtifacts().map((a) => a.id)))
 
-  const manifest = createMemo<AgentJobArtifactManifestEntry[]>(
-    () => query.data?.manifest ?? []
+  const manifest = createMemo<AgentJobArtifactManifestEntry[]>(() =>
+    pages().flatMap((p) => p.manifest)
   )
 
   // Repos whose canonical home is Ditto (no GitHub link / unpushed / dirty) —
@@ -384,12 +385,10 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
     manifest().filter((m) => !SKIP_HIDDEN.has(m.disposition))
   )
 
-  // The server caps the artifacts page; truncated() says more files exist than
-  // this page returned, surfaced as a "+" in the section title.
-  const truncated = createMemo(() => query.data?.truncated ?? false)
-  const manifestTruncated = createMemo(
-    () => query.data?.manifestTruncated ?? false
-  )
+  // More artifacts than loaded so far → a "+" in the section title. The total is
+  // stable across pages, so compare it to what's been accumulated.
+  const total = createMemo(() => pages()[0]?.total ?? allArtifacts().length)
+  const truncated = createMemo(() => allArtifacts().length < total())
 
   const repoCount = createMemo(() => repoLinks().length + storedRepos().length)
 
@@ -517,10 +516,17 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
               />
             </Show>
 
-            <Show when={manifestTruncated()}>
-              <div class="px-1 py-1 text-[10px] text-muted-foreground/70">
-                Some entries aren't shown here (manifest truncated).
-              </div>
+            {/* Server-side pagination: fetch the next page of files/manifest
+                rows on demand instead of loading everything up front. */}
+            <Show when={query.hasNextPage}>
+              <button
+                type="button"
+                onClick={() => query.fetchNextPage()}
+                disabled={query.isFetchingNextPage}
+                class="mt-1 self-center rounded-md border border-border px-3 py-1 text-[11px] font-medium text-foreground/90 transition-colors hover:bg-muted/50 disabled:opacity-60"
+              >
+                {query.isFetchingNextPage ? "Loading…" : "Load more"}
+              </button>
             </Show>
           </div>
         </Show>

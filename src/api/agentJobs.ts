@@ -125,11 +125,21 @@ export const AgentJobArtifactsResponseSchema = z.object({
     .optional()
     .transform((v) => v ?? []),
   manifestTotal: z.number().optional().default(0),
+  manifestLimit: z.number().optional().default(0),
+  manifestOffset: z.number().optional().default(0),
   manifestTruncated: z.boolean().optional().default(false),
 })
 export type AgentJobArtifactsResponse = z.infer<
   typeof AgentJobArtifactsResponseSchema
 >
+
+/** Pagination params for one page of a run's artifacts + manifest. */
+export interface AgentJobArtifactsPageParams {
+  limit?: number
+  offset?: number
+  manifestLimit?: number
+  manifestOffset?: number
+}
 
 // --- API Functions ---
 
@@ -298,10 +308,19 @@ export async function listAgentJobEvents(
  */
 export async function getAgentJobArtifacts(
   userId: string,
-  jobId: string
+  jobId: string,
+  params: AgentJobArtifactsPageParams = {}
 ): Promise<AgentJobArtifactsResponse> {
+  const qs = new URLSearchParams()
+  if (params.limit != null) qs.set("limit", String(params.limit))
+  if (params.offset != null) qs.set("offset", String(params.offset))
+  if (params.manifestLimit != null)
+    qs.set("manifestLimit", String(params.manifestLimit))
+  if (params.manifestOffset != null)
+    qs.set("manifestOffset", String(params.manifestOffset))
+  const q = qs.toString()
   return fetchDittoAPIOrThrow(
-    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/artifacts`,
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/artifacts${q ? `?${q}` : ""}`,
     AgentJobArtifactsResponseSchema
   )
 }
