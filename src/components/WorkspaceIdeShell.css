@@ -900,9 +900,8 @@
   gap: 9px;
   border-radius: 0;
   border: 0;
-  border-left: 2px solid var(--workspace-glass-border);
   margin-top: 12px;
-  padding: 4px 0 4px 9px;
+  padding: 4px 0;
 }
 
 .workspace-ide-shell .code-workspace-review-notice-quiet {
@@ -911,7 +910,6 @@
 }
 
 .workspace-ide-shell .code-workspace-review-notice-error {
-  border-color: color-mix(in oklch, var(--destructive) 58%, transparent);
   background: transparent;
   color: var(--destructive);
 }
@@ -1383,6 +1381,146 @@
 .workspace-ide-shell .code-workspace-empty-panel svg {
   height: 18px;
   width: 18px;
+}
+
+.workspace-ide-shell .code-workspace-embedded-grid .code-workspace-task-card,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-review-files
+  button,
+.workspace-ide-shell .code-workspace-embedded-grid .code-workspace-output-block,
+.workspace-ide-shell .code-workspace-embedded-grid .code-workspace-output-error,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-output-content
+  .rounded-md,
+.workspace-ide-shell .code-workspace-embedded-grid .code-workspace-empty-panel,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-details-body
+  .rounded-md,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-repository-body
+  .rounded-md,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-activity-body
+  .rounded-md,
+.workspace-ide-shell .code-workspace-embedded-grid .code-workspace-launch-icon,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-launch-meta
+  > div,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-activity-event,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-activity-checkpoint,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-repository-body
+  a {
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.workspace-ide-shell .code-workspace-embedded-grid .code-workspace-task-card {
+  min-height: auto;
+  border-top: 1px solid color-mix(in oklch, var(--foreground) 9%, transparent) !important;
+  padding: 10px 2px !important;
+}
+
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-runs-list
+  > :first-child {
+  border-top-color: transparent !important;
+}
+
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-task-card:hover {
+  background: color-mix(in oklch, var(--card) 10%, transparent) !important;
+}
+
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-task-card-selected {
+  background: color-mix(in oklch, var(--primary) 10%, transparent) !important;
+}
+
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-task-card
+  .code-workspace-task-card-meter {
+  height: 2px;
+  box-shadow: none;
+}
+
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-review-files
+  button,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-activity-event,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-activity-checkpoint,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-repository-body
+  a {
+  border-top: 1px solid color-mix(in oklch, var(--foreground) 8%, transparent) !important;
+  padding-inline: 2px !important;
+}
+
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-review-files
+  button:first-child,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-repository-body
+  a:first-of-type {
+  border-top-color: transparent !important;
+}
+
+.workspace-ide-shell .code-workspace-embedded-grid .code-workspace-output-block,
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-output-error {
+  max-height: 96px;
+  padding: 0 !important;
+}
+
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-output-error {
+  color: var(--destructive);
+}
+
+.workspace-ide-shell .code-workspace-embedded-grid .code-workspace-empty-panel {
+  padding: 12px 4px !important;
+}
+
+.workspace-ide-shell .code-workspace-embedded-grid .code-workspace-launch-icon {
+  height: 34px;
+  width: 34px;
+}
+
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-launch-meta
+  > div {
+  border-top: 1px solid color-mix(in oklch, var(--foreground) 8%, transparent) !important;
+  padding: 8px 0 !important;
 }
 
 .workspace-ide-shell .agent-jobs-list-compact {
