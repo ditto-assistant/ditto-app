@@ -1938,7 +1938,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   return (
     <div
-      class="relative w-full z-200 border-t border-border"
+      class="send-message-root relative w-full z-200 border-t border-border"
       style={{
         background: "var(--footer-background)",
       }}
@@ -1950,6 +1950,7 @@ export default function SendMessage(props: SendMessageProps) {
     >
       {/* Inner wrapper with safe area padding - gradient extends behind this */}
       <div
+        class="send-message-safe-area"
         style={{
           "padding-bottom":
             isPWA || isIOS
@@ -1962,7 +1963,7 @@ export default function SendMessage(props: SendMessageProps) {
           <AudioControlsOverlay />
         </Show>
 
-        <div class="composer-form-body px-3 py-2 relative w-full">
+        <div class="send-message-content px-3 py-2 relative w-full">
           <Show when={isDragOver()}>
             <div class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10">
               <div class="flex flex-col items-center gap-2 text-primary">

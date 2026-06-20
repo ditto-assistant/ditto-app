@@ -258,17 +258,12 @@ body.platform-ios.ios-keyboard-open
 }
 
 .chat-compose-boundary {
-  padding: 12px 12px 10px;
-  border-top: 1px solid var(--chat-glass-border);
-  background: linear-gradient(
-    180deg,
-    transparent,
-    color-mix(in oklch, var(--glass-chrome) 74%, transparent) 26%,
-    color-mix(in oklch, var(--glass-chrome) 92%, var(--background) 8%)
-  );
-  box-shadow: inset 0 1px 0 var(--glass-highlight);
-  backdrop-filter: blur(24px) saturate(1.18);
-  -webkit-backdrop-filter: blur(24px) saturate(1.18);
+  padding: 10px 12px 8px;
+  border-top: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .chat-compose-boundary > div {
@@ -279,6 +274,17 @@ body.platform-ios.ios-keyboard-open
   box-shadow: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+.chat-compose-boundary .send-message-root,
+.chat-compose-boundary .send-message-safe-area {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.chat-compose-boundary .send-message-content {
+  padding: 0 0 2px !important;
 }
 
 .chat-compose-boundary textarea {
