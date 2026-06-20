@@ -303,10 +303,43 @@ body.platform-ios.ios-keyboard-open
 }
 
 .chat-compose-boundary [data-testid="composer-action-row"] button {
+  background-clip: padding-box;
+}
+
+.chat-compose-boundary [data-testid="model-button-slot"] button,
+.chat-compose-boundary
+  [data-testid="composer-action-row"]
+  button:is(
+    [aria-label="Open camera"],
+    [aria-label="Add media"],
+    [aria-label="Live mode"],
+    [aria-label="Voice input"],
+    [aria-label="Send message"],
+    [aria-label="Stop generation"]
+  ) {
+  border-radius: 9999px !important;
+  border: 1px solid var(--chat-glass-border);
   background:
     var(--glass-sheen),
     color-mix(in oklch, var(--glass-control) 72%, transparent) !important;
-  border-color: var(--chat-glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--chat-glass-highlight),
+    0 12px 30px -26px color-mix(in oklch, var(--border-dark) 62%, transparent) !important;
+}
+
+.chat-compose-boundary
+  [data-testid="composer-action-row"]
+  button:is(
+    [aria-label="Open camera"],
+    [aria-label="Add media"],
+    [aria-label="Live mode"],
+    [aria-label="Voice input"],
+    [aria-label="Send message"],
+    [aria-label="Stop generation"]
+  ) {
+  aspect-ratio: 1;
+  overflow: hidden;
+  padding: 0 !important;
 }
 
 .messages-scroll-view::-webkit-scrollbar,
