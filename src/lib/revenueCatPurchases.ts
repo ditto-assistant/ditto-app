@@ -15,6 +15,7 @@ export interface NativePurchasePlan {
   title: string
   description: string
   priceText: string
+  currencyCode?: string
   pricePerMonthText?: string
   periodText: string
   introOfferText?: string
@@ -363,6 +364,7 @@ function mapPackageToPlan(aPackage: PurchasesPackage): NativePurchasePlan {
     title: cleanProductTitle(product.title || aPackage.identifier),
     description: product.description || "Ditto subscription access",
     priceText: product.priceString,
+    currencyCode: product.currencyCode,
     pricePerMonthText: pricePerMonthTextForPackage(aPackage, billingPeriod),
     periodText: formatPeriodText(aPackage),
     introOfferText: formatIntroOfferText(aPackage),

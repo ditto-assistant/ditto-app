@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
         periodText: "Monthly",
         price: 9.99,
         priceText: "$9.99",
+        currencyCode: "USD",
         productId: "ditto_plus_monthly",
         tierNumber: 1,
         title: "Ditto Plus",
@@ -49,6 +50,7 @@ const mocks = vi.hoisted(() => ({
         price: 99.99,
         pricePerMonthText: "$8.33",
         priceText: "$99.99",
+        currencyCode: "USD",
         productId: "ditto_plus_annual",
         tierNumber: 1,
         title: "Ditto Plus Annual",
@@ -162,6 +164,38 @@ describe("NativeRevenueCatBillingCard", () => {
       managementURL: null,
       subscriptionsByProductIdentifier: {},
     }
+    mocks.plansQuery.data = [
+      {
+        billingPeriod: "monthly",
+        description: "Monthly Ditto access",
+        id: "default:$rc_monthly:ditto_plus_monthly",
+        introOfferText: "7 days free",
+        packageIdentifier: "$rc_monthly",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        price: 9.99,
+        priceText: "$9.99",
+        currencyCode: "USD",
+        productId: "ditto_plus_monthly",
+        tierNumber: 1,
+        title: "Ditto Plus",
+      },
+      {
+        billingPeriod: "yearly",
+        description: "Yearly Ditto access",
+        id: "default:$rc_annual:ditto_plus_annual",
+        packageIdentifier: "$rc_annual",
+        packageType: "ANNUAL",
+        periodText: "Yearly",
+        price: 99.99,
+        pricePerMonthText: "$8.33",
+        priceText: "$99.99",
+        currencyCode: "USD",
+        productId: "ditto_plus_annual",
+        tierNumber: 1,
+        title: "Ditto Plus Annual",
+      },
+    ]
     mocks.storefrontCountryCode = null
     mocks.storefrontLoading = false
     mocks.storefrontUnavailable = true
@@ -210,7 +244,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("Tokens")).toBeInTheDocument()
     expect(screen.getByText("2.500B tokens")).toBeInTheDocument()
     expect(screen.getByText("Ditto Plus")).toBeInTheDocument()
-    expect(screen.getByText("$9.99 USD")).toBeInTheDocument()
+    expect(screen.getByText("$9.99")).toBeInTheDocument()
     expect(screen.getByText("Token grant")).toBeInTheDocument()
     expect(screen.getByText("5.000B tokens")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Monthly" })).toHaveAttribute(
@@ -221,6 +255,50 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     ).toBeInTheDocument()
+  })
+
+  it("disambiguates bare non-US dollar prices", () => {
+    mocks.plansQuery.data = [
+      {
+        billingPeriod: "monthly",
+        description: "Monthly Ditto access",
+        id: "default:$rc_monthly:ditto_plus_monthly",
+        introOfferText: "7 days free",
+        packageIdentifier: "$rc_monthly",
+        packageType: "MONTHLY",
+        periodText: "Monthly",
+        price: 12.99,
+        priceText: "$12.99",
+        currencyCode: "CAD",
+        productId: "ditto_plus_monthly",
+        tierNumber: 1,
+        title: "Ditto Plus",
+      },
+      {
+        billingPeriod: "yearly",
+        description: "Yearly Ditto access",
+        id: "default:$rc_annual:ditto_plus_annual",
+        packageIdentifier: "$rc_annual",
+        packageType: "ANNUAL",
+        periodText: "Yearly",
+        price: 129.99,
+        priceText: "$129.99",
+        pricePerMonthText: "$10.83",
+        currencyCode: "CAD",
+        productId: "ditto_plus_annual",
+        tierNumber: 1,
+        title: "Ditto Plus Annual",
+      },
+    ]
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getByText("$12.99 CAD")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+
+    expect(screen.getByText("$129.99 CAD")).toBeInTheDocument()
+    expect(screen.getByText("$10.83 CAD / month")).toBeInTheDocument()
   })
 
   it("shows TestFlight balance separately from real billing state", async () => {
@@ -323,8 +401,8 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
 
     expect(screen.getByText("Ditto Plus Annual")).toBeInTheDocument()
-    expect(screen.getByText("$99.99 USD")).toBeInTheDocument()
-    expect(screen.getByText("$8.33 USD / month")).toBeInTheDocument()
+    expect(screen.getByText("$99.99")).toBeInTheDocument()
+    expect(screen.getByText("$8.33 / month")).toBeInTheDocument()
     expect(screen.getByText("50.000B tokens")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Yearly" })).toHaveAttribute(
       "aria-pressed",

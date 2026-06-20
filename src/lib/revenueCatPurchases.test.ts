@@ -174,6 +174,7 @@ describe("revenueCatPurchases", () => {
         periodText: "Monthly",
         price: 9.99,
         priceText: "$9.99",
+        currencyCode: "USD",
         productId: "ditto_plus_monthly",
         tierNumber: 1,
         title: "Ditto Plus",

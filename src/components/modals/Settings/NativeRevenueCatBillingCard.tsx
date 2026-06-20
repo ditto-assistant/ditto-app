@@ -67,6 +67,9 @@ const BILLING_PERIOD_TABS: Array<{
   { label: "Yearly", value: "yearly" },
 ]
 
+const disambiguatedCurrencySymbolPattern =
+  /(?:[A-Z]{1,3}\$|\$[A-Z]{1,3}|[A-Z]{1,3}¥|¥[A-Z]{1,3})/
+
 type Account = NonNullable<ReturnType<typeof useUser>["data"]>
 type AccountPatch = Partial<Account>
 
@@ -188,6 +191,35 @@ function meetsMinimumBalance(
   minimum: number | undefined
 ) {
   return typeof minimum !== "number" || (balance ?? 0) >= minimum
+}
+
+function shouldAppendCurrencyCode(priceText: string, currencyCode?: string) {
+  const normalizedCode = currencyCode?.trim().toUpperCase()
+  if (!normalizedCode) return false
+
+  const normalizedPrice = priceText.toUpperCase()
+  if (
+    normalizedPrice.includes(normalizedCode) ||
+    disambiguatedCurrencySymbolPattern.test(normalizedPrice)
+  ) {
+    return false
+  }
+
+  if (priceText.includes("$") && normalizedCode !== "USD") return true
+  if (
+    priceText.includes("¥") &&
+    (normalizedCode === "JPY" || normalizedCode === "CNY")
+  ) {
+    return true
+  }
+
+  return false
+}
+
+function formatPlanPriceText(priceText: string, currencyCode?: string) {
+  return shouldAppendCurrencyCode(priceText, currencyCode)
+    ? `${priceText} ${currencyCode?.trim().toUpperCase()}`
+    : priceText
 }
 
 function accountMatchesReconciliation(
@@ -938,15 +970,23 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                           {plan.title}
                                         </div>
                                         <div class="mt-2 text-2xl font-semibold tracking-tight">
-                                          {`${plan.priceText} USD`}
+                                          {formatPlanPriceText(
+                                            plan.priceText,
+                                            plan.currencyCode
+                                          )}
                                         </div>
                                         <div class="mt-1 text-xs font-medium uppercase text-muted-foreground">
                                           {plan.periodText}
                                         </div>
                                         <Show when={plan.pricePerMonthText}>
-                                          <div class="mt-1 text-xs text-muted-foreground">
-                                            {`${plan.pricePerMonthText} USD / month`}
-                                          </div>
+                                          {(pricePerMonthText) => (
+                                            <div class="mt-1 text-xs text-muted-foreground">
+                                              {`${formatPlanPriceText(
+                                                pricePerMonthText(),
+                                                plan.currencyCode
+                                              )} / month`}
+                                            </div>
+                                          )}
                                         </Show>
                                         <Show when={tokenGrantLabel()}>
                                           {(tokenGrant) => (
