@@ -176,7 +176,18 @@ function refreshShowsActiveTestFlight(
 
 type ReconcileAccountOptions = {
   expectedPlanTier?: number
+  minimumBalance?: number
+  minimumTestBalance?: number
   requireRefreshSuccess?: boolean
+  syncRevenueCatBeforeRefresh?: boolean
+  syncRevenueCatReason?: string
+}
+
+function meetsMinimumBalance(
+  balance: number | undefined,
+  minimum: number | undefined
+) {
+  return typeof minimum !== "number" || (balance ?? 0) >= minimum
 }
 
 function accountMatchesReconciliation(
@@ -191,6 +202,9 @@ function accountMatchesReconciliation(
     ) {
       return null
     }
+    if (!meetsMinimumBalance(user?.balance, options.minimumBalance)) {
+      return null
+    }
     return "production"
   }
 
@@ -199,7 +213,8 @@ function accountMatchesReconciliation(
     refreshShowsActiveTestFlight(refresh) &&
     (typeof options.expectedPlanTier !== "number" ||
       user?.testPlanTier === options.expectedPlanTier ||
-      refresh?.testPlanTier === options.expectedPlanTier)
+      refresh?.testPlanTier === options.expectedPlanTier) &&
+    meetsMinimumBalance(user?.testBalance, options.minimumTestBalance)
   ) {
     return "testflight"
   }
@@ -467,6 +482,17 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     setIsReconciling(true)
     try {
       for (let attempt = 0; attempt < RECONCILE_ATTEMPTS; attempt += 1) {
+        if (options.syncRevenueCatBeforeRefresh) {
+          try {
+            await syncRevenueCatCustomerInfo(
+              authUser()?.uid,
+              options.syncRevenueCatReason ?? "purchase confirmation"
+            )
+          } catch (error) {
+            lastError = error
+          }
+        }
+
         try {
           latestRefresh = await refreshRevenueCatSubscription()
           const patch = accountPatchFromRevenueCatRefresh(latestRefresh)
@@ -582,6 +608,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       return
     }
 
+    const startingAccount = account()
     const wasSubscribed = hasAppleManagedSubscription()
     setPurchasePlanId(plan.id)
     try {
@@ -589,7 +616,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       await customerInfoQuery.refetch()
       const confirmed = await reconcileAccount({
         expectedPlanTier: plan.tierNumber,
+        minimumBalance: (startingAccount?.balance ?? 0) + 1,
+        minimumTestBalance: (startingAccount?.testBalance ?? 0) + 1,
         requireRefreshSuccess: wasSubscribed,
+        syncRevenueCatBeforeRefresh: true,
+        syncRevenueCatReason: "purchase confirmation",
       })
       if (confirmed === "production") {
         toast.success(

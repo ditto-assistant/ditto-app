@@ -429,13 +429,20 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(4)
   })
 
-  it("shows TestFlight tokens from refresh when the user refetch is stale", async () => {
-    mocks.refreshRevenueCatSubscription.mockResolvedValue({
-      testActive: true,
-      testBalance: 5_000_000_000,
-      testPlanTier: 1,
-      testSubscriptionStatus: "active",
-    })
+  it("retries purchase confirmation until TestFlight tokens appear from refresh", async () => {
+    mocks.refreshRevenueCatSubscription
+      .mockResolvedValueOnce({
+        testActive: true,
+        testBalance: 0,
+        testPlanTier: 1,
+        testSubscriptionStatus: "active",
+      })
+      .mockResolvedValueOnce({
+        testActive: true,
+        testBalance: 5_000_000_000,
+        testPlanTier: 1,
+        testSubscriptionStatus: "active",
+      })
     mocks.userQuery.refetch.mockImplementation(() =>
       Promise.resolve({ data: mocks.userQuery.data })
     )
@@ -446,15 +453,22 @@ describe("NativeRevenueCatBillingCard", () => {
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
 
-    await waitFor(() =>
-      expect(mocks.toast.success).toHaveBeenCalledWith(
-        "TestFlight purchase verified"
-      )
+    await waitFor(
+      () =>
+        expect(mocks.toast.success).toHaveBeenCalledWith(
+          "TestFlight purchase verified"
+        ),
+      { timeout: 7000 }
     )
     expect(screen.getByText("Test Tokens")).toBeInTheDocument()
     expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
     expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledOnce()
-    expect(mocks.refreshRevenueCatSubscription.mock.calls[0]).toEqual([])
+    expect(mocks.syncRevenueCatCustomerInfo).toHaveBeenCalledWith(
+      "user-1",
+      "purchase confirmation"
+    )
+    expect(mocks.syncRevenueCatCustomerInfo).toHaveBeenCalledTimes(2)
+    expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(2)
   })
 
   it("confirms TestFlight purchases from backend sandbox state", async () => {
