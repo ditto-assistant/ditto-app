@@ -10,7 +10,6 @@ import {
   PanelLeftOpen,
   Search,
   Settings as SettingsIcon,
-  ShieldCheck,
   Sun,
   Timer,
   X,
@@ -191,11 +190,6 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
       label: "Memory",
       value: badgeLabel(memoryCount.count) ?? "0",
       icon: Network,
-    },
-    {
-      label: "Scope",
-      value: "Private",
-      icon: ShieldCheck,
     },
   ])
   const wordmarkSrc = () =>
@@ -454,7 +448,7 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
           >
             <div
               class="workspace-ide-signal-strip"
-              aria-label="Code workspace scope"
+              aria-label="Code workspace status"
             >
               <For each={codeSignalItems()}>
                 {(item) => <WorkbenchSignal item={item} />}
