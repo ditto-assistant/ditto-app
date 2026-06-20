@@ -914,30 +914,27 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                             : "space-y-4"
                         )}
                       >
-                        <div class="code-workspace-output-brief rounded-md border border-border bg-background p-3">
-                          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            Task
+                        <Show when={!props.embedded}>
+                          <div class="code-workspace-output-brief rounded-md border border-border bg-background p-3">
+                            <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                              Task
+                            </div>
+                            <div class="mt-1 flex min-w-0 items-center gap-2">
+                              <span class="truncate text-sm font-semibold text-foreground">
+                                {taskTitle(job())}
+                              </span>
+                              <Show when={isRunnableStatus(job())}>
+                                <TimeRemainingBadge
+                                  startISO={job().startedAt ?? job().createdAt}
+                                  timeoutSeconds={job().timeoutSeconds}
+                                />
+                              </Show>
+                            </div>
+                            <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
+                              {job().prompt}
+                            </p>
                           </div>
-                          <div class="mt-1 flex min-w-0 items-center gap-2">
-                            <span class="truncate text-sm font-semibold text-foreground">
-                              {taskTitle(job())}
-                            </span>
-                            <Show when={isRunnableStatus(job())}>
-                              <TimeRemainingBadge
-                                startISO={job().startedAt ?? job().createdAt}
-                                timeoutSeconds={job().timeoutSeconds}
-                              />
-                            </Show>
-                          </div>
-                          <p
-                            class={cn(
-                              "mt-2 text-sm leading-relaxed text-muted-foreground",
-                              props.embedded && "line-clamp-2"
-                            )}
-                          >
-                            {job().prompt}
-                          </p>
-                        </div>
+                        </Show>
 
                         <Show when={isLiveJob(job())}>
                           <div class="rounded-md border border-border bg-background p-3">
@@ -1058,13 +1055,12 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                         <Show
                           when={
                             !job().output &&
-                            !job().errorMessage &&
-                            events().length === 0 &&
+                            (!job().errorMessage || props.embedded) &&
                             !isLiveJob(job())
                           }
                         >
                           <div class="code-workspace-output-empty">
-                            No agent output has been recorded for this task yet.
+                            No agent text output was recorded for this task.
                           </div>
                         </Show>
 
