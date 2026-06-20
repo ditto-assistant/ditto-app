@@ -938,14 +938,14 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                           {plan.title}
                                         </div>
                                         <div class="mt-2 text-2xl font-semibold tracking-tight">
-                                          {plan.priceText}
+                                          {`${plan.priceText} USD`}
                                         </div>
                                         <div class="mt-1 text-xs font-medium uppercase text-muted-foreground">
                                           {plan.periodText}
                                         </div>
                                         <Show when={plan.pricePerMonthText}>
                                           <div class="mt-1 text-xs text-muted-foreground">
-                                            {plan.pricePerMonthText} / month
+                                            {`${plan.pricePerMonthText} USD / month`}
                                           </div>
                                         </Show>
                                         <Show when={tokenGrantLabel()}>
