@@ -4,6 +4,7 @@ import {
   AppsListResponseSchema,
   createApp,
   createAppInvite,
+  deleteApp,
   getPublishRequest,
   listAppInvites,
   listApps,
@@ -101,6 +102,21 @@ describe("apps API functions", () => {
       method: "PATCH",
       body: { name: "X", enabled: true },
     })
+  })
+
+  it("updateApp can archive", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
+    await updateApp("a1", { archived: true })
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options).toEqual({ method: "PATCH", body: { archived: true } })
+  })
+
+  it("deleteApp DELETEs the encoded appId", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { ok: true } })
+    await deleteApp("app id/1")
+    const [url, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(url).toBe("/api/v5/admin/apps/app%20id%2F1")
+    expect(options).toEqual({ method: "DELETE" })
   })
 })
 

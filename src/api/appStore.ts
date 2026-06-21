@@ -10,6 +10,7 @@ export const AppResponseSchema = z.object({
   appID: z.string().optional().default(""),
   name: z.string().optional().default(""),
   enabled: z.boolean().optional().default(false),
+  archived: z.boolean().optional().default(false),
   createdAt: z.string().optional().default(""),
 })
 export type AppResponse = z.infer<typeof AppResponseSchema>
@@ -33,7 +34,7 @@ export function createApp(name: string): Promise<Result<AppResponse>> {
 
 export function updateApp(
   appId: string,
-  updates: { name?: string; enabled?: boolean }
+  updates: { name?: string; enabled?: boolean; archived?: boolean }
 ): Promise<Result<AppResponse>> {
   return fetchDittoAPI(
     `/api/v5/admin/apps/${encodeURIComponent(appId)}`,
@@ -44,6 +45,22 @@ export function updateApp(
     }
   )
 }
+
+// Permanently delete an app the caller owns. The backend removes the app + its
+// keys + store metadata but PRESERVES every user's app knowledge graph/memories
+// (a dev cannot delete user KGs), so app memory stays portable per user.
+export function deleteApp(appId: string): Promise<Result<{ ok?: boolean }>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}`,
+    DeleteAppResponseSchema,
+    { method: "DELETE" }
+  )
+}
+
+export const DeleteAppResponseSchema = z.object({
+  ok: z.boolean().optional(),
+  appID: z.string().optional(),
+})
 
 // ===== publish request (dev-facing) =====
 

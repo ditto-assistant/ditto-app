@@ -7,6 +7,7 @@ import {
   AppsListResponseSchema,
   createApp,
   createAppInvite,
+  deleteApp,
   MyAppInvitesResponseSchema,
   type PublishRequestInput,
   PublishRequestSchema,
@@ -76,6 +77,7 @@ export function useUpdateApp() {
       appId: string
       name?: string
       enabled?: boolean
+      archived?: boolean
     }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
       const { appId, ...updates } = input
@@ -87,6 +89,26 @@ export function useUpdateApp() {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
     },
     onError: (e: Error) => toast.error(e.message || "Failed to update app"),
+  }))
+}
+
+// Permanently delete an app. The user's app knowledge graphs/memories persist
+// server-side (a dev cannot delete user KGs); this only removes the app itself.
+export function useDeleteApp() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (appId: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await deleteApp(appId)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      toast.success("App deleted")
+    },
+    onError: (e: Error) => toast.error(e.message || "Failed to delete app"),
   }))
 }
 

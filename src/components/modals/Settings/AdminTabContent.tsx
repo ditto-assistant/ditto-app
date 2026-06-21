@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Archive,
   Check,
   ChevronDown,
   ClipboardCopy,
@@ -46,8 +47,10 @@ import {
   useApps,
   useCreateApp,
   useCreateAppInvite,
+  useDeleteApp,
   usePublishRequest,
   useSubmitPublishRequest,
+  useUpdateApp,
   useUploadAppIcon,
 } from "@/hooks/useAppStore"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
@@ -1015,6 +1018,9 @@ const PublishSection: Component<{ appId: string }> = (props) => {
 const MyAppsSection: Component = () => {
   const apps = useApps()
   const createApp = useCreateApp()
+  const updateApp = useUpdateApp()
+  const deleteApp = useDeleteApp()
+  const { showConfirmationDialog } = useConfirmationDialog()
   const list = createMemo<AppResponse[]>(() =>
     apps.isLoading ? [] : (apps.data?.apps ?? [])
   )
@@ -1028,6 +1034,30 @@ const MyAppsSection: Component = () => {
     const r = await createApp.mutateAsync(name)
     setNewAppName("")
     if (r?.appID) setExpandedAppId(r.appID)
+  }
+
+  const confirmDelete = (app: AppResponse) => {
+    showConfirmationDialog({
+      title: `Delete ${app.name || app.appID}?`,
+      content: (
+        <span>
+          This permanently deletes <span class="font-mono">{app.appID}</span>,
+          its API keys, store listing, and tester invites. It cannot be undone.
+          <br />
+          <br />
+          Your users keep their app memory: the knowledge graphs this app
+          created stay in each user's Ditto account. You can't delete user
+          memories this way.
+        </span>
+      ),
+      confirmLabel: "Delete app",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: () => {
+        deleteApp.mutate(app.appID)
+        if (expandedAppId() === app.appID) setExpandedAppId("")
+      },
+    })
   }
 
   return (
@@ -1078,6 +1108,11 @@ const MyAppsSection: Component = () => {
                   >
                     <span class="flex items-center gap-2">
                       <span class="font-medium">{app.name || app.appID}</span>
+                      <Show when={app.archived}>
+                        <Badge variant="outline" class="text-amber-500">
+                          Archived
+                        </Badge>
+                      </Show>
                       <Badge variant={app.enabled ? "secondary" : "outline"}>
                         {app.enabled ? "Enabled" : "Disabled"}
                       </Badge>
@@ -1099,6 +1134,42 @@ const MyAppsSection: Component = () => {
                     <div class="space-y-6 border-t border-border/60 p-4">
                       <PublishSection appId={app.appID} />
                       <AdminKeysManager appId={app.appID} />
+                      {/* App lifecycle: archive (delist, keep working) + delete. */}
+                      <div class="space-y-2 border-t border-border/60 pt-4">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={updateApp.isPending}
+                            onClick={() =>
+                              updateApp.mutate({
+                                appId: app.appID,
+                                archived: !app.archived,
+                              })
+                            }
+                          >
+                            <Archive class="mr-1.5 h-4 w-4" />
+                            {app.archived ? "Unarchive" : "Archive app"}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            class="text-destructive"
+                            disabled={deleteApp.isPending}
+                            onClick={() => confirmDelete(app)}
+                          >
+                            <Trash2 class="mr-1.5 h-4 w-4" />
+                            Delete app
+                          </Button>
+                        </div>
+                        <p class="text-xs text-muted-foreground">
+                          Archiving delists the app from the public store and
+                          flags it as no longer maintained, but its keys keep
+                          working for existing users. Deleting removes the app
+                          permanently — your users keep their app memory either
+                          way.
+                        </p>
+                      </div>
                     </div>
                   </Show>
                 </div>
