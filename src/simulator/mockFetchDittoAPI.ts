@@ -1453,6 +1453,10 @@ const handleSimulatorRequest = (
   if (/^\/api\/v5\/admin\/apps\/[^/]+\/invites$/.test(path)) {
     return { handled: true, status: 200, body: { invites: [] } }
   }
+  // Tryout link: 404 = "never created" so the dev tab renders its create state.
+  if (/^\/api\/v5\/admin\/apps\/[^/]+\/tryout-link$/.test(path)) {
+    return { handled: true, status: 404, body: { error: "not found" } }
+  }
   if (method === "POST" && /^\/api\/v5\/admin\/apps\/[^/]+\/icon$/.test(path)) {
     return { handled: true, status: 200, body: { iconURL: "" } }
   }

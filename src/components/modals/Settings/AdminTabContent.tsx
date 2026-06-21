@@ -4,11 +4,11 @@ import {
   Check,
   ChevronDown,
   ClipboardCopy,
-  Copy,
   ExternalLink,
   KeyRound,
   Pencil,
   Plus,
+  RefreshCw,
   Trash2,
   Upload,
   X,
@@ -23,9 +23,8 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import type { AdminKey, AdminScope } from "@/api/adminKeys"
-import { type AppInvite, type AppResponse, fileToBase64 } from "@/api/appStore"
+import { type AppResponse, fileToBase64 } from "@/api/appStore"
 import AppIcon from "@/components/apps/AppIcon"
-import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -44,16 +43,17 @@ import {
   useUpdateAdminKey,
 } from "@/hooks/useAdminKeys"
 import {
-  useAppInvites,
   useApps,
   useCreateApp,
-  useCreateAppInvite,
   useDeleteApp,
   usePublishRequest,
+  usePutTryoutLink,
   useSubmitPublishRequest,
+  useTryoutLink,
   useUpdateApp,
   useUploadAppIcon,
 } from "@/hooks/useAppStore"
+import { scopeLabel } from "@/hooks/useAppGrants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useUser } from "@/hooks/useUser"
 import { getAPIBaseURL } from "@/lib/apiBase"
@@ -809,29 +809,207 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
   )
 }
 
-// inviteLabel renders a human-readable invitee — name, then @username, then
-// email — and never the raw user id (which the API no longer exposes). An
-// untargeted invite is a shareable link.
-function inviteLabel(inv: AppInvite): string {
-  const name = [inv.invitedFirstName, inv.invitedLastName]
-    .map((p) => p?.trim())
-    .filter(Boolean)
-    .join(" ")
-  if (name) return name
-  if (inv.invitedUsername) return `@${inv.invitedUsername}`
-  if (inv.invitedEmail) return inv.invitedEmail
-  return "shareable link"
+// Scopes a tryout link may pre-request. Main-KG scopes are intentionally absent:
+// they are never auto-issued at tryout time (the server strips them) and always
+// require the explicit OAuth consent flow, so offering them here would mislead.
+const TRYOUT_REQUESTABLE_SCOPES = [
+  "memories:read:app",
+  "memories:write:app",
+  "memories:read:subscriptions",
+  "profile:read:name",
+  "profile:read:username",
+] as const
+
+// ===== dev: per-app tryout link (toggle / rotate / copy / pre-requested scopes) =====
+//
+// The single, toggleable, rotatable tryout link is the only invite mechanism for
+// an app (the per-user CreateAppInvite path is retired). Toggling it on enables
+// redemption; rotating mints a fresh token, invalidating any leaked copy. The
+// pre-requested scopes are advisory chips shown to the user at accept time (main
+// KG is never pre-checked); they freeze after the first redemption.
+const TryoutLinkSection: Component<{ appId: string }> = (props) => {
+  const linkQuery = useTryoutLink(() => props.appId)
+  const putLink = usePutTryoutLink()
+  const [copied, setCopied] = createSignal(false)
+
+  const link = createMemo(() =>
+    linkQuery.isLoading ? undefined : linkQuery.data?.tryoutLink
+  )
+  const exists = createMemo(() => !!link()?.token)
+  const enabled = createMemo(() => !!link()?.enabled)
+  const scopes = createMemo<string[]>(() => link()?.requestedScopes ?? [])
+  const scopesLocked = createMemo(() => !!link()?.scopesLocked)
+  // Absolute accept URL: prefer the server-provided one, else build it locally.
+  const acceptURL = createMemo(() => {
+    const l = link()
+    if (!l?.token) return ""
+    return l.acceptURL || `${window.location.origin}/apps/tryout/${l.token}`
+  })
+
+  const put = (input: { enabled: boolean; rotate?: boolean }) =>
+    putLink.mutate({
+      appId: props.appId,
+      enabled: input.enabled,
+      requestedScopes: scopes(),
+      rotate: input.rotate,
+    })
+
+  // Create-and-enable when no link exists yet, otherwise flip the toggle.
+  const onToggle = () => put({ enabled: !enabled() })
+
+  const onRotate = () => put({ enabled: enabled(), rotate: true })
+
+  const toggleScope = (scope: string) => {
+    if (scopesLocked()) return
+    const next = scopes().includes(scope)
+      ? scopes().filter((s) => s !== scope)
+      : [...scopes(), scope]
+    putLink.mutate({
+      appId: props.appId,
+      enabled: enabled(),
+      requestedScopes: next,
+    })
+  }
+
+  const onCopy = async () => {
+    const url = acceptURL()
+    if (!url) return
+    if (await copyTextToClipboard(url)) {
+      setCopied(true)
+      toast.success("Tryout link copied")
+      setTimeout(() => setCopied(false), 2000)
+    } else {
+      toast.error("Failed to copy")
+    }
+  }
+
+  return (
+    <section class="space-y-3 border-t border-border pt-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h4 class="text-sm font-medium">Tryout link</h4>
+          <p class="text-xs text-muted-foreground">
+            Share one link so anyone can try your app before it's public.
+            Accepting provisions an isolated memory for the app — your link's
+            pre-requested permissions are shown for the user to approve.
+          </p>
+        </div>
+        <Button
+          variant={enabled() ? "secondary" : "default"}
+          size="sm"
+          disabled={putLink.isPending}
+          onClick={onToggle}
+        >
+          {enabled() ? "Disable" : exists() ? "Enable" : "Create link"}
+        </Button>
+      </div>
+
+      <Show
+        when={exists()}
+        fallback={
+          <p class="text-xs text-muted-foreground">
+            No tryout link yet — create one to start inviting testers.
+          </p>
+        }
+      >
+        <Show
+          when={enabled()}
+          fallback={
+            <p class="text-xs text-muted-foreground">
+              This link is disabled. Re-enable it to let users redeem it.
+            </p>
+          }
+        >
+          <div class="flex items-center gap-2">
+            <code class="flex-1 select-all truncate rounded bg-muted px-3 py-2 font-mono text-xs">
+              {acceptURL()}
+            </code>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onCopy}
+              aria-label="Copy tryout link"
+            >
+              <Show
+                when={copied()}
+                fallback={<ClipboardCopy class="h-4 w-4" />}
+              >
+                <Check class="h-4 w-4 text-green-500" />
+              </Show>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={putLink.isPending}
+              onClick={onRotate}
+              aria-label="Rotate tryout link"
+              title="Rotate — mints a new link and invalidates the old one"
+            >
+              <RefreshCw class="h-4 w-4" />
+            </Button>
+          </div>
+        </Show>
+
+        {/* Cap usage: unapproved apps are capped at the free-user limit; approved
+            apps are unlimited. The live count isn't exposed to the dev API yet,
+            so this is informational guidance. */}
+        <p class="text-xs text-muted-foreground">
+          Free tryouts are capped at 100 users while your app is unapproved.
+          Approved apps are unlimited.
+        </p>
+
+        <div class="space-y-1.5">
+          <p class="text-xs font-medium">
+            Pre-requested permissions
+            <Show when={scopesLocked()}>
+              <span class="ml-1.5 font-normal text-muted-foreground">
+                (locked after first redemption)
+              </span>
+            </Show>
+          </p>
+          <p class="text-xs text-muted-foreground">
+            Shown to users at accept time. They choose which to approve — your
+            main memory is never granted via a tryout link.
+          </p>
+          <div class="flex flex-wrap gap-2">
+            <For each={TRYOUT_REQUESTABLE_SCOPES}>
+              {(scope) => {
+                const on = () => scopes().includes(scope)
+                return (
+                  <button
+                    type="button"
+                    onClick={() => toggleScope(scope)}
+                    aria-pressed={on()}
+                    disabled={scopesLocked() || putLink.isPending}
+                    class={cn(
+                      "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors disabled:opacity-60",
+                      on()
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : "border-border text-muted-foreground hover:bg-muted/50"
+                    )}
+                  >
+                    <Show when={on()} fallback={<span class="h-3.5 w-3.5" />}>
+                      <Check class="h-3.5 w-3.5 text-primary" />
+                    </Show>
+                    {scopeLabel(scope)}
+                  </button>
+                )
+              }}
+            </For>
+          </div>
+        </div>
+      </Show>
+    </section>
+  )
 }
 
-// ===== dev: publish form + icon + tryout invites (per app) =====
+// ===== dev: publish form + icon + tryout link (per app) =====
 const PublishSection: Component<{ appId: string; appName: string }> = (
   props
 ) => {
   const req = usePublishRequest(() => props.appId)
   const submit = useSubmitPublishRequest()
   const uploadIcon = useUploadAppIcon()
-  const invites = useAppInvites(() => props.appId)
-  const createInvite = useCreateAppInvite()
 
   const current = createMemo(() => (req.isLoading ? undefined : req.data))
   // The store listing always uses the app's own name (props.appName) — there's
@@ -839,7 +1017,6 @@ const PublishSection: Component<{ appId: string; appName: string }> = (
   const [tagline, setTagline] = createSignal("")
   const [description, setDescription] = createSignal("")
   const [iconURL, setIconURL] = createSignal("")
-  const [inviteTo, setInviteTo] = createSignal("")
   let fileInput: HTMLInputElement | undefined
 
   // Seed the form from the existing request once it loads (one-way; the dev
@@ -889,17 +1066,6 @@ const PublishSection: Component<{ appId: string; appName: string }> = (
     })
   }
 
-  const onCreateInvite = () => {
-    const v = inviteTo().trim()
-    const body = v.includes("@") ? { email: v } : { username: v }
-    createInvite.mutate({ appId: props.appId, ...body })
-    setInviteTo("")
-  }
-
-  const inviteList = createMemo(() =>
-    invites.isLoading ? [] : (invites.data?.invites ?? [])
-  )
-
   return (
     <section class="space-y-4">
       <div class="flex items-center justify-between gap-2">
@@ -907,7 +1073,7 @@ const PublishSection: Component<{ appId: string; appName: string }> = (
           <h3 class="text-sm font-semibold">Publish your app</h3>
           <p class="text-xs text-muted-foreground">
             Submit your app for review to list it publicly. Until approved you
-            can still share it directly with tryout invites below.
+            can still share it directly with the tryout link below.
           </p>
         </div>
         {statusBadge(current()?.status ?? "none")}
@@ -964,63 +1130,7 @@ const PublishSection: Component<{ appId: string; appName: string }> = (
         </Button>
       </div>
 
-      <div class="space-y-2 border-t border-border pt-3">
-        <h4 class="text-sm font-medium">Tryout invites</h4>
-        <p class="text-xs text-muted-foreground">
-          Invite a user by email or username to try your app before it's public.
-        </p>
-        <div class="flex gap-2">
-          <UsernameAutocomplete
-            placeholder="email or username"
-            value={inviteTo()}
-            onInput={setInviteTo}
-            onSelect={setInviteTo}
-            onEnter={onCreateInvite}
-          />
-          <Button
-            variant="outline"
-            disabled={createInvite.isPending || inviteTo().trim() === ""}
-            onClick={onCreateInvite}
-          >
-            Invite
-          </Button>
-        </div>
-        <Show when={inviteList().length > 0}>
-          <ul class="space-y-1">
-            <For each={inviteList()}>
-              {(inv) => (
-                <li class="flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-1.5 text-xs">
-                  <span class="truncate">{inviteLabel(inv)}</span>
-                  <span class="flex items-center gap-2">
-                    <Badge
-                      variant={
-                        inv.status === "accepted" ? "secondary" : "outline"
-                      }
-                    >
-                      {inv.status}
-                    </Badge>
-                    <Show when={inv.token}>
-                      <button
-                        type="button"
-                        class="text-muted-foreground hover:text-foreground"
-                        title="Copy invite link"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(
-                            `${window.location.origin}/apps/invite/${inv.token}`
-                          )
-                          toast.success("Invite link copied")
-                        }}
-                      >
-                        <Copy class="h-3.5 w-3.5" />
-                      </button>
-                    </Show>
-                  </span>
-                </li>
-              )}
-            </For>
-          </ul>
-        </Show>
-      </div>
+      <TryoutLinkSection appId={props.appId} />
     </section>
   )
 }
@@ -1136,12 +1246,12 @@ const MyAppsSection: Component = () => {
                       )}
                     />
                   </button>
-                  {/* Per-app hooks (usePublishRequest / useAppInvites /
+                  {/* Per-app hooks (usePublishRequest / useTryoutLink /
                       useAdminKeysList) mount ONLY inside this <Show>, where
                       app.appID is always truthy, so each row gets a fresh hook
                       instance with an appId()-scoped queryKey. Do not hoist them
                       above this <Show> or two apps would share one cache entry
-                      (cross-app key/invite/publish bleed). */}
+                      (cross-app key/tryout-link/publish bleed). */}
                   <Show when={expanded()}>
                     <div class="space-y-6 border-t border-border/60 p-4">
                       {/* App name — the single, editable name (used as the

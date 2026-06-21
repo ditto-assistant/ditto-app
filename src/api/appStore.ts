@@ -148,10 +148,6 @@ export type AppInvite = z.infer<typeof AppInviteSchema>
 export const AppInvitesResponseSchema = z.object({
   invites: z.array(AppInviteSchema).default([]),
 })
-const CreateInviteResponseSchema = z.object({
-  invite: AppInviteSchema,
-  acceptURL: z.string().optional().default(""),
-})
 
 export function listAppInvites(
   appId: string
@@ -162,18 +158,56 @@ export function listAppInvites(
   )
 }
 
-export function createAppInvite(
+// ===== per-app tryout link (dev-facing) =====
+
+// The single, toggleable, rotatable tryout link for an app. The per-user
+// CreateAppInvite path (D6) is retired — this link is the only invite mechanism
+// for unapproved apps. `requestedScopes` are the consents the link pre-requests
+// at accept time (advisory; main-KG is never pre-checked); they freeze once
+// `scopesLocked` is true (set on the first redemption).
+export const TryoutLinkSchema = z.object({
+  appID: z.string().optional().default(""),
+  token: z.string().optional().default(""),
+  acceptURL: z.string().optional().default(""),
+  enabled: z.boolean().optional().default(false),
+  requestedScopes: z.array(z.string()).optional().default([]),
+  scopesLocked: z.boolean().optional().default(false),
+  createdAt: z.string().optional().default(""),
+  rotatedAt: z.string().nullable().optional(),
+})
+export type TryoutLink = z.infer<typeof TryoutLinkSchema>
+
+const TryoutLinkResponseSchema = z.object({
+  tryoutLink: TryoutLinkSchema,
+})
+
+// Fetch the app's single tryout link. 404 when one has never been created —
+// callers treat that as "no link yet" and render the create/enable affordance.
+export function getTryoutLink(
+  appId: string
+): Promise<Result<z.infer<typeof TryoutLinkResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/tryout-link`,
+    TryoutLinkResponseSchema
+  )
+}
+
+// Create or update the app's tryout link: enable/disable, set the pre-requested
+// scopes (only while unfrozen), and optionally rotate the token. The first PUT
+// mints the token. Scope edits after the first redemption are rejected (409).
+export function putTryoutLink(
   appId: string,
   input: {
-    email?: string
-    username?: string
+    enabled: boolean
+    requestedScopes: string[]
+    rotate?: boolean
   }
-): Promise<Result<z.infer<typeof CreateInviteResponseSchema>>> {
+): Promise<Result<z.infer<typeof TryoutLinkResponseSchema>>> {
   return fetchDittoAPI(
-    `/api/v5/admin/apps/${encodeURIComponent(appId)}/invites`,
-    CreateInviteResponseSchema,
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/tryout-link`,
+    TryoutLinkResponseSchema,
     {
-      method: "POST",
+      method: "PUT",
       body: input,
     }
   )
@@ -217,6 +251,33 @@ export function acceptAppInvite(
     `/api/v5/app-invites/${encodeURIComponent(token)}/accept`,
     AcceptInviteResponseSchema,
     { method: "POST" }
+  )
+}
+
+// ===== tryout-link redemption (invitee-facing) =====
+
+const AcceptTryoutResponseSchema = z.object({
+  ok: z.boolean().default(true),
+  appID: z.string().optional().default(""),
+  kgID: z.string().optional().default(""),
+  issuedScopes: z.array(z.string()).optional().default([]),
+})
+
+// Redeem an app's tryout link. Provisions the app's isolated KG for the user and
+// issues only the user-checked `selectedScopes` subset (validated server-side
+// against the link's pre-requested scopes; main-KG scopes are never auto-issued).
+// Passing an empty subset provisions the app KG alone — the safe default.
+export function acceptTryout(
+  token: string,
+  selectedScopes: string[]
+): Promise<Result<z.infer<typeof AcceptTryoutResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/tryout/${encodeURIComponent(token)}/accept`,
+    AcceptTryoutResponseSchema,
+    {
+      method: "POST",
+      body: { selectedScopes },
+    }
   )
 }
 

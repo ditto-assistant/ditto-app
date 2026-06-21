@@ -1,18 +1,21 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
+import { z } from "zod"
 import {
   acceptAppInvite,
+  acceptTryout,
   AppInvitesResponseSchema,
   AppsListResponseSchema,
   createApp,
-  createAppInvite,
   deleteApp,
   MyAppInvitesResponseSchema,
   type PublishRequestInput,
   PublishRequestSchema,
+  putTryoutLink,
   StoreAppsResponseSchema,
   submitPublishRequest,
+  TryoutLinkSchema,
   updateApp,
   uploadAppIcon,
 } from "@/api/appStore"
@@ -156,6 +159,83 @@ export function useAppInvites(appId: Accessor<string>) {
   })
 }
 
+// The app's single tryout link. 404 (never created) falls back to a sentinel
+// "no link yet" shape (empty token, disabled) so the dev tab can render its
+// create/enable affordance without an error state.
+//
+// IMPORTANT: like usePublishRequest/useAppInvites, this must stay mounted per
+// app row so the appId()-scoped queryKey isolates per-app caches. No `enabled`
+// gate (a disabled query is pending+idle and an isLoading-guarded read of it
+// would still suspend).
+export function useTryoutLink(appId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: () => ["appTryoutLink", appId()],
+    url: () => `/api/v5/admin/apps/${encodeURIComponent(appId())}/tryout-link`,
+    schema: z.object({ tryoutLink: TryoutLinkSchema }),
+    staleTime: 30 * 1000,
+    fallback: {
+      tryoutLink: {
+        appID: "",
+        token: "",
+        acceptURL: "",
+        enabled: false,
+        requestedScopes: [],
+        scopesLocked: false,
+        createdAt: "",
+        rotatedAt: null,
+      },
+    },
+  })
+}
+
+// Create / update the app's tryout link (enable/disable, set pre-requested
+// scopes, rotate the token). Replaces the retired per-user createAppInvite path.
+export function usePutTryoutLink() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: {
+      appId: string
+      enabled: boolean
+      requestedScopes: string[]
+      rotate?: boolean
+    }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const { appId, ...body } = input
+      const result = await putTryoutLink(appId, body)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ["appTryoutLink", variables.appId],
+      })
+    },
+    onError: (e: Error) =>
+      toast.error(e.message || "Failed to update tryout link"),
+  }))
+}
+
+// Redeem a tryout link: provisions the app KG for the user and issues the
+// checked subset of pre-requested scopes (validated server-side).
+export function useAcceptTryout() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: { token: string; selectedScopes: string[] }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await acceptTryout(input.token, input.selectedScopes)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["appGrants"] })
+    },
+    onError: (e: Error) => toast.error(e.message || "Accept failed"),
+  }))
+}
+
 export function useSubmitPublishRequest() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -202,31 +282,6 @@ export function useUploadAppIcon() {
       toast.success("Icon uploaded")
     },
     onError: (e: Error) => toast.error(e.message || "Icon upload failed"),
-  }))
-}
-
-export function useCreateAppInvite() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  return useMutation(() => ({
-    mutationFn: async (input: {
-      appId: string
-      email?: string
-      username?: string
-    }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const { appId, ...body } = input
-      const result = await createAppInvite(appId, body)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: ["appInvites", variables.appId],
-      })
-      toast.success("Invite created")
-    },
-    onError: (e: Error) => toast.error(e.message || "Invite failed"),
   }))
 }
 
