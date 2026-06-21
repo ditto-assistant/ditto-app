@@ -142,9 +142,6 @@ export const UserSchema = z.object({
   perplexityKey: BYOKKeyStatusSchema.optional(),
   jinaKey: BYOKKeyStatusSchema.optional(),
   firecrawlKey: BYOKKeyStatusSchema.optional(),
-  // True when the user is a Ditto partner (verified email in the partners
-  // table). Set server-side; gates the Settings → Partner tab.
-  partner: z.boolean().optional(),
   preferences: UserPreferencesSchema,
 })
 

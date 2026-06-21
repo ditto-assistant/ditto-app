@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   ClipboardCopy,
@@ -11,19 +12,23 @@ import {
 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import type { PartnerKey, PartnerScope } from "@/api/partnerKeys"
+import type { AdminKey, AdminScope } from "@/api/adminKeys"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
-  partnerKeyDisplayName,
-  useCreatePartnerKey,
-  usePartnerKeysList,
-  usePartnerScopeCatalog,
-  useRevokePartnerKey,
-  useUpdatePartnerKey,
-} from "@/hooks/usePartnerKeys"
+  adminKeyDisplayName,
+  useAdminAccount,
+  useAdminKeysList,
+  useAdminScopeCatalog,
+  useCreateAdminKey,
+  useDisableAdmin,
+  useEnableAdmin,
+  useRenameAdmin,
+  useRevokeAdminKey,
+  useUpdateAdminKey,
+} from "@/hooks/useAdminKeys"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useUser } from "@/hooks/useUser"
 import { getAPIBaseURL } from "@/lib/apiBase"
@@ -33,13 +38,13 @@ import { cn } from "@/lib/utils"
 const SUPERSCOPE = "*"
 
 function swaggerURL(): string {
-  return `${getAPIBaseURL().replace(/\/$/, "")}/api/partner/v1/swagger/`
+  return `${getAPIBaseURL().replace(/\/$/, "")}/api/admin/v1/swagger/`
 }
 
 /** Maps a key's stored scopes to a selected-set of catalog keys. "*" selects all. */
 function selectionFromScopes(
   scopes: string[],
-  catalog: PartnerScope[]
+  catalog: AdminScope[]
 ): Set<string> {
   if (scopes.includes(SUPERSCOPE)) {
     return new Set(catalog.map((s) => s.key))
@@ -50,7 +55,7 @@ function selectionFromScopes(
 // ===== scope selector (high-level Read/Write + Advanced per-scope) =====
 
 const ScopeSelector: Component<{
-  catalog: PartnerScope[]
+  catalog: AdminScope[]
   selected: Set<string>
   onChange: (next: Set<string>) => void
 }> = (props) => {
@@ -210,7 +215,7 @@ const NewKeyBanner: Component<{ apiKey: string; onDismiss: () => void }> = (
     <div class="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-4">
       <div class="flex items-center justify-between">
         <span class="text-sm font-medium text-primary">
-          New partner key created
+          New admin key created
         </span>
         <Button
           variant="ghost"
@@ -246,8 +251,8 @@ const NewKeyBanner: Component<{ apiKey: string; onDismiss: () => void }> = (
 
 /** A single key row: summary by default, inline editor when editing. */
 const KeyRow: Component<{
-  apiKey: PartnerKey
-  catalog: PartnerScope[]
+  apiKey: AdminKey
+  catalog: AdminScope[]
   editing: boolean
   saving: boolean
   revoking: boolean
@@ -274,7 +279,7 @@ const KeyRow: Component<{
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <span class="font-medium">
-              {partnerKeyDisplayName(props.apiKey.name)}
+              {adminKeyDisplayName(props.apiKey.name)}
             </span>
             <Show when={props.apiKey.revoked}>
               <Badge variant="destructive">revoked</Badge>
@@ -366,23 +371,250 @@ const KeyRow: Component<{
   )
 }
 
-const PartnerTabContent: Component = () => {
+// ===== enable (not-yet-enabled) view =====
+
+const EnableAdmin: Component = () => {
   const user = useUser()
-  const scopeCatalog = usePartnerScopeCatalog()
-  const keysQuery = usePartnerKeysList()
-  const createKey = useCreatePartnerKey()
-  const updateKey = useUpdatePartnerKey()
-  const revokeKey = useRevokePartnerKey()
+  const enableAdmin = useEnableAdmin()
+
+  const dittoHandle = createMemo(() =>
+    user.isLoading
+      ? ""
+      : (user.data?.handle || user.data?.username || "").trim()
+  )
+
+  const [orgName, setOrgName] = createSignal("")
+
+  const useMyHandle = () => setOrgName(dittoHandle())
+
+  const submit = async () => {
+    const name = orgName().trim()
+    if (!name) return
+    await enableAdmin.mutateAsync({ name })
+  }
+
+  return (
+    <div class="mx-auto max-w-2xl space-y-6 p-1">
+      <div>
+        <h2 class="flex items-center gap-2 text-lg font-semibold">
+          <KeyRound class="h-5 w-5" /> Ditto Admin
+        </h2>
+        <p class="mt-1 max-w-prose text-sm text-muted-foreground">
+          Ditto Admin lets your product provision and manage Ditto user accounts
+          programmatically, and link agent accounts on their behalf — through
+          scoped API keys.
+        </p>
+      </div>
+
+      <div class="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4">
+        <AlertTriangle class="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
+        <div class="space-y-1 text-sm">
+          <p class="font-medium">Before you enable</p>
+          <p class="text-muted-foreground">
+            Admin keys can create and modify real Ditto user accounts on your
+            behalf. Treat them like production credentials. Enabling is free for
+            one year; we'll reach out before any billing starts.
+          </p>
+        </div>
+      </div>
+
+      <div class="space-y-4 rounded-lg border border-border/60 p-4">
+        <div class="space-y-2">
+          <Label for="admin-org-name">Organization name</Label>
+          <p class="text-xs text-muted-foreground">
+            This is your admin org's display name — separate from your personal
+            Ditto handle. You can rename it later, but its stable ID is fixed
+            once you enable.
+          </p>
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <Input
+              id="admin-org-name"
+              placeholder="e.g. Katana"
+              value={orgName()}
+              onInput={(e) => setOrgName(e.currentTarget.value)}
+              class="flex-1"
+            />
+            <Show when={dittoHandle()}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={useMyHandle}
+                class="shrink-0"
+              >
+                Use my Ditto handle
+              </Button>
+            </Show>
+          </div>
+        </div>
+        <Button
+          onClick={submit}
+          disabled={!orgName().trim() || enableAdmin.isPending}
+        >
+          {enableAdmin.isPending ? "Enabling…" : "Enable Ditto Admin"}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+// ===== account header (enabled): slug + rename + disable =====
+
+const AdminAccountHeader: Component<{
+  adminID: string
+  name: string
+  freeUntil?: Date | null
+}> = (props) => {
+  const user = useUser()
+  const renameAdmin = useRenameAdmin()
+  const disableAdmin = useDisableAdmin()
   const { showConfirmationDialog } = useConfirmationDialog()
 
-  const confirmRevoke = (key: PartnerKey) => {
+  const [editing, setEditing] = createSignal(false)
+  const [name, setName] = createSignal(props.name)
+
+  const dittoHandle = createMemo(() =>
+    user.isLoading
+      ? ""
+      : (user.data?.handle || user.data?.username || "").trim()
+  )
+
+  const startEdit = () => {
+    setName(props.name)
+    setEditing(true)
+  }
+
+  const save = async () => {
+    const next = name().trim()
+    if (!next) return
+    await renameAdmin.mutateAsync({ name: next })
+    setEditing(false)
+  }
+
+  const confirmDisable = () => {
+    showConfirmationDialog({
+      title: "Disable Ditto Admin?",
+      content: (
+        <span>
+          Your API keys will stop working immediately. Your org ID{" "}
+          <span class="font-mono font-medium">{props.adminID}</span> and keys
+          are kept, so you can re-enable later.
+        </span>
+      ),
+      confirmLabel: "Disable",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: () => disableAdmin.mutate(),
+    })
+  }
+
+  return (
+    <div class="space-y-3 rounded-lg border border-border/60 p-4">
+      <Show
+        when={!editing()}
+        fallback={
+          <div class="space-y-3">
+            <div class="space-y-2">
+              <Label for="admin-rename">Organization name</Label>
+              <div class="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  id="admin-rename"
+                  value={name()}
+                  onInput={(e) => setName(e.currentTarget.value)}
+                  class="flex-1"
+                />
+                <Show when={dittoHandle()}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setName(dittoHandle())}
+                    class="shrink-0"
+                  >
+                    Use my Ditto handle
+                  </Button>
+                </Show>
+              </div>
+            </div>
+            <div class="flex gap-2">
+              <Button
+                size="sm"
+                disabled={renameAdmin.isPending || !name().trim()}
+                onClick={save}
+              >
+                {renameAdmin.isPending ? "Saving…" : "Save"}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setEditing(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        }
+      >
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-base font-semibold">{props.name}</span>
+              <Badge variant="secondary" class="font-mono text-[11px]">
+                {props.adminID}
+              </Badge>
+            </div>
+            <p class="mt-1 text-xs text-muted-foreground">
+              Your org ID is stable and used in the API; the name is just a
+              display label.
+              <Show when={props.freeUntil}>
+                {" "}
+                Free until {props.freeUntil?.toLocaleDateString()}.
+              </Show>
+            </p>
+          </div>
+          <div class="flex shrink-0 gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={startEdit}
+              aria-label="Rename org"
+            >
+              <Pencil class="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+        <div>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="text-destructive"
+            disabled={disableAdmin.isPending}
+            onClick={confirmDisable}
+          >
+            Disable Ditto Admin
+          </Button>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+// ===== keys management (enabled) =====
+
+const AdminKeysManager: Component = () => {
+  const scopeCatalog = useAdminScopeCatalog()
+  const keysQuery = useAdminKeysList()
+  const createKey = useCreateAdminKey()
+  const updateKey = useUpdateAdminKey()
+  const revokeKey = useRevokeAdminKey()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const confirmRevoke = (key: AdminKey) => {
     showConfirmationDialog({
       title: "Revoke this key?",
       content: (
         <span>
-          <span class="font-medium">{partnerKeyDisplayName(key.name)}</span>{" "}
-          will stop working immediately for any integration using it. This can't
-          be undone.
+          <span class="font-medium">{adminKeyDisplayName(key.name)}</span> will
+          stop working immediately for any integration using it. This can't be
+          undone.
         </span>
       ),
       confirmLabel: "Revoke key",
@@ -394,7 +626,7 @@ const PartnerTabContent: Component = () => {
 
   // Guard .data reads with isLoading so a pending query doesn't suspend the
   // whole app (see AGENTS.md "Solid Query").
-  const catalog = createMemo<PartnerScope[]>(() =>
+  const catalog = createMemo<AdminScope[]>(() =>
     scopeCatalog.isLoading ? [] : (scopeCatalog.data?.scopes ?? [])
   )
 
@@ -416,7 +648,7 @@ const PartnerTabContent: Component = () => {
     setCreatedKey(res.key)
     setNewName("")
     setNewScopes(new Set<string>())
-    toast.success("Partner key created")
+    toast.success("Admin key created")
   }
 
   const submitEdit = async (id: number, name: string, scopes: string[]) => {
@@ -425,124 +657,136 @@ const PartnerTabContent: Component = () => {
   }
 
   return (
-    <Show
-      when={!user.isLoading && user.data?.partner}
-      fallback={
-        <div class="p-6 text-sm text-muted-foreground">
-          Partner access is not enabled for this account.
+    <div class="space-y-6">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h3 class="flex items-center gap-2 text-sm font-medium">
+            <KeyRound class="h-4 w-4" /> API keys
+          </h3>
+          <p class="mt-1 max-w-prose text-sm text-muted-foreground">
+            Create and manage keys for the Ditto Admin API. Each key carries
+            only the access you grant.
+          </p>
         </div>
-      }
-    >
-      <div class="mx-auto max-w-3xl space-y-6 p-1">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <h2 class="flex items-center gap-2 text-lg font-semibold">
-              <KeyRound class="h-5 w-5" /> Partner API keys
-            </h2>
-            <p class="mt-1 max-w-prose text-sm text-muted-foreground">
-              Create and manage keys for the Partner Admin API. Each key carries
-              only the access you grant.
-            </p>
-          </div>
-          <Button
-            as="a"
-            href={swaggerURL()}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="outline"
-            size="sm"
-            class="self-start"
-          >
-            API docs
-            <ExternalLink class="ml-1.5 h-3.5 w-3.5" />
-          </Button>
+        <Button
+          as="a"
+          href={swaggerURL()}
+          target="_blank"
+          rel="noopener noreferrer"
+          variant="outline"
+          size="sm"
+          class="self-start"
+        >
+          API docs
+          <ExternalLink class="ml-1.5 h-3.5 w-3.5" />
+        </Button>
+      </div>
+
+      <Show when={createdKey()}>
+        {(key) => (
+          <NewKeyBanner apiKey={key()} onDismiss={() => setCreatedKey(null)} />
+        )}
+      </Show>
+
+      {/* Create */}
+      <div class="space-y-4 rounded-lg border border-border/60 p-4">
+        <h3 class="text-sm font-medium">Create a new key</h3>
+        <div class="space-y-2">
+          <Label for="admin-key-name">Name</Label>
+          <Input
+            id="admin-key-name"
+            placeholder="e.g. Katana production"
+            value={newName()}
+            onInput={(e) => setNewName(e.currentTarget.value)}
+          />
         </div>
-
-        <Show when={createdKey()}>
-          {(key) => (
-            <NewKeyBanner
-              apiKey={key()}
-              onDismiss={() => setCreatedKey(null)}
-            />
-          )}
-        </Show>
-
-        {/* Create */}
-        <div class="space-y-4 rounded-lg border border-border/60 p-4">
-          <h3 class="text-sm font-medium">Create a new key</h3>
-          <div class="space-y-2">
-            <Label for="partner-key-name">Name</Label>
-            <Input
-              id="partner-key-name"
-              placeholder="e.g. Katana production"
-              value={newName()}
-              onInput={(e) => setNewName(e.currentTarget.value)}
-            />
-          </div>
-          <div class="space-y-2">
-            <Label>Access</Label>
-            <Show
-              when={catalog().length > 0}
-              fallback={
-                <p class="text-xs text-muted-foreground">Loading scopes…</p>
-              }
-            >
-              <ScopeSelector
-                catalog={catalog()}
-                selected={newScopes()}
-                onChange={setNewScopes}
-              />
-            </Show>
-          </div>
-          <Button
-            onClick={submitCreate}
-            disabled={!canCreate() || createKey.isPending}
-          >
-            <Plus class="mr-1.5 h-4 w-4" />
-            {createKey.isPending ? "Creating…" : "Create key"}
-          </Button>
-        </div>
-
-        {/* Existing keys */}
-        <div class="space-y-3">
-          <h3 class="text-sm font-medium">Your keys</h3>
+        <div class="space-y-2">
+          <Label>Access</Label>
           <Show
-            when={!keysQuery.isLoading}
+            when={catalog().length > 0}
             fallback={
-              <p class="text-sm text-muted-foreground">Loading keys…</p>
+              <p class="text-xs text-muted-foreground">Loading scopes…</p>
             }
           >
-            <Show
-              when={(keysQuery.data?.keys.length ?? 0) > 0}
-              fallback={
-                <p class="text-sm text-muted-foreground">No keys yet.</p>
-              }
-            >
-              <div class="space-y-3">
-                <For each={keysQuery.data?.keys}>
-                  {(key) => (
-                    <KeyRow
-                      apiKey={key}
-                      catalog={catalog()}
-                      editing={editingId() === key.id}
-                      saving={updateKey.isPending}
-                      revoking={revokeKey.isPending}
-                      onEdit={() => setEditingId(key.id)}
-                      onCancel={() => setEditingId(null)}
-                      onSave={(name, scopes) =>
-                        submitEdit(key.id, name, scopes)
-                      }
-                      onRevoke={() => confirmRevoke(key)}
-                    />
-                  )}
-                </For>
-              </div>
-            </Show>
+            <ScopeSelector
+              catalog={catalog()}
+              selected={newScopes()}
+              onChange={setNewScopes}
+            />
           </Show>
         </div>
+        <Button
+          onClick={submitCreate}
+          disabled={!canCreate() || createKey.isPending}
+        >
+          <Plus class="mr-1.5 h-4 w-4" />
+          {createKey.isPending ? "Creating…" : "Create key"}
+        </Button>
       </div>
+
+      {/* Existing keys */}
+      <div class="space-y-3">
+        <h3 class="text-sm font-medium">Your keys</h3>
+        <Show
+          when={!keysQuery.isLoading}
+          fallback={<p class="text-sm text-muted-foreground">Loading keys…</p>}
+        >
+          <Show
+            when={(keysQuery.data?.keys.length ?? 0) > 0}
+            fallback={<p class="text-sm text-muted-foreground">No keys yet.</p>}
+          >
+            <div class="space-y-3">
+              <For each={keysQuery.data?.keys}>
+                {(key) => (
+                  <KeyRow
+                    apiKey={key}
+                    catalog={catalog()}
+                    editing={editingId() === key.id}
+                    saving={updateKey.isPending}
+                    revoking={revokeKey.isPending}
+                    onEdit={() => setEditingId(key.id)}
+                    onCancel={() => setEditingId(null)}
+                    onSave={(name, scopes) => submitEdit(key.id, name, scopes)}
+                    onRevoke={() => confirmRevoke(key)}
+                  />
+                )}
+              </For>
+            </div>
+          </Show>
+        </Show>
+      </div>
+    </div>
+  )
+}
+
+const AdminTabContent: Component = () => {
+  const account = useAdminAccount()
+
+  return (
+    <Show
+      when={!account.isLoading}
+      fallback={<div class="p-6 text-sm text-muted-foreground">Loading…</div>}
+    >
+      <Show when={account.data?.enabled} fallback={<EnableAdmin />}>
+        <div class="mx-auto max-w-3xl space-y-6 p-1">
+          <div>
+            <h2 class="flex items-center gap-2 text-lg font-semibold">
+              <KeyRound class="h-5 w-5" /> Ditto Admin
+            </h2>
+            <p class="mt-1 max-w-prose text-sm text-muted-foreground">
+              Provision and manage Ditto user accounts programmatically.
+            </p>
+          </div>
+          <AdminAccountHeader
+            adminID={account.data?.adminID ?? ""}
+            name={account.data?.name ?? ""}
+            freeUntil={account.data?.freeUntil}
+          />
+          <AdminKeysManager />
+        </div>
+      </Show>
     </Show>
   )
 }
 
-export default PartnerTabContent
+export default AdminTabContent

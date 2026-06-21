@@ -23,7 +23,7 @@ import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
-import PartnerTabContent from "@/components/modals/Settings/PartnerTabContent"
+import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
@@ -37,7 +37,6 @@ import {
 } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
@@ -170,8 +169,8 @@ function useSettingsContent() {
         return <VoiceSettingsContent />
       case "mcp":
         return mcpTabContent
-      case "partner":
-        return <PartnerTabContent />
+      case "admin":
+        return <AdminTabContent />
       case "import":
         return <ImportTabContent />
       case "passport":
@@ -201,11 +200,6 @@ export function SettingsSurfaceContent(props: {
   showDesktopSidebar?: boolean
 }) {
   const content = useSettingsContent()
-  const partnerUser = useUser()
-  // Guard the .data read with isLoading so it can't suspend the app.
-  const isPartner = () => !partnerUser.isLoading && !!partnerUser.data?.partner
-  const visibleNavItems = () =>
-    settingsNavItems().filter((item) => item.id !== "partner" || isPartner())
   let settingsScrollRef: HTMLDivElement | undefined
   let settingsScrollGuard:
     | ReturnType<typeof installScrollResetGuard>
@@ -247,7 +241,7 @@ export function SettingsSurfaceContent(props: {
           </p>
         </div>
         <nav class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
-          <For each={visibleNavItems()}>
+          <For each={settingsNavItems()}>
             {(item) => (
               <button
                 type="button"
@@ -314,8 +308,8 @@ export function SettingsSurfaceContent(props: {
             <Match when={settingsSurfaceTab() === "mcp"}>
               {content.tabContent("mcp")}
             </Match>
-            <Match when={settingsSurfaceTab() === "partner"}>
-              {content.tabContent("partner")}
+            <Match when={settingsSurfaceTab() === "admin"}>
+              {content.tabContent("admin")}
             </Match>
             <Match when={settingsSurfaceTab() === "import"}>
               {content.tabContent("import")}
