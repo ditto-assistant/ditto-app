@@ -13,6 +13,7 @@ import {
   Palette,
   Skull,
   SlidersHorizontal,
+  Store,
   Terminal,
   UserCircle,
   Users,
@@ -87,6 +88,12 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "Apps",
     icon: <LayoutGrid size={16} />,
     aliases: ["applications", "extensions", "integrations"],
+  },
+  {
+    id: "app-store",
+    label: "App Store",
+    pageTitle: "App Store & Publishing",
+    icon: <Store size={16} />,
   },
   {
     id: "agents",

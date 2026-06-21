@@ -48,14 +48,27 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
     approve.mutate({ appID: props.appID, scopes })
   }
 
+  // The requesting app's display name + admin account email ride along on the
+  // pending grant rows so the user can audit exactly who is asking.
+  const appName = () =>
+    props.scopes.find((g) => g.appName)?.appName || props.appID
+  const adminEmail = () =>
+    props.scopes.find((g) => g.adminEmail)?.adminEmail || ""
+
   return (
     <div class="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
       <div class="flex items-center justify-between gap-2">
         <span class="font-medium">
-          <span class="font-mono">{props.appID}</span> wants access
+          <span class="font-mono">{appName()}</span> wants access
         </span>
         <Badge variant="secondary">request</Badge>
       </div>
+      <Show when={adminEmail()}>
+        <p class="-mt-1 text-xs text-muted-foreground">
+          Requested by <span class="font-medium">{adminEmail()}</span>
+          <span class="ml-1 font-mono opacity-70">({props.appID})</span>
+        </p>
+      </Show>
       <div class="space-y-2">
         <For each={props.scopes}>
           {(g) => (

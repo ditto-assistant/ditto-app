@@ -60,6 +60,7 @@ const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
+const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 
 const PersonalitySkeletonModal = () => (
   <Modal
@@ -314,6 +315,18 @@ const FullApp = () => (
                                   <AuthenticatedRoute>
                                     <Layout class="device-auth-layout">
                                       <AgentClaim />
+                                    </Layout>
+                                  </AuthenticatedRoute>
+                                </Suspense>
+                              )}
+                            />
+                            <Route
+                              path="/apps/invite/:token"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <AuthenticatedRoute>
+                                    <Layout class="device-auth-layout">
+                                      <AppInviteAccept />
                                     </Layout>
                                   </AuthenticatedRoute>
                                 </Suspense>
