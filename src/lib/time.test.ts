@@ -108,16 +108,22 @@ describe("time utilities", () => {
     it("should accept an optional timezone parameter", () => {
       // Just verify it runs without error and returns a known greeting.
       const greeting = getGreeting("UTC")
-      expect(["Good morning", "Good afternoon", "Good evening", "Good night"]).toContain(
-        greeting
-      )
+      expect([
+        "Good morning",
+        "Good afternoon",
+        "Good evening",
+        "Good night",
+      ]).toContain(greeting)
     })
 
     it("should fall back to browser timezone when timezone is invalid", () => {
       const greeting = getGreeting("Invalid/Timezone")
-      expect(["Good morning", "Good afternoon", "Good evening", "Good night"]).toContain(
-        greeting
-      )
+      expect([
+        "Good morning",
+        "Good afternoon",
+        "Good evening",
+        "Good night",
+      ]).toContain(greeting)
     })
   })
 
