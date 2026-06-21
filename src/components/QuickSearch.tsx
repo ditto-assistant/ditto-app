@@ -25,6 +25,7 @@ import {
   settingsNavItems,
 } from "@/components/modals/Settings/settingsNav"
 import { useThreads } from "@/hooks/useThreads"
+import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
@@ -172,11 +173,17 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   const visibleThreadResults = createMemo(() => threadResults().slice(0, 6))
 
+  const user = useUser()
+  // Partner-only tabs must not surface in search for non-partners
+  // (isLoading-guarded so a pending user query can't suspend the overlay).
+  const isPartner = () => !user.isLoading && !!user.data?.partner
+
   const settingsResults = createMemo(() => {
     const term = inputValue().trim().toLowerCase()
     if (!term) return []
 
     return settingsNavItems().filter((item) => {
+      if (item.id === "partner" && !isPartner()) return false
       const searchableText = [
         item.label,
         item.pageTitle,

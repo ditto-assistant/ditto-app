@@ -51,6 +51,27 @@
   - Modal windows automatically close when not needed, avoiding state persistence issues
 - **Component Composition**: UI built through composition of smaller components
 
+## Adding a Settings tab
+
+A Settings tab is wired in **four** places — miss any one and you get subtle,
+silent breakage (e.g. the nav highlights the tab and the title updates, but the
+panel renders the wrong/`general` content):
+
+1. `src/hooks/useHomeScreen.ts` — add the id to the `SettingsSurfaceTab` union
+   **and** to the `normalizeSettingsSurfaceTab` switch (deep links break
+   otherwise).
+2. `src/components/modals/Settings/settingsNav.tsx` — add the nav item (`id`,
+   `label`, optional `pageTitle`, `icon`).
+3. `src/components/modals/Settings/Settings.tsx` — **two** edits in this file:
+   - the `tabContent()` `switch` (returns the component), **and**
+   - the render `<Switch>` with an explicit `<Match when={settingsSurfaceTab() === "<id>"}>`.
+     This `<Match>` block is the easy one to forget: without it the tab falls
+     through to `fallback={content.tabContent("general")}` and silently shows
+     Account.
+4. If the tab is gated (only some users see it), filter it out of the nav list
+   passed to `<For>` (see the `partner` gate via `visibleNavItems`), and have
+   the tab content also guard itself so a deep link can't bypass the nav.
+
 ## State Management Patterns
 
 ### Don't Merge Distinct Boolean States

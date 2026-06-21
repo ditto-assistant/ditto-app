@@ -2,6 +2,7 @@ import {
   Archive,
   Bot,
   FlaskConical,
+  Handshake,
   Import,
   Info,
   KeyRound,
@@ -123,6 +124,12 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "MCP",
     icon: <KeyRound size={16} />,
     aliases: ["api keys", "tools"],
+  },
+  {
+    id: "partner",
+    label: "Partner",
+    pageTitle: "Partner API",
+    icon: <Handshake size={16} />,
   },
   {
     id: "import",
