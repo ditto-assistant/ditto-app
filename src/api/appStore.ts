@@ -128,6 +128,47 @@ export const DeleteAppResponseSchema = z.object({
   appID: z.string().optional(),
 })
 
+// ===== ownership transfer (personal -> business, email change) =====
+
+// A one-time claim link to migrate a dedicated graph to another Ditto account.
+// claimToken is shown ONCE; hand the claimURL to the target account.
+export const GraphTransferResponseSchema = z.object({
+  appID: z.string().optional().default(""),
+  claimURL: z.string().optional().default(""),
+  claimToken: z.string().optional().default(""),
+  expiresAt: z.string().optional().default(""),
+})
+export type GraphTransferResponse = z.infer<typeof GraphTransferResponseSchema>
+
+// Mint a transfer claim link for a graph the caller owns. Nothing moves until
+// the target account claims it; re-issuing supersedes any prior pending offer.
+export function createGraphTransfer(
+  appId: string
+): Promise<Result<GraphTransferResponse>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/transfer`,
+    GraphTransferResponseSchema,
+    { method: "POST", body: {} }
+  )
+}
+
+export const ClaimGraphTransferResponseSchema = z.object({
+  ok: z.boolean().optional().default(false),
+  appID: z.string().optional().default(""),
+})
+
+// Claim a transfer as the TARGET account: reparents the graph's data + ownership
+// to you and revokes the previous owner's keys scoped to it.
+export function claimGraphTransfer(
+  token: string
+): Promise<Result<z.infer<typeof ClaimGraphTransferResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/graph-transfers/${encodeURIComponent(token)}/claim`,
+    ClaimGraphTransferResponseSchema,
+    { method: "POST", body: {} }
+  )
+}
+
 // ===== publish request (dev-facing) =====
 
 // A developer's request to make their app publicly discoverable. Mirrors the

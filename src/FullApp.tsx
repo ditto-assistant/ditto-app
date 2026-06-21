@@ -63,6 +63,7 @@ const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
+const GraphClaim = lazy(() => import("@/screens/GraphClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
 
 const PersonalitySkeletonModal = () => (
@@ -342,6 +343,18 @@ const FullApp = () => (
                                   <AuthenticatedRoute>
                                     <Layout class="device-auth-layout">
                                       <TryoutAccept />
+                                    </Layout>
+                                  </AuthenticatedRoute>
+                                </Suspense>
+                              )}
+                            />
+                            <Route
+                              path="/graphs/claim/:token"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <AuthenticatedRoute>
+                                    <Layout class="device-auth-layout">
+                                      <GraphClaim />
                                     </Layout>
                                   </AuthenticatedRoute>
                                 </Suspense>

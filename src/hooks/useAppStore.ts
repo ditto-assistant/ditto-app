@@ -7,12 +7,13 @@ import {
   acceptTryout,
   AppInvitesResponseSchema,
   AppsListResponseSchema,
+  claimGraphTransfer,
   createApp,
+  createGraphTransfer,
   deleteApp,
   GraphKeysListSchema,
   mintGraphKey,
   MyAppInvitesResponseSchema,
-  updateGraphKeyTools,
   type PublishRequestInput,
   PublishRequestSchema,
   putTryoutLink,
@@ -20,6 +21,7 @@ import {
   submitPublishRequest,
   TryoutLinkSchema,
   updateApp,
+  updateGraphKeyTools,
   uploadAppIcon,
 } from "@/api/appStore"
 import { MCPToolsResponseSchema } from "@/api/mcpTools"
@@ -122,6 +124,43 @@ export function useUpdateGraphKeyTools() {
       toast.success("Tools updated")
     },
     onError: (e: Error) => toast.error(e.message || "Failed to update tools"),
+  }))
+}
+
+// Mint a one-time claim link to transfer a dedicated graph to another Ditto
+// account (personal -> business, email change). Returns the link/token, shown
+// once, so the caller can hand it to the target account.
+export function useCreateGraphTransfer() {
+  const { user } = useAuth()
+  return useMutation(() => ({
+    mutationFn: async (appId: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await createGraphTransfer(appId)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onError: (e: Error) =>
+      toast.error(e.message || "Failed to create transfer link"),
+  }))
+}
+
+// Claim a transfer as the target account: reparents the graph's data + ownership
+// to the signed-in user.
+export function useClaimGraphTransfer() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (token: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await claimGraphTransfer(token)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+    },
+    onError: (e: Error) => toast.error(e.message || "Claim failed"),
   }))
 }
 
