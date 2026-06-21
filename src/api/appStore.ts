@@ -59,6 +59,45 @@ export function mintGraphKey(
   )
 }
 
+// A graph key's metadata (never the key material) for the manage/edit UI.
+export const GraphKeySchema = z.object({
+  keyID: z.number().optional().default(0),
+  name: z.string().optional().default(""),
+  tools: z.array(z.string()).nullish(),
+  createdAt: z.string().optional().default(""),
+})
+export type GraphKey = z.infer<typeof GraphKeySchema>
+
+export const GraphKeysListSchema = z.object({
+  keys: z.array(GraphKeySchema).default([]),
+})
+
+export function listGraphKeys(
+  appId: string
+): Promise<Result<z.infer<typeof GraphKeysListSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/graph-keys`,
+    GraphKeysListSchema
+  )
+}
+
+export const UpdateGraphKeyToolsSchema = z.object({
+  keyID: z.number().optional().default(0),
+  tools: z.array(z.string()).nullish(),
+})
+
+// Edit a key's tool allowlist (empty = all tools).
+export function updateGraphKeyTools(
+  keyId: number,
+  tools: string[]
+): Promise<Result<z.infer<typeof UpdateGraphKeyToolsSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/keys/${keyId}/tools`,
+    UpdateGraphKeyToolsSchema,
+    { method: "PATCH", body: { tools } }
+  )
+}
+
 export function updateApp(
   appId: string,
   updates: { name?: string; enabled?: boolean; archived?: boolean }
