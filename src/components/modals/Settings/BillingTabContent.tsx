@@ -176,122 +176,126 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
           </div>
 
           <Show
-            when={!tiersQuery.isLoading}
-            fallback={
-              <div class="grid gap-3 md:grid-cols-3">
-                <Skeleton class="h-36 rounded-lg" />
-                <Skeleton class="h-36 rounded-lg" />
-                <Skeleton class="h-36 rounded-lg" />
-              </div>
-            }
-          >
-            <Show
-              when={paidTiers().length > 0}
-              fallback={
-                <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
-                  Subscription tiers are not available right now.
-                </div>
-              }
-            >
-              <div class="grid gap-3 md:grid-cols-3">
-                <For each={paidTiers()}>
-                  {(tier) => {
-                    const isSelected = () =>
-                      selectedTier()?.planTier === tier.planTier
-                    return (
-                      <button
-                        type="button"
-                        class={cn(
-                          "flex min-h-36 flex-col rounded-lg border bg-background/60 p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                          isSelected()
-                            ? "border-primary bg-primary/10 text-foreground"
-                            : "hover:bg-muted/45"
-                        )}
-                        onClick={() => setSelectedPlanTier(tier.planTier)}
-                        aria-pressed={isSelected()}
-                      >
-                        <div class="flex items-start justify-between gap-3">
-                          <div>
-                            <div class="text-sm font-semibold">{tier.name}</div>
-                            <div class="mt-1 text-2xl font-semibold tracking-tight">
-                              {formatMonthlyPrice(tier)}
-                            </div>
-                          </div>
-                          <Show when={tier.mostPopular}>
-                            <span class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
-                              <Sparkles class="h-3 w-3" />
-                              Recommended
-                            </span>
-                          </Show>
-                        </div>
-                        <p class="mt-3 line-clamp-2 text-sm text-muted-foreground">
-                          {tier.description}
-                        </p>
-                        <Show when={isSelected()}>
-                          <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
-                            <Check class="h-3.5 w-3.5" />
-                            Selected
-                          </span>
-                        </Show>
-                      </button>
-                    )
-                  }}
-                </For>
-              </div>
-            </Show>
-          </Show>
-
-          <Show
             when={isRevenueCatManagedSubscription()}
             fallback={
-              <Show
-                when={canManageStripeSubscription()}
-                fallback={
+              <>
+                <Show
+                  when={!tiersQuery.isLoading}
+                  fallback={
+                    <div class="grid gap-3 md:grid-cols-3">
+                      <Skeleton class="h-36 rounded-lg" />
+                      <Skeleton class="h-36 rounded-lg" />
+                      <Skeleton class="h-36 rounded-lg" />
+                    </div>
+                  }
+                >
+                  <Show
+                    when={paidTiers().length > 0}
+                    fallback={
+                      <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
+                        Subscription tiers are not available right now.
+                      </div>
+                    }
+                  >
+                    <div class="grid gap-3 md:grid-cols-3">
+                      <For each={paidTiers()}>
+                        {(tier) => {
+                          const isSelected = () =>
+                            selectedTier()?.planTier === tier.planTier
+                          return (
+                            <button
+                              type="button"
+                              class={cn(
+                                "flex min-h-36 flex-col rounded-lg border bg-background/60 p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                isSelected()
+                                  ? "border-primary bg-primary/10 text-foreground"
+                                  : "hover:bg-muted/45"
+                              )}
+                              onClick={() => setSelectedPlanTier(tier.planTier)}
+                              aria-pressed={isSelected()}
+                            >
+                              <div class="flex items-start justify-between gap-3">
+                                <div>
+                                  <div class="text-sm font-semibold">
+                                    {tier.name}
+                                  </div>
+                                  <div class="mt-1 text-2xl font-semibold tracking-tight">
+                                    {formatMonthlyPrice(tier)}
+                                  </div>
+                                </div>
+                                <Show when={tier.mostPopular}>
+                                  <span class="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[11px] font-medium text-primary">
+                                    <Sparkles class="h-3 w-3" />
+                                    Recommended
+                                  </span>
+                                </Show>
+                              </div>
+                              <p class="mt-3 line-clamp-2 text-sm text-muted-foreground">
+                                {tier.description}
+                              </p>
+                              <Show when={isSelected()}>
+                                <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
+                                  <Check class="h-3.5 w-3.5" />
+                                  Selected
+                                </span>
+                              </Show>
+                            </button>
+                          )
+                        }}
+                      </For>
+                    </div>
+                  </Show>
+                </Show>
+
+                <Show
+                  when={canManageStripeSubscription()}
+                  fallback={
+                    <Button
+                      class="w-full"
+                      disabled={
+                        billingAction() !== null ||
+                        tiersQuery.isLoading ||
+                        !selectedTier()
+                      }
+                      onClick={handleSubscribe}
+                    >
+                      <Show
+                        when={billingAction() === "checkout"}
+                        fallback={
+                          <>
+                            <CreditCard class="h-4 w-4" />
+                            Set up Ditto billing for{" "}
+                            {formatMonthlyPrice(selectedTier())}
+                          </>
+                        }
+                      >
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                        Opening checkout
+                      </Show>
+                    </Button>
+                  }
+                >
                   <Button
                     class="w-full"
-                    disabled={
-                      billingAction() !== null ||
-                      tiersQuery.isLoading ||
-                      !selectedTier()
-                    }
-                    onClick={handleSubscribe}
+                    variant="outline"
+                    disabled={billingAction() !== null}
+                    onClick={handleManageSubscription}
                   >
                     <Show
-                      when={billingAction() === "checkout"}
+                      when={billingAction() === "portal"}
                       fallback={
                         <>
-                          <CreditCard class="h-4 w-4" />
-                          Set up Ditto billing for{" "}
-                          {formatMonthlyPrice(selectedTier())}
+                          <ExternalLink class="h-4 w-4" />
+                          Manage subscription
                         </>
                       }
                     >
                       <Loader2 class="h-4 w-4 animate-spin" />
-                      Opening checkout
+                      Opening portal
                     </Show>
                   </Button>
-                }
-              >
-                <Button
-                  class="w-full"
-                  variant="outline"
-                  disabled={billingAction() !== null}
-                  onClick={handleManageSubscription}
-                >
-                  <Show
-                    when={billingAction() === "portal"}
-                    fallback={
-                      <>
-                        <ExternalLink class="h-4 w-4" />
-                        Manage subscription
-                      </>
-                    }
-                  >
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                    Opening portal
-                  </Show>
-                </Button>
-              </Show>
+                </Show>
+              </>
             }
           >
             <div
@@ -302,8 +306,8 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                 Managed through Apple
               </div>
               <p class="mt-1">
-                Open Ditto on iOS or Apple subscriptions to make changes to this
-                plan.
+                You chose to manage billing through Apple. Open Ditto on iOS or
+                Apple Subscriptions to make changes to this plan.
               </p>
             </div>
           </Show>

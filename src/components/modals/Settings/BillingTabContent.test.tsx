@@ -127,7 +127,7 @@ describe("BillingTabContent", () => {
 
   it("does not open Stripe management for RevenueCat subscriptions on web", () => {
     mocks.userData = {
-      balance: 0,
+      balance: 5_000_000_000,
       billingProvider: "revenuecat",
       cancelAtPeriodEnd: false,
       planTier: 1,
@@ -137,7 +137,15 @@ describe("BillingTabContent", () => {
 
     render(() => <BillingTabContent />)
 
+    expect(screen.getByText("Balance")).toBeInTheDocument()
+    expect(screen.getByText("$5.00")).toBeInTheDocument()
     expect(screen.getByText("Managed through Apple")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "You chose to manage billing through Apple. Open Ditto on iOS or Apple Subscriptions to make changes to this plan."
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Pro")).toBeNull()
     expect(screen.queryByText("Manage subscription")).toBeNull()
     expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
   })
