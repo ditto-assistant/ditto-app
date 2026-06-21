@@ -25,7 +25,8 @@ export function getBrowserTimezone(): string {
  * Falls back to the browser/device timezone if no timezone is provided or invalid.
  */
 export function getHourInTimezone(timezone?: string): number {
-  const tz = timezone && timezone.trim().length > 0 ? timezone : getBrowserTimezone()
+  const tz =
+    timezone && timezone.trim().length > 0 ? timezone : getBrowserTimezone()
   try {
     const hourString = new Date().toLocaleTimeString("en-US", {
       timeZone: tz,

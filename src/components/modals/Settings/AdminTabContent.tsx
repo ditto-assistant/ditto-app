@@ -53,7 +53,7 @@ import {
   useUpdateApp,
   useUploadAppIcon,
 } from "@/hooks/useAppStore"
-import { scopeLabel } from "@/hooks/useAppGrants"
+import { isMainScope, scopeLabel } from "@/hooks/useAppGrants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useUser } from "@/hooks/useUser"
 import { getAPIBaseURL } from "@/lib/apiBase"
@@ -809,12 +809,26 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
   )
 }
 
-// Scopes a tryout link may pre-request. Main-KG scopes are intentionally absent:
-// they are never auto-issued at tryout time (the server strips them) and always
-// require the explicit OAuth consent flow, so offering them here would mislead.
-const TRYOUT_REQUESTABLE_SCOPES = [
+// Always auto-granted on accept: an app's access to its OWN isolated per-user KG
+// (its sandbox). Shown as static, informational chips — NOT pre-request
+// checkboxes — because the user can't opt out of an app using its own memory.
+const TRYOUT_AUTO_GRANTED_SCOPES = [
   "memories:read:app",
-  "memories:write:app",
+  "memories:create:app",
+  "memories:update:app",
+  "memories:delete:app",
+  "memories:archive:app",
+] as const
+
+// Opt-in scopes a tryout link may pre-request. Main-KG verbs ARE grantable via a
+// tryout now: the accept screen is the consent surface, so a user who explicitly
+// checks one of these at accept grants it. They're flagged sensitive there.
+const TRYOUT_REQUESTABLE_SCOPES = [
+  "memories:read:main",
+  "memories:create:main",
+  "memories:update:main",
+  "memories:delete:main",
+  "memories:archive:main",
   "memories:read:subscriptions",
   "profile:read:name",
   "profile:read:username",
@@ -968,13 +982,36 @@ const TryoutLinkSection: Component<{ appId: string }> = (props) => {
             </Show>
           </p>
           <p class="text-xs text-muted-foreground">
-            Shown to users at accept time. They choose which to approve — your
-            main memory is never granted via a tryout link.
+            Your app always gets its own isolated app memory. Anything below is
+            shown to users at accept time; they choose which to approve.
+            Main-memory permissions are sensitive and never granted unless the
+            user opts in.
           </p>
+
+          {/* Always-on: the app's own sandbox KG. Informational, not toggleable. */}
+          <div class="flex flex-wrap gap-2">
+            <For each={TRYOUT_AUTO_GRANTED_SCOPES}>
+              {(scope) => (
+                <span
+                  class="flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground"
+                  title="Always granted — your app's own isolated memory"
+                >
+                  <Check class="h-3.5 w-3.5 text-muted-foreground" />
+                  {scopeLabel(scope)}
+                  <span class="text-[10px] uppercase tracking-wide opacity-70">
+                    always
+                  </span>
+                </span>
+              )}
+            </For>
+          </div>
+
+          {/* Opt-in pre-requests (incl. sensitive main-memory verbs). */}
           <div class="flex flex-wrap gap-2">
             <For each={TRYOUT_REQUESTABLE_SCOPES}>
               {(scope) => {
                 const on = () => scopes().includes(scope)
+                const sensitive = isMainScope(scope)
                 return (
                   <button
                     type="button"
@@ -984,12 +1021,22 @@ const TryoutLinkSection: Component<{ appId: string }> = (props) => {
                     class={cn(
                       "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors disabled:opacity-60",
                       on()
-                        ? "border-primary bg-primary/10 text-foreground"
+                        ? sensitive
+                          ? "border-amber-500 bg-amber-500/10 text-foreground"
+                          : "border-primary bg-primary/10 text-foreground"
                         : "border-border text-muted-foreground hover:bg-muted/50"
                     )}
+                    title={
+                      sensitive ? "Sensitive: main-memory access" : undefined
+                    }
                   >
                     <Show when={on()} fallback={<span class="h-3.5 w-3.5" />}>
-                      <Check class="h-3.5 w-3.5 text-primary" />
+                      <Check
+                        class={cn(
+                          "h-3.5 w-3.5",
+                          sensitive ? "text-amber-500" : "text-primary"
+                        )}
+                      />
                     </Show>
                     {scopeLabel(scope)}
                   </button>

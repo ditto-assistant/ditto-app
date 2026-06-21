@@ -1,12 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
+  Archive,
   AtSign,
   BookOpen,
   Brain,
+  FilePlus,
   type LucideProps,
   Network,
   PencilLine,
   Shield,
+  Trash2,
   User,
 } from "lucide-solid"
 import { toast } from "sonner-solid"
@@ -25,10 +28,27 @@ export function scopeLabel(scope: string): string {
   switch (scope) {
     case "memories:read:main":
       return "Read your main memory"
-    case "memories:write:main":
-      return "Write to your main memory"
+    case "memories:create:main":
+      return "Save new memories to your main memory"
+    case "memories:update:main":
+      return "Update your existing main memories"
+    case "memories:delete:main":
+      return "Delete your main memories"
+    case "memories:archive:main":
+      return "Archive your main memories"
     case "memories:read:app":
       return "Read its own app memory"
+    case "memories:create:app":
+      return "Save new memories to its app memory"
+    case "memories:update:app":
+      return "Update its app memories"
+    case "memories:delete:app":
+      return "Delete its app memories"
+    case "memories:archive:app":
+      return "Archive its app memories"
+    // Legacy: pre-split "write" grants (migrated to the granular verbs).
+    case "memories:write:main":
+      return "Write to your main memory"
     case "memories:write:app":
       return "Write to its own app memory"
     case "memories:read:subscriptions":
@@ -48,10 +68,27 @@ export function scopeDescription(scope: string): string {
   switch (scope) {
     case "memories:read:main":
       return "The app can read everything in your personal memory — your main, private knowledge graph."
-    case "memories:write:main":
-      return "The app can add to and change your personal memory — your main, private knowledge graph."
+    case "memories:create:main":
+      return "The app can save NEW memories into your personal main knowledge graph. It cannot change or remove existing ones."
+    case "memories:update:main":
+      return "The app can modify your EXISTING main memories. This is sensitive — it can rewrite what you've stored."
+    case "memories:delete:main":
+      return "The app can permanently DELETE memories from your main knowledge graph. This is sensitive."
+    case "memories:archive:main":
+      return "The app can ARCHIVE memories in your main knowledge graph, removing them from active use."
     case "memories:read:app":
       return "The app can read the isolated memory it keeps just for you. It cannot see your main memory."
+    case "memories:create:app":
+      return "The app can save new memories into the isolated memory it keeps just for you. It cannot touch your main memory."
+    case "memories:update:app":
+      return "The app can update memories in the isolated memory it keeps just for you. It cannot touch your main memory."
+    case "memories:delete:app":
+      return "The app can delete memories from the isolated memory it keeps just for you. It cannot touch your main memory."
+    case "memories:archive:app":
+      return "The app can archive memories in the isolated memory it keeps just for you. It cannot touch your main memory."
+    // Legacy: pre-split "write" grants (migrated to the granular verbs).
+    case "memories:write:main":
+      return "The app can add to and change your personal memory — your main, private knowledge graph."
     case "memories:write:app":
       return "The app can write to the isolated memory it keeps just for you. It cannot touch your main memory."
     case "memories:read:subscriptions":
@@ -70,12 +107,22 @@ export function scopeIcon(scope: string): Component<LucideProps> {
   switch (scope) {
     case "memories:read:main":
       return Brain
+    case "memories:create:main":
+    case "memories:create:app":
+      return FilePlus
+    case "memories:update:main":
+    case "memories:update:app":
     case "memories:write:main":
-      return PencilLine
-    case "memories:read:app":
-      return BookOpen
     case "memories:write:app":
       return PencilLine
+    case "memories:delete:main":
+    case "memories:delete:app":
+      return Trash2
+    case "memories:archive:main":
+    case "memories:archive:app":
+      return Archive
+    case "memories:read:app":
+      return BookOpen
     case "memories:read:subscriptions":
       return Network
     case "profile:read:name":
