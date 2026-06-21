@@ -150,6 +150,51 @@ describe("modal-accessibility", () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it("ignores Escape from a foreground modal root", async () => {
+    const modalPortal = document.createElement("div")
+    modalPortal.id = "modal-root"
+    document.body.appendChild(modalPortal)
+
+    const backgroundModal = document.createElement("div")
+    backgroundModal.dataset.modalRoot = "true"
+    backgroundModal.dataset.modalZIndex = "1"
+    backgroundModal.tabIndex = -1
+    modalPortal.appendChild(backgroundModal)
+
+    const foregroundModal = document.createElement("div")
+    foregroundModal.dataset.modalRoot = "true"
+    foregroundModal.dataset.modalZIndex = "50"
+    foregroundModal.tabIndex = -1
+    modalPortal.appendChild(foregroundModal)
+
+    const foregroundButton = document.createElement("button")
+    foregroundModal.appendChild(foregroundButton)
+
+    setVisibleRect(backgroundModal)
+    setVisibleRect(foregroundModal)
+    setVisibleRect(foregroundButton)
+
+    const backgroundClose = vi.fn()
+    const releaseFocusTrap = activateModalFocusTrap({
+      modalElement: backgroundModal,
+      onClose: backgroundClose,
+    })
+
+    await Promise.resolve()
+    foregroundButton.focus()
+    foregroundButton.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+
+    expect(backgroundClose).not.toHaveBeenCalled()
+
+    releaseFocusTrap()
+  })
+
   it("keeps the interactive overlay root available while a modal is open", () => {
     const appRoot = document.createElement("div")
     appRoot.id = "root"
