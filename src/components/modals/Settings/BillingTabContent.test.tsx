@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
     balance: number
     billingProvider: "none" | "stripe" | "revenuecat"
     cancelAtPeriodEnd: boolean
+    email?: string
     planTier: number
     stripeCustomerID?: string
     subscriptionStatus: string
@@ -161,12 +162,12 @@ describe("BillingTabContent", () => {
     expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
   })
 
-  it("does not offer Stripe billing for active TestFlight subscriptions on web", () => {
-    vi.stubEnv("MODE", "staging")
+  it("shows separate TestFlight billing fields for eligible tester accounts on web", () => {
     mocks.userData = {
       balance: 0,
       billingProvider: "none",
       cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
       planTier: 0,
       stripeCustomerID: undefined,
       subscriptionStatus: "free",
@@ -177,6 +178,10 @@ describe("BillingTabContent", () => {
 
     render(() => <BillingTabContent />)
 
+    expect(screen.getByText("Free")).toBeInTheDocument()
+    expect(screen.getByText("Balance")).toBeInTheDocument()
+    expect(screen.getByText("$0.00")).toBeInTheDocument()
+    expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Pro - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
     expect(screen.getByText("$5.00")).toBeInTheDocument()
@@ -186,12 +191,34 @@ describe("BillingTabContent", () => {
     expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
   })
 
-  it("ignores TestFlight subscription fields in production web billing", () => {
-    vi.stubEnv("MODE", "production")
+  it("shows TestFlight billing fields for the allowlisted Gmail account", () => {
     mocks.userData = {
       balance: 0,
       billingProvider: "none",
       cancelAtPeriodEnd: false,
+      email: "nicktakashi314159@gmail.com",
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+      testBalance: 5_000_000_000,
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Pro - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Test Balance")).toBeInTheDocument()
+    expect(screen.getByText("$5.00")).toBeInTheDocument()
+  })
+
+  it("ignores TestFlight subscription fields for non-tester accounts on web", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      email: "customer@example.com",
       planTier: 0,
       stripeCustomerID: undefined,
       subscriptionStatus: "free",
@@ -208,6 +235,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Pro")).toBeInTheDocument()
     expect(screen.getByText(/Set up Ditto billing/)).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
+    expect(screen.queryByText("Status - TestFlight")).toBeNull()
     expect(screen.queryByText("Test Balance")).toBeNull()
   })
 })

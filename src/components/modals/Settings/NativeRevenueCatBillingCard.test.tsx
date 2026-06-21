@@ -86,6 +86,7 @@ const mocks = vi.hoisted(() => ({
       balance: number
       billingProvider?: "none" | "stripe" | "revenuecat"
       cancelAtPeriodEnd?: boolean
+      email?: string
       planTier: number
       stripeCustomerID?: string
       subscriptionStatus: string
@@ -302,11 +303,11 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("$10.83 CAD / month")).toBeInTheDocument()
   })
 
-  it("shows TestFlight balance separately from real billing state", async () => {
-    vi.stubEnv("MODE", "staging")
+  it("shows TestFlight balance separately from real billing state for tester accounts", async () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
       planTier: 0,
       subscriptionStatus: "free",
       testBalance: 5_000_000_000,
@@ -321,6 +322,8 @@ describe("NativeRevenueCatBillingCard", () => {
 
     render(() => <NativeRevenueCatBillingCard embedded />)
 
+    expect(screen.getByText("Free")).toBeInTheDocument()
+    expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Ditto Plus - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Tokens")).toBeInTheDocument()
     expect(screen.getByText("Test Tokens")).toBeInTheDocument()
@@ -350,11 +353,11 @@ describe("NativeRevenueCatBillingCard", () => {
     )
   })
 
-  it("ignores TestFlight billing fields outside staging", () => {
-    vi.stubEnv("MODE", "production")
+  it("ignores TestFlight billing fields for non-tester accounts", () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
+      email: "customer@example.com",
       planTier: 0,
       subscriptionStatus: "free",
       testBalance: 5_000_000_000,
@@ -365,6 +368,7 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     expect(screen.getByText("Free")).toBeInTheDocument()
+    expect(screen.queryByText("Status - TestFlight")).toBeNull()
     expect(screen.queryByText("Ditto Plus - TestFlight")).toBeNull()
     expect(screen.queryByText("Test Tokens")).toBeNull()
     expect(screen.queryByText("TestFlight purchase active")).toBeNull()
@@ -374,10 +378,10 @@ describe("NativeRevenueCatBillingCard", () => {
   })
 
   it("allows TestFlight plan changes to mirror production upgrades", async () => {
-    vi.stubEnv("MODE", "staging")
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
       planTier: 0,
       subscriptionStatus: "free",
       testBalance: 5_000_000_000,
@@ -534,7 +538,13 @@ describe("NativeRevenueCatBillingCard", () => {
   })
 
   it("retries purchase confirmation until TestFlight tokens appear from refresh", async () => {
-    vi.stubEnv("MODE", "staging")
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
+      planTier: 0,
+      subscriptionStatus: "free",
+    }
     mocks.refreshRevenueCatSubscription
       .mockResolvedValueOnce({
         testActive: true,
@@ -577,7 +587,13 @@ describe("NativeRevenueCatBillingCard", () => {
   })
 
   it("confirms TestFlight purchases from backend sandbox state", async () => {
-    vi.stubEnv("MODE", "staging")
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
+      planTier: 0,
+      subscriptionStatus: "free",
+    }
     mocks.refreshRevenueCatSubscription.mockResolvedValue({
       testActive: true,
       testPlanTier: 1,
@@ -587,6 +603,7 @@ describe("NativeRevenueCatBillingCard", () => {
       mocks.userQuery.data = {
         balance: 0,
         cancelAtPeriodEnd: false,
+        email: "reviewer@omniaura.ai",
         planTier: 0,
         subscriptionStatus: "free",
         testBalance: 5_000_000_000,

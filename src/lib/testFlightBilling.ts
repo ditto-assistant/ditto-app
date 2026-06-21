@@ -1,25 +1,35 @@
-import { getAPIBaseURL, getDevAPIBaseOptionByURL } from "@/lib/apiBase"
-
 type TestFlightBillingAccount = {
+  email?: string
+  testBalance?: number
   testPlanTier?: number
   testSubscriptionStatus?: string
 }
 
-function isStagingAPIBase(url: string) {
-  return getDevAPIBaseOptionByURL(url)?.id.startsWith("staging-") === true
+const TESTFLIGHT_BILLING_EMAIL_ALLOWLIST = new Set([
+  "nicktakashi314159@gmail.com",
+])
+
+export function isTestFlightBillingTester(
+  account: TestFlightBillingAccount | null | undefined
+) {
+  const email = account?.email?.trim().toLowerCase()
+  if (!email) return false
+  return (
+    email.endsWith("@omniaura.ai") ||
+    TESTFLIGHT_BILLING_EMAIL_ALLOWLIST.has(email)
+  )
 }
 
-export function shouldHonorTestFlightBillingState() {
-  if (import.meta.env.MODE === "staging") return true
-  if (isStagingAPIBase(getAPIBaseURL())) return true
-  if (typeof window === "undefined") return false
-  return window.location.hostname.includes("staging")
+export function canShowTestFlightBillingFields(
+  account: TestFlightBillingAccount | null | undefined
+) {
+  return isTestFlightBillingTester(account) && (account?.testBalance ?? 0) > 0
 }
 
 export function hasActiveTestFlightSubscription(
   account: TestFlightBillingAccount | null | undefined
 ) {
-  if (!shouldHonorTestFlightBillingState()) return false
+  if (!canShowTestFlightBillingFields(account)) return false
 
   const status = account?.testSubscriptionStatus ?? "none"
   return (

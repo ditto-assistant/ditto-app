@@ -31,6 +31,7 @@ import {
 } from "@/lib/billingFormat"
 import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
 import {
+  canShowTestFlightBillingFields,
   formatTestFlightSubscriptionStatus,
   hasActiveTestFlightSubscription,
 } from "@/lib/testFlightBilling"
@@ -90,27 +91,22 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     const status = user()?.subscriptionStatus
     return !!status && status !== "free" && status !== "canceled"
   }
+  const showTestFlightFields = () => canShowTestFlightBillingFields(user())
   const hasTestFlightSubscription = () =>
     hasActiveTestFlightSubscription(user())
   const testFlightTier = () =>
     (tiersQuery.data?.tiers ?? []).find(
       (tier) => tier.planTier === (user()?.testPlanTier ?? 0)
     )
-  const statusLabel = () =>
-    hasTestFlightSubscription()
-      ? formatTestFlightSubscriptionStatus(
-          testFlightTier()?.name,
-          user()?.testPlanTier
-        )
-      : formatSubscriptionStatus(user()?.subscriptionStatus)
+  const testFlightStatusLabel = () =>
+    formatTestFlightSubscriptionStatus(
+      testFlightTier()?.name,
+      user()?.testPlanTier
+    )
   const isRevenueCatManagedSubscription = () =>
     hasTestFlightSubscription() ||
     (hasPaidSubscription() &&
       (user()?.billingProvider === "revenuecat" || !user()?.stripeCustomerID))
-  const balanceLabel = () =>
-    hasTestFlightSubscription() ? "Test Balance" : "Balance"
-  const visibleBalance = () =>
-    hasTestFlightSubscription() ? user()?.testBalance : user()?.balance
   const canManageStripeSubscription = () => {
     if (isRevenueCatManagedSubscription()) return false
     return !!user()?.stripeCustomerID
@@ -178,21 +174,41 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
           </CardDescription>
         </CardHeader>
         <CardContent class="space-y-5">
-          <div class="grid gap-3 sm:grid-cols-2">
+          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div class="rounded-md border bg-background/60 p-3">
               <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 Status
               </div>
-              <div class="mt-1 text-sm font-medium">{statusLabel()}</div>
+              <div class="mt-1 text-sm font-medium">
+                {formatSubscriptionStatus(user()?.subscriptionStatus)}
+              </div>
             </div>
             <div class="rounded-md border bg-background/60 p-3">
               <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {balanceLabel()}
+                Balance
               </div>
               <div class="mt-1 text-sm font-medium">
-                {formatDollarBalance(visibleBalance())}
+                {formatDollarBalance(user()?.balance)}
               </div>
             </div>
+            <Show when={showTestFlightFields()}>
+              <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
+                <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                  Status - TestFlight
+                </div>
+                <div class="mt-1 text-sm font-medium">
+                  {testFlightStatusLabel()}
+                </div>
+              </div>
+              <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
+                <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                  Test Balance
+                </div>
+                <div class="mt-1 text-sm font-medium">
+                  {formatDollarBalance(user()?.testBalance)}
+                </div>
+              </div>
+            </Show>
           </div>
 
           <Show

@@ -53,9 +53,9 @@ import {
 } from "@/lib/revenueCatPurchases"
 import { formatSubscriptionTokenGrant } from "@/lib/subscriptionTokenGrants"
 import {
+  canShowTestFlightBillingFields,
   formatTestFlightSubscriptionStatus,
   hasActiveTestFlightSubscription,
-  shouldHonorTestFlightBillingState,
 } from "@/lib/testFlightBilling"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
@@ -89,10 +89,7 @@ function isSubscribed(user: ReturnType<typeof useUser>["data"] | undefined) {
 function hasVisibleTestBalance(
   user: ReturnType<typeof useUser>["data"] | undefined
 ) {
-  return (
-    shouldHonorTestFlightBillingState() &&
-    ((user?.testBalance ?? 0) > 0 || hasActiveTestFlightSubscription(user))
-  )
+  return canShowTestFlightBillingFields(user)
 }
 
 function hasSyncedCancellation(
@@ -414,13 +411,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     if (plan) return isPlanEnding(plan)
     return backendSubscriptionIsEnding()
   }
-  const statusLabel = () =>
-    hasActiveTestFlightSubscription(account())
-      ? formatTestFlightSubscriptionStatus(
-          currentPlan()?.title,
-          account()?.testPlanTier
-        )
-      : formatSubscriptionStatus(account()?.subscriptionStatus)
+  const testFlightStatusLabel = () =>
+    formatTestFlightSubscriptionStatus(
+      currentPlan()?.title,
+      account()?.testPlanTier
+    )
   const revenueCatCancellationSignature = createMemo(() => {
     const info = customerInfo()
     if (!info || !hasRevenueCatCancelledRenewal(info)) return ""
@@ -794,7 +789,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                 <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   Status
                 </div>
-                <div class="mt-1 text-sm font-medium">{statusLabel()}</div>
+                <div class="mt-1 text-sm font-medium">
+                  {formatSubscriptionStatus(account()?.subscriptionStatus)}
+                </div>
               </div>
             </Show>
             <div class="rounded-md border bg-background/60 p-3">
@@ -808,6 +805,14 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             <Show
               when={!hasActiveWebBilling() && hasVisibleTestBalance(account())}
             >
+              <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
+                <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                  Status - TestFlight
+                </div>
+                <div class="mt-1 text-sm font-medium">
+                  {testFlightStatusLabel()}
+                </div>
+              </div>
               <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
                 <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
                   {testBalanceLabel()}
