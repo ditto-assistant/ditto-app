@@ -106,6 +106,9 @@ const UserPreferencesSchema = z.object({
     .enum(["", "minimal", "low", "medium", "high", "xhigh"])
     .optional()
     .default(""),
+  // Optional IANA timezone override (e.g., "America/New_York") used for
+  // time-of-day greetings. Falls back to the browser timezone when absent.
+  timezone: z.string().optional(),
 })
 
 // Define the user schema with the new preferences structure
