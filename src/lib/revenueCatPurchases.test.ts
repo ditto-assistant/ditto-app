@@ -1,0 +1,441 @@
+import type { CustomerInfo } from "@revenuecat/purchases-capacitor"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  hasRevenueCatCancelledRenewal,
+  initRevenueCatPurchases,
+  isRevenueCatPurchaseCancelled,
+  loadRevenueCatPlans,
+  purchaseRevenueCatPlan,
+  resetRevenueCatPurchasesForTests,
+  syncRevenueCatCustomerInfo,
+} from "./revenueCatPurchases"
+
+const mocks = vi.hoisted(() => ({
+  isNative: true,
+  platform: "ios",
+  purchases: {
+    configure: vi.fn(() => Promise.resolve()),
+    getAppUserID: vi.fn(() => Promise.resolve({ appUserID: "user-1" })),
+    getCustomerInfo: vi.fn(() =>
+      Promise.resolve({ customerInfo: makeCustomerInfo() })
+    ),
+    getOfferings: vi.fn(),
+    isConfigured: vi.fn(() => Promise.resolve({ isConfigured: false })),
+    logIn: vi.fn(() =>
+      Promise.resolve({ created: false, customerInfo: makeCustomerInfo() })
+    ),
+    purchasePackage: vi.fn(),
+    invalidateCustomerInfoCache: vi.fn(() => Promise.resolve()),
+    setEmail: vi.fn(() => Promise.resolve()),
+    setLogHandler: vi.fn(() => Promise.resolve()),
+    setLogLevel: vi.fn(() => Promise.resolve()),
+    syncPurchases: vi.fn(() => Promise.resolve()),
+  },
+}))
+
+vi.mock("@capacitor/core", () => ({
+  Capacitor: {
+    getPlatform: () => mocks.platform,
+    isNativePlatform: () => mocks.isNative,
+  },
+}))
+
+vi.mock("@revenuecat/purchases-capacitor", () => ({
+  LOG_LEVEL: { DEBUG: "DEBUG" },
+  PACKAGE_TYPE: {
+    ANNUAL: "ANNUAL",
+    CUSTOM: "CUSTOM",
+    MONTHLY: "MONTHLY",
+  },
+  PURCHASES_ERROR_CODE: {
+    LOG_OUT_ANONYMOUS_USER_ERROR: "22",
+    PURCHASE_CANCELLED_ERROR: "1",
+  },
+  Purchases: mocks.purchases,
+}))
+
+function makeCustomerInfo(
+  active: Record<string, unknown> = {},
+  overrides: Partial<{
+    activeSubscriptions: string[]
+    allPurchasedProductIdentifiers: string[]
+    managementURL: string | null
+    subscriptionsByProductIdentifier: Record<string, unknown>
+  }> = {}
+): CustomerInfo {
+  return {
+    activeSubscriptions: overrides.activeSubscriptions ?? [],
+    allPurchasedProductIdentifiers:
+      overrides.allPurchasedProductIdentifiers ?? [],
+    allExpirationDates: {},
+    allPurchaseDates: {},
+    entitlements: { active, all: {}, verification: "NOT_REQUESTED" },
+    firstSeen: "2026-06-18T12:00:00Z",
+    latestExpirationDate: null,
+    managementURL: overrides.managementURL ?? null,
+    nonSubscriptionTransactions: [],
+    originalAppUserId: "user-1",
+    originalApplicationVersion: null,
+    originalPurchaseDate: null,
+    requestDate: "2026-06-18T12:00:00Z",
+    subscriptionsByProductIdentifier:
+      overrides.subscriptionsByProductIdentifier ?? {},
+  } as CustomerInfo
+}
+
+function makePackage(overrides: Record<string, unknown> = {}) {
+  return {
+    identifier: "$rc_monthly",
+    packageType: "MONTHLY",
+    offeringIdentifier: "default",
+    presentedOfferingContext: {
+      offeringIdentifier: "default",
+      placementIdentifier: null,
+      targetingContext: null,
+    },
+    product: {
+      currencyCode: "USD",
+      description: "Monthly Ditto access",
+      identifier: "ditto_plus_monthly",
+      introPrice: null,
+      price: 9.99,
+      priceString: "$9.99",
+      subscriptionPeriod: "P1M",
+      title: "Ditto Plus (Ditto)",
+    },
+    webCheckoutUrl: null,
+    ...overrides,
+  }
+}
+
+describe("revenueCatPurchases", () => {
+  beforeEach(() => {
+    mocks.isNative = true
+    mocks.platform = "ios"
+    vi.clearAllMocks()
+    vi.stubEnv("VITE_REVENUECAT_APPLE_API_KEY", "appl_test_key")
+    vi.stubEnv("VITE_REVENUECAT_ENTITLEMENT_PRO", "pro")
+    vi.stubEnv("VITE_REVENUECAT_DEFAULT_OFFERING", "default")
+    resetRevenueCatPurchasesForTests()
+  })
+
+  it("does not configure RevenueCat outside native iOS", async () => {
+    mocks.isNative = false
+
+    await initRevenueCatPurchases("user-1")
+
+    expect(mocks.purchases.configure).not.toHaveBeenCalled()
+  })
+
+  it("configures RevenueCat once for the Firebase UID", async () => {
+    await initRevenueCatPurchases("user-1", "user@example.com")
+    await initRevenueCatPurchases("user-1", "user@example.com")
+
+    expect(mocks.purchases.configure).toHaveBeenCalledOnce()
+    expect(mocks.purchases.configure).toHaveBeenCalledWith({
+      apiKey: "appl_test_key",
+      appUserID: "user-1",
+      diagnosticsEnabled: true,
+    })
+    expect(mocks.purchases.setEmail).toHaveBeenCalledWith({
+      email: "user@example.com",
+    })
+  })
+
+  it("maps offerings into stable native purchase plans", async () => {
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        default: {
+          availablePackages: [
+            makePackage({
+              product: {
+                ...makePackage().product,
+                introPrice: {
+                  periodNumberOfUnits: 7,
+                  periodUnit: "DAY",
+                  price: 0,
+                  priceString: "$0.00",
+                },
+              },
+            }),
+          ],
+        },
+      },
+      current: null,
+    })
+
+    const plans = await loadRevenueCatPlans("user-1")
+
+    expect(plans).toEqual([
+      expect.objectContaining({
+        billingPeriod: "monthly",
+        description: "Monthly Ditto access",
+        introOfferText: "7 days free",
+        periodText: "Monthly",
+        price: 9.99,
+        priceText: "$9.99",
+        currencyCode: "USD",
+        productId: "ditto_plus_monthly",
+        tierNumber: 1,
+        title: "Ditto Plus",
+      }),
+    ])
+  })
+
+  it("groups monthly and yearly offerings by price-ranked tiers", async () => {
+    const monthlyPlus = makePackage({
+      identifier: "$rc_monthly_plus",
+      product: {
+        ...makePackage().product,
+        identifier: "ditto_plus_monthly",
+        price: 19.99,
+        priceString: "$19.99",
+        title: "Ditto Plus (Ditto)",
+      },
+    })
+    const monthlyBasic = makePackage({
+      identifier: "$rc_monthly_basic",
+      product: {
+        ...makePackage().product,
+        identifier: "ditto_basic_monthly",
+        price: 9.99,
+        priceString: "$9.99",
+        title: "Ditto Basic (Ditto)",
+      },
+    })
+    const annualPlus = makePackage({
+      identifier: "$rc_annual_plus",
+      packageType: "ANNUAL",
+      product: {
+        ...makePackage().product,
+        description: "Annual Ditto access",
+        identifier: "ditto_plus_annual",
+        price: 199.99,
+        priceString: "$199.99",
+        pricePerMonthString: "$16.67",
+        subscriptionPeriod: "P1Y",
+        title: "Ditto Plus Annual (Ditto)",
+      },
+    })
+    const annualBasic = makePackage({
+      identifier: "$rc_annual_basic",
+      packageType: "ANNUAL",
+      product: {
+        ...makePackage().product,
+        description: "Annual Ditto access",
+        identifier: "ditto_basic_annual",
+        price: 99.99,
+        priceString: "$99.99",
+        pricePerMonthString: "$8.33",
+        subscriptionPeriod: "P1Y",
+        title: "Ditto Basic Annual (Ditto)",
+      },
+    })
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        default: {
+          availablePackages: [
+            monthlyPlus,
+            annualPlus,
+            monthlyBasic,
+            annualBasic,
+          ],
+        },
+      },
+      current: null,
+    })
+
+    const plans = await loadRevenueCatPlans("user-1")
+
+    expect(
+      plans.map((plan) => ({
+        billingPeriod: plan.billingPeriod,
+        productId: plan.productId,
+        tierNumber: plan.tierNumber,
+      }))
+    ).toEqual([
+      {
+        billingPeriod: "monthly",
+        productId: "ditto_basic_monthly",
+        tierNumber: 1,
+      },
+      {
+        billingPeriod: "monthly",
+        productId: "ditto_plus_monthly",
+        tierNumber: 2,
+      },
+      {
+        billingPeriod: "yearly",
+        productId: "ditto_basic_annual",
+        tierNumber: 1,
+      },
+      {
+        billingPeriod: "yearly",
+        productId: "ditto_plus_annual",
+        tierNumber: 2,
+      },
+    ])
+    expect(plans[3]?.pricePerMonthText).toBe("$16.67")
+  })
+
+  it("purchases the cached package and detects the active entitlement", async () => {
+    const aPackage = makePackage()
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        default: {
+          availablePackages: [aPackage],
+        },
+      },
+      current: null,
+    })
+    mocks.purchases.purchasePackage.mockResolvedValue({
+      customerInfo: makeCustomerInfo({ pro: { isActive: true } }),
+      productIdentifier: "ditto_plus_monthly",
+      transaction: {},
+    })
+
+    const [plan] = await loadRevenueCatPlans("user-1")
+    const result = await purchaseRevenueCatPlan("user-1", plan.id)
+
+    expect(mocks.purchases.purchasePackage).toHaveBeenCalledWith({ aPackage })
+    expect(result.entitlementActive).toBe(true)
+    expect(result.purchaseActive).toBe(true)
+  })
+
+  it("treats an active subscription SKU as an active purchase without an entitlement", async () => {
+    const aPackage = makePackage()
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        default: {
+          availablePackages: [aPackage],
+        },
+      },
+      current: null,
+    })
+    mocks.purchases.purchasePackage.mockResolvedValue({
+      customerInfo: makeCustomerInfo(
+        {},
+        { activeSubscriptions: ["ditto_plus_monthly"] }
+      ),
+      productIdentifier: "ditto_plus_monthly",
+      transaction: {},
+    })
+
+    const [plan] = await loadRevenueCatPlans("user-1")
+    const result = await purchaseRevenueCatPlan("user-1", plan.id)
+
+    expect(result.entitlementActive).toBe(false)
+    expect(result.purchaseActive).toBe(true)
+    expect(mocks.purchases.syncPurchases).not.toHaveBeenCalled()
+  })
+
+  it("syncs and reloads customer info when purchase result is stale", async () => {
+    const aPackage = makePackage()
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        default: {
+          availablePackages: [aPackage],
+        },
+      },
+      current: null,
+    })
+    mocks.purchases.purchasePackage.mockResolvedValue({
+      customerInfo: makeCustomerInfo(),
+      productIdentifier: "ditto_plus_monthly",
+      transaction: {},
+    })
+    mocks.purchases.getCustomerInfo.mockResolvedValueOnce({
+      customerInfo: makeCustomerInfo(),
+    })
+    mocks.purchases.getCustomerInfo.mockResolvedValueOnce({
+      customerInfo: makeCustomerInfo({ pro: { isActive: true } }),
+    })
+
+    const [plan] = await loadRevenueCatPlans("user-1")
+    const result = await purchaseRevenueCatPlan("user-1", plan.id)
+
+    expect(mocks.purchases.syncPurchases).toHaveBeenCalledOnce()
+    expect(mocks.purchases.invalidateCustomerInfoCache).toHaveBeenCalledOnce()
+    expect(result.entitlementActive).toBe(true)
+    expect(result.purchaseActive).toBe(true)
+  })
+
+  it("syncs and reloads customer info until an active subscription SKU appears", async () => {
+    const aPackage = makePackage()
+    mocks.purchases.getOfferings.mockResolvedValue({
+      all: {
+        default: {
+          availablePackages: [aPackage],
+        },
+      },
+      current: null,
+    })
+    mocks.purchases.purchasePackage.mockResolvedValue({
+      customerInfo: makeCustomerInfo(),
+      productIdentifier: "ditto_plus_monthly",
+      transaction: {},
+    })
+    mocks.purchases.getCustomerInfo.mockResolvedValueOnce({
+      customerInfo: makeCustomerInfo(),
+    })
+    mocks.purchases.getCustomerInfo.mockResolvedValueOnce({
+      customerInfo: makeCustomerInfo(
+        {},
+        { activeSubscriptions: ["ditto_plus_monthly"] }
+      ),
+    })
+
+    const [plan] = await loadRevenueCatPlans("user-1")
+    const result = await purchaseRevenueCatPlan("user-1", plan.id)
+
+    expect(mocks.purchases.syncPurchases).toHaveBeenCalledOnce()
+    expect(mocks.purchases.invalidateCustomerInfoCache).toHaveBeenCalledOnce()
+    expect(result.entitlementActive).toBe(false)
+    expect(result.purchaseActive).toBe(true)
+  })
+
+  it("forces a RevenueCat sync and customer info reload", async () => {
+    const syncedCustomerInfo = makeCustomerInfo(
+      {},
+      { activeSubscriptions: ["ditto_plus_monthly"] }
+    )
+    mocks.purchases.getCustomerInfo.mockResolvedValueOnce({
+      customerInfo: makeCustomerInfo(),
+    })
+    mocks.purchases.getCustomerInfo.mockResolvedValueOnce({
+      customerInfo: syncedCustomerInfo,
+    })
+
+    const result = await syncRevenueCatCustomerInfo(
+      "user-1",
+      "subscription management"
+    )
+
+    expect(mocks.purchases.syncPurchases).toHaveBeenCalledOnce()
+    expect(mocks.purchases.invalidateCustomerInfoCache).toHaveBeenCalledOnce()
+    expect(result).toBe(syncedCustomerInfo)
+  })
+
+  it("detects an active RevenueCat subscription with renewal disabled", () => {
+    const customerInfo = makeCustomerInfo(
+      {},
+      {
+        activeSubscriptions: ["ditto_plus_monthly"],
+        subscriptionsByProductIdentifier: {
+          ditto_plus_monthly: {
+            unsubscribeDetectedAt: null,
+            willRenew: false,
+          },
+        },
+      }
+    )
+
+    expect(hasRevenueCatCancelledRenewal(customerInfo)).toBe(true)
+  })
+
+  it("recognizes purchase cancellation errors", () => {
+    expect(isRevenueCatPurchaseCancelled({ code: "1" })).toBe(true)
+    expect(isRevenueCatPurchaseCancelled({ userCancelled: true })).toBe(true)
+    expect(isRevenueCatPurchaseCancelled(new Error("Store failed"))).toBe(false)
+  })
+})

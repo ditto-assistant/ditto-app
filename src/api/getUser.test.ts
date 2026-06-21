@@ -131,6 +131,31 @@ describe("UserSchema", () => {
       expect(result.balance).toBe(0)
     })
 
+    it("should default omitted TestFlight balance fields", () => {
+      const result = UserSchema.parse(validUserData())
+
+      expect(result.testBalance).toBe(0)
+      expect(result.testSubscriptionStatus).toBe("none")
+      expect(result.testPlanTier).toBe(0)
+      expect(result.testCurrentPeriodEnd).toBeUndefined()
+    })
+
+    it("should parse TestFlight balance fields", () => {
+      const result = UserSchema.parse(
+        validUserData({
+          testBalance: 5_000_000_000,
+          testSubscriptionStatus: "active",
+          testPlanTier: 1,
+          testCurrentPeriodEnd: "2026-07-01T00:00:00Z",
+        })
+      )
+
+      expect(result.testBalance).toBe(5_000_000_000)
+      expect(result.testSubscriptionStatus).toBe("active")
+      expect(result.testPlanTier).toBe(1)
+      expect(result.testCurrentPeriodEnd).toBeInstanceOf(Date)
+    })
+
     it("should parse negative balance", () => {
       const result = UserSchema.parse(validUserData({ balance: -50 }))
       expect(result.balance).toBe(-50)

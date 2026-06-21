@@ -29,6 +29,9 @@
 }
 
 .messages-container {
+  --home-keyboard-action-gap: 6px;
+  --home-keyboard-accessory-reserve: 44px;
+  --home-send-to-message-gap: 14px;
   display: flex;
   flex-direction: column; /* Normal flow: oldest at top, newest at bottom */
   width: 100%;
@@ -108,6 +111,13 @@
      helpers in src/lib/chat-scroll.ts. */
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+}
+
+body.platform-ios.ios-keyboard-open
+  .messages-container.home-surface-active
+  .messages-scroll-view {
+  justify-content: flex-end;
+  overflow-y: hidden !important;
 }
 
 /* Message list wrapper - gesture buffer activates during streaming, collapses after */
@@ -228,6 +238,28 @@
   z-index: 20;
 }
 
+body.platform-ios.ios-keyboard-open .home-compose-floating {
+  position: static;
+  flex: 0 0 auto;
+  width: min(calc(100% - 48px), 46rem);
+  margin-inline: auto;
+  transform: none;
+}
+
+body.platform-ios.ios-keyboard-open .home-compose-shell > div > div {
+  padding-bottom: 0 !important;
+}
+
+body.platform-ios.ios-keyboard-open .home-compose-shell .composer-form-body {
+  padding-bottom: calc(
+    var(--home-keyboard-accessory-reserve) + var(--home-keyboard-action-gap)
+  );
+}
+
+body.platform-ios.ios-keyboard-open .home-compose-shell .composer-form-body {
+  padding-top: var(--home-send-to-message-gap);
+}
+
 .home-compose-shell > div > div > div {
   padding-inline: 0;
 }
@@ -267,9 +299,27 @@ body.platform-android
   margin-bottom: 12px;
 }
 
+body.platform-ios.ios-keyboard-open
+  .messages-container.home-surface-active
+  .new-chat-surface {
+  flex: 0 0 auto;
+  padding: 0 1.25rem;
+}
+
+body.platform-ios.ios-keyboard-open
+  .messages-container.home-surface-active
+  .new-chat-content {
+  max-width: 46rem;
+  margin-inline: auto;
+}
+
 @media (min-width: 640px) {
   .home-compose-floating {
     top: min(clamp(24rem, 48vh, 32rem), calc(100% - 260px));
+    width: min(calc(100% - 72px), 48rem);
+  }
+
+  body.platform-ios.ios-keyboard-open .home-compose-floating {
     width: min(calc(100% - 72px), 48rem);
   }
 

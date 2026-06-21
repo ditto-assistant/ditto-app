@@ -4,6 +4,7 @@ import { User } from "firebase/auth"
 import {
   Accessor,
   createContext,
+  createEffect,
   createSignal,
   JSX,
   onCleanup,
@@ -13,6 +14,10 @@ import { auth } from "../lib/firebase"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "../lib/apiBase"
 import { prefetchQueries } from "../lib/prefetchQueries"
 import { clearQueryCaches } from "../lib/queryClient"
+import {
+  initRevenueCatPurchases,
+  logOutRevenueCatPurchases,
+} from "../lib/revenueCatPurchases"
 import { setSelectedKgAlias } from "./useHomeScreen"
 import { preloadAvatar } from "./useUserAvatar"
 
@@ -84,12 +89,22 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
   )
 
+  createEffect(() => {
+    const currentUser = user()
+    if (!currentUser) return
+
+    initRevenueCatPurchases(currentUser.uid, currentUser.email).catch((err) => {
+      console.warn("[RevenueCat] Unable to initialize purchases", err)
+    })
+  })
+
   onCleanup(() => unsubscribe())
 
   const signOut = async () => {
     clearLogoutStorage()
 
     if (Capacitor.isNativePlatform()) {
+      await logOutRevenueCatPurchases()
       await FirebaseAuthentication.signOut().catch((err) => {
         console.error("Error signing out native Firebase session:", err)
       })

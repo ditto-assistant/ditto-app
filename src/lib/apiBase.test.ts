@@ -74,6 +74,24 @@ describe("apiBase", () => {
     )
   })
 
+  it("requires an explicit build flag before env can override the default API backend", () => {
+    expect(getDefaultAPIBaseURL("capacitor", false, "staging-api-2")).toBe(
+      "https://api.heyditto.ai"
+    )
+    expect(
+      getDefaultAPIBaseURL("capacitor", false, "staging-api-2", "true")
+    ).toBe("https://staging-api-2.heyditto.ai")
+    expect(
+      getDefaultAPIBaseURL("capacitor", false, "https://example.com", "true")
+    ).toBe("https://api.heyditto.ai")
+  })
+
+  it("does not allow build env to redirect production away from production", () => {
+    expect(
+      getDefaultAPIBaseURL("production", false, "staging-api-2", "true")
+    ).toBe("https://api.heyditto.ai")
+  })
+
   it("maps API backend selections to matching share hosts", () => {
     expect(getShareBaseURL("https://staging-api.heyditto.ai")).toBe(
       "https://staging-share.heyditto.ai"

@@ -28,6 +28,10 @@ function makeUser(overrides: Record<string, unknown> = {}) {
     subscriptionStatus: "active",
     cancelAtPeriodEnd: false,
     planTier: 1,
+    testBalance: 0,
+    testSubscriptionStatus: "none",
+    testPlanTier: 0,
+    billingProvider: "none",
     profileDescription: "",
     profileLinks: [],
     preferences: {

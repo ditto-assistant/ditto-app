@@ -154,6 +154,7 @@ type UploadFailure = {
 type ModelButtonState = "loading" | "error" | "ready"
 
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
+const MOBILE_KEYBOARD_DISMISSED_EVENT = "ditto:mobile-keyboard-dismissed"
 
 function isMarkdownContentType(contentType: string): boolean {
   const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
@@ -497,8 +498,8 @@ export default function SendMessage(props: SendMessageProps) {
   const handleUpgradeSubscription = () => openUsageTab()
   const handleAddApiKey = () => openUsageTab()
   const handleBuyTokens = async () => {
-    // Native builds must keep billing in the external browser — hand off to the
-    // Usage surface (which links out to heyditto.ai) instead of in-app Stripe.
+    // Native builds must never surface in-app Stripe checkout; subscription
+    // upgrades route through the platform-specific Usage billing surface.
     if (isNativeApp) {
       openUsageTab()
       return
@@ -1134,6 +1135,7 @@ export default function SendMessage(props: SendMessageProps) {
         // Immediately reset waiting state when prompt completes
         setIsLocalStreamActive(false)
         setIsWaitingForResponse(false)
+        blurTextareaOnMobile()
         // Refocus the textarea on desktop so the user can type their next
         // message without re-clicking. On mobile, refocusing pops the soft
         // keyboard back up over the freshly streamed response, which is
@@ -1732,12 +1734,14 @@ export default function SendMessage(props: SendMessageProps) {
     debounceMs: 100,
   })
 
-  const shouldAutoFocusTextarea = () => !isMobile || isPWA || isNativeApp
+  const shouldAutoFocusTextarea = () =>
+    !isMobile || (!isIOS && (isPWA || isNativeApp))
   const shouldUseMobileAutofocus = () =>
-    (isMobile || isTablet) && (isPWA || isNativeApp)
+    (isMobile || isTablet) && !isIOS && (isPWA || isNativeApp)
 
   const scrollTextareaIntoView = () => {
     if (!textAreaRef) return
+    if (isIOS) return
     if (typeof textAreaRef.scrollIntoView !== "function") return
     textAreaRef.scrollIntoView({
       block: "nearest",
@@ -1746,7 +1750,9 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
 
-  const isEditableElement = (element: Element | null) => {
+  const isEditableElement = (
+    element: Element | null
+  ): element is HTMLElement => {
     if (!(element instanceof HTMLElement)) return false
     if (element.isContentEditable) return true
     if (element instanceof HTMLTextAreaElement) return true
@@ -1791,7 +1797,9 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
     textAreaRef.focus({ preventScroll: true })
-    requestAnimationFrame(scrollTextareaIntoView)
+    if (!isIOS) {
+      requestAnimationFrame(scrollTextareaIntoView)
+    }
   }
 
   const clearPendingFocusTimeouts = () => {
@@ -1815,7 +1823,10 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const scheduleTextareaFocusForMobileKeyboard = () => {
+    if (!shouldAutoFocusTextarea()) return
+
     scheduleTextareaFocus()
+
     for (const delay of [650, 1000]) {
       const timeoutId = window.setTimeout(() => {
         pendingFocusTimeouts.delete(timeoutId)
@@ -1828,9 +1839,21 @@ export default function SendMessage(props: SendMessageProps) {
   // On mobile, dismiss the soft keyboard so the streaming response has room
   // to breathe. Desktop keeps focus on the textarea so the user can type their
   // next message without re-clicking.
+  const notifyMobileKeyboardDismissed = () => {
+    if (!isIOS) return
+    window.dispatchEvent(new CustomEvent(MOBILE_KEYBOARD_DISMISSED_EVENT))
+  }
+
   const blurTextareaOnMobile = () => {
-    if (!isMobile || !textAreaRef) return
-    textAreaRef.blur()
+    if (!isMobile) return
+    clearPendingFocusTimeouts()
+    const activeElement = document.activeElement
+    if (isEditableElement(activeElement)) {
+      activeElement.blur()
+    } else {
+      textAreaRef?.blur()
+    }
+    notifyMobileKeyboardDismissed()
   }
 
   // Auto-focus textarea on desktop and installed mobile PWAs for mount,
@@ -1943,7 +1966,7 @@ export default function SendMessage(props: SendMessageProps) {
           <AudioControlsOverlay />
         </Show>
 
-        <div class="px-3 py-2 relative w-full">
+        <div class="composer-form-body px-3 py-2 relative w-full">
           <Show when={isDragOver()}>
             <div class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10">
               <div class="flex flex-col items-center gap-2 text-primary">
@@ -2042,7 +2065,7 @@ export default function SendMessage(props: SendMessageProps) {
                 )}
               </Show>
 
-              <div class="relative w-full mb-2">
+              <div class="composer-message-box-row relative w-full mb-2">
                 <RepoMentionPopover
                   query={mentionQuery()}
                   repos={mentionRepos()}
@@ -2095,7 +2118,7 @@ export default function SendMessage(props: SendMessageProps) {
               >
                 <div
                   data-testid="composer-action-row"
-                  class="flex items-center justify-between gap-2 w-full relative"
+                  class="composer-action-row flex items-center justify-between gap-2 w-full relative"
                 >
                   <div
                     data-testid="composer-leading-actions"

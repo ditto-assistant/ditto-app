@@ -86,6 +86,11 @@ const BYOKKeyStatusSchema = z.object({
   keyHint: z.string().optional(),
 })
 
+const BillingProviderSchema = z
+  .enum(["none", "stripe", "revenuecat"])
+  .optional()
+  .default("none")
+
 export const ProfileLinkSchema = z.object({
   title: z.string(),
   url: z.string().url(),
@@ -135,7 +140,12 @@ export const UserSchema = z.object({
   cancelAtPeriodEnd: z.boolean(),
   trialEnd: z.coerce.date().optional(),
   planTier: z.number(),
+  testBalance: z.number().optional().default(0),
+  testSubscriptionStatus: z.string().optional().default("none"),
+  testPlanTier: z.number().optional().default(0),
+  testCurrentPeriodEnd: z.coerce.date().optional(),
   stripeCustomerID: z.string().optional(),
+  billingProvider: BillingProviderSchema,
   openRouterKey: BYOKKeyStatusSchema.optional(),
   braveSearchKey: BYOKKeyStatusSchema.optional(),
   desearchKey: BYOKKeyStatusSchema.optional(),

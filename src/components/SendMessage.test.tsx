@@ -789,11 +789,27 @@ describe("SendMessage", () => {
       })
     })
 
-    it("autofocuses installed mobile PWA composers", () => {
+    it("does not autofocus installed iOS PWA composers on app launch", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
         isIOS: true,
+        isPWA: true,
+      })
+
+      renderSendMessage()
+
+      expect(screen.getByTestId("message-textarea")).not.toHaveAttribute(
+        "autofocus"
+      )
+    })
+
+    it("keeps raw autofocus for non-iOS installed mobile composers", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: false,
+        isAndroid: true,
         isPWA: true,
       })
 
@@ -819,7 +835,7 @@ describe("SendMessage", () => {
       )
     })
 
-    it("autofocuses native mobile app composers", () => {
+    it("does not autofocus native iOS composers on app launch", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
@@ -830,16 +846,62 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+      expect(screen.getByTestId("message-textarea")).not.toHaveAttribute(
         "autofocus"
       )
+    })
+
+    it("does not call scrollIntoView when focusing iOS composers", async () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+        isPWA: true,
+      })
+      const hadScrollIntoView =
+        "scrollIntoView" in HTMLTextAreaElement.prototype
+      const originalScrollIntoView =
+        HTMLTextAreaElement.prototype.scrollIntoView
+      const scrollSpy = vi.fn()
+      Object.defineProperty(HTMLTextAreaElement.prototype, "scrollIntoView", {
+        configurable: true,
+        writable: true,
+        value: scrollSpy,
+      })
+
+      try {
+        renderSendMessage()
+
+        fireEvent.focus(screen.getByTestId("message-textarea"))
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+
+        expect(scrollSpy).not.toHaveBeenCalled()
+      } finally {
+        if (hadScrollIntoView) {
+          Object.defineProperty(
+            HTMLTextAreaElement.prototype,
+            "scrollIntoView",
+            {
+              configurable: true,
+              writable: true,
+              value: originalScrollIntoView,
+            }
+          )
+        } else {
+          Reflect.deleteProperty(
+            HTMLTextAreaElement.prototype,
+            "scrollIntoView"
+          )
+        }
+      }
     })
 
     it("registers a resilient return-focus callback for agent thread jumps", async () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
-        isIOS: true,
+        isIOS: false,
+        isAndroid: true,
         isPWA: true,
       })
       const focusSpy = vi
@@ -1390,6 +1452,31 @@ describe("SendMessage", () => {
       expect(focusSpy).not.toHaveBeenCalled()
 
       focusSpy.mockRestore()
+    })
+
+    it("announces iOS keyboard dismissal on mobile send start and stream finish", async () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+        isPWA: true,
+      })
+      mockMessage[1]("Dismiss keyboard state")
+      const dismissed = vi.fn()
+      window.addEventListener("ditto:mobile-keyboard-dismissed", dismissed)
+      try {
+        renderSendMessage()
+
+        const sendBtn = screen.getByLabelText("Send message")
+        fireEvent.click(sendBtn)
+
+        await vi.waitFor(() => {
+          expect(mockPrompt).toHaveBeenCalled()
+          expect(dismissed).toHaveBeenCalledTimes(2)
+        })
+      } finally {
+        window.removeEventListener("ditto:mobile-keyboard-dismissed", dismissed)
+      }
     })
 
     it("keeps pointer send from stealing composer focus", () => {
@@ -2549,6 +2636,20 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+    })
+
+    it("still blocks composer when only TestFlight balance is available", () => {
+      Object.assign(mockUserData, {
+        balance: 0,
+        planTier: 0,
+        testBalance: 5_000_000_000,
+        testPlanTier: 1,
+        testSubscriptionStatus: "active",
+      })
+      renderSendMessage()
+
+      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
     })
 
     it("offers upgrade, buy tokens, and BYOK CTAs for users without BYOK", () => {
