@@ -3,6 +3,7 @@ import { ArrowLeft, Hash, Lightbulb, Network } from "lucide-solid"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import AtlasPipeline from "@/components/memories/AtlasPipeline"
 import InsightsView from "@/components/memories/InsightsView"
+import KnowledgeGraphSelector from "@/components/memories/KnowledgeGraphSelector"
 import { SubjectBrowser } from "@/components/SubjectSurface"
 import {
   type MemoriesTab,
@@ -73,6 +74,7 @@ const MemoriesSurface: Component = () => {
             )}
           </For>
         </div>
+        <KnowledgeGraphSelector />
       </header>
 
       <AtlasPipeline />

@@ -1396,6 +1396,27 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Memories-tab KG selector data source. The simulator user has only their
+  // main KG, so the selector stays hidden and behavior is unchanged.
+  if (method === "GET" && path === "/api/v5/knowledge-graphs") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        knowledgeGraphs: [
+          {
+            alias: "main",
+            kgID: "user_memories_simulator",
+            isMain: true,
+            appID: "",
+            canRead: true,
+            canWrite: true,
+          },
+        ],
+      },
+    }
+  }
+
   if (method === "GET" && path.startsWith("/api/v5/user-acknowledgements")) {
     return {
       handled: true,

@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   Luggage,
   MemoryStick,
+  Network,
   Palette,
   Skull,
   SlidersHorizontal,
@@ -69,6 +70,11 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "Friends",
     icon: <Users size={16} />,
     aliases: ["people", "contacts", "social"],
+  },
+  {
+    id: "graphs",
+    label: "Graphs",
+    icon: <Network size={16} />,
   },
   {
     id: "usage",

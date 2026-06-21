@@ -20,6 +20,7 @@ import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
 import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
+import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGraphsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
@@ -151,6 +152,8 @@ function useSettingsContent() {
         return <PreferencesTabContent />
       case "friends":
         return <FriendsTabContent />
+      case "graphs":
+        return <KnowledgeGraphsTabContent />
       case "usage":
         return <UsageTabContent />
       case "apps":
