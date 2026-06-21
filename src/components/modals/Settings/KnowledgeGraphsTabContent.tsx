@@ -9,6 +9,7 @@ import {
   Users,
 } from "lucide-solid"
 import {
+  type Accessor,
   type Component,
   createEffect,
   createMemo,
@@ -128,10 +129,13 @@ const VISIBILITY_OPTIONS: {
 
 // FriendShareManager is the allow-list shown when sharing with specific friends:
 // add a friend by username, see who has access, revoke per-friend.
-function FriendShareManager(props: { shares: KnowledgeGraphFriendShare[] }) {
-  const sharesQuery = useKnowledgeGraphFriendShares()
-  const share = useShareKnowledgeGraphWithFriend()
-  const revoke = useRevokeKnowledgeGraphFriendShare()
+function FriendShareManager(props: {
+  shares: KnowledgeGraphFriendShare[]
+  kg: Accessor<string>
+}) {
+  const sharesQuery = useKnowledgeGraphFriendShares(props.kg)
+  const share = useShareKnowledgeGraphWithFriend(props.kg)
+  const revoke = useRevokeKnowledgeGraphFriendShare(props.kg)
   const { showConfirmationDialog } = useConfirmationDialog()
   const [username, setUsername] = createSignal("")
   const normalized = () => username().trim().replace(/^@/, "")
@@ -213,11 +217,11 @@ function FriendShareManager(props: { shares: KnowledgeGraphFriendShare[] }) {
   )
 }
 
-function GraphSharingPanel() {
-  const settingsQuery = useKnowledgeGraphSharingSettings()
-  const updateSettings = useUpdateKnowledgeGraphSharingSettings()
-  const sharesQuery = useKnowledgeGraphFriendShares()
-  const revoke = useRevokeKnowledgeGraphFriendShare()
+function GraphSharingPanel(props: { kg: Accessor<string> }) {
+  const settingsQuery = useKnowledgeGraphSharingSettings(props.kg)
+  const updateSettings = useUpdateKnowledgeGraphSharingSettings(props.kg)
+  const sharesQuery = useKnowledgeGraphFriendShares(props.kg)
+  const revoke = useRevokeKnowledgeGraphFriendShare(props.kg)
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const shares = createMemo<KnowledgeGraphFriendShare[]>(() =>
@@ -339,7 +343,7 @@ function GraphSharingPanel() {
       </p>
 
       <Show when={mode() === "friends"}>
-        <FriendShareManager shares={shares()} />
+        <FriendShareManager shares={shares()} kg={props.kg} />
       </Show>
     </section>
   )
@@ -530,8 +534,8 @@ function SubscriptionsList() {
   )
 }
 
-function SubscribersList() {
-  const subscribersQuery = useKnowledgeGraphSubscribers()
+function SubscribersList(props: { kg: Accessor<string> }) {
+  const subscribersQuery = useKnowledgeGraphSubscribers(props.kg)
   const subscribers = createMemo<KnowledgeGraphSubscriber[]>(() =>
     subscribersQuery.isLoading || subscribersQuery.isPending
       ? []
@@ -687,17 +691,15 @@ export default function KnowledgeGraphsTabContent() {
         />
       </Show>
 
-      <MatchSwitch>
-        {/* A dedicated graph you own: address (slug) + (sharing, next PR). */}
-        <Match when={selectedGraph()}>
-          {(g) => <SlugRenameCard graph={g()} />}
-        </Match>
-        {/* Main memory: visibility + who's subscribed to it. */}
-        <Match when={!selectedGraph()}>
-          <GraphSharingPanel />
-          <SubscribersList />
-        </Match>
-      </MatchSwitch>
+      {/* A dedicated graph you own also shows its address (slug). */}
+      <Show when={selectedGraph()}>
+        {(g) => <SlugRenameCard graph={g()} />}
+      </Show>
+
+      {/* Visibility + subscribers for the SELECTED graph (main or a dedicated
+          graph) — same controls as your main memory, per graph. */}
+      <GraphSharingPanel kg={selectedAppId} />
+      <SubscribersList kg={selectedAppId} />
 
       {/* Graphs you follow — these are about you as a subscriber, independent of
           which of your own graphs is selected above. */}

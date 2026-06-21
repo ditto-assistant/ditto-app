@@ -54,6 +54,13 @@ export const KnowledgeGraphSubscribersSchema = z.array(
   KnowledgeGraphSubscriberSchema
 )
 
+// kgQuery builds the optional ?kg=<appID> selector for owner-side sharing
+// endpoints. Empty (the default) targets the user's main memory.
+function kgQuery(kg?: string): string {
+  const v = (kg ?? "").trim()
+  return v ? `?kg=${encodeURIComponent(v)}` : ""
+}
+
 export interface UpdateKnowledgeGraphSharingSettingsInput {
   publicSubscriptionsEnabled: boolean
   title?: string
@@ -61,20 +68,27 @@ export interface UpdateKnowledgeGraphSharingSettingsInput {
 }
 
 export async function updateKnowledgeGraphSharingSettings(
-  input: UpdateKnowledgeGraphSharingSettingsInput
+  input: UpdateKnowledgeGraphSharingSettingsInput,
+  kg?: string
 ) {
-  const url = (userId: string) => `/api/v4/users/${userId}/kg/sharing-settings`
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/kg/sharing-settings${kgQuery(kg)}`
   return await fetchDittoAPIOrThrow(url, KnowledgeGraphSharingSettingsSchema, {
     method: "PATCH",
     body: input,
   })
 }
 
-export async function subscribeKnowledgeGraph(username: string) {
+export async function subscribeKnowledgeGraph(handle: string) {
+  // Accept @owner (their main memory) or @owner/graph-slug (a dedicated graph).
+  const normalized = handle.trim().replace(/^@/, "")
+  const slashAt = normalized.indexOf("/")
+  const username = slashAt >= 0 ? normalized.slice(0, slashAt) : normalized
+  const graphSlug = slashAt >= 0 ? normalized.slice(slashAt + 1) : ""
   const url = (userId: string) => `/api/v4/users/${userId}/kg/subscriptions`
   return await fetchDittoAPIOrThrow(url, KnowledgeGraphSubscriptionSchema, {
     method: "POST",
-    body: { username },
+    body: graphSlug ? { username, graphSlug } : { username },
   })
 }
 
@@ -110,19 +124,26 @@ export async function listKnowledgeGraphFriendShares() {
   return await fetchDittoAPIOrThrow(url, KnowledgeGraphFriendSharesSchema)
 }
 
-export async function shareKnowledgeGraphWithFriend(username: string) {
+export async function shareKnowledgeGraphWithFriend(
+  username: string,
+  kg?: string
+) {
   const normalized = username.trim().replace(/^@/, "")
-  const url = (userId: string) => `/api/v4/users/${userId}/kg/friend-shares`
+  const url = (userId: string) =>
+    `/api/v4/users/${userId}/kg/friend-shares${kgQuery(kg)}`
   return await fetchDittoAPIOrThrow(url, KnowledgeGraphFriendShareSchema, {
     method: "POST",
     body: { username: normalized },
   })
 }
 
-export async function revokeKnowledgeGraphFriendShare(username: string) {
+export async function revokeKnowledgeGraphFriendShare(
+  username: string,
+  kg?: string
+) {
   const normalized = username.trim().replace(/^@/, "")
   const url = (userId: string) =>
-    `/api/v4/users/${userId}/kg/friend-shares/${encodeURIComponent(normalized)}`
+    `/api/v4/users/${userId}/kg/friend-shares/${encodeURIComponent(normalized)}${kgQuery(kg)}`
   return await fetchDittoAPIOrThrow(url, z.void(), { method: "DELETE" })
 }
 
