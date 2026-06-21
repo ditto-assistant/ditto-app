@@ -3,20 +3,32 @@ import {
   Check,
   ChevronDown,
   ClipboardCopy,
+  Copy,
   ExternalLink,
   KeyRound,
   Pencil,
   Plus,
   Trash2,
+  Upload,
   X,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import type { AdminKey, AdminScope } from "@/api/adminKeys"
+import { type AppResponse, fileToBase64 } from "@/api/appStore"
+import AppIcon from "@/components/apps/AppIcon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import {
   adminKeyDisplayName,
   useAdminAccount,
@@ -29,6 +41,15 @@ import {
   useRevokeAdminKey,
   useUpdateAdminKey,
 } from "@/hooks/useAdminKeys"
+import {
+  useAppInvites,
+  useApps,
+  useCreateApp,
+  useCreateAppInvite,
+  usePublishRequest,
+  useSubmitPublishRequest,
+  useUploadAppIcon,
+} from "@/hooks/useAppStore"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useUser } from "@/hooks/useUser"
 import { getAPIBaseURL } from "@/lib/apiBase"
@@ -36,6 +57,21 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 
 const SUPERSCOPE = "*"
+const MAX_ICON_BYTES = 512 * 1024
+const ALLOWED_ICON_TYPES = ["image/png", "image/jpeg", "image/webp"]
+
+function statusBadge(status: string) {
+  switch (status) {
+    case "approved":
+      return <Badge variant="secondary">Approved — listed</Badge>
+    case "rejected":
+      return <Badge variant="destructive">Rejected</Badge>
+    case "pending":
+      return <Badge variant="secondary">In review</Badge>
+    default:
+      return <Badge variant="outline">Not submitted</Badge>
+  }
+}
 
 function swaggerURL(): string {
   return `${getAPIBaseURL().replace(/\/$/, "")}/api/admin/v1/swagger/`
@@ -462,12 +498,21 @@ const EnableAdmin: Component = () => {
 const AdminAccountHeader: Component<{
   adminID: string
   name: string
-  freeUntil?: Date | null
+  // Date on a fresh fetch, but the persisted query cache rehydrates it from JSON
+  // as a string — accept both and coerce defensively before formatting.
+  freeUntil?: Date | string | null
 }> = (props) => {
   const user = useUser()
   const renameAdmin = useRenameAdmin()
   const disableAdmin = useDisableAdmin()
   const { showConfirmationDialog } = useConfirmationDialog()
+
+  const freeUntilLabel = createMemo(() => {
+    const v = props.freeUntil
+    if (!v) return ""
+    const d = v instanceof Date ? v : new Date(v)
+    return isNaN(d.getTime()) ? "" : d.toLocaleDateString()
+  })
 
   const [editing, setEditing] = createSignal(false)
   const [name, setName] = createSignal(props.name)
@@ -564,9 +609,9 @@ const AdminAccountHeader: Component<{
             <p class="mt-1 text-xs text-muted-foreground">
               Your org ID is stable and used in the API; the name is just a
               display label.
-              <Show when={props.freeUntil}>
+              <Show when={freeUntilLabel()}>
                 {" "}
-                Free until {props.freeUntil?.toLocaleDateString()}.
+                Free until {freeUntilLabel()}.
               </Show>
             </p>
           </div>
@@ -599,9 +644,9 @@ const AdminAccountHeader: Component<{
 
 // ===== keys management (enabled) =====
 
-const AdminKeysManager: Component = () => {
+const AdminKeysManager: Component<{ appId: string }> = (props) => {
   const scopeCatalog = useAdminScopeCatalog()
-  const keysQuery = useAdminKeysList()
+  const keysQuery = useAdminKeysList(() => props.appId)
   const createKey = useCreateAdminKey()
   const updateKey = useUpdateAdminKey()
   const revokeKey = useRevokeAdminKey()
@@ -620,7 +665,8 @@ const AdminKeysManager: Component = () => {
       confirmLabel: "Revoke key",
       cancelLabel: "Cancel",
       variant: "destructive",
-      onConfirm: () => revokeKey.mutate({ id: key.id, name: key.name }),
+      onConfirm: () =>
+        revokeKey.mutate({ appId: props.appId, id: key.id, name: key.name }),
     })
   }
 
@@ -642,6 +688,7 @@ const AdminKeysManager: Component = () => {
   const submitCreate = async () => {
     if (!canCreate()) return
     const res = await createKey.mutateAsync({
+      appId: props.appId,
       name: newName().trim(),
       scopes: Array.from(newScopes()),
     })
@@ -652,7 +699,7 @@ const AdminKeysManager: Component = () => {
   }
 
   const submitEdit = async (id: number, name: string, scopes: string[]) => {
-    await updateKey.mutateAsync({ id, name, scopes })
+    await updateKey.mutateAsync({ appId: props.appId, id, name, scopes })
     setEditingId(null)
   }
 
@@ -759,6 +806,311 @@ const AdminKeysManager: Component = () => {
   )
 }
 
+// ===== dev: publish form + icon + tryout invites (per app) =====
+const PublishSection: Component<{ appId: string }> = (props) => {
+  const req = usePublishRequest(() => props.appId)
+  const submit = useSubmitPublishRequest()
+  const uploadIcon = useUploadAppIcon()
+  const invites = useAppInvites(() => props.appId)
+  const createInvite = useCreateAppInvite()
+
+  const current = createMemo(() => (req.isLoading ? undefined : req.data))
+  const [name, setName] = createSignal("")
+  const [tagline, setTagline] = createSignal("")
+  const [description, setDescription] = createSignal("")
+  const [iconURL, setIconURL] = createSignal("")
+  const [inviteTo, setInviteTo] = createSignal("")
+  let fileInput: HTMLInputElement | undefined
+
+  // Seed the form from the existing request once it loads (one-way; the dev
+  // edits freely after). Seeding mutates signals, so it must live in a
+  // createEffect, not a createMemo — side effects in a memo can loop/misbehave.
+  const [seeded, setSeeded] = createSignal(false)
+  createEffect(() => {
+    const c = current()
+    if (c && c.status !== "none" && !seeded() && c.name) {
+      setName(c.name)
+      setTagline(c.tagline)
+      setDescription(c.description)
+      setIconURL(c.iconUrl)
+      setSeeded(true)
+    }
+  })
+
+  const onPickIcon = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement
+    const file = input.files?.[0]
+    input.value = ""
+    if (!file) return
+    if (!ALLOWED_ICON_TYPES.includes(file.type)) {
+      toast.error("Icon must be PNG, JPEG, or WebP")
+      return
+    }
+    if (file.size > MAX_ICON_BYTES) {
+      toast.error("Icon must be 512 KB or smaller")
+      return
+    }
+    const dataBase64 = await fileToBase64(file)
+    const result = await uploadIcon.mutateAsync({
+      appId: props.appId,
+      contentType: file.type,
+      dataBase64,
+    })
+    const url = (result as { iconURL?: string } | undefined)?.iconURL
+    if (url) setIconURL(url)
+  }
+
+  const onSubmit = () => {
+    if (name().trim() === "") {
+      toast.error("Name is required")
+      return
+    }
+    submit.mutate({
+      appId: props.appId,
+      name: name().trim(),
+      tagline: tagline().trim(),
+      description: description().trim(),
+      iconURL: iconURL(),
+    })
+  }
+
+  const onCreateInvite = () => {
+    const v = inviteTo().trim()
+    const body = v.includes("@") ? { email: v } : { username: v }
+    createInvite.mutate({ appId: props.appId, ...body })
+    setInviteTo("")
+  }
+
+  const inviteList = createMemo(() =>
+    invites.isLoading ? [] : (invites.data?.invites ?? [])
+  )
+
+  return (
+    <section class="space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm font-semibold">Publish your app</h3>
+          <p class="text-xs text-muted-foreground">
+            Submit your app for review to list it publicly. Until approved you
+            can still share it directly with tryout invites below.
+          </p>
+        </div>
+        {statusBadge(current()?.status ?? "none")}
+      </div>
+
+      <Show when={current()?.status === "rejected" && current()?.reviewNotes}>
+        <p class="rounded-md bg-destructive/10 p-2 text-xs text-destructive">
+          Reviewer notes: {current()?.reviewNotes}
+        </p>
+      </Show>
+
+      <div class="flex items-start gap-3">
+        <AppIcon url={iconURL()} alt="app icon" />
+        <div class="space-y-1">
+          <input
+            ref={(el) => (fileInput = el)}
+            type="file"
+            accept={ALLOWED_ICON_TYPES.join(",")}
+            class="hidden"
+            onChange={onPickIcon}
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={uploadIcon.isPending}
+            onClick={() => fileInput?.click()}
+          >
+            <Upload class="mr-1.5 h-4 w-4" />
+            {uploadIcon.isPending ? "Uploading…" : "Upload icon"}
+          </Button>
+          <p class="text-xs text-muted-foreground">PNG/JPEG/WebP, ≤512 KB.</p>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <Input
+          placeholder="App name"
+          value={name()}
+          onInput={(e) => setName(e.currentTarget.value)}
+        />
+        <Input
+          placeholder="Tagline (one line)"
+          value={tagline()}
+          onInput={(e) => setTagline(e.currentTarget.value)}
+        />
+        <Textarea
+          placeholder="Description"
+          value={description()}
+          onInput={(e) => setDescription(e.currentTarget.value)}
+        />
+        <Button disabled={submit.isPending} onClick={onSubmit}>
+          {current()?.status === "none"
+            ? "Submit for review"
+            : "Re-submit for review"}
+        </Button>
+      </div>
+
+      <div class="space-y-2 border-t border-border pt-3">
+        <h4 class="text-sm font-medium">Tryout invites</h4>
+        <p class="text-xs text-muted-foreground">
+          Invite a user by email or username to try your app before it's public.
+        </p>
+        <div class="flex gap-2">
+          <Input
+            placeholder="email or username"
+            value={inviteTo()}
+            onInput={(e) => setInviteTo(e.currentTarget.value)}
+          />
+          <Button
+            variant="outline"
+            disabled={createInvite.isPending || inviteTo().trim() === ""}
+            onClick={onCreateInvite}
+          >
+            Invite
+          </Button>
+        </div>
+        <Show when={inviteList().length > 0}>
+          <ul class="space-y-1">
+            <For each={inviteList()}>
+              {(inv) => (
+                <li class="flex items-center justify-between gap-2 rounded-md border border-border px-2.5 py-1.5 text-xs">
+                  <span class="truncate">
+                    {inv.invitedEmail || inv.invitedUserId || "shareable link"}
+                  </span>
+                  <span class="flex items-center gap-2">
+                    <Badge
+                      variant={
+                        inv.status === "accepted" ? "secondary" : "outline"
+                      }
+                    >
+                      {inv.status}
+                    </Badge>
+                    <Show when={inv.token}>
+                      <button
+                        type="button"
+                        class="text-muted-foreground hover:text-foreground"
+                        title="Copy invite link"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(
+                            `${window.location.origin}/apps/invite/${inv.token}`
+                          )
+                          toast.success("Invite link copied")
+                        }}
+                      >
+                        <Copy class="h-3.5 w-3.5" />
+                      </button>
+                    </Show>
+                  </span>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
+      </div>
+    </section>
+  )
+}
+
+// ===== my apps: list + create + per-app expand into publish + keys =====
+const MyAppsSection: Component = () => {
+  const apps = useApps()
+  const createApp = useCreateApp()
+  const list = createMemo<AppResponse[]>(() =>
+    apps.isLoading ? [] : (apps.data?.apps ?? [])
+  )
+
+  const [expandedAppId, setExpandedAppId] = createSignal("")
+  const [newAppName, setNewAppName] = createSignal("")
+
+  const onCreateApp = async () => {
+    const name = newAppName().trim()
+    if (!name) return
+    const r = await createApp.mutateAsync(name)
+    setNewAppName("")
+    if (r?.appID) setExpandedAppId(r.appID)
+  }
+
+  return (
+    <section class="space-y-4">
+      <div>
+        <h3 class="text-sm font-semibold">My apps</h3>
+        <p class="text-xs text-muted-foreground">
+          Each app has its own API keys, publish request, and tester invites.
+        </p>
+      </div>
+
+      <div class="flex gap-2">
+        <Input
+          placeholder="New app name"
+          value={newAppName()}
+          onInput={(e) => setNewAppName(e.currentTarget.value)}
+        />
+        <Button
+          disabled={createApp.isPending || newAppName().trim() === ""}
+          onClick={onCreateApp}
+        >
+          <Plus class="mr-1.5 h-4 w-4" />
+          {createApp.isPending ? "Creating…" : "Create app"}
+        </Button>
+      </div>
+
+      <Show
+        when={list().length > 0}
+        fallback={
+          <p class="text-sm text-muted-foreground">
+            Create your first app to publish, invite testers, and mint API keys.
+          </p>
+        }
+      >
+        <div class="space-y-3">
+          <For each={list()}>
+            {(app) => {
+              const expanded = () => expandedAppId() === app.appID
+              return (
+                <div class="rounded-lg border border-border/60">
+                  <button
+                    type="button"
+                    class="flex w-full items-center justify-between gap-3 p-4 text-left"
+                    aria-expanded={expanded()}
+                    onClick={() =>
+                      setExpandedAppId(expanded() ? "" : app.appID)
+                    }
+                  >
+                    <span class="flex items-center gap-2">
+                      <span class="font-medium">{app.name || app.appID}</span>
+                      <Badge variant={app.enabled ? "secondary" : "outline"}>
+                        {app.enabled ? "Enabled" : "Disabled"}
+                      </Badge>
+                    </span>
+                    <ChevronDown
+                      class={cn(
+                        "h-4 w-4 shrink-0 transition-transform",
+                        expanded() && "rotate-180"
+                      )}
+                    />
+                  </button>
+                  {/* Per-app hooks (usePublishRequest / useAppInvites /
+                      useAdminKeysList) mount ONLY inside this <Show>, where
+                      app.appID is always truthy, so each row gets a fresh hook
+                      instance with an appId()-scoped queryKey. Do not hoist them
+                      above this <Show> or two apps would share one cache entry
+                      (cross-app key/invite/publish bleed). */}
+                  <Show when={expanded()}>
+                    <div class="space-y-6 border-t border-border/60 p-4">
+                      <PublishSection appId={app.appID} />
+                      <AdminKeysManager appId={app.appID} />
+                    </div>
+                  </Show>
+                </div>
+              )
+            }}
+          </For>
+        </div>
+      </Show>
+    </section>
+  )
+}
+
 const AdminTabContent: Component = () => {
   const account = useAdminAccount()
 
@@ -782,7 +1134,7 @@ const AdminTabContent: Component = () => {
             name={account.data?.name ?? ""}
             freeUntil={account.data?.freeUntil}
           />
-          <AdminKeysManager />
+          <MyAppsSection />
         </div>
       </Show>
     </Show>

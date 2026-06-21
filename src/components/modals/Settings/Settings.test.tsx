@@ -166,4 +166,15 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.getByText("Graphs settings content")).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
+
+  // Regression for the App Store removal: the user-facing Apps tab is the
+  // redirect target for the old `app-store` deep link, so selecting it must
+  // render Apps content (not silently fall through to Account).
+  it("renders the Apps tab content when the apps tab is active", () => {
+    mocks.settingsTab = "apps"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.getByText("Apps settings content")).toBeInTheDocument()
+    expect(screen.queryByText("Account settings content")).toBeNull()
+  })
 })

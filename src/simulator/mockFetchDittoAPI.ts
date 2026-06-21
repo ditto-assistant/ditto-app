@@ -1425,11 +1425,55 @@ const handleSimulatorRequest = (
   if (method === "GET" && path === "/api/v5/app-invites") {
     return { handled: true, status: 200, body: { invites: [] } }
   }
-  if (method === "GET" && path === "/api/v5/admin/app/invites") {
+
+  // Ditto Admin (developer) surfaces. The simulator account is enabled with no
+  // apps, so the Admin tab renders its "Create your first app" empty state.
+  if (method === "GET" && path === "/api/v5/admin/account") {
+    return {
+      handled: true,
+      status: 200,
+      body: { enabled: true, adminID: "sim-admin", name: "Sim Admin" },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/admin/scopes") {
+    return { handled: true, status: 200, body: { scopes: [], all: "*" } }
+  }
+  // Per-app dev routes. MOST-SPECIFIC FIRST: the nested keys / publish-request /
+  // invites / icon patterns must match before the bare apps list/create below,
+  // otherwise `/apps/{id}/keys` would be swallowed by the list handler.
+  if (/^\/api\/v5\/admin\/apps\/[^/]+\/keys/.test(path)) {
+    return { handled: true, status: 200, body: { keys: [] } }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/admin\/apps\/[^/]+\/publish-request$/.test(path)
+  ) {
+    return { handled: true, status: 404, body: { error: "not found" } }
+  }
+  if (/^\/api\/v5\/admin\/apps\/[^/]+\/invites$/.test(path)) {
     return { handled: true, status: 200, body: { invites: [] } }
   }
-  if (method === "GET" && path === "/api/v5/admin/app/publish-request") {
-    return { handled: true, status: 404, body: { error: "not found" } }
+  if (method === "POST" && /^\/api\/v5\/admin\/apps\/[^/]+\/icon$/.test(path)) {
+    return { handled: true, status: 200, body: { iconURL: "" } }
+  }
+  // Bare apps list/create (least specific — checked last).
+  if (path === "/api/v5/admin/apps") {
+    if (method === "GET") {
+      return { handled: true, status: 200, body: { apps: [] } }
+    }
+    if (method === "POST") {
+      const body = (options.body ?? {}) as { name?: string }
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          appID: "sim-app-1",
+          name: body.name ?? "Sim App",
+          enabled: false,
+          createdAt: simulatorTimestamp,
+        },
+      }
+    }
   }
 
   if (method === "GET" && path.startsWith("/api/v5/user-acknowledgements")) {

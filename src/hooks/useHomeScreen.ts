@@ -83,7 +83,6 @@ export type SettingsSurfaceTab =
   | "graphs"
   | "usage"
   | "apps"
-  | "app-store"
   | "agents"
   | "archived"
   | "ditto-code"
@@ -101,6 +100,10 @@ export type SettingsSurfaceTab =
 export const normalizeSettingsSurfaceTab = (
   value: string | null | undefined
 ): SettingsSurfaceTab | null => {
+  // The "App Store" tab was removed and folded into the user-facing Apps tab.
+  // Redirect any old deep links / persisted settings:lastTab to apps (not the
+  // default Account) before the switch runs.
+  if (value === "app-store") return "apps"
   switch (value) {
     case "general":
     case "preferences":
@@ -108,7 +111,6 @@ export const normalizeSettingsSurfaceTab = (
     case "graphs":
     case "usage":
     case "apps":
-    case "app-store":
     case "agents":
     case "archived":
     case "ditto-code":

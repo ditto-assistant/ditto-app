@@ -104,35 +104,53 @@ export function listAdminScopes(): Promise<Result<AdminScopeCatalog>> {
   return fetchDittoAPI("/api/v5/admin/scopes", AdminScopeCatalogSchema)
 }
 
-export function listAdminKeys(): Promise<Result<AdminKeyListResponse>> {
-  return fetchDittoAPI("/api/v5/admin/keys", AdminKeyListResponseSchema)
+export function listAdminKeys(
+  appId: string
+): Promise<Result<AdminKeyListResponse>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/keys`,
+    AdminKeyListResponseSchema
+  )
 }
 
-export function createAdminKey(input: {
-  name: string
-  scopes: string[]
-}): Promise<Result<CreateAdminKeyResponse>> {
-  return fetchDittoAPI("/api/v5/admin/keys", CreateAdminKeyResponseSchema, {
-    method: "POST",
-    body: input,
-  })
+export function createAdminKey(
+  appId: string,
+  input: {
+    name: string
+    scopes: string[]
+  }
+): Promise<Result<CreateAdminKeyResponse>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/keys`,
+    CreateAdminKeyResponseSchema,
+    {
+      method: "POST",
+      body: input,
+    }
+  )
 }
 
 export function updateAdminKey(
+  appId: string,
   id: number,
   updates: { name?: string; scopes?: string[] }
 ): Promise<Result<AdminKey>> {
-  return fetchDittoAPI(`/api/v5/admin/keys/${id}`, AdminKeySchema, {
-    method: "PATCH",
-    body: updates,
-  })
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/keys/${id}`,
+    AdminKeySchema,
+    {
+      method: "PATCH",
+      body: updates,
+    }
+  )
 }
 
 export function revokeAdminKey(
+  appId: string,
   id: number
 ): Promise<Result<z.infer<typeof RevokeAdminKeyResponseSchema>>> {
   return fetchDittoAPI(
-    `/api/v5/admin/keys/${id}/revoke`,
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/keys/${id}/revoke`,
     RevokeAdminKeyResponseSchema,
     { method: "POST" }
   )

@@ -25,7 +25,6 @@ import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
-import AppStoreTabContent from "@/components/modals/Settings/AppStoreTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
@@ -159,8 +158,6 @@ function useSettingsContent() {
         return <UsageTabContent />
       case "apps":
         return <AppsTabContent />
-      case "app-store":
-        return <AppStoreTabContent />
       case "agents":
         return <AgentIntegrationsTabContent />
       case "archived":
@@ -292,9 +289,6 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "usage"}>
               {content.tabContent("usage")}
-            </Match>
-            <Match when={settingsSurfaceTab() === "app-store"}>
-              {content.tabContent("app-store")}
             </Match>
             <Match when={settingsSurfaceTab() === "apps"}>
               {content.tabContent("apps")}
