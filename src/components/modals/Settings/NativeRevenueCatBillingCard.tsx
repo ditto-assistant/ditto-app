@@ -217,6 +217,12 @@ function formatPlanPriceText(priceText: string, currencyCode?: string) {
     : priceText
 }
 
+function tokenGrantHeading(billingPeriod: NativeBillingPeriod) {
+  if (billingPeriod === "monthly") return "Tokens/month"
+  if (billingPeriod === "yearly") return "Tokens/year"
+  return "Tokens"
+}
+
 function accountMatchesReconciliation(
   user: ReturnType<typeof useUser>["data"] | undefined,
   options: ReconcileAccountOptions,
@@ -1000,7 +1006,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                           {(tokenGrant) => (
                                             <div class="mt-3">
                                               <div class="text-xs font-medium uppercase text-muted-foreground">
-                                                Token grant
+                                                {tokenGrantHeading(
+                                                  plan.billingPeriod
+                                                )}
                                               </div>
                                               <div class="mt-0.5 text-sm font-semibold text-foreground">
                                                 {tokenGrant()}

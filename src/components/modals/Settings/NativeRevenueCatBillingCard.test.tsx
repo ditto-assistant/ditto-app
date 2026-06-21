@@ -247,7 +247,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("2.500B tokens")).toBeInTheDocument()
     expect(screen.getByText("Ditto Plus")).toBeInTheDocument()
     expect(screen.getByText("$9.99")).toBeInTheDocument()
-    expect(screen.getByText("Token grant")).toBeInTheDocument()
+    expect(screen.getByText("Tokens/month")).toBeInTheDocument()
     expect(screen.getByText("5.000B tokens")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Monthly" })).toHaveAttribute(
       "aria-pressed",
@@ -457,6 +457,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("Ditto Plus Annual")).toBeInTheDocument()
     expect(screen.getByText("$99.99")).toBeInTheDocument()
     expect(screen.getByText("$8.33 / month")).toBeInTheDocument()
+    expect(screen.getByText("Tokens/year")).toBeInTheDocument()
     expect(screen.getByText("50.000B tokens")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Yearly" })).toHaveAttribute(
       "aria-pressed",
