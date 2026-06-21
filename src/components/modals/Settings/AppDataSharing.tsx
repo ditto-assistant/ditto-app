@@ -30,6 +30,7 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
 ) => {
   const approve = useApproveAppGrants()
   const decline = useDeclineAppGrants()
+  const { showConfirmationDialog } = useConfirmationDialog()
   // Pre-select only non-main scopes; main requires a deliberate opt-in.
   const [selected, setSelected] = createSignal<Set<string>>(
     new Set(props.scopes.filter((g) => !g.isMain).map((g) => g.scope))
@@ -45,6 +46,23 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
   const approveSelected = () => {
     const scopes = Array.from(selected())
     if (scopes.length === 0) return
+    // Granting any MAIN-KG scope exposes the user's personal memories (not just
+    // the app's own data), so require a deliberate confirmation — matching the
+    // weight of the revoke flow in this same surface.
+    const grantsMain = props.scopes.some(
+      (g) => g.isMain && selected().has(g.scope)
+    )
+    if (grantsMain) {
+      showConfirmationDialog({
+        title: "Grant access to your main knowledge graph?",
+        content: `${appName()} will be able to read your MAIN knowledge graph (your personal memories), not just its own app data. You can revoke this anytime in this panel.`,
+        confirmLabel: "Grant main access",
+        cancelLabel: "Cancel",
+        variant: "destructive",
+        onConfirm: () => approve.mutate({ appID: props.appID, scopes }),
+      })
+      return
+    }
     approve.mutate({ appID: props.appID, scopes })
   }
 
