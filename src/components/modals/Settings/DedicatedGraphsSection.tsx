@@ -1,9 +1,15 @@
-import { Check, Copy, Database, KeyRound, Plus } from "lucide-solid"
+import { Check, Copy, Database, KeyRound, Plus, Wrench } from "lucide-solid"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { AppResponse, GraphKeyResponse } from "@/api/appStore"
+import type { MCPTool } from "@/api/mcpTools"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useApps, useCreateApp, useMintGraphKey } from "@/hooks/useAppStore"
+import {
+  useApps,
+  useCreateApp,
+  useMCPTools,
+  useMintGraphKey,
+} from "@/hooks/useAppStore"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 
@@ -15,15 +21,57 @@ const DedicatedGraphsSection: Component = () => {
   const apps = useApps()
   const createApp = useCreateApp()
   const mintKey = useMintGraphKey()
+  const mcpTools = useMCPTools()
 
   const [name, setName] = createSignal("")
   const [mintedFor, setMintedFor] = createSignal<string | null>(null)
   const [mintedKey, setMintedKey] = createSignal<GraphKeyResponse | null>(null)
   const [copied, setCopied] = createSignal(false)
+  // Which graph's tool picker is open, and the per-graph selected tool names.
+  const [pickerFor, setPickerFor] = createSignal<string | null>(null)
+  const [toolSel, setToolSel] = createSignal<Record<string, string[]>>({})
 
   const graphs = createMemo<AppResponse[]>(() =>
     apps.isLoading ? [] : (apps.data?.apps ?? [])
   )
+  const allTools = createMemo<MCPTool[]>(() =>
+    mcpTools.isLoading ? [] : (mcpTools.data?.tools ?? [])
+  )
+  const allToolNames = createMemo(() => allTools().map((t) => t.name))
+
+  // Open/close a graph's tool picker, seeding the selection to "all" on first open.
+  const togglePicker = (appId: string) => {
+    if (pickerFor() === appId) {
+      setPickerFor(null)
+      return
+    }
+    setToolSel((m) => (m[appId] ? m : { ...m, [appId]: [...allToolNames()] }))
+    setPickerFor(appId)
+  }
+  const toolChecked = (appId: string, tool: string) =>
+    (toolSel()[appId] ?? allToolNames()).includes(tool)
+  const toggleTool = (appId: string, tool: string) => {
+    setToolSel((m) => {
+      const cur = m[appId] ?? [...allToolNames()]
+      const next = cur.includes(tool)
+        ? cur.filter((t) => t !== tool)
+        : [...cur, tool]
+      return { ...m, [appId]: next }
+    })
+  }
+  // The tools to send when minting: undefined (= all) unless the user narrowed
+  // it. Compare the actual tool NAMES, not just the count — if the catalog
+  // changed after the picker was seeded (e.g. a tool was added), an equal-length
+  // check could misread "all" as a custom subset and over-restrict the key.
+  const toolsForMint = (appId: string): string[] | undefined => {
+    const sel = toolSel()[appId]
+    if (!sel) return undefined
+    const all = allToolNames()
+    if (sel.length === all.length && all.every((t) => sel.includes(t))) {
+      return undefined
+    }
+    return sel
+  }
 
   const onCreate = (e: Event) => {
     e.preventDefault()
@@ -34,12 +82,13 @@ const DedicatedGraphsSection: Component = () => {
 
   const onMint = (appId: string) => {
     mintKey.mutate(
-      { appId },
+      { appId, tools: toolsForMint(appId) },
       {
         onSuccess: (res) => {
           setMintedFor(appId)
           setMintedKey(res ?? null)
           setCopied(false)
+          setPickerFor(null)
         },
       }
     )
@@ -101,17 +150,68 @@ const DedicatedGraphsSection: Component = () => {
                       {g.appID}
                     </p>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={mintKey.isPending}
-                    onClick={() => onMint(g.appID)}
-                    title="Generate a CI/agent key scoped to this graph"
-                  >
-                    <KeyRound class="h-3.5 w-3.5" />
-                    Generate key
-                  </Button>
+                  <div class="flex shrink-0 items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-pressed={pickerFor() === g.appID}
+                      onClick={() => togglePicker(g.appID)}
+                      title="Choose which MCP tools this key can use"
+                    >
+                      <Wrench class="h-3.5 w-3.5" />
+                      Tools
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={mintKey.isPending}
+                      onClick={() => onMint(g.appID)}
+                      title="Generate a CI/agent key scoped to this graph"
+                    >
+                      <KeyRound class="h-3.5 w-3.5" />
+                      Generate key
+                    </Button>
+                  </div>
                 </div>
+
+                {/* Tool picker: choose the key's MCP surface. All enabled by
+                    default; uncheck to build a minimal custom MCP. */}
+                <Show when={pickerFor() === g.appID}>
+                  <div class="mt-2 rounded-md border border-border p-2.5">
+                    <p class="mb-1.5 text-xs text-muted-foreground">
+                      Tools this key can use (all enabled by default):
+                    </p>
+                    <div class="flex flex-wrap gap-1.5">
+                      <For each={allTools()}>
+                        {(tool) => {
+                          const on = () => toolChecked(g.appID, tool.name)
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => toggleTool(g.appID, tool.name)}
+                              aria-pressed={on()}
+                              title={tool.description}
+                              class={cn(
+                                "flex items-center gap-1 rounded border px-2 py-1 font-mono text-[11px] transition-colors",
+                                on()
+                                  ? "border-primary bg-primary/10 text-foreground"
+                                  : "border-border text-muted-foreground hover:bg-muted/50"
+                              )}
+                            >
+                              <Show
+                                when={on()}
+                                fallback={<span class="h-3 w-3" />}
+                              >
+                                <Check class="h-3 w-3 text-primary" />
+                              </Show>
+                              {tool.name}
+                            </button>
+                          )
+                        }}
+                      </For>
+                    </div>
+                  </div>
+                </Show>
 
                 <Show when={mintedFor() === g.appID && mintedKey()?.apiKey}>
                   <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">

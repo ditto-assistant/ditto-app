@@ -45,15 +45,17 @@ export const GraphKeyResponseSchema = z.object({
 export type GraphKeyResponse = z.infer<typeof GraphKeyResponseSchema>
 
 // Mint a CI/agent key SCOPED to this dedicated graph (writes only that graph,
-// never the user's main memory). The key is returned once.
+// never the user's main memory). Optionally restrict the key to a subset of MCP
+// tools (empty = all tools). The key is returned once.
 export function mintGraphKey(
   appId: string,
-  name?: string
+  name?: string,
+  tools?: string[]
 ): Promise<Result<GraphKeyResponse>> {
   return fetchDittoAPI(
     `/api/v5/admin/apps/${encodeURIComponent(appId)}/graph-key`,
     GraphKeyResponseSchema,
-    { method: "POST", body: { name } }
+    { method: "POST", body: { name, tools } }
   )
 }
 
