@@ -6,7 +6,14 @@ import {
   Loader2,
   Sparkles,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  onMount,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import {
   createBillingPortalSession,
@@ -29,6 +36,10 @@ import {
   formatDollarBalance,
   formatSubscriptionStatus,
 } from "@/lib/billingFormat"
+import {
+  getInitialBillingStoreEnvironment,
+  loadBillingStoreEnvironment,
+} from "@/lib/billingEnvironment"
 import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
 import {
   canShowTestFlightBillingFields,
@@ -74,8 +85,16 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   const [billingAction, setBillingAction] = createSignal<
     "checkout" | "portal" | null
   >(null)
+  const [billingEnvironment, setBillingEnvironment] = createSignal(
+    getInitialBillingStoreEnvironment()
+  )
 
   const user = () => (userQuery.isLoading ? undefined : userQuery.data)
+
+  onMount(() => {
+    void loadBillingStoreEnvironment().then(setBillingEnvironment)
+  })
+
   const paidTiers = createMemo(() => {
     if (tiersQuery.isLoading) return []
     return (tiersQuery.data?.tiers ?? []).filter((tier) =>
@@ -92,9 +111,10 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     const status = user()?.subscriptionStatus
     return !!status && status !== "free" && status !== "canceled"
   }
-  const showTestFlightFields = () => canShowTestFlightBillingFields(user())
+  const showTestFlightFields = () =>
+    canShowTestFlightBillingFields(user(), billingEnvironment())
   const hasTestFlightSubscription = () =>
-    hasActiveTestFlightSubscription(user())
+    hasActiveTestFlightSubscription(user(), billingEnvironment())
   const testFlightTierNumber = () => testFlightPlanTierNumber(user())
   const testFlightTier = () =>
     (tiersQuery.data?.tiers ?? []).find(

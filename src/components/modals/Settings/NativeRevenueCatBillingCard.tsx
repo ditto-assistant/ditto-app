@@ -14,6 +14,7 @@ import {
   createMemo,
   createSignal,
   For,
+  onMount,
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
@@ -38,6 +39,12 @@ import {
   formatSubscriptionStatus,
   formatTokenBalance,
 } from "@/lib/billingFormat"
+import {
+  type BillingStoreEnvironment,
+  getInitialBillingStoreEnvironment,
+  isTestBillingEnvironment,
+  loadBillingStoreEnvironment,
+} from "@/lib/billingEnvironment"
 import { showNativeSubscriptionManagement } from "@/lib/nativeSubscriptionManagement"
 import {
   getRevenueCatEntitlementId,
@@ -88,19 +95,21 @@ function isSubscribed(user: ReturnType<typeof useUser>["data"] | undefined) {
 }
 
 function hasVisibleTestBalance(
-  user: ReturnType<typeof useUser>["data"] | undefined
+  user: ReturnType<typeof useUser>["data"] | undefined,
+  environment: BillingStoreEnvironment | null | undefined
 ) {
-  return canShowTestFlightBillingFields(user)
+  return canShowTestFlightBillingFields(user, environment)
 }
 
 function hasSyncedCancellation(
-  user: ReturnType<typeof useUser>["data"] | undefined
+  user: ReturnType<typeof useUser>["data"] | undefined,
+  environment: BillingStoreEnvironment | null | undefined
 ) {
   if (!user) return false
   return (
     user?.cancelAtPeriodEnd === true ||
     user?.subscriptionStatus === "canceled" ||
-    (!isSubscribed(user) && !hasActiveTestFlightSubscription(user))
+    (!isSubscribed(user) && !hasActiveTestFlightSubscription(user, environment))
   )
 }
 
@@ -226,7 +235,8 @@ function tokenGrantHeading(billingPeriod: NativeBillingPeriod) {
 function accountMatchesReconciliation(
   user: ReturnType<typeof useUser>["data"] | undefined,
   options: ReconcileAccountOptions,
-  refresh: RevenueCatRefreshResponse | null
+  refresh: RevenueCatRefreshResponse | null,
+  environment: BillingStoreEnvironment | null | undefined
 ): "production" | "testflight" | null {
   if (isSubscribed(user)) {
     if (
@@ -242,7 +252,7 @@ function accountMatchesReconciliation(
   }
 
   if (
-    hasActiveTestFlightSubscription(user) &&
+    hasActiveTestFlightSubscription(user, environment) &&
     refreshShowsActiveTestFlight(refresh) &&
     (typeof options.expectedPlanTier !== "number" ||
       user?.testPlanTier === options.expectedPlanTier ||
@@ -263,6 +273,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const appStorefront = useAppStorefront()
   const [refreshAccountPatch, setRefreshAccountPatch] =
     createSignal<AccountPatch | null>(null)
+  const [billingEnvironment, setBillingEnvironment] = createSignal(
+    getInitialBillingStoreEnvironment()
+  )
   const account = () =>
     userQuery.isLoading || userQuery.isPending
       ? undefined
@@ -273,8 +286,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     hasStripeCustomer() &&
     account()?.billingProvider === "stripe" &&
     account()?.subscriptionStatus === "active"
+  const isTestEnvironment = () => isTestBillingEnvironment(billingEnvironment())
   const hasAppleManagedSubscription = () =>
-    hasSubscription() || hasActiveTestFlightSubscription(account())
+    hasSubscription() ||
+    hasActiveTestFlightSubscription(account(), billingEnvironment())
   const canShowExternalWebBilling = () => appStorefront.isUSAppStorefront()
   const shouldShowExternalSubscribeOption = () =>
     canShowExternalWebBilling() && !hasSubscription()
@@ -286,6 +301,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     shouldShowTokenBalances()
       ? formatTokenBalance(balance)
       : formatDollarBalance(balance)
+
+  onMount(() => {
+    void loadBillingStoreEnvironment().then(setBillingEnvironment)
+  })
+
   const canUseRevenueCatBilling = () =>
     !!authUser()?.uid &&
     !userQuery.isLoading &&
@@ -338,7 +358,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     const selected = selectedBillingPeriod()
     if (
       !selectedPlanId() &&
-      (hasSubscription() || hasActiveTestFlightSubscription(account())) &&
+      (hasSubscription() ||
+        hasActiveTestFlightSubscription(account(), billingEnvironment())) &&
       activePlan()
     ) {
       return activePlan()?.billingPeriod ?? selected
@@ -361,7 +382,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     const currentActivePlan = activePlan()
     if (currentActivePlan) return currentActivePlan
 
-    if (hasActiveTestFlightSubscription(account()) && !hasSubscription()) {
+    if (
+      hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
+      !hasSubscription()
+    ) {
       const testPlanTier = account()?.testPlanTier ?? 0
       if (testPlanTier <= 0) return null
       return plans().find((plan) => plan.tierNumber === testPlanTier) ?? null
@@ -382,7 +406,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const isCurrentPlan = (plan: NativePurchasePlan) => {
     const activeProducts = activeProductIds()
     if (activeProducts.has(plan.productId)) return true
-    if (hasActiveTestFlightSubscription(account()) && !hasSubscription()) {
+    if (
+      hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
+      !hasSubscription()
+    ) {
       return currentPlan()?.id === plan.id
     }
     if (customerInfo()) return false
@@ -441,7 +468,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const planStatusLabel = (plan: NativePurchasePlan) => {
     if (!isCurrentPlan(plan)) return null
     if (isPlanEnding(plan)) return "Ending"
-    return hasActiveTestFlightSubscription(account()) && !hasSubscription()
+    return hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
+      !hasSubscription()
       ? "Test"
       : "Current"
   }
@@ -456,7 +484,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       null
   )
   const hasTestFlightOnlySubscription = () =>
-    hasActiveTestFlightSubscription(account()) && !hasSubscription()
+    hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
+    !hasSubscription()
   const isBusy = () =>
     purchasePlanId() !== null ||
     isRestoring() ||
@@ -467,7 +496,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const planActionLabel = (plan: NativePurchasePlan | null) => {
     if (!plan) return "Select a plan"
     if (isCurrentPlan(plan)) {
-      if (hasActiveTestFlightSubscription(account()) && !hasSubscription()) {
+      if (
+        hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
+        !hasSubscription()
+      ) {
         return "TestFlight active"
       }
       return isPlanEnding(plan) ? "Subscription ending" : "Current plan"
@@ -559,7 +591,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         const match = accountMatchesReconciliation(
           patchedAccount,
           options,
-          latestRefresh
+          latestRefresh,
+          billingEnvironment()
         )
         if (match && (!options.requireRefreshSuccess || sawSuccessfulRefresh)) {
           return match
@@ -602,7 +635,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
 
         const result = await userQuery.refetch()
         latestAccount = result.data
-        if (!expectCancellation || hasSyncedCancellation(latestAccount)) {
+        if (
+          !expectCancellation ||
+          hasSyncedCancellation(latestAccount, billingEnvironment())
+        ) {
           return latestAccount
         }
 
@@ -625,7 +661,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     if (
       !cancellationSignature ||
       !hasSubscription() ||
-      hasSyncedCancellation(account()) ||
+      hasSyncedCancellation(account(), billingEnvironment()) ||
       isBusy() ||
       lastAutoSyncedCancellation() === cancellationSignature
     ) {
@@ -742,7 +778,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       const latestAccount =
         await reconcileAccountAfterManagement(expectCancellation)
       if (expectCancellation) {
-        if (hasSyncedCancellation(latestAccount)) {
+        if (hasSyncedCancellation(latestAccount, billingEnvironment())) {
           toast.success("Subscription cancellation synced")
         } else {
           toast.info(
@@ -817,7 +853,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               </div>
             </div>
             <Show
-              when={!hasActiveWebBilling() && hasVisibleTestBalance(account())}
+              when={
+                !hasActiveWebBilling() &&
+                hasVisibleTestBalance(account(), billingEnvironment())
+              }
             >
               <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
                 <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
@@ -868,7 +907,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                 </Show>
                 <Show
                   when={
-                    (hasActiveTestFlightSubscription(account()) ||
+                    (hasActiveTestFlightSubscription(
+                      account(),
+                      billingEnvironment()
+                    ) ||
                       hasRevenueCatOnlySubscription()) &&
                     !hasSubscription()
                   }
@@ -879,7 +921,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                       <div class="font-medium">
                         {currentSubscriptionIsEnding()
                           ? "Subscription ending"
-                          : "TestFlight purchase active"}
+                          : isTestEnvironment()
+                            ? "TestFlight purchase active"
+                            : "Subscription active"}
                       </div>
                       <div class="mt-0.5 text-muted-foreground">
                         <Show
@@ -1080,7 +1124,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                             ? isPlanEnding(plan)
                                               ? "Subscription ending"
                                               : hasActiveTestFlightSubscription(
-                                                    account()
+                                                    account(),
+                                                    billingEnvironment()
                                                   ) && !hasSubscription()
                                                 ? "TestFlight active"
                                                 : "Current plan"

@@ -1,13 +1,14 @@
+import {
+  type BillingStoreEnvironment,
+  isTestBillingEnvironment,
+} from "@/lib/billingEnvironment"
+
 type TestFlightBillingAccount = {
   email?: string
   testBalance?: number
   testPlanTier?: number
   testSubscriptionStatus?: string
 }
-
-const TESTFLIGHT_BILLING_EMAIL_ALLOWLIST = new Set([
-  "nicktakashi314159@gmail.com",
-])
 
 const DITTO_TIER_NAMES_BY_PLAN_TIER: Record<number, string> = {
   1: "Spark Ditto",
@@ -24,27 +25,32 @@ const DITTO_PLAN_TIER_BY_EXACT_TEST_BALANCE = new Map<number, number>([
   [200_000_000_000, 3],
 ])
 
-export function isTestFlightBillingTester(
+function hasVisibleTestFlightState(
   account: TestFlightBillingAccount | null | undefined
 ) {
-  const email = account?.email?.trim().toLowerCase()
-  if (!email) return false
+  const status = account?.testSubscriptionStatus ?? "none"
   return (
-    email.endsWith("@omniaura.ai") ||
-    TESTFLIGHT_BILLING_EMAIL_ALLOWLIST.has(email)
+    status === "active" ||
+    status === "trialing" ||
+    (account?.testPlanTier ?? 0) > 0 ||
+    (account?.testBalance ?? 0) > 0
   )
 }
 
 export function canShowTestFlightBillingFields(
-  account: TestFlightBillingAccount | null | undefined
+  account: TestFlightBillingAccount | null | undefined,
+  environment: BillingStoreEnvironment | null | undefined
 ) {
-  return isTestFlightBillingTester(account) && (account?.testBalance ?? 0) > 0
+  return (
+    isTestBillingEnvironment(environment) && hasVisibleTestFlightState(account)
+  )
 }
 
 export function hasActiveTestFlightSubscription(
-  account: TestFlightBillingAccount | null | undefined
+  account: TestFlightBillingAccount | null | undefined,
+  environment: BillingStoreEnvironment | null | undefined
 ) {
-  if (!canShowTestFlightBillingFields(account)) return false
+  if (!isTestBillingEnvironment(environment)) return false
 
   const status = account?.testSubscriptionStatus ?? "none"
   return (

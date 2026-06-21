@@ -162,12 +162,12 @@ describe("BillingTabContent", () => {
     expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
   })
 
-  it("shows separate TestFlight billing fields for eligible tester accounts on web", () => {
+  it("shows separate TestFlight billing fields in test environments on web", () => {
     mocks.userData = {
       balance: 0,
       billingProvider: "none",
       cancelAtPeriodEnd: false,
-      email: "reviewer@omniaura.ai",
+      email: "customer@example.com",
       planTier: 0,
       stripeCustomerID: undefined,
       subscriptionStatus: "free",
@@ -191,12 +191,12 @@ describe("BillingTabContent", () => {
     expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
   })
 
-  it("shows TestFlight billing fields for the allowlisted Gmail account", () => {
+  it("shows TestFlight billing fields for any account in test environments", () => {
     mocks.userData = {
       balance: 0,
       billingProvider: "none",
       cancelAtPeriodEnd: false,
-      email: "nicktakashi314159@gmail.com",
+      email: "another-customer@example.com",
       planTier: 0,
       stripeCustomerID: undefined,
       subscriptionStatus: "free",
@@ -234,7 +234,9 @@ describe("BillingTabContent", () => {
     expect(screen.queryByText("TestFlight")).toBeNull()
   })
 
-  it("ignores TestFlight subscription fields for non-tester accounts on web", () => {
+  it("hides TestFlight subscription fields in production on web", () => {
+    vi.stubEnv("DEV", false)
+    vi.stubEnv("MODE", "production")
     mocks.userData = {
       balance: 0,
       billingProvider: "none",

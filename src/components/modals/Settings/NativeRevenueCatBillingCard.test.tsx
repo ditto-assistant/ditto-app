@@ -303,11 +303,11 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("$10.83 CAD / month")).toBeInTheDocument()
   })
 
-  it("shows TestFlight balance separately from real billing state for tester accounts", async () => {
+  it("shows TestFlight balance separately from real billing state in test environments", async () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
-      email: "reviewer@omniaura.ai",
+      email: "customer@example.com",
       planTier: 0,
       subscriptionStatus: "free",
       testBalance: 5_000_000_000,
@@ -353,7 +353,9 @@ describe("NativeRevenueCatBillingCard", () => {
     )
   })
 
-  it("ignores TestFlight billing fields for non-tester accounts", () => {
+  it("hides TestFlight billing fields in production", () => {
+    vi.stubEnv("DEV", false)
+    vi.stubEnv("MODE", "production")
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
