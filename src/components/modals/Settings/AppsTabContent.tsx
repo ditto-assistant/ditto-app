@@ -27,6 +27,7 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import AppDataSharing from "@/components/modals/Settings/AppDataSharing"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -249,6 +250,13 @@ const AppsTabContent: Component = () => {
 
   return (
     <div class="settings-apps-content p-4 space-y-6 h-full overflow-y-auto">
+      {/* App data sharing (Ditto memory access requests + grants) */}
+      <Card>
+        <CardContent class="pt-6">
+          <AppDataSharing />
+        </CardContent>
+      </Card>
+
       {/* Connected Accounts */}
       <Card>
         <CardHeader>
