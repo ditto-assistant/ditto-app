@@ -715,7 +715,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(mocks.userQuery.refetch).toHaveBeenCalled()
   })
 
-  it("allows a new TestFlight purchase after backend clears cancelled test state", () => {
+  it("shows a RevenueCat-active cancelled sandbox purchase as ending after backend clears test state", () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -726,10 +726,10 @@ describe("NativeRevenueCatBillingCard", () => {
       testSubscriptionStatus: "none",
     }
     mocks.customerInfoQuery.data = {
-      activeSubscriptions: ["ditto_plus_monthly"],
+      activeSubscriptions: ["ditto_plus_annual"],
       managementURL: null,
       subscriptionsByProductIdentifier: {
-        ditto_plus_monthly: {
+        ditto_plus_annual: {
           unsubscribeDetectedAt: "2026-06-18T12:00:00Z",
           willRenew: false,
         },
@@ -740,11 +740,11 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     expect(screen.queryByText("TestFlight purchase active")).toBeNull()
-    expect(screen.queryByText("Ending")).toBeNull()
-    expect(screen.queryByText("Subscription ending")).toBeNull()
+    expect(screen.getAllByText("Subscription ending").length).toBeGreaterThan(0)
+    expect(screen.getByText("Ditto Plus Annual - Yearly")).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: /Subscribe with Apple/i })
-    ).not.toBeDisabled()
+      screen.getByRole("button", { name: /Subscription ending/i })
+    ).toBeDisabled()
     expect(
       screen.queryByRole("button", { name: /Cancel subscription/i })
     ).toBeNull()

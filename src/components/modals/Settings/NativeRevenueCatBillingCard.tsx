@@ -328,9 +328,6 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const activeProductIds = createMemo(() => {
     const info = customerInfo()
     if (!info) return new Set<string>()
-    if (!hasAppleManagedSubscription() && hasRevenueCatCancelledRenewal(info)) {
-      return new Set<string>()
-    }
     return new Set(info.activeSubscriptions ?? [])
   })
   const activePlan = createMemo<NativePurchasePlan | null>(() => {
@@ -380,6 +377,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       null
     )
   })
+  const hasRevenueCatOnlySubscription = () =>
+    currentPlan() !== null && !hasSubscription()
   const isCurrentPlan = (plan: NativePurchasePlan) => {
     const activeProducts = activeProductIds()
     if (activeProducts.has(plan.productId)) return true
@@ -416,7 +415,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const currentSubscriptionIsEnding = () => {
     const plan = currentPlan()
     if (plan) return isPlanEnding(plan)
-    return backendSubscriptionIsEnding()
+    return hasAppleManagedSubscription() && backendSubscriptionIsEnding()
   }
   const testFlightStatusLabel = () =>
     formatTestFlightSubscriptionStatus(
@@ -473,6 +472,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       }
       return isPlanEnding(plan) ? "Subscription ending" : "Current plan"
     }
+    if (currentSubscriptionIsEnding()) return "Subscription ending"
     if (!hasSubscription() && !hasTestFlightOnlySubscription()) {
       return "Subscribe with Apple"
     }
@@ -493,7 +493,13 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   }
   const primaryActionDisabled = () => {
     const plan = selectedPlan()
-    return isBusy() || plans().length === 0 || !plan || isCurrentPlan(plan)
+    return (
+      isBusy() ||
+      currentSubscriptionIsEnding() ||
+      plans().length === 0 ||
+      !plan ||
+      isCurrentPlan(plan)
+    )
   }
 
   const selectBillingPeriod = (period: NativeBillingPeriod) => {
@@ -640,6 +646,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     const appUserID = authUser()?.uid
     if (
       !plan ||
+      currentSubscriptionIsEnding() ||
       !appUserID ||
       (hasAppleManagedSubscription() && isCurrentPlan(plan))
     ) {
@@ -861,14 +868,19 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                 </Show>
                 <Show
                   when={
-                    hasActiveTestFlightSubscription(account()) &&
+                    (hasActiveTestFlightSubscription(account()) ||
+                      hasRevenueCatOnlySubscription()) &&
                     !hasSubscription()
                   }
                 >
                   <div class="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
                     <Sparkles class="mt-0.5 h-4 w-4 text-amber-700 dark:text-amber-300" />
                     <div>
-                      <div class="font-medium">TestFlight purchase active</div>
+                      <div class="font-medium">
+                        {currentSubscriptionIsEnding()
+                          ? "Subscription ending"
+                          : "TestFlight purchase active"}
+                      </div>
                       <div class="mt-0.5 text-muted-foreground">
                         <Show
                           when={currentPlan()}
