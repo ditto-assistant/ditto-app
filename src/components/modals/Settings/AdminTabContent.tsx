@@ -25,6 +25,7 @@ import { toast } from "sonner-solid"
 import type { AdminKey, AdminScope } from "@/api/adminKeys"
 import { type AppResponse, fileToBase64 } from "@/api/appStore"
 import AppIcon from "@/components/apps/AppIcon"
+import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -810,7 +811,9 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
 }
 
 // ===== dev: publish form + icon + tryout invites (per app) =====
-const PublishSection: Component<{ appId: string }> = (props) => {
+const PublishSection: Component<{ appId: string; appName: string }> = (
+  props
+) => {
   const req = usePublishRequest(() => props.appId)
   const submit = useSubmitPublishRequest()
   const uploadIcon = useUploadAppIcon()
@@ -818,7 +821,8 @@ const PublishSection: Component<{ appId: string }> = (props) => {
   const createInvite = useCreateAppInvite()
 
   const current = createMemo(() => (req.isLoading ? undefined : req.data))
-  const [name, setName] = createSignal("")
+  // The store listing always uses the app's own name (props.appName) — there's
+  // a single editable name, at the app level. Only the listing extras live here.
   const [tagline, setTagline] = createSignal("")
   const [description, setDescription] = createSignal("")
   const [iconURL, setIconURL] = createSignal("")
@@ -832,7 +836,6 @@ const PublishSection: Component<{ appId: string }> = (props) => {
   createEffect(() => {
     const c = current()
     if (c && c.status !== "none" && !seeded() && c.name) {
-      setName(c.name)
       setTagline(c.tagline)
       setDescription(c.description)
       setIconURL(c.iconUrl)
@@ -864,13 +867,9 @@ const PublishSection: Component<{ appId: string }> = (props) => {
   }
 
   const onSubmit = () => {
-    if (name().trim() === "") {
-      toast.error("Name is required")
-      return
-    }
     submit.mutate({
       appId: props.appId,
-      name: name().trim(),
+      name: props.appName.trim(),
       tagline: tagline().trim(),
       description: description().trim(),
       iconURL: iconURL(),
@@ -931,11 +930,10 @@ const PublishSection: Component<{ appId: string }> = (props) => {
       </div>
 
       <div class="space-y-2">
-        <Input
-          placeholder="App name"
-          value={name()}
-          onInput={(e) => setName(e.currentTarget.value)}
-        />
+        <p class="text-xs text-muted-foreground">
+          Listed publicly as <span class="font-medium">{props.appName}</span> —
+          rename the app above to change it.
+        </p>
         <Input
           placeholder="Tagline (one line)"
           value={tagline()}
@@ -959,10 +957,12 @@ const PublishSection: Component<{ appId: string }> = (props) => {
           Invite a user by email or username to try your app before it's public.
         </p>
         <div class="flex gap-2">
-          <Input
+          <UsernameAutocomplete
             placeholder="email or username"
             value={inviteTo()}
-            onInput={(e) => setInviteTo(e.currentTarget.value)}
+            onInput={setInviteTo}
+            onSelect={setInviteTo}
+            onEnter={onCreateInvite}
           />
           <Button
             variant="outline"
@@ -1096,6 +1096,7 @@ const MyAppsSection: Component = () => {
           <For each={list()}>
             {(app) => {
               const expanded = () => expandedAppId() === app.appID
+              const [renameVal, setRenameVal] = createSignal(app.name || "")
               return (
                 <div class="rounded-lg border border-border/60">
                   <button
@@ -1132,7 +1133,40 @@ const MyAppsSection: Component = () => {
                       (cross-app key/invite/publish bleed). */}
                   <Show when={expanded()}>
                     <div class="space-y-6 border-t border-border/60 p-4">
-                      <PublishSection appId={app.appID} />
+                      {/* App name — the single, editable name (used as the
+                          public store-listing name too). */}
+                      <div class="space-y-1">
+                        <label class="text-xs font-medium text-muted-foreground">
+                          App name
+                        </label>
+                        <div class="flex gap-2">
+                          <Input
+                            value={renameVal()}
+                            onInput={(e) => setRenameVal(e.currentTarget.value)}
+                          />
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={
+                              updateApp.isPending ||
+                              renameVal().trim() === "" ||
+                              renameVal().trim() === app.name
+                            }
+                            onClick={() =>
+                              updateApp.mutate({
+                                appId: app.appID,
+                                name: renameVal().trim(),
+                              })
+                            }
+                          >
+                            Rename
+                          </Button>
+                        </div>
+                      </div>
+                      <PublishSection
+                        appId={app.appID}
+                        appName={app.name || app.appID}
+                      />
                       <AdminKeysManager appId={app.appID} />
                       {/* App lifecycle: archive (delist, keep working) + delete. */}
                       <div class="space-y-2 border-t border-border/60 pt-4">
