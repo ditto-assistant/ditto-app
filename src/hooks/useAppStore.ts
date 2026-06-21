@@ -9,6 +9,7 @@ import {
   AppsListResponseSchema,
   createApp,
   deleteApp,
+  mintGraphKey,
   MyAppInvitesResponseSchema,
   type PublishRequestInput,
   PublishRequestSchema,
@@ -69,6 +70,21 @@ export function useCreateApp() {
       toast.success("App created")
     },
     onError: (e: Error) => toast.error(e.message || "Failed to create app"),
+  }))
+}
+
+// Mint a one-time CI/agent key scoped to a dedicated graph. Returns the full
+// response (incl. the plaintext apiKey, shown once) so the caller can display it.
+export function useMintGraphKey() {
+  const { user } = useAuth()
+  return useMutation(() => ({
+    mutationFn: async (input: { appId: string; name?: string }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await mintGraphKey(input.appId, input.name)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onError: (e: Error) => toast.error(e.message || "Failed to mint key"),
   }))
 }
 
