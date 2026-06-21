@@ -13,6 +13,16 @@ const mocks = vi.hoisted(() => ({
     planTier: 0,
     stripeCustomerID: undefined as string | undefined,
     subscriptionStatus: "free",
+  } as {
+    balance: number
+    billingProvider: "none" | "stripe" | "revenuecat"
+    cancelAtPeriodEnd: boolean
+    planTier: number
+    stripeCustomerID?: string
+    subscriptionStatus: string
+    testBalance?: number
+    testPlanTier?: number
+    testSubscriptionStatus?: string
   },
 }))
 
@@ -145,6 +155,29 @@ describe("BillingTabContent", () => {
         "You chose to manage billing through Apple. Open Ditto on iOS or Apple Subscriptions to make changes to this plan."
       )
     ).toBeInTheDocument()
+    expect(screen.queryByText("Pro")).toBeNull()
+    expect(screen.queryByText("Manage subscription")).toBeNull()
+    expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
+  })
+
+  it("does not offer Stripe billing for active TestFlight subscriptions on web", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+      testBalance: 5_000_000_000,
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Test Balance")).toBeInTheDocument()
+    expect(screen.getByText("$5.00")).toBeInTheDocument()
+    expect(screen.getByText("Managed through Apple")).toBeInTheDocument()
     expect(screen.queryByText("Pro")).toBeNull()
     expect(screen.queryByText("Manage subscription")).toBeNull()
     expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()

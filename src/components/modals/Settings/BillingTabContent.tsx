@@ -54,6 +54,17 @@ function formatMonthlyPrice(tier?: SubscriptionTier) {
   }).format(amount)}/mo`
 }
 
+function hasActiveTestFlightSubscription(
+  user: ReturnType<typeof useUser>["data"] | undefined
+) {
+  const status = user?.testSubscriptionStatus ?? "none"
+  return (
+    status === "active" ||
+    status === "trialing" ||
+    (user?.testPlanTier ?? 0) > 0
+  )
+}
+
 const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   const { user: authUser } = useAuth()
   const userQuery = useUser()
@@ -86,9 +97,16 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     const status = user()?.subscriptionStatus
     return !!status && status !== "free" && status !== "canceled"
   }
+  const hasTestFlightSubscription = () =>
+    hasActiveTestFlightSubscription(user())
   const isRevenueCatManagedSubscription = () =>
-    hasPaidSubscription() &&
-    (user()?.billingProvider === "revenuecat" || !user()?.stripeCustomerID)
+    hasTestFlightSubscription() ||
+    (hasPaidSubscription() &&
+      (user()?.billingProvider === "revenuecat" || !user()?.stripeCustomerID))
+  const balanceLabel = () =>
+    hasTestFlightSubscription() ? "Test Balance" : "Balance"
+  const visibleBalance = () =>
+    hasTestFlightSubscription() ? user()?.testBalance : user()?.balance
   const canManageStripeSubscription = () => {
     if (isRevenueCatManagedSubscription()) return false
     return !!user()?.stripeCustomerID
@@ -167,10 +185,10 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
             </div>
             <div class="rounded-md border bg-background/60 p-3">
               <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Balance
+                {balanceLabel()}
               </div>
               <div class="mt-1 text-sm font-medium">
-                {formatDollarBalance(user()?.balance)}
+                {formatDollarBalance(visibleBalance())}
               </div>
             </div>
           </div>
