@@ -213,6 +213,27 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("$20.00")).toBeInTheDocument()
   })
 
+  it("infers TestFlight status tier from exact test balance when backend tier is missing on web", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+      testBalance: 10_000_000_000,
+      testPlanTier: 0,
+      testSubscriptionStatus: "active",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Strong Ditto - TestFlight")).toBeInTheDocument()
+    expect(screen.queryByText("TestFlight")).toBeNull()
+  })
+
   it("ignores TestFlight subscription fields for non-tester accounts on web", () => {
     mocks.userData = {
       balance: 0,

@@ -15,6 +15,15 @@ const DITTO_TIER_NAMES_BY_PLAN_TIER: Record<number, string> = {
   3: "Hero Ditto",
 }
 
+const DITTO_PLAN_TIER_BY_EXACT_TEST_BALANCE = new Map<number, number>([
+  [5_000_000_000, 1],
+  [10_000_000_000, 2],
+  [20_000_000_000, 3],
+  [50_000_000_000, 1],
+  [100_000_000_000, 2],
+  [200_000_000_000, 3],
+])
+
 export function isTestFlightBillingTester(
   account: TestFlightBillingAccount | null | undefined
 ) {
@@ -43,6 +52,19 @@ export function hasActiveTestFlightSubscription(
     status === "trialing" ||
     (account?.testPlanTier ?? 0) > 0
   )
+}
+
+export function testFlightPlanTierNumber(
+  account: TestFlightBillingAccount | null | undefined,
+  fallbackTierNumber?: number | null
+) {
+  const accountTierNumber = account?.testPlanTier ?? 0
+  if (accountTierNumber > 0) return accountTierNumber
+
+  const revenueCatTierNumber = fallbackTierNumber ?? 0
+  if (revenueCatTierNumber > 0) return revenueCatTierNumber
+
+  return DITTO_PLAN_TIER_BY_EXACT_TEST_BALANCE.get(account?.testBalance ?? 0)
 }
 
 export function formatTestFlightSubscriptionStatus(

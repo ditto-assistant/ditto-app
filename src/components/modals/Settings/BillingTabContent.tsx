@@ -34,6 +34,7 @@ import {
   canShowTestFlightBillingFields,
   formatTestFlightSubscriptionStatus,
   hasActiveTestFlightSubscription,
+  testFlightPlanTierNumber,
 } from "@/lib/testFlightBilling"
 import { cn } from "@/lib/utils"
 import NativeBillingLink from "./NativeBillingLink"
@@ -94,14 +95,15 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   const showTestFlightFields = () => canShowTestFlightBillingFields(user())
   const hasTestFlightSubscription = () =>
     hasActiveTestFlightSubscription(user())
+  const testFlightTierNumber = () => testFlightPlanTierNumber(user())
   const testFlightTier = () =>
     (tiersQuery.data?.tiers ?? []).find(
-      (tier) => tier.planTier === (user()?.testPlanTier ?? 0)
+      (tier) => tier.planTier === (testFlightTierNumber() ?? 0)
     )
   const testFlightStatusLabel = () =>
     formatTestFlightSubscriptionStatus(
       testFlightTier()?.name,
-      user()?.testPlanTier
+      testFlightTierNumber()
     )
   const isRevenueCatManagedSubscription = () =>
     hasTestFlightSubscription() ||

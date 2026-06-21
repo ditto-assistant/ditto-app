@@ -377,6 +377,30 @@ describe("NativeRevenueCatBillingCard", () => {
     ).toBeInTheDocument()
   })
 
+  it("infers TestFlight status tier from exact test balance when backend tier is missing on native", () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
+      planTier: 0,
+      subscriptionStatus: "free",
+      testBalance: 5_000_000_000,
+      testPlanTier: 0,
+      testSubscriptionStatus: "active",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: [],
+      managementURL: "https://apps.apple.com/account/subscriptions",
+      subscriptionsByProductIdentifier: {},
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Spark Ditto - TestFlight")).toBeInTheDocument()
+    expect(screen.queryByText("TestFlight")).toBeNull()
+  })
+
   it("allows TestFlight plan changes to mirror production upgrades", async () => {
     mocks.userQuery.data = {
       balance: 0,

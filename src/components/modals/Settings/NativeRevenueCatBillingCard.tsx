@@ -56,6 +56,7 @@ import {
   canShowTestFlightBillingFields,
   formatTestFlightSubscriptionStatus,
   hasActiveTestFlightSubscription,
+  testFlightPlanTierNumber,
 } from "@/lib/testFlightBilling"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
@@ -414,7 +415,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const testFlightStatusLabel = () =>
     formatTestFlightSubscriptionStatus(
       currentPlan()?.title,
-      account()?.testPlanTier
+      testFlightPlanTierNumber(account(), currentPlan()?.tierNumber)
     )
   const revenueCatCancellationSignature = createMemo(() => {
     const info = customerInfo()
