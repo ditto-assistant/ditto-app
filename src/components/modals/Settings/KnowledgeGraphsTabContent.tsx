@@ -1,0 +1,580 @@
+import {
+  Globe,
+  Loader2,
+  Lock,
+  type LucideProps,
+  Network,
+  UserRoundMinus,
+  UserRoundPlus,
+  Users,
+} from "lucide-solid"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Switch as MatchSwitch,
+  Show,
+} from "solid-js"
+import {
+  friendShareDisplayName,
+  knowledgeGraphDisplayName,
+  type KnowledgeGraphFriendShare,
+  type KnowledgeGraphShareToMe,
+  type KnowledgeGraphSubscriber,
+  type KnowledgeGraphSubscription,
+  shareToMeDisplayName,
+  subscriberDisplayName,
+} from "@/api/knowledgeGraphs"
+import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import {
+  useDismissKnowledgeGraphShare,
+  useKnowledgeGraphFriendShares,
+  useKnowledgeGraphSharesToMe,
+  useKnowledgeGraphSharingSettings,
+  useKnowledgeGraphSubscribers,
+  useKnowledgeGraphSubscriptions,
+  useRevokeKnowledgeGraphFriendShare,
+  useShareKnowledgeGraphWithFriend,
+  useSubscribableGraphSearch,
+  useSubscribeKnowledgeGraph,
+  useUnsubscribeKnowledgeGraph,
+  useUpdateKnowledgeGraphSharingSettings,
+} from "@/hooks/useKnowledgeGraphs"
+import { cn } from "@/lib/utils"
+
+function GraphIdentity(props: { graph: KnowledgeGraphSubscription }) {
+  return (
+    <div class="min-w-0 flex-1">
+      <div class="flex flex-wrap items-center gap-2">
+        <p class="truncate text-sm font-medium">
+          {knowledgeGraphDisplayName(props.graph)}
+        </p>
+        <Show when={!props.graph.graphEnabled}>
+          <Badge variant="outline">No access</Badge>
+        </Show>
+      </div>
+      <p class="truncate text-xs text-muted-foreground">
+        @{props.graph.graphUsername}
+      </p>
+      <Show
+        when={!props.graph.graphEnabled}
+        fallback={
+          <Show when={props.graph.graphDescription}>
+            <p class="mt-1 line-clamp-2 text-xs text-muted-foreground">
+              {props.graph.graphDescription}
+            </p>
+          </Show>
+        }
+      >
+        {/* Not unpausable by you — the owner controls sharing. */}
+        <p class="mt-1 text-xs text-muted-foreground">
+          The owner stopped sharing this graph, so it's excluded from memory
+          search. Remove it, or it resumes if they share again.
+        </p>
+      </Show>
+    </div>
+  )
+}
+
+function SubscriberIdentity(props: { subscriber: KnowledgeGraphSubscriber }) {
+  return (
+    <div class="min-w-0 flex-1">
+      <p class="truncate text-sm font-medium">
+        {subscriberDisplayName(props.subscriber)}
+      </p>
+      <p class="truncate text-xs text-muted-foreground">
+        @{props.subscriber.subscriberUsername}
+      </p>
+    </div>
+  )
+}
+
+type Visibility = "private" | "friends" | "public"
+
+const VISIBILITY_OPTIONS: {
+  id: Visibility
+  label: string
+  icon: Component<LucideProps>
+  description: string
+}[] = [
+  {
+    id: "private",
+    label: "Private",
+    icon: Lock,
+    description: "Only you can access your graph.",
+  },
+  {
+    id: "friends",
+    label: "Specific friends",
+    icon: Users,
+    description: "Only the friends you choose can search and read your graph.",
+  },
+  {
+    id: "public",
+    label: "Public",
+    icon: Globe,
+    description: "Anyone can search and read your graph, but cannot edit it.",
+  },
+]
+
+// FriendShareManager is the allow-list shown when sharing with specific friends:
+// add a friend by username, see who has access, revoke per-friend.
+function FriendShareManager(props: { shares: KnowledgeGraphFriendShare[] }) {
+  const sharesQuery = useKnowledgeGraphFriendShares()
+  const share = useShareKnowledgeGraphWithFriend()
+  const revoke = useRevokeKnowledgeGraphFriendShare()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const [username, setUsername] = createSignal("")
+  const normalized = () => username().trim().replace(/^@/, "")
+
+  const submit = () => {
+    if (!normalized() || share.isPending) return
+    share.mutate(normalized(), { onSuccess: () => setUsername("") })
+  }
+
+  const confirmRevoke = (s: KnowledgeGraphFriendShare) => {
+    showConfirmationDialog({
+      title: "Revoke access",
+      content: `Revoke graph access for @${s.friendUsername}?`,
+      confirmLabel: "Revoke",
+      variant: "destructive",
+      onConfirm: () => revoke.mutate(s.friendUsername),
+    })
+  }
+
+  return (
+    <div class="mt-4 space-y-3">
+      <div class="flex max-w-md gap-2">
+        <UsernameAutocomplete
+          value={username()}
+          placeholder="@friend"
+          onInput={setUsername}
+          onSelect={setUsername}
+          onEnter={submit}
+        />
+        <Button disabled={!normalized() || share.isPending} onClick={submit}>
+          <Show
+            when={share.isPending}
+            fallback={<UserRoundPlus class="h-4 w-4" />}
+          >
+            <Loader2 class="h-4 w-4 animate-spin" />
+          </Show>
+          Share
+        </Button>
+      </div>
+      <MatchSwitch>
+        <Match when={sharesQuery.isError && props.shares.length === 0}>
+          <p class="text-sm text-destructive">Could not load shares.</p>
+        </Match>
+        <Match when={props.shares.length === 0}>
+          <p class="text-sm text-muted-foreground">
+            Not shared with any friends yet.
+          </p>
+        </Match>
+        <Match when={props.shares.length > 0}>
+          <ul class="space-y-2" aria-label="Friends your graph is shared with">
+            <For each={props.shares}>
+              {(s) => (
+                <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
+                  <div class="min-w-0">
+                    <p class="truncate text-sm font-medium">
+                      {friendShareDisplayName(s)}
+                    </p>
+                    <p class="truncate text-xs text-muted-foreground">
+                      @{s.friendUsername}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="text-destructive"
+                    disabled={revoke.isPending}
+                    onClick={() => confirmRevoke(s)}
+                  >
+                    <UserRoundMinus class="h-4 w-4" />
+                    Revoke
+                  </Button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Match>
+      </MatchSwitch>
+    </div>
+  )
+}
+
+function GraphSharingPanel() {
+  const settingsQuery = useKnowledgeGraphSharingSettings()
+  const updateSettings = useUpdateKnowledgeGraphSharingSettings()
+  const sharesQuery = useKnowledgeGraphFriendShares()
+  const revoke = useRevokeKnowledgeGraphFriendShare()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const shares = createMemo<KnowledgeGraphFriendShare[]>(() =>
+    sharesQuery.isLoading || sharesQuery.isPending
+      ? []
+      : (sharesQuery.data ?? [])
+  )
+  const isPublic = createMemo(() =>
+    settingsQuery.isLoading || settingsQuery.isPending
+      ? false
+      : (settingsQuery.data?.publicSubscriptionsEnabled ?? false)
+  )
+
+  // Mode is derived from server state by default, but an explicit user selection
+  // wins. Without that override, choosing "Specific friends" (which saves
+  // public=false but has no shares yet) would refetch and re-derive to "private",
+  // snapping the selection back. Cleared selections (e.g. a fresh load) fall back
+  // to the derived value.
+  const derivedMode = (): Visibility =>
+    isPublic() ? "public" : shares().length > 0 ? "friends" : "private"
+  const [explicitMode, setExplicitMode] = createSignal<Visibility | null>(null)
+  const mode = (): Visibility => explicitMode() ?? derivedMode()
+
+  const persistPublic = (next: boolean) => {
+    const s = settingsQuery.data
+    // Preserve the (now hidden) title/description rather than wiping them; the
+    // toggle auto-saves, so there is no Save button.
+    updateSettings.mutate({
+      publicSubscriptionsEnabled: next,
+      title: s?.title ?? "",
+      description: s?.description ?? "",
+    })
+  }
+
+  const selectMode = (next: Visibility) => {
+    if (next === mode() || updateSettings.isPending) return
+    if (next === "public") {
+      setExplicitMode("public")
+      persistPublic(true)
+      return
+    }
+    if (next === "friends") {
+      setExplicitMode("friends")
+      if (isPublic()) persistPublic(false)
+      return
+    }
+    // private = nothing shared: turn off public AND revoke existing friend shares.
+    const existing = shares()
+    const goPrivate = () => {
+      setExplicitMode("private")
+      if (isPublic()) persistPublic(false)
+      existing.forEach((s) => revoke.mutate(s.friendUsername))
+    }
+    if (existing.length > 0) {
+      showConfirmationDialog({
+        title: "Make graph private",
+        content: `This stops sharing with ${existing.length} ${
+          existing.length === 1 ? "friend" : "friends"
+        } and turns off public access. Only you will be able to read your graph.`,
+        confirmLabel: "Make private",
+        variant: "destructive",
+        onConfirm: goPrivate,
+      })
+    } else {
+      goPrivate()
+    }
+  }
+
+  const activeDescription = () =>
+    VISIBILITY_OPTIONS.find((o) => o.id === mode())?.description ?? ""
+
+  return (
+    <section aria-labelledby="kg-sharing-heading" class="space-y-3">
+      <div>
+        <h3 id="kg-sharing-heading" class="text-sm font-semibold">
+          Graph sharing
+        </h3>
+        <p class="mt-1 text-sm text-muted-foreground">
+          Choose who can subscribe to your graph as read-only context.
+        </p>
+      </div>
+
+      <div
+        role="radiogroup"
+        aria-label="Graph visibility"
+        class="grid grid-cols-3 gap-2"
+      >
+        <For each={VISIBILITY_OPTIONS}>
+          {(option) => {
+            const selected = () => mode() === option.id
+            return (
+              <button
+                type="button"
+                role="radio"
+                aria-checked={selected()}
+                disabled={updateSettings.isPending}
+                onClick={() => selectMode(option.id)}
+                class={cn(
+                  "flex flex-col items-center gap-1.5 rounded-lg border p-3 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+                  selected()
+                    ? "border-primary bg-primary/10 text-foreground"
+                    : "border-border text-muted-foreground hover:bg-muted"
+                )}
+              >
+                <option.icon
+                  class={cn("h-5 w-5", selected() && "text-primary")}
+                />
+                <span class="text-sm font-medium">{option.label}</span>
+              </button>
+            )
+          }}
+        </For>
+      </div>
+      <p class="flex items-center gap-2 text-xs text-muted-foreground">
+        <Show when={updateSettings.isPending}>
+          <Loader2 class="h-3.5 w-3.5 animate-spin" />
+        </Show>
+        {activeDescription()}
+      </p>
+
+      <Show when={mode() === "friends"}>
+        <FriendShareManager shares={shares()} />
+      </Show>
+    </section>
+  )
+}
+
+// SharedWithYouPanel is the recipient's consent inbox: graphs a friend has shared
+// with you that you haven't accepted or dismissed. Subscribing includes the graph
+// in memory search; dismissing hides the invitation. Hidden when empty.
+function SharedWithYouPanel() {
+  const sharesQuery = useKnowledgeGraphSharesToMe()
+  const subscribe = useSubscribeKnowledgeGraph()
+  const dismiss = useDismissKnowledgeGraphShare()
+  const shares = createMemo<KnowledgeGraphShareToMe[]>(() =>
+    sharesQuery.isLoading || sharesQuery.isPending
+      ? []
+      : (sharesQuery.data ?? [])
+  )
+
+  return (
+    <Show when={shares().length > 0}>
+      <section aria-labelledby="kg-shared-with-me-heading" class="space-y-3">
+        <div>
+          <h3 id="kg-shared-with-me-heading" class="text-sm font-semibold">
+            Shared with you
+          </h3>
+          <p class="mt-1 text-sm text-muted-foreground">
+            A friend shared their graph with you. Subscribe to include it in
+            memory search, or dismiss the invitation.
+          </p>
+        </div>
+        <ul class="space-y-2" aria-label="Graphs shared with you">
+          <For each={shares()}>
+            {(s) => (
+              <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm font-medium">
+                    {shareToMeDisplayName(s)}
+                  </p>
+                  <p class="truncate text-xs text-muted-foreground">
+                    @{s.graphUsername}
+                  </p>
+                  <Show when={s.graphDescription}>
+                    <p class="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                      {s.graphDescription}
+                    </p>
+                  </Show>
+                </div>
+                <div class="flex shrink-0 gap-2">
+                  <Button
+                    size="sm"
+                    disabled={subscribe.isPending}
+                    onClick={() => subscribe.mutate(s.graphUsername)}
+                  >
+                    <Show
+                      when={subscribe.isPending}
+                      fallback={<Network class="h-4 w-4" />}
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                    </Show>
+                    Subscribe
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={dismiss.isPending}
+                    onClick={() => dismiss.mutate(s.graphUsername)}
+                  >
+                    Dismiss
+                  </Button>
+                </div>
+              </li>
+            )}
+          </For>
+        </ul>
+      </section>
+    </Show>
+  )
+}
+
+function SubscribePanel() {
+  const subscribe = useSubscribeKnowledgeGraph()
+  const [username, setUsername] = createSignal("")
+  const normalized = () => username().trim().replace(/^@/, "")
+
+  const submit = () => {
+    if (!normalized() || subscribe.isPending) return
+    subscribe.mutate(normalized(), {
+      onSuccess: () => setUsername(""),
+    })
+  }
+
+  return (
+    <section aria-labelledby="kg-subscribe-heading" class="space-y-3">
+      <div>
+        <h3 id="kg-subscribe-heading" class="text-sm font-semibold">
+          Subscribe to a graph
+        </h3>
+        <p class="mt-1 text-sm text-muted-foreground">
+          Subscribed graphs are included in memory search and fetch.
+        </p>
+      </div>
+      <div class="flex max-w-md gap-2">
+        <UsernameAutocomplete
+          value={username()}
+          placeholder="@minos"
+          onInput={setUsername}
+          onSelect={setUsername}
+          onEnter={submit}
+          useSuggestions={useSubscribableGraphSearch}
+        />
+        <Button
+          disabled={!normalized() || subscribe.isPending}
+          onClick={submit}
+        >
+          <Show
+            when={subscribe.isPending}
+            fallback={<Network class="h-4 w-4" />}
+          >
+            <Loader2 class="h-4 w-4 animate-spin" />
+          </Show>
+          Subscribe
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+function SubscriptionsList() {
+  const subscriptionsQuery = useKnowledgeGraphSubscriptions()
+  const unsubscribe = useUnsubscribeKnowledgeGraph()
+  const subscriptions = createMemo<KnowledgeGraphSubscription[]>(() =>
+    subscriptionsQuery.isLoading || subscriptionsQuery.isPending
+      ? []
+      : (subscriptionsQuery.data ?? [])
+  )
+
+  return (
+    <section aria-labelledby="kg-subscriptions-heading" class="space-y-3">
+      <h3 id="kg-subscriptions-heading" class="text-sm font-semibold">
+        Subscribed graphs
+      </h3>
+      <MatchSwitch>
+        <Match
+          when={subscriptionsQuery.isError && subscriptions().length === 0}
+        >
+          <p class="text-sm text-destructive">
+            Could not load graph subscriptions.
+          </p>
+        </Match>
+        <Match
+          when={subscriptionsQuery.isLoading || subscriptionsQuery.isPending}
+        >
+          <div class="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 class="h-4 w-4 animate-spin" />
+            Loading graphs...
+          </div>
+        </Match>
+        <Match when={subscriptions().length === 0}>
+          <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center">
+            <Network class="h-6 w-6 text-muted-foreground" />
+            <p class="text-sm text-muted-foreground">
+              No graph subscriptions yet.
+            </p>
+          </div>
+        </Match>
+        <Match when={subscriptions().length > 0}>
+          <ul class="space-y-2" aria-label="Subscribed knowledge graphs">
+            <For each={subscriptions()}>
+              {(graph) => (
+                <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
+                  <GraphIdentity graph={graph} />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={unsubscribe.isPending}
+                    onClick={() => unsubscribe.mutate(graph.graphUsername)}
+                  >
+                    <UserRoundMinus class="h-4 w-4" />
+                    Remove
+                  </Button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Match>
+      </MatchSwitch>
+    </section>
+  )
+}
+
+function SubscribersList() {
+  const subscribersQuery = useKnowledgeGraphSubscribers()
+  const subscribers = createMemo<KnowledgeGraphSubscriber[]>(() =>
+    subscribersQuery.isLoading || subscribersQuery.isPending
+      ? []
+      : (subscribersQuery.data ?? [])
+  )
+
+  return (
+    <section aria-labelledby="kg-subscribers-heading" class="space-y-3">
+      <h3 id="kg-subscribers-heading" class="text-sm font-semibold">
+        Subscribers
+      </h3>
+      <MatchSwitch>
+        <Match when={subscribersQuery.isLoading || subscribersQuery.isPending}>
+          <div class="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 class="h-4 w-4 animate-spin" />
+            Loading subscribers...
+          </div>
+        </Match>
+        <Match when={subscribers().length === 0}>
+          <p class="text-sm text-muted-foreground">
+            No one is subscribed to your graph.
+          </p>
+        </Match>
+        <Match when={subscribers().length > 0}>
+          <ul class="space-y-2" aria-label="Knowledge graph subscribers">
+            <For each={subscribers()}>
+              {(subscriber) => (
+                <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
+                  <SubscriberIdentity subscriber={subscriber} />
+                </li>
+              )}
+            </For>
+          </ul>
+        </Match>
+      </MatchSwitch>
+    </section>
+  )
+}
+
+export default function KnowledgeGraphsTabContent() {
+  return (
+    <div class="space-y-8 p-4">
+      <GraphSharingPanel />
+      <SharedWithYouPanel />
+      <SubscribePanel />
+      <SubscriptionsList />
+      <SubscribersList />
+    </div>
+  )
+}

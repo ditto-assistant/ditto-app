@@ -81,11 +81,14 @@ export function getKGGraph({
   minWeight = 0.15,
   maxEdges = 600,
   edgeType,
+  kg,
 }: {
   limit?: number
   minWeight?: number
   maxEdges?: number
   edgeType?: "cooccur" | "semantic"
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  kg?: string
 } = {}): Promise<Result<KGGraph>> {
   return fetchDittoAPI((userId) => {
     const params = new URLSearchParams({
@@ -94,6 +97,7 @@ export function getKGGraph({
       maxEdges: String(maxEdges),
     })
     if (edgeType) params.set("edgeType", edgeType)
+    if (kg && kg !== "main") params.set("kg", kg)
     return `/api/v4/users/${userId}/kg/graph?${params}`
   }, KGGraphResponseSchema)
 }
@@ -166,15 +170,19 @@ export function searchSubjects({
 export function getTopSubjects({
   limit = 15,
   offset = 0,
+  kg,
 }: {
   limit?: number
   offset?: number
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  kg?: string
 } = {}) {
   return fetchDittoAPIOrThrow((userId) => {
     const params = new URLSearchParams({
       limit: String(limit),
       offset: String(offset),
     })
+    if (kg && kg !== "main") params.set("kg", kg)
     return `/api/v4/users/${userId}/kg/subjects/top?${params}`
   }, GetTopSubjectsResponseSchema)
 }

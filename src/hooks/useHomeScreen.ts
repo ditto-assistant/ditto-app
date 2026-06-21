@@ -80,6 +80,7 @@ export type SettingsSurfaceTab =
   | "general"
   | "preferences"
   | "friends"
+  | "graphs"
   | "usage"
   | "apps"
   | "agents"
@@ -89,6 +90,7 @@ export type SettingsSurfaceTab =
   | "memory"
   | "voice"
   | "mcp"
+  | "developer"
   | "import"
   | "passport"
   | "dev"
@@ -102,6 +104,7 @@ export const normalizeSettingsSurfaceTab = (
     case "general":
     case "preferences":
     case "friends":
+    case "graphs":
     case "usage":
     case "apps":
     case "agents":
@@ -111,6 +114,7 @@ export const normalizeSettingsSurfaceTab = (
     case "memory":
     case "voice":
     case "mcp":
+    case "developer":
     case "import":
     case "passport":
     case "dev":
@@ -191,6 +195,17 @@ const setMemoriesTab = (tab: MemoriesTab) => {
   }
 }
 
+// Which knowledge graph the Memories tab is browsing. "main" is the user's
+// primary KG (the default); any other value is an app KG alias (the app id).
+// All Memories data hooks read this and pass it as the ?kg= param so switching
+// graphs refetches scoped data. App KGs are session-only — we always start on
+// main and never persist the selection.
+const [selectedKgAlias, setSelectedKgAliasSignal] = createSignal<string>("main")
+
+const setSelectedKgAlias = (alias: string) => {
+  setSelectedKgAliasSignal(alias || "main")
+}
+
 // Subjects-tab view filter. "ingesting" narrows the list to subjects still
 // awaiting graph ingestion (their edges aren't built yet).
 export type SubjectsFilter = "all" | "ingesting"
@@ -227,6 +242,8 @@ export {
   settingsSurfaceTab,
   setSettingsSurfaceTab,
   setMainSurface,
+  selectedKgAlias,
+  setSelectedKgAlias,
   subjectsFilter,
   setSubjectsFilter,
   showIngestingSubjects,

@@ -32,6 +32,13 @@ vi.mock("@/assets/integrations/openclaw.svg", () => ({
   default: "/openclaw.svg",
 }))
 
+// This suite covers integration-card navigation only. The agent-accounts
+// manager (which pulls in useDittoQuery -> useAuth) is its own concern, so stub
+// it out to keep this test isolated from the auth/query stack.
+vi.mock("@/components/modals/Settings/AgentAccountsManager", () => ({
+  default: () => null,
+}))
+
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.state.mainSurface,
   returnFromSettings: mocks.returnFromSettings,

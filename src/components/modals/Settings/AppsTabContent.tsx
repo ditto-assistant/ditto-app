@@ -24,9 +24,12 @@ import {
   GOOGLE_APP_ICONS,
   GOOGLE_APPS,
 } from "@/components/apps/GoogleIcons"
+import AppIcon from "@/components/apps/AppIcon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import AppDataSharing from "@/components/modals/Settings/AppDataSharing"
+import CrossAppInterop from "@/components/modals/Settings/CrossAppInterop"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -44,6 +47,11 @@ import {
 } from "@/hooks/useGitHub"
 import { useGitHubToolPreferences } from "@/hooks/useGitHubToolPreferences"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
+import {
+  useAcceptAppInvite,
+  useMyAppInvites,
+  useStoreApps,
+} from "@/hooks/useAppStore"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import type { GoogleAccount } from "@/api/apps"
@@ -185,6 +193,93 @@ const ConnectedAccountRow: Component<{
   )
 }
 
+// ===== invitee section: tryout invites addressed to me =====
+const MyInvites: Component = () => {
+  const invites = useMyAppInvites()
+  const accept = useAcceptAppInvite()
+  const list = createMemo(() =>
+    invites.isLoading ? [] : (invites.data?.invites ?? [])
+  )
+  return (
+    <Show when={list().length > 0}>
+      <section class="space-y-3">
+        <div>
+          <h3 class="text-sm font-semibold">App invitations</h3>
+          <p class="text-xs text-muted-foreground">
+            Apps that invited you to try them. Accepting gives the app its own
+            isolated memory for you — it must ask separately before touching
+            your main memory.
+          </p>
+        </div>
+        <For each={list()}>
+          {(inv) => (
+            <div class="flex items-center gap-3 rounded-lg border border-border p-3">
+              <AppIcon url={inv.iconUrl} alt={inv.appName} />
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-sm font-medium">
+                  {inv.appName || inv.appId}
+                </div>
+                <Show when={inv.adminEmail}>
+                  <div class="truncate text-xs text-muted-foreground">
+                    Invited by {inv.adminEmail}
+                  </div>
+                </Show>
+              </div>
+              <Button
+                size="sm"
+                disabled={accept.isPending}
+                onClick={() => accept.mutate(inv.token)}
+              >
+                Accept
+              </Button>
+            </div>
+          )}
+        </For>
+      </section>
+    </Show>
+  )
+}
+
+// ===== discover: public store catalog =====
+const DiscoverApps: Component = () => {
+  const apps = useStoreApps()
+  const list = createMemo(() => (apps.isLoading ? [] : (apps.data?.apps ?? [])))
+  return (
+    <section class="space-y-3">
+      <div>
+        <h3 class="text-sm font-semibold">Discover apps</h3>
+        <p class="text-xs text-muted-foreground">
+          Approved apps anyone can connect.
+        </p>
+      </div>
+      <Show
+        when={list().length > 0}
+        fallback={
+          <p class="text-sm text-muted-foreground">No apps published yet.</p>
+        }
+      >
+        <div class="grid gap-2 sm:grid-cols-2">
+          <For each={list()}>
+            {(app) => (
+              <div class="flex items-start gap-3 rounded-lg border border-border p-3">
+                <AppIcon url={app.iconUrl} alt={app.name} />
+                <div class="min-w-0">
+                  <div class="truncate text-sm font-medium">{app.name}</div>
+                  <Show when={app.tagline}>
+                    <div class="truncate text-xs text-muted-foreground">
+                      {app.tagline}
+                    </div>
+                  </Show>
+                </div>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+    </section>
+  )
+}
+
 const AppsTabContent: Component = () => {
   const googleStatus = useGoogleStatus()
   const updateSettings = useUpdateGoogleSettings()
@@ -249,6 +344,34 @@ const AppsTabContent: Component = () => {
 
   return (
     <div class="settings-apps-content p-4 space-y-6 h-full overflow-y-auto">
+      {/* App data sharing (Ditto memory access requests + grants) */}
+      <Card>
+        <CardContent class="pt-6">
+          <AppDataSharing />
+        </CardContent>
+      </Card>
+
+      {/* Cross-app interop: let one app read another app's graph */}
+      <Card>
+        <CardContent class="pt-6">
+          <CrossAppInterop />
+        </CardContent>
+      </Card>
+
+      {/* Tryout invites addressed to me */}
+      <Card>
+        <CardContent class="pt-6">
+          <MyInvites />
+        </CardContent>
+      </Card>
+
+      {/* Discover public apps */}
+      <Card>
+        <CardContent class="pt-6">
+          <DiscoverApps />
+        </CardContent>
+      </Card>
+
       {/* Connected Accounts */}
       <Card>
         <CardHeader>

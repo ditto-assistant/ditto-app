@@ -67,6 +67,10 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("account")).toBe("general")
     expect(normalizeSettingsSurfaceTab("unknown")).toBeNull()
   })
+
+  it("resolves the developer tab", () => {
+    expect(normalizeSettingsSurfaceTab("developer")).toBe("developer")
+  })
 })
 
 describe("useHomeScreen files navigation", () => {

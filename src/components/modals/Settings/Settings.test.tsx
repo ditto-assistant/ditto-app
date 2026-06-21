@@ -102,6 +102,14 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
+vi.mock("@/components/modals/Settings/AdminTabContent", () => ({
+  default: () => <div>Admin settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/KnowledgeGraphsTabContent", () => ({
+  default: () => <div>Graphs settings content</div>,
+}))
+
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
     showConfirmationDialog: mocks.showConfirmationDialog,
@@ -146,5 +154,36 @@ describe("SettingsSurfaceContent", () => {
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
 
     expect(screen.getByText("Archived settings content")).toBeInTheDocument()
+  })
+
+  // Regression for audit E1: the graphs tab must have its own <Match> in the
+  // render Switch, otherwise it silently falls through to Account content and
+  // the entire KG-sharing UI is unreachable.
+  it("renders the Graphs tab content when the graphs tab is active", () => {
+    mocks.settingsTab = "graphs"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.getByText("Graphs settings content")).toBeInTheDocument()
+    expect(screen.queryByText("Account settings content")).toBeNull()
+  })
+
+  // The user-facing Apps tab must render Apps content (not silently fall through
+  // to Account when its <Match> is missing).
+  it("renders the Apps tab content when the apps tab is active", () => {
+    mocks.settingsTab = "apps"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.getByText("Apps settings content")).toBeInTheDocument()
+    expect(screen.queryByText("Account settings content")).toBeNull()
+  })
+
+  // The Developer tab (renamed from Admin) must render its content — guards the
+  // easy-to-forget <Match when={... === "developer"}> wiring.
+  it("renders the Developer tab content when the developer tab is active", () => {
+    mocks.settingsTab = "developer"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.getByText("Admin settings content")).toBeInTheDocument()
+    expect(screen.queryByText("Account settings content")).toBeNull()
   })
 })

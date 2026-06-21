@@ -59,7 +59,11 @@ const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
+const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
+const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
+const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
+const AppConsent = lazy(() => import("@/screens/AppConsent"))
 
 const PersonalitySkeletonModal = () => (
   <Modal
@@ -320,6 +324,40 @@ const FullApp = () => (
                               )}
                             />
                             <Route
+                              path="/apps/invite/:token"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <AuthenticatedRoute>
+                                    <Layout class="device-auth-layout">
+                                      <AppInviteAccept />
+                                    </Layout>
+                                  </AuthenticatedRoute>
+                                </Suspense>
+                              )}
+                            />
+                            <Route
+                              path="/apps/tryout/:token"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <AuthenticatedRoute>
+                                    <Layout class="device-auth-layout">
+                                      <TryoutAccept />
+                                    </Layout>
+                                  </AuthenticatedRoute>
+                                </Suspense>
+                              )}
+                            />
+                            <Route
+                              path="/apps/consent/:id"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <Layout class="oauth-consent-layout">
+                                    <AppConsent />
+                                  </Layout>
+                                </Suspense>
+                              )}
+                            />
+                            <Route
                               path="/connect/openclaw"
                               component={() => (
                                 <Suspense fallback={<FullScreenSpinner />}>
@@ -332,6 +370,14 @@ const FullApp = () => (
                               component={() => (
                                 <Suspense fallback={<FullScreenSpinner />}>
                                   <HermesConnect />
+                                </Suspense>
+                              )}
+                            />
+                            <Route
+                              path="/connect/claude"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <ClaudeConnect />
                                 </Suspense>
                               )}
                             />

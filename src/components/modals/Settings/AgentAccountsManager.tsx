@@ -1,0 +1,430 @@
+import {
+  Bot,
+  Check,
+  ChevronDown,
+  Pause,
+  Play,
+  Search,
+  Trash2,
+} from "lucide-solid"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { AgentAccount, AgentStatus } from "@/api/agentAccounts"
+import { Session, SessionListSchema as SessionsSchema } from "@/api/sessions"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import {
+  Popover,
+  PopoverContent,
+  PopoverPortal,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import {
+  getAgentDisplayName,
+  useAgentAccountsList,
+  useAgentThreads,
+  usePauseAgentAccount,
+  useResumeAgentAccount,
+  useRevokeAgentAccount,
+  useSetAgentThreads,
+  useUpdateAgentAccount,
+} from "@/hooks/useAgentAccounts"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+// AgentAccountsManager surfaces the user's claimed agent accounts: status,
+// read-only toggle, pause/resume/revoke, and a per-agent readable-threads
+// picker. It renders ABOVE the static integration docs in the Agents tab.
+
+function formatDate(date?: Date | null): string {
+  if (!date) return "—"
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(date))
+}
+
+const STATUS_VARIANT: Record<
+  AgentStatus,
+  "success" | "secondary" | "destructive"
+> = {
+  active: "success",
+  paused: "secondary",
+  revoked: "destructive",
+}
+
+const STATUS_LABEL: Record<AgentStatus, string> = {
+  active: "Active",
+  paused: "Paused",
+  revoked: "Revoked",
+}
+
+type SessionOption = { id: string; title: string }
+
+/** Lightweight read-only fetch of the user's threads for the picker. */
+function useSessionOptions() {
+  return useDittoQuery({
+    queryKey: "sessions",
+    url: (userId) => `/api/v3/users/${userId}/sessions?status=active&limit=50`,
+    schema: SessionsSchema,
+    staleTime: 5 * 60 * 1000,
+    fallback: { items: [], nextCursor: "" },
+  })
+}
+
+const ReadableThreadsPicker: Component<{
+  agent: AgentAccount
+  sessions: SessionOption[]
+  disabled: boolean
+}> = (props) => {
+  const agentId = () => props.agent.id
+  const threadsQuery = useAgentThreads(agentId)
+  const setThreads = useSetAgentThreads()
+  const [open, setOpen] = createSignal(false)
+  const [filter, setFilter] = createSignal("")
+
+  const selectedIds = createMemo<string[]>(() => {
+    if (threadsQuery.isLoading) return []
+    return threadsQuery.data?.threadIds ?? []
+  })
+
+  const selectedSet = createMemo(() => new Set(selectedIds()))
+
+  // The picker lists the top-50 active sessions. Threads granted earlier but
+  // missing from that list must stay visible so they can be deselected;
+  // fall back to the raw thread id as the label.
+  const allOptions = createMemo<SessionOption[]>(() => {
+    const listed = new Set(props.sessions.map((s) => s.id))
+    const extras = selectedIds()
+      .filter((id) => !listed.has(id))
+      .map((id) => ({ id, title: id }))
+    return [...extras, ...props.sessions]
+  })
+
+  const filteredSessions = createMemo(() => {
+    const term = filter().trim().toLowerCase()
+    if (!term) return allOptions()
+    return allOptions().filter((s) =>
+      (s.title || "Untitled thread").toLowerCase().includes(term)
+    )
+  })
+
+  const toggleThread = (threadId: string) => {
+    const next = new Set(selectedSet())
+    if (next.has(threadId)) {
+      next.delete(threadId)
+    } else {
+      next.add(threadId)
+    }
+    setThreads.mutate({ id: props.agent.id, threadIds: Array.from(next) })
+  }
+
+  const clearAll = () => {
+    if (selectedIds().length === 0) return
+    setThreads.mutate({ id: props.agent.id, threadIds: [] })
+  }
+
+  // Label is driven by the live allow-list (the threads query), not the agent's
+  // readScope field: selecting threads updates the grants immediately, while the
+  // agents-list readScope can lag a refetch. Empty allow-list = reads every
+  // thread; otherwise restricted to the N selected. (The backend keeps read_scope
+  // in lockstep with this list.)
+  const summary = createMemo(() => {
+    const count = selectedIds().length
+    if (count === 0) return "All threads"
+    return `${count} thread${count === 1 ? "" : "s"}`
+  })
+
+  return (
+    <Popover open={open()} onOpenChange={setOpen}>
+      <PopoverTrigger
+        as={Button}
+        variant="outline"
+        size="sm"
+        class="h-8 justify-between gap-2"
+        disabled={props.disabled}
+        aria-label={`Readable threads for ${getAgentDisplayName(props.agent)}`}
+      >
+        <span class="truncate">{summary()}</span>
+        <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      </PopoverTrigger>
+      <PopoverPortal>
+        <PopoverContent class="w-80 p-0">
+          <div class="border-b p-2">
+            <div class="flex items-center justify-between gap-2 px-1 pb-2">
+              <span class="text-xs font-medium text-muted-foreground">
+                Readable threads
+              </span>
+              <Show when={selectedIds().length > 0}>
+                <button
+                  type="button"
+                  class="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                  onClick={clearAll}
+                >
+                  Clear all
+                </button>
+              </Show>
+            </div>
+            <div class="relative">
+              <Search class="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={filter()}
+                onInput={(e) => setFilter(e.currentTarget.value)}
+                placeholder="Search threads"
+                aria-label="Search threads"
+                class="h-8 pl-7"
+              />
+            </div>
+          </div>
+          <div
+            role="listbox"
+            aria-multiselectable="true"
+            aria-label="Readable threads"
+            class="max-h-64 overflow-y-auto p-1"
+          >
+            <Show
+              when={filteredSessions().length > 0}
+              fallback={
+                <p class="px-2 py-6 text-center text-xs text-muted-foreground">
+                  No threads found.
+                </p>
+              }
+            >
+              <For each={filteredSessions()}>
+                {(session) => {
+                  const checked = () => selectedSet().has(session.id)
+                  return (
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={checked()}
+                      class="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                      onClick={() => toggleThread(session.id)}
+                    >
+                      <span class="truncate">
+                        {session.title || "Untitled thread"}
+                      </span>
+                      <Show when={checked()}>
+                        <Check class="h-4 w-4 shrink-0 text-primary" />
+                      </Show>
+                    </button>
+                  )
+                }}
+              </For>
+            </Show>
+          </div>
+          <div class="border-t px-3 py-2 text-[11px] leading-4 text-muted-foreground">
+            Selecting threads restricts this agent to reading only those. Clear
+            all to allow reading every thread.
+          </div>
+        </PopoverContent>
+      </PopoverPortal>
+    </Popover>
+  )
+}
+
+const AgentRow: Component<{
+  agent: AgentAccount
+  sessions: SessionOption[]
+}> = (props) => {
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const pauseMutation = usePauseAgentAccount()
+  const resumeMutation = useResumeAgentAccount()
+  const revokeMutation = useRevokeAgentAccount()
+  const updateMutation = useUpdateAgentAccount()
+
+  const isRevoked = () => props.agent.status === "revoked"
+  const isPaused = () => props.agent.status === "paused"
+  const name = () => getAgentDisplayName(props.agent)
+
+  const handleReadonlyChange = (next: boolean) => {
+    updateMutation.mutate({
+      id: props.agent.id,
+      input: { readonly: next },
+    })
+  }
+
+  const handlePauseResume = () => {
+    if (isPaused()) {
+      resumeMutation.mutate(props.agent.id)
+    } else {
+      pauseMutation.mutate(props.agent.id)
+    }
+  }
+
+  const handleRevoke = () => {
+    showConfirmationDialog({
+      title: "Revoke agent",
+      content: `Are you sure you want to revoke "${name()}"? Its credential will be disabled immediately and it will lose access to your Ditto memories. This cannot be undone.`,
+      confirmLabel: "Revoke",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: () => revokeMutation.mutate(props.agent.id),
+    })
+  }
+
+  return (
+    <div class="rounded-lg border bg-background/70 p-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex min-w-0 items-start gap-3">
+          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border bg-background">
+            <Bot class="h-4.5 w-4.5 text-muted-foreground" />
+          </span>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="truncate text-sm font-semibold text-foreground">
+                {name()}
+              </span>
+              <Badge variant={STATUS_VARIANT[props.agent.status]}>
+                {STATUS_LABEL[props.agent.status]}
+              </Badge>
+              <Show when={props.agent.readonly}>
+                <Badge variant="outline">Read-only</Badge>
+              </Show>
+            </div>
+            <p class="mt-1 text-xs text-muted-foreground">
+              Claimed {formatDate(props.agent.claimedAt)} · Last used{" "}
+              {formatDate(props.agent.lastUsedAt)}
+            </p>
+          </div>
+        </div>
+        <div class="flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-8 gap-1.5"
+            onClick={handlePauseResume}
+            disabled={
+              isRevoked() || pauseMutation.isPending || resumeMutation.isPending
+            }
+            aria-label={isPaused() ? `Resume ${name()}` : `Pause ${name()}`}
+          >
+            <Show
+              when={isPaused()}
+              fallback={
+                <>
+                  <Pause class="h-3.5 w-3.5" />
+                  <span class="hidden sm:inline">Pause</span>
+                </>
+              }
+            >
+              <Play class="h-3.5 w-3.5" />
+              <span class="hidden sm:inline">Resume</span>
+            </Show>
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+            onClick={handleRevoke}
+            disabled={isRevoked() || revokeMutation.isPending}
+            aria-label={`Revoke ${name()}`}
+          >
+            <Trash2 class="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+
+      <Show when={!isRevoked()}>
+        <div class="mt-4 flex flex-col gap-3 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
+          <label class="flex items-center gap-2 text-sm">
+            <Switch
+              checked={props.agent.readonly}
+              onChange={handleReadonlyChange}
+              disabled={updateMutation.isPending}
+              aria-label={`Read-only mode for ${name()}`}
+            />
+            <span class="text-foreground">Read-only</span>
+            <span class="text-xs text-muted-foreground">
+              Block all writes to memory
+            </span>
+          </label>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-muted-foreground">Readable threads</span>
+            <ReadableThreadsPicker
+              agent={props.agent}
+              sessions={props.sessions}
+              disabled={updateMutation.isPending}
+            />
+          </div>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+const AgentAccountsManager: Component = () => {
+  const agentsQuery = useAgentAccountsList()
+  const sessionsQuery = useSessionOptions()
+
+  const agents = createMemo<AgentAccount[]>(() => {
+    if (agentsQuery.isLoading) return []
+    return agentsQuery.data?.agents ?? []
+  })
+
+  const sessions = createMemo<SessionOption[]>(() => {
+    if (sessionsQuery.isLoading) return []
+    const items: Session[] = sessionsQuery.data?.items ?? []
+    return items.map((s) => ({
+      id: s.id,
+      title: s.title,
+    }))
+  })
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Your agents</CardTitle>
+        <CardDescription>
+          Manage agent accounts that can read and write your Ditto memory. Pause
+          to suspend access, revoke to disable permanently, or restrict which
+          threads each agent can read.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Show
+          when={!agentsQuery.isLoading}
+          fallback={
+            <div class="space-y-3">
+              <Skeleton class="h-24 w-full" />
+              <Skeleton class="h-24 w-full" />
+            </div>
+          }
+        >
+          <Show
+            when={agents().length > 0}
+            fallback={
+              <div class="rounded-lg border border-dashed p-6 text-center">
+                <Bot class="mx-auto h-6 w-6 text-muted-foreground" />
+                <p class="mt-2 text-sm font-medium text-foreground">
+                  No agents yet
+                </p>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  Connect an agent below to give it access to your memory.
+                </p>
+              </div>
+            }
+          >
+            <div class="space-y-3">
+              <For each={agents()}>
+                {(agent) => <AgentRow agent={agent} sessions={sessions()} />}
+              </For>
+            </div>
+          </Show>
+        </Show>
+      </CardContent>
+    </Card>
+  )
+}
+
+export default AgentAccountsManager

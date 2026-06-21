@@ -2,6 +2,7 @@ import { ArrowRight } from "lucide-solid"
 import { Component, For } from "solid-js"
 import hermesAgentIcon from "@/assets/integrations/hermesagent.jpg"
 import openClawIcon from "@/assets/integrations/openclaw.svg"
+import AgentAccountsManager from "@/components/modals/Settings/AgentAccountsManager"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   mainSurface,
@@ -25,6 +26,13 @@ type AgentIntegrationLink = {
 }
 
 const integrationLinks: AgentIntegrationLink[] = [
+  {
+    href: "/connect/claude",
+    label: "Claude Code",
+    description: "Install the Ditto plugin and create an API key.",
+    mark: "CC",
+    context: "connect_claude",
+  },
   {
     href: "/connect/openclaw",
     label: "OpenClaw",
@@ -113,6 +121,7 @@ const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
 
 const AgentIntegrationsTabContent: Component = () => (
   <div class="space-y-4 p-4">
+    <AgentAccountsManager />
     <Card>
       <CardHeader>
         <CardTitle>Agent integrations</CardTitle>

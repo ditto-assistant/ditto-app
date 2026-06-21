@@ -1,0 +1,305 @@
+import { AlertTriangle, Check, ShieldCheck, Trash2, X } from "lucide-solid"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import type { AppGrant } from "@/api/appGrants"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  scopeLabel,
+  useAppGrants,
+  useApproveAppGrants,
+  useDeclineAppGrants,
+  useRevokeAppGrants,
+} from "@/hooks/useAppGrants"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { cn } from "@/lib/utils"
+
+function groupByApp(grants: AppGrant[]): Map<string, AppGrant[]> {
+  const m = new Map<string, AppGrant[]>()
+  for (const g of grants) {
+    const arr = m.get(g.appID) ?? []
+    arr.push(g)
+    m.set(g.appID, arr)
+  }
+  return m
+}
+
+// One pending request card: per-scope checkboxes. MAIN scopes are NEVER
+// pre-checked (deny-by-default for the user's main knowledge graph).
+const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
+  props
+) => {
+  const approve = useApproveAppGrants()
+  const decline = useDeclineAppGrants()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  // Pre-select only non-main scopes; main requires a deliberate opt-in.
+  const [selected, setSelected] = createSignal<Set<string>>(
+    new Set(props.scopes.filter((g) => !g.isMain).map((g) => g.scope))
+  )
+
+  const toggle = (scope: string) => {
+    const next = new Set(selected())
+    if (next.has(scope)) next.delete(scope)
+    else next.add(scope)
+    setSelected(next)
+  }
+
+  const approveSelected = () => {
+    const scopes = Array.from(selected())
+    if (scopes.length === 0) return
+    // Granting any MAIN-KG scope exposes the user's personal memories (not just
+    // the app's own data), so require a deliberate confirmation — matching the
+    // weight of the revoke flow in this same surface.
+    const grantsMain = props.scopes.some(
+      (g) => g.isMain && selected().has(g.scope)
+    )
+    if (grantsMain) {
+      showConfirmationDialog({
+        title: "Grant access to your main knowledge graph?",
+        content: `${appName()} will be able to read your MAIN knowledge graph (your personal memories), not just its own app data. You can revoke this anytime in this panel.`,
+        confirmLabel: "Grant main access",
+        cancelLabel: "Cancel",
+        variant: "destructive",
+        onConfirm: () => approve.mutate({ appID: props.appID, scopes }),
+      })
+      return
+    }
+    approve.mutate({ appID: props.appID, scopes })
+  }
+
+  // The requesting app's display name + admin account email ride along on the
+  // pending grant rows so the user can audit exactly who is asking.
+  const appName = () =>
+    props.scopes.find((g) => g.appName)?.appName || props.appID
+  const adminEmail = () =>
+    props.scopes.find((g) => g.adminEmail)?.adminEmail || ""
+
+  return (
+    <div class="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-medium">
+          <span class="font-mono">{appName()}</span> wants access
+        </span>
+        <Badge variant="secondary">request</Badge>
+      </div>
+      <Show when={adminEmail()}>
+        <p class="-mt-1 text-xs text-muted-foreground">
+          Requested by <span class="font-medium">{adminEmail()}</span>
+          <span class="ml-1 font-mono opacity-70">({props.appID})</span>
+        </p>
+      </Show>
+      <div class="space-y-2">
+        <For each={props.scopes}>
+          {(g) => (
+            <button
+              type="button"
+              onClick={() => toggle(g.scope)}
+              aria-pressed={selected().has(g.scope)}
+              class={cn(
+                "flex w-full items-start gap-3 rounded-md border p-2.5 text-left transition-colors",
+                selected().has(g.scope)
+                  ? "border-primary bg-primary/10"
+                  : "border-border hover:bg-muted/50"
+              )}
+            >
+              <span
+                class={cn(
+                  "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border",
+                  selected().has(g.scope)
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-muted-foreground/40"
+                )}
+              >
+                <Show when={selected().has(g.scope)}>
+                  <Check class="h-3.5 w-3.5" />
+                </Show>
+              </span>
+              <span class="min-w-0">
+                <span class="block text-sm font-medium">
+                  {scopeLabel(g.scope)}
+                </span>
+                <Show when={g.isMain}>
+                  <span class="mt-0.5 flex items-center gap-1 text-xs text-amber-500">
+                    <AlertTriangle class="h-3.5 w-3.5" />
+                    High trust — your main memory. Only approve if you trust
+                    this app.
+                  </span>
+                </Show>
+              </span>
+            </button>
+          )}
+        </For>
+      </div>
+      <div class="flex gap-2">
+        <Button
+          size="sm"
+          disabled={selected().size === 0 || approve.isPending}
+          onClick={approveSelected}
+        >
+          <Check class="mr-1.5 h-4 w-4" />
+          Approve selected
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={decline.isPending}
+          onClick={() =>
+            decline.mutate({
+              appID: props.appID,
+              scopes: props.scopes.map((g) => g.scope),
+            })
+          }
+        >
+          <X class="mr-1.5 h-4 w-4" />
+          Decline
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+// One connected-app card: active grants with per-scope + whole-app revoke.
+const ConnectedAppCard: Component<{ appID: string; scopes: AppGrant[] }> = (
+  props
+) => {
+  const revoke = useRevokeAppGrants()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const confirmRevokeAll = () => {
+    showConfirmationDialog({
+      title: `Disconnect ${props.appID}?`,
+      content: (
+        <span>
+          This revokes all of <span class="font-mono">{props.appID}</span>'s
+          access to your memories immediately.
+        </span>
+      ),
+      confirmLabel: "Disconnect",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: () => revoke.mutate({ appID: props.appID, scopes: [] }),
+    })
+  }
+
+  return (
+    <div class="space-y-3 rounded-lg border border-border/60 p-4">
+      <div class="flex items-center justify-between gap-2">
+        <span class="flex items-center gap-2 font-medium">
+          <ShieldCheck class="h-4 w-4 text-green-500" />
+          <span class="font-mono">{props.appID}</span>
+        </span>
+        <Button
+          size="sm"
+          variant="ghost"
+          class="text-destructive"
+          disabled={revoke.isPending}
+          onClick={confirmRevokeAll}
+        >
+          Disconnect
+        </Button>
+      </div>
+      <div class="space-y-1.5">
+        <For each={props.scopes}>
+          {(g) => (
+            <div class="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5">
+              <span class="flex items-center gap-1.5 text-sm">
+                {scopeLabel(g.scope)}
+                <Show when={g.isMain}>
+                  <Badge variant="outline" class="text-amber-500">
+                    main
+                  </Badge>
+                </Show>
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 text-destructive"
+                disabled={revoke.isPending}
+                onClick={() =>
+                  revoke.mutate({ appID: props.appID, scopes: [g.scope] })
+                }
+                aria-label={`Revoke ${scopeLabel(g.scope)}`}
+              >
+                <Trash2 class="h-4 w-4" />
+              </Button>
+            </div>
+          )}
+        </For>
+      </div>
+    </div>
+  )
+}
+
+const AppDataSharing: Component = () => {
+  const grantsQuery = useAppGrants()
+
+  const pendingByApp = createMemo(() =>
+    grantsQuery.isLoading
+      ? []
+      : Array.from(groupByApp(grantsQuery.data?.pending ?? []).entries())
+  )
+  const activeByApp = createMemo(() =>
+    grantsQuery.isLoading
+      ? []
+      : Array.from(
+          groupByApp(
+            (grantsQuery.data?.grants ?? []).filter(
+              (g) => g.status === "active"
+            )
+          ).entries()
+        )
+  )
+
+  return (
+    <div class="space-y-4">
+      <div>
+        <h3 class="text-sm font-medium">App data sharing</h3>
+        <p class="mt-1 text-sm text-muted-foreground">
+          External apps can ask to read or write your Ditto memories. Apps get
+          nothing until you approve, and you can revoke access anytime.
+        </p>
+      </div>
+
+      <Show
+        when={!grantsQuery.isLoading}
+        fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
+      >
+        {/* Pending requests */}
+        <Show when={pendingByApp().length > 0}>
+          <div class="space-y-3">
+            <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Requests
+            </h4>
+            <For each={pendingByApp()}>
+              {([appID, scopes]) => (
+                <PendingRequestCard appID={appID} scopes={scopes} />
+              )}
+            </For>
+          </div>
+        </Show>
+
+        {/* Connected apps */}
+        <div class="space-y-3">
+          <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Connected apps
+          </h4>
+          <Show
+            when={activeByApp().length > 0}
+            fallback={
+              <p class="text-sm text-muted-foreground">
+                No apps have access to your memories.
+              </p>
+            }
+          >
+            <For each={activeByApp()}>
+              {([appID, scopes]) => (
+                <ConnectedAppCard appID={appID} scopes={scopes} />
+              )}
+            </For>
+          </Show>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+export default AppDataSharing
