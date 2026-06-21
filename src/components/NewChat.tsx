@@ -15,6 +15,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
+import { getGreeting } from "@/lib/time"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,13 +27,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-
-function getGreeting(): string {
-  const hour = new Date().getHours()
-  if (hour < 12) return "Good morning"
-  if (hour < 17) return "Good afternoon"
-  return "Good evening"
-}
 
 function formatRelativeTime(dateString: string): string {
   const date = new Date(dateString)
@@ -65,7 +59,9 @@ const NewChat: Component = () => {
 
   const greeting = createMemo(() => {
     const name = firstName()
-    return name ? `${getGreeting()}, ${name}` : getGreeting()
+    const timezone = userQuery.data?.preferences?.timezone
+    const greetingText = getGreeting(timezone)
+    return name ? `${greetingText}, ${name}` : greetingText
   })
 
   const recentAgents = createMemo(() => {
