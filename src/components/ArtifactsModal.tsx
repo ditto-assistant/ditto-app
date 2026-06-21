@@ -3316,7 +3316,12 @@ export const ArtifactsWorkspace: Component<{
   const usesSinglePaneFlow = () =>
     isSidebarContext() || isReaderMode() || !isWideViewport()
   const usesMobilePublishedCopyAction = () =>
-    !isWideViewport() && selectedShare()?.published
+    !isWideViewport() &&
+    !!selectedShare()?.published &&
+    // "shared" (specific friends) must keep the dropdown menu so the user can
+    // reopen the access dialog and change who it's shared with. Only the
+    // public / all-friends shares get the copy-link shortcut on mobile.
+    selectedShare()?.visibility !== "shared"
   const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
 
   createEffect(() => {
