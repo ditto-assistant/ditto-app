@@ -324,7 +324,7 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Ditto Plus - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Spark Ditto - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Tokens")).toBeInTheDocument()
     expect(screen.getByText("Test Tokens")).toBeInTheDocument()
     expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
@@ -369,7 +369,7 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.queryByText("Status - TestFlight")).toBeNull()
-    expect(screen.queryByText("Ditto Plus - TestFlight")).toBeNull()
+    expect(screen.queryByText("Spark Ditto - TestFlight")).toBeNull()
     expect(screen.queryByText("Test Tokens")).toBeNull()
     expect(screen.queryByText("TestFlight purchase active")).toBeNull()
     expect(

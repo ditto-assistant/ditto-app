@@ -171,8 +171,8 @@ describe("BillingTabContent", () => {
       planTier: 0,
       stripeCustomerID: undefined,
       subscriptionStatus: "free",
-      testBalance: 5_000_000_000,
-      testPlanTier: 1,
+      testBalance: 10_000_000_000,
+      testPlanTier: 2,
       testSubscriptionStatus: "active",
     }
 
@@ -182,9 +182,9 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Balance")).toBeInTheDocument()
     expect(screen.getByText("$0.00")).toBeInTheDocument()
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Pro - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Strong Ditto - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
-    expect(screen.getByText("$5.00")).toBeInTheDocument()
+    expect(screen.getByText("$10.00")).toBeInTheDocument()
     expect(screen.getByText("Managed through Apple")).toBeInTheDocument()
     expect(screen.queryByText("Pro")).toBeNull()
     expect(screen.queryByText("Manage subscription")).toBeNull()
@@ -200,17 +200,17 @@ describe("BillingTabContent", () => {
       planTier: 0,
       stripeCustomerID: undefined,
       subscriptionStatus: "free",
-      testBalance: 5_000_000_000,
-      testPlanTier: 1,
+      testBalance: 20_000_000_000,
+      testPlanTier: 3,
       testSubscriptionStatus: "active",
     }
 
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Pro - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Hero Ditto - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
-    expect(screen.getByText("$5.00")).toBeInTheDocument()
+    expect(screen.getByText("$20.00")).toBeInTheDocument()
   })
 
   it("ignores TestFlight subscription fields for non-tester accounts on web", () => {
