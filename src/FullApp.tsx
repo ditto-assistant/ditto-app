@@ -63,6 +63,7 @@ const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
+const AppConsent = lazy(() => import("@/screens/AppConsent"))
 
 const PersonalitySkeletonModal = () => (
   <Modal
@@ -343,6 +344,16 @@ const FullApp = () => (
                                       <TryoutAccept />
                                     </Layout>
                                   </AuthenticatedRoute>
+                                </Suspense>
+                              )}
+                            />
+                            <Route
+                              path="/apps/consent/:id"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <Layout class="oauth-consent-layout">
+                                    <AppConsent />
+                                  </Layout>
                                 </Suspense>
                               )}
                             />

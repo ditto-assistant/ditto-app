@@ -64,3 +64,81 @@ export function revokeAppGrants(
     body: { appID, scopes },
   })
 }
+
+// ===========================================================================
+// OAuth consent requests (the returnable consent-URL flow, /apps/consent/{id})
+// ===========================================================================
+
+// The poll/screen view of a consent request, returned by
+// GET /api/v5/consent-requests/{id}. Mirrors the backend ConsentRequestView. It
+// carries no secret and is public-read, so the screen can fetch it before the
+// user authenticates. `requestedScopes` is the frozen set the app asked for; the
+// user approves only a subset of these and main-KG scopes are never pre-checked.
+export const ConsentRequestSchema = z.object({
+  consentID: z.string().default(""),
+  appID: z.string().default(""),
+  appName: z.string().optional().default(""),
+  adminEmail: z.string().optional().default(""),
+  // pending | approved | declined | expired | consumed
+  status: z.string().default("pending"),
+  requestedScopes: z.array(z.string()).default([]),
+  // Present only once the request is approved (the issued subset).
+  approvedScopes: z.array(z.string()).optional().default([]),
+  state: z.string().optional().default(""),
+  callbackStatus: z.string().optional().default(""),
+  expiresAt: z.string().optional().default(""),
+  consumedAt: z.string().optional().default(""),
+})
+
+export const ConsentRequestResponseSchema = z.object({
+  consentRequest: ConsentRequestSchema,
+})
+
+export type ConsentRequest = z.infer<typeof ConsentRequestSchema>
+
+const ConsentDecisionSchema = z.object({
+  ok: z.boolean().default(true),
+  status: z.string().default(""),
+  approvedScopes: z.array(z.string()).default([]),
+  consentID: z.string().default(""),
+})
+
+export type ConsentDecision = z.infer<typeof ConsentDecisionSchema>
+
+/** Fetch a consent request by its single-use id (public-read poll + screen). */
+export function getConsentRequest(
+  id: string
+): Promise<Result<z.infer<typeof ConsentRequestResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/consent-requests/${encodeURIComponent(id)}`,
+    ConsentRequestResponseSchema,
+    { cache: "no-store" }
+  )
+}
+
+/**
+ * Approve a consent request, posting ONLY the user-checked subset of scopes.
+ * The server re-validates approved ⊆ requested and issues exactly that subset;
+ * the checkbox state here is never trusted on its own.
+ */
+export function approveConsentRequest(
+  id: string,
+  approvedScopes: string[]
+): Promise<Result<ConsentDecision>> {
+  return fetchDittoAPI(
+    `/api/v5/consent-requests/${encodeURIComponent(id)}/approve`,
+    ConsentDecisionSchema,
+    { method: "POST", body: { approvedScopes } }
+  )
+}
+
+/** Decline a consent request (declines everything). */
+export function declineConsentRequest(
+  id: string
+): Promise<Result<ConsentDecision>> {
+  return fetchDittoAPI(
+    `/api/v5/consent-requests/${encodeURIComponent(id)}/decline`,
+    ConsentDecisionSchema,
+    { method: "POST", body: {} }
+  )
+}
