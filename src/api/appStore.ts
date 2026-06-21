@@ -9,6 +9,9 @@ import { Result } from "@/types/common"
 export const AppResponseSchema = z.object({
   appID: z.string().optional().default(""),
   name: z.string().optional().default(""),
+  // Handle-namespaced, renameable slug (GitHub-repo style). Falls back to appID
+  // server-side when unset, so it's always addressable.
+  slug: z.string().optional().default(""),
   enabled: z.boolean().optional().default(false),
   archived: z.boolean().optional().default(false),
   createdAt: z.string().optional().default(""),
@@ -127,6 +130,27 @@ export const DeleteAppResponseSchema = z.object({
   ok: z.boolean().optional(),
   appID: z.string().optional(),
 })
+
+// ===== renameable graph slugs (handle-namespaced, GitHub-repo style) =====
+
+export const RenameGraphSlugResponseSchema = z.object({
+  appID: z.string().optional().default(""),
+  slug: z.string().optional().default(""),
+})
+
+// Rename a graph's slug. The old slug becomes a permanent redirect so existing
+// @owner/old-slug links keep resolving. The server slugifies the input and
+// returns the canonical slug (409 if it collides with another live graph).
+export function renameGraphSlug(
+  appId: string,
+  slug: string
+): Promise<Result<z.infer<typeof RenameGraphSlugResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/slug`,
+    RenameGraphSlugResponseSchema,
+    { method: "PATCH", body: { slug } }
+  )
+}
 
 // ===== ownership transfer (personal -> business, email change) =====
 
