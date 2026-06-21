@@ -3,9 +3,12 @@ import {
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import {
+  normalizeSettingsSurfaceTab,
   requestFiles,
   requestMainAgent,
   requestNewChat,
+  requestSettings,
+  setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
 
@@ -43,6 +46,21 @@ export function installSimulatorSnapshotController(threads: ThreadsContext) {
       threads.setActiveThreadId("main", { invalidateConversations: false })
       requestMainAgent()
       markSnapshotReady()
+      return
+    }
+
+    // Settings-tab appshots: "settings:<tab>" opens the Settings surface to a
+    // specific tab (e.g. settings:developer, settings:graphs, settings:agents,
+    // settings:apps). Each tab still needs its API endpoints mocked in the
+    // simulator (SW/scenario) to render populated content. Unknown tabs fall
+    // through to the tab's own empty/loading state.
+    if (snapshot.startsWith("settings:")) {
+      const tab = normalizeSettingsSurfaceTab(
+        snapshot.slice("settings:".length)
+      )
+      if (tab) setSettingsSurfaceTab(tab)
+      requestSettings()
+      window.setTimeout(markSnapshotReady, 800)
       return
     }
 
