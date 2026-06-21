@@ -29,6 +29,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import AppDataSharing from "@/components/modals/Settings/AppDataSharing"
+import CrossAppInterop from "@/components/modals/Settings/CrossAppInterop"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -347,6 +348,13 @@ const AppsTabContent: Component = () => {
       <Card>
         <CardContent class="pt-6">
           <AppDataSharing />
+        </CardContent>
+      </Card>
+
+      {/* Cross-app interop: let one app read another app's graph */}
+      <Card>
+        <CardContent class="pt-6">
+          <CrossAppInterop />
         </CardContent>
       </Card>
 
