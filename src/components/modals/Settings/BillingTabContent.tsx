@@ -57,12 +57,20 @@ function formatMonthlyPrice(tier?: SubscriptionTier) {
 function hasActiveTestFlightSubscription(
   user: ReturnType<typeof useUser>["data"] | undefined
 ) {
+  if (!shouldHonorTestFlightSubscriptionForWebBilling()) return false
+
   const status = user?.testSubscriptionStatus ?? "none"
   return (
     status === "active" ||
     status === "trialing" ||
     (user?.testPlanTier ?? 0) > 0
   )
+}
+
+function shouldHonorTestFlightSubscriptionForWebBilling() {
+  if (import.meta.env.MODE === "staging") return true
+  if (typeof window === "undefined") return false
+  return window.location.hostname.includes("staging")
 }
 
 const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {

@@ -78,6 +78,7 @@ vi.mock("@tanstack/solid-query", () => ({
 
 describe("BillingTabContent", () => {
   beforeEach(() => {
+    vi.unstubAllEnvs()
     mocks.isNative = false
     mocks.isNativeIOS = false
     mocks.userData = {
@@ -161,6 +162,7 @@ describe("BillingTabContent", () => {
   })
 
   it("does not offer Stripe billing for active TestFlight subscriptions on web", () => {
+    vi.stubEnv("MODE", "staging")
     mocks.userData = {
       balance: 0,
       billingProvider: "none",
@@ -181,5 +183,29 @@ describe("BillingTabContent", () => {
     expect(screen.queryByText("Pro")).toBeNull()
     expect(screen.queryByText("Manage subscription")).toBeNull()
     expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
+  })
+
+  it("ignores TestFlight subscription fields in production web billing", () => {
+    vi.stubEnv("MODE", "production")
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+      testBalance: 5_000_000_000,
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Balance")).toBeInTheDocument()
+    expect(screen.getByText("$0.00")).toBeInTheDocument()
+    expect(screen.getByText("Pro")).toBeInTheDocument()
+    expect(screen.getByText(/Set up Ditto billing/)).toBeInTheDocument()
+    expect(screen.queryByText("Managed through Apple")).toBeNull()
+    expect(screen.queryByText("Test Balance")).toBeNull()
   })
 })
