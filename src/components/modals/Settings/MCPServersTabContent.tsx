@@ -176,7 +176,7 @@ const ServerRow: Component<{
               <div class="mt-3">
                 <div class="text-xs font-medium mb-1">Available Tools:</div>
                 <Switch>
-                  <Match when={query().isLoading}>
+                  <Match when={query().isLoading || query().isPending}>
                     <Skeleton class="h-8 w-full" />
                   </Match>
                   <Match when={query().error}>
@@ -184,7 +184,13 @@ const ServerRow: Component<{
                       Failed to load tools
                     </div>
                   </Match>
-                  <Match when={query().data?.tools}>
+                  <Match
+                    when={
+                      !query().isLoading &&
+                      !query().isPending &&
+                      query().data?.tools
+                    }
+                  >
                     {(tools) => (
                       <Show
                         when={tools().length > 0}
@@ -508,7 +514,9 @@ const MCPServersTabContent: Component = () => {
   )
 
   const servers = () =>
-    serversQuery.isLoading ? [] : serversQuery.data?.servers || []
+    serversQuery.isLoading || serversQuery.isPending
+      ? []
+      : serversQuery.data?.servers || []
 
   const handleCreateServer = async (request: CreateMCPServerRequest) => {
     try {

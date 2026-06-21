@@ -233,12 +233,12 @@ const AppDataSharing: Component = () => {
   const grantsQuery = useAppGrants()
 
   const pendingByApp = createMemo(() =>
-    grantsQuery.isLoading
+    grantsQuery.isLoading || grantsQuery.isPending
       ? []
       : Array.from(groupByApp(grantsQuery.data?.pending ?? []).entries())
   )
   const activeByApp = createMemo(() =>
-    grantsQuery.isLoading
+    grantsQuery.isLoading || grantsQuery.isPending
       ? []
       : Array.from(
           groupByApp(
@@ -260,7 +260,7 @@ const AppDataSharing: Component = () => {
       </div>
 
       <Show
-        when={!grantsQuery.isLoading}
+        when={!grantsQuery.isLoading && !grantsQuery.isPending}
         fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
       >
         {/* Pending requests */}

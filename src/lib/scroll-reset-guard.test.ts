@@ -58,12 +58,30 @@ describe("installScrollResetGuard", () => {
     const guard = installScrollResetGuard(element, { restoreFrames: 1 })
 
     element.dispatchEvent(new Event("scroll"))
-    element.dispatchEvent(new WheelEvent("wheel"))
+    element.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }))
     state.scrollTop = 0
     element.dispatchEvent(new Event("scroll"))
     flushRaf()
 
     expect(state.scrollTop).toBe(0)
+    guard.dispose()
+  })
+
+  it("restores a top reset during active scroll input moving away from the top", () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element, state } = createScrollElement(240)
+    const guard = installScrollResetGuard(element, { restoreFrames: 1 })
+
+    element.dispatchEvent(new Event("scroll"))
+    element.dispatchEvent(new WheelEvent("wheel", { deltaY: 120 }))
+    state.scrollTop = 0
+    element.dispatchEvent(new Event("scroll"))
+
+    expect(state.scrollTop).toBe(240)
     guard.dispose()
   })
 
@@ -77,7 +95,7 @@ describe("installScrollResetGuard", () => {
     const guard = installScrollResetGuard(element, { restoreFrames: 1 })
 
     element.dispatchEvent(new Event("scroll"))
-    element.dispatchEvent(new WheelEvent("wheel"))
+    element.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }))
     state.scrollTop = 0
     element.dispatchEvent(new Event("scroll"))
 
@@ -187,7 +205,7 @@ describe("installScrollResetGuard", () => {
     })
 
     element.dispatchEvent(new Event("scroll"))
-    element.dispatchEvent(new WheelEvent("wheel"))
+    element.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }))
     state.scrollTop = 0
     element.dispatchEvent(new Event("scroll"))
     vi.advanceTimersByTime(101)
@@ -233,6 +251,29 @@ describe("installScrollResetGuard", () => {
 
     element.dispatchEvent(new Event("scroll"))
     button.dispatchEvent(new Event("pointerdown", { bubbles: true }))
+    state.scrollTop = 0
+    element.dispatchEvent(new Event("scroll"))
+
+    expect(state.scrollTop).toBe(240)
+    guard.dispose()
+  })
+
+  it("does not let nested guarded scroll input suppress parent reset restoration", () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element, state } = createScrollElement(240)
+    const nestedScroller = document.createElement("div")
+    const nestedContent = document.createElement("button")
+    nestedScroller.setAttribute("data-scroll-reset-guard", "")
+    nestedScroller.appendChild(nestedContent)
+    element.appendChild(nestedScroller)
+    const guard = installScrollResetGuard(element, { restoreFrames: 1 })
+
+    element.dispatchEvent(new Event("scroll"))
+    nestedContent.dispatchEvent(new WheelEvent("wheel", { bubbles: true }))
     state.scrollTop = 0
     element.dispatchEvent(new Event("scroll"))
 

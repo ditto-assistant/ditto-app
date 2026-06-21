@@ -10,6 +10,11 @@ const mocks = vi.hoisted(() => ({
   signOut: vi.fn(),
   gate: vi.fn(),
   track: vi.fn(),
+  installScrollResetGuard: vi.fn((_element: unknown) => ({
+    dispose: vi.fn(),
+    remember: vi.fn(),
+    reset: vi.fn(),
+  })),
   settingsTab: "general",
   setSettingsSurfaceTab: vi.fn((tab: string) => {
     mocks.settingsTab = tab
@@ -45,16 +50,29 @@ vi.mock("@/components/modals/Settings/AgentIntegrationsTabContent", () => ({
   default: () => <div>Agents settings content</div>,
 }))
 
+vi.mock("@/components/modals/Settings/AboutTabContent", () => ({
+  default: () => <div>About settings content</div>,
+}))
+
 vi.mock("@/components/modals/Settings/ArchivedTabContent", () => ({
   default: () => <div>Archived settings content</div>,
 }))
 
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
-  default: () => <div>Apps settings content</div>,
+  default: () => (
+    <div>
+      Apps settings content
+      <div data-scroll-reset-guard>Nested apps list</div>
+    </div>
+  ),
 }))
 
 vi.mock("@/components/modals/Settings/DevTabContent", () => ({
   default: () => <div>Dev settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/ImportTabContent", () => ({
+  default: () => <div>Import settings content</div>,
 }))
 
 vi.mock("@/components/modals/Settings/MCPKeysTabContent", () => ({
@@ -67,6 +85,10 @@ vi.mock("@/components/modals/Settings/MCPServersTabContent", () => ({
 
 vi.mock("@/components/modals/Settings/MemoryControlsModal", () => ({
   default: () => <div>Memory settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/PassportTabContent", () => ({
+  default: () => <div>Passport settings content</div>,
 }))
 
 vi.mock("@/components/modals/Settings/PreferencesTabContent", () => ({
@@ -123,6 +145,10 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 
 vi.mock("@/lib/analytics", () => ({
   track: mocks.track,
+}))
+
+vi.mock("@/lib/scroll-reset-guard", () => ({
+  installScrollResetGuard: mocks.installScrollResetGuard,
 }))
 
 vi.mock("@/simulator/useSimulatorGate", () => ({
@@ -185,5 +211,25 @@ describe("SettingsSurfaceContent", () => {
 
     expect(screen.getByText("Admin settings content")).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
+  })
+
+  it("guards nested scroll regions rendered by the active settings tab", () => {
+    mocks.settingsTab = "apps"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    const guardedElements = mocks.installScrollResetGuard.mock.calls.map(
+      ([element]) => element as HTMLElement
+    )
+
+    expect(
+      guardedElements.some((element) =>
+        element.classList.contains("settings-surface-scroll")
+      )
+    ).toBe(true)
+    expect(
+      guardedElements.some((element) =>
+        element.hasAttribute("data-scroll-reset-guard")
+      )
+    ).toBe(true)
   })
 })

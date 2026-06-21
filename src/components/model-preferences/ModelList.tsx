@@ -44,7 +44,7 @@ export const ModelList = (props: ModelListProps) => {
     LLMModel | ImageModel | null
   >(null)
 
-  const user = () => (userQuery.isLoading ? undefined : userQuery.data)
+  const user = () => (userQuery.isPending ? undefined : userQuery.data)
 
   const isLLMGroup = () =>
     props.models.length > 0 && "costPerMillionInputTokens" in props.models[0]
@@ -75,7 +75,7 @@ export const ModelList = (props: ModelListProps) => {
   const starredModelIdSet = createMemo(
     () =>
       new Set(
-        modelCuration.isLoading
+        modelCuration.isLoading || modelCuration.isPending
           ? []
           : (modelCuration.data?.starredModelIds ?? [])
       )
@@ -185,6 +185,7 @@ export const ModelList = (props: ModelListProps) => {
             ref={(el) => (scrollRef = el)}
             onScroll={handleScroll}
             class="flex-1 overflow-y-auto px-6 pb-24"
+            data-scroll-reset-guard
           >
             <Show
               when={viewMode() === "grid"}
@@ -196,6 +197,7 @@ export const ModelList = (props: ModelListProps) => {
                     itemHeight={72}
                     overscan={10}
                     class="flex-1 overflow-y-auto"
+                    data-scroll-reset-guard
                     onScroll={handleScroll}
                     renderItem={(item) => (
                       <ModelRow

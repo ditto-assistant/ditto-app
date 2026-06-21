@@ -204,17 +204,17 @@ export function SettingsSurfaceContent(props: {
 }) {
   const content = useSettingsContent()
   let settingsScrollRef: HTMLDivElement | undefined
-  let settingsScrollGuard:
-    | ReturnType<typeof installScrollResetGuard>
+  let settingsScrollGuards:
+    | ReturnType<typeof installSettingsScrollResetGuards>
     | undefined
 
   createEffect(() => {
     const element = settingsScrollRef
     if (!element) return
-    settingsScrollGuard = installScrollResetGuard(element)
+    settingsScrollGuards = installSettingsScrollResetGuards(element)
     onCleanup(() => {
-      settingsScrollGuard?.dispose()
-      settingsScrollGuard = undefined
+      settingsScrollGuards?.dispose()
+      settingsScrollGuards = undefined
     })
   })
 
@@ -222,7 +222,7 @@ export function SettingsSurfaceContent(props: {
     on(
       settingsSurfaceTab,
       () => {
-        settingsScrollGuard?.reset(0)
+        settingsScrollGuards?.reset(0)
       },
       { defer: true }
     )
@@ -340,3 +340,54 @@ export function SettingsSurfaceContent(props: {
 }
 
 export default SettingsSurfaceContent
+
+const SETTINGS_SCROLL_GUARD_SELECTOR = "[data-scroll-reset-guard]"
+
+function installSettingsScrollResetGuards(root: HTMLElement) {
+  const guards = new Map<
+    HTMLElement,
+    ReturnType<typeof installScrollResetGuard>
+  >()
+
+  const refresh = () => {
+    const nextElements = new Set<HTMLElement>([root])
+    root
+      .querySelectorAll<HTMLElement>(SETTINGS_SCROLL_GUARD_SELECTOR)
+      .forEach((element) => nextElements.add(element))
+
+    for (const [element, guard] of guards) {
+      if (nextElements.has(element)) continue
+      guard.dispose()
+      guards.delete(element)
+    }
+
+    for (const element of nextElements) {
+      if (!guards.has(element)) {
+        guards.set(element, installScrollResetGuard(element))
+      }
+    }
+  }
+
+  refresh()
+
+  const observer =
+    typeof MutationObserver !== "undefined"
+      ? new MutationObserver(refresh)
+      : undefined
+  observer?.observe(root, { childList: true, subtree: true })
+
+  return {
+    reset: (scrollTop = 0) => {
+      for (const guard of guards.values()) {
+        guard.reset(scrollTop)
+      }
+    },
+    dispose: () => {
+      observer?.disconnect()
+      for (const guard of guards.values()) {
+        guard.dispose()
+      }
+      guards.clear()
+    },
+  }
+}

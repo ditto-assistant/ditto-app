@@ -19,6 +19,13 @@ export function useDittoCodeSettings() {
   const userQuery = useUser()
 
   const settings = createMemo<DittoCodePreferences>(() => {
+    if (userQuery.isPending) {
+      return {
+        model: "",
+        customInstructions: "",
+      }
+    }
+
     const dittoCode = userQuery.data?.preferences?.dittoCode
     return {
       model: dittoCode?.model ?? "",
@@ -79,7 +86,7 @@ export function useDittoCodeSettings() {
       return mutation.isPending
     },
     get isLoading() {
-      return userQuery.isLoading && !userQuery.data
+      return userQuery.isPending
     },
   }
 }

@@ -26,7 +26,7 @@ const ArchivedTabContent: Component = () => {
   })
 
   const archivedSessions = createMemo(() => {
-    if (archivedQuery.isLoading) return []
+    if (archivedQuery.isLoading || archivedQuery.isPending) return []
     return archivedQuery.data?.items ?? []
   })
 

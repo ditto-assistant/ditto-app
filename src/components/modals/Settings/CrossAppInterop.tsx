@@ -34,14 +34,16 @@ const CrossAppInterop: Component = () => {
   // Approved, listed apps — the only apps eligible for cross-app interop on
   // either end. Used both as the picker options and to resolve display names.
   const approvedApps = createMemo(() =>
-    storeApps.isLoading ? [] : (storeApps.data?.apps ?? [])
+    storeApps.isLoading || storeApps.isPending
+      ? []
+      : (storeApps.data?.apps ?? [])
   )
 
   const appName = (appID: string): string =>
     approvedApps().find((a) => a.appId === appID)?.name || appID
 
   const activeGrants = createMemo(() =>
-    grantsQuery.isLoading
+    grantsQuery.isLoading || grantsQuery.isPending
       ? []
       : (grantsQuery.data?.grants ?? []).filter((g) => g.status === "active")
   )
@@ -147,7 +149,7 @@ const CrossAppInterop: Component = () => {
           Active access
         </h4>
         <Show
-          when={!grantsQuery.isLoading}
+          when={!grantsQuery.isLoading && !grantsQuery.isPending}
           fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
         >
           <Show
@@ -207,7 +209,7 @@ const CrossAppInterop: Component = () => {
           Grant access
         </h4>
         <Show
-          when={!storeApps.isLoading}
+          when={!storeApps.isLoading && !storeApps.isPending}
           fallback={<p class="text-sm text-muted-foreground">Loading apps…</p>}
         >
           <Show
