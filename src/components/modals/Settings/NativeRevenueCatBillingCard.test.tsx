@@ -158,6 +158,7 @@ vi.mock("@/lib/revenueCatPurchases", () => ({
 
 describe("NativeRevenueCatBillingCard", () => {
   beforeEach(() => {
+    vi.unstubAllEnvs()
     vi.clearAllMocks()
     mocks.customerInfoQuery.data = {
       activeSubscriptions: [],
@@ -302,6 +303,7 @@ describe("NativeRevenueCatBillingCard", () => {
   })
 
   it("shows TestFlight balance separately from real billing state", async () => {
+    vi.stubEnv("MODE", "staging")
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -319,7 +321,7 @@ describe("NativeRevenueCatBillingCard", () => {
 
     render(() => <NativeRevenueCatBillingCard embedded />)
 
-    expect(screen.getByText("Free")).toBeInTheDocument()
+    expect(screen.getByText("Ditto Plus - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Tokens")).toBeInTheDocument()
     expect(screen.getByText("Test Tokens")).toBeInTheDocument()
     expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
@@ -348,7 +350,31 @@ describe("NativeRevenueCatBillingCard", () => {
     )
   })
 
+  it("ignores TestFlight billing fields outside staging", () => {
+    vi.stubEnv("MODE", "production")
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      subscriptionStatus: "free",
+      testBalance: 5_000_000_000,
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getByText("Free")).toBeInTheDocument()
+    expect(screen.queryByText("Ditto Plus - TestFlight")).toBeNull()
+    expect(screen.queryByText("Test Tokens")).toBeNull()
+    expect(screen.queryByText("TestFlight purchase active")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    ).toBeInTheDocument()
+  })
+
   it("allows TestFlight plan changes to mirror production upgrades", async () => {
+    vi.stubEnv("MODE", "staging")
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -508,6 +534,7 @@ describe("NativeRevenueCatBillingCard", () => {
   })
 
   it("retries purchase confirmation until TestFlight tokens appear from refresh", async () => {
+    vi.stubEnv("MODE", "staging")
     mocks.refreshRevenueCatSubscription
       .mockResolvedValueOnce({
         testActive: true,
@@ -550,6 +577,7 @@ describe("NativeRevenueCatBillingCard", () => {
   })
 
   it("confirms TestFlight purchases from backend sandbox state", async () => {
+    vi.stubEnv("MODE", "staging")
     mocks.refreshRevenueCatSubscription.mockResolvedValue({
       testActive: true,
       testPlanTier: 1,

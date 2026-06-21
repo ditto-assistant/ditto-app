@@ -30,6 +30,10 @@ import {
   formatSubscriptionStatus,
 } from "@/lib/billingFormat"
 import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
+import {
+  formatTestFlightSubscriptionStatus,
+  hasActiveTestFlightSubscription,
+} from "@/lib/testFlightBilling"
 import { cn } from "@/lib/utils"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
@@ -52,25 +56,6 @@ function formatMonthlyPrice(tier?: SubscriptionTier) {
     maximumFractionDigits: amount % 1 === 0 ? 0 : 2,
     style: "currency",
   }).format(amount)}/mo`
-}
-
-function hasActiveTestFlightSubscription(
-  user: ReturnType<typeof useUser>["data"] | undefined
-) {
-  if (!shouldHonorTestFlightSubscriptionForWebBilling()) return false
-
-  const status = user?.testSubscriptionStatus ?? "none"
-  return (
-    status === "active" ||
-    status === "trialing" ||
-    (user?.testPlanTier ?? 0) > 0
-  )
-}
-
-function shouldHonorTestFlightSubscriptionForWebBilling() {
-  if (import.meta.env.MODE === "staging") return true
-  if (typeof window === "undefined") return false
-  return window.location.hostname.includes("staging")
 }
 
 const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
@@ -107,6 +92,17 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   }
   const hasTestFlightSubscription = () =>
     hasActiveTestFlightSubscription(user())
+  const testFlightTier = () =>
+    (tiersQuery.data?.tiers ?? []).find(
+      (tier) => tier.planTier === (user()?.testPlanTier ?? 0)
+    )
+  const statusLabel = () =>
+    hasTestFlightSubscription()
+      ? formatTestFlightSubscriptionStatus(
+          testFlightTier()?.name,
+          user()?.testPlanTier
+        )
+      : formatSubscriptionStatus(user()?.subscriptionStatus)
   const isRevenueCatManagedSubscription = () =>
     hasTestFlightSubscription() ||
     (hasPaidSubscription() &&
@@ -187,9 +183,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
               <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 Status
               </div>
-              <div class="mt-1 text-sm font-medium">
-                {formatSubscriptionStatus(user()?.subscriptionStatus)}
-              </div>
+              <div class="mt-1 text-sm font-medium">{statusLabel()}</div>
             </div>
             <div class="rounded-md border bg-background/60 p-3">
               <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">

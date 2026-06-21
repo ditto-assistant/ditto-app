@@ -177,6 +177,7 @@ describe("BillingTabContent", () => {
 
     render(() => <BillingTabContent />)
 
+    expect(screen.getByText("Pro - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Test Balance")).toBeInTheDocument()
     expect(screen.getByText("$5.00")).toBeInTheDocument()
     expect(screen.getByText("Managed through Apple")).toBeInTheDocument()
@@ -201,6 +202,7 @@ describe("BillingTabContent", () => {
 
     render(() => <BillingTabContent />)
 
+    expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.getByText("Balance")).toBeInTheDocument()
     expect(screen.getByText("$0.00")).toBeInTheDocument()
     expect(screen.getByText("Pro")).toBeInTheDocument()
