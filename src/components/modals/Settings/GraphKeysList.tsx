@@ -64,11 +64,15 @@ const GraphKeysList: Component<{ appId: string }> = (props) => {
       s.includes(name) ? s.filter((x) => x !== name) : [...s, name]
     )
   const save = (keyID: number) => {
-    // Don't save against an unloaded catalog — the all-vs-subset comparison below
+    const all = allNames()
+    // Don't save against an unloaded catalog — the all-vs-subset comparison
     // would be meaningless and could wrongly clear the key's tools.
-    if (allNames().length === 0) return
-    // All selected → send empty (= all tools); otherwise the chosen subset.
-    const tools = sel().length === allNames().length ? [] : sel()
+    if (all.length === 0) return
+    // "All" only when every catalog tool is selected (compare names, not just
+    // count — a count match with a changed catalog would over-broaden the key).
+    const isAll =
+      sel().length === all.length && all.every((t) => sel().includes(t))
+    const tools = isAll ? [] : sel()
     updateTools.mutate(
       { keyId: keyID, tools },
       { onSuccess: () => setEditFor(null) }

@@ -70,7 +70,14 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
   const repos = useGitHubRepos()
   const [repoQuery, setRepoQuery] = createSignal("")
   const [repo, setRepo] = createSignal("")
-  const ghConnected = createMemo(() => !!ghStatus.data?.connected)
+  // Guard the .data read — useGitHubStatus is pending on mount, and reading
+  // .data while pending would suspend to the nearest boundary (blanking the
+  // claim screen / settings modal). Until it resolves, treat as not-connected
+  // (falls through to the manual owner/repo input).
+  const ghConnected = createMemo(
+    () =>
+      !ghStatus.isLoading && !ghStatus.isPending && !!ghStatus.data?.connected
+  )
   const repoList = createMemo<GitHubRepo[]>(() =>
     repos.isLoading ? [] : (repos.data ?? [])
   )
@@ -99,7 +106,7 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
   }
 }`
   const cliCmd = () =>
-    `export DITTO_API_KEY=${shq(key())}\nheyditto save "hello from CI"${
+    `heyditto login ${shq(key())}\nheyditto save "hello from CI"${
       props.graphAlias ? ` --kg ${shq(props.graphAlias)}` : ""
     }`
 

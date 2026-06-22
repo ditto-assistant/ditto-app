@@ -1,10 +1,12 @@
 import {
+  Archive,
   ArrowLeftRight,
   Check,
   Copy,
   Database,
   KeyRound,
   Plus,
+  Trash2,
   Wrench,
 } from "lucide-solid"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
@@ -12,13 +14,16 @@ import type { AppResponse, GraphKeyResponse } from "@/api/appStore"
 import type { MCPTool } from "@/api/mcpTools"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useApps,
   useCancelGraphTransfer,
   useCreateApp,
   useCreateGraphTransfer,
+  useDeleteApp,
   useMCPTools,
   useMintGraphKey,
+  useUpdateApp,
 } from "@/hooks/useAppStore"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
@@ -38,6 +43,27 @@ const DedicatedGraphsSection: Component = () => {
   const mcpTools = useMCPTools()
   const createTransfer = useCreateGraphTransfer()
   const cancelTransferMut = useCancelGraphTransfer()
+  const updateApp = useUpdateApp()
+  const deleteApp = useDeleteApp()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const confirmDelete = (g: AppResponse) => {
+    showConfirmationDialog({
+      title: `Delete ${g.name || g.appID}?`,
+      content: (
+        <span>
+          This permanently deletes the graph{" "}
+          <span class="font-mono">{g.appID}</span> and its CI/agent keys. It
+          can't be undone. (Memories in this graph remain in your account's
+          Memories tab.)
+        </span>
+      ),
+      confirmLabel: "Delete graph",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: () => deleteApp.mutate(g.appID),
+    })
+  }
 
   const [name, setName] = createSignal("")
   const [mintedFor, setMintedFor] = createSignal<string | null>(null)
@@ -186,8 +212,13 @@ const DedicatedGraphsSection: Component = () => {
               <li class="rounded-lg border border-border p-3">
                 <div class="flex items-center justify-between gap-3">
                   <div class="min-w-0">
-                    <p class="truncate text-sm font-medium">
+                    <p class="flex items-center gap-2 truncate text-sm font-medium">
                       {g.name || g.appID}
+                      <Show when={g.archived}>
+                        <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                          Archived
+                        </span>
+                      </Show>
                     </p>
                     <p class="truncate font-mono text-xs text-muted-foreground">
                       {g.appID}
@@ -223,6 +254,32 @@ const DedicatedGraphsSection: Component = () => {
                     >
                       <ArrowLeftRight class="h-3.5 w-3.5" />
                       Transfer
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={updateApp.isPending}
+                      onClick={() =>
+                        updateApp.mutate({
+                          appId: g.appID,
+                          archived: !g.archived,
+                        })
+                      }
+                      title={g.archived ? "Unarchive graph" : "Archive graph"}
+                    >
+                      <Archive class="h-3.5 w-3.5" />
+                      {g.archived ? "Unarchive" : "Archive"}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      class="text-muted-foreground hover:text-destructive"
+                      disabled={deleteApp.isPending}
+                      onClick={() => confirmDelete(g)}
+                      aria-label="Delete graph"
+                      title="Permanently delete this graph"
+                    >
+                      <Trash2 class="h-3.5 w-3.5" />
                     </Button>
                   </div>
                 </div>
