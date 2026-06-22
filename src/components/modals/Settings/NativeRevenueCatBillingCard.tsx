@@ -403,6 +403,15 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   })
   const hasRevenueCatOnlySubscription = () =>
     currentPlan() !== null && !hasSubscription()
+  const isDeferredLowerTierChange = (plan: NativePurchasePlan | null) => {
+    const current = currentPlan()
+    return (
+      !!plan &&
+      hasAppleManagedSubscription() &&
+      !!current &&
+      plan.tierNumber < current.tierNumber
+    )
+  }
   const isCurrentPlan = (plan: NativePurchasePlan) => {
     const activeProducts = activeProductIds()
     if (activeProducts.has(plan.productId)) return true
@@ -520,7 +529,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         : "Switch to monthly"
     }
     if (plan.tierNumber > current.tierNumber) return "Upgrade plan"
-    if (plan.tierNumber < current.tierNumber) return "Downgrade plan"
+    if (plan.tierNumber < current.tierNumber) return "Schedule downgrade"
     return "Switch plan"
   }
   const primaryActionDisabled = () => {
@@ -691,26 +700,50 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
 
     const startingAccount = account()
     const wasSubscribed = hasAppleManagedSubscription()
+    const deferredLowerTierChange = isDeferredLowerTierChange(plan)
     setPurchasePlanId(plan.id)
     try {
       const purchase = await purchaseRevenueCatPlan(appUserID, plan.id)
       await customerInfoQuery.refetch()
-      const confirmed = await reconcileAccount({
-        expectedPlanTier: plan.tierNumber,
-        minimumBalance: (startingAccount?.balance ?? 0) + 1,
-        minimumTestBalance: (startingAccount?.testBalance ?? 0) + 1,
-        requireRefreshSuccess: wasSubscribed,
-        syncRevenueCatBeforeRefresh: true,
-        syncRevenueCatReason: "purchase confirmation",
-      })
+      let confirmed: "production" | "testflight" | null = null
+      try {
+        confirmed = await reconcileAccount({
+          expectedPlanTier: deferredLowerTierChange
+            ? undefined
+            : plan.tierNumber,
+          minimumBalance: deferredLowerTierChange
+            ? undefined
+            : (startingAccount?.balance ?? 0) + 1,
+          minimumTestBalance: deferredLowerTierChange
+            ? undefined
+            : (startingAccount?.testBalance ?? 0) + 1,
+          requireRefreshSuccess: wasSubscribed,
+          syncRevenueCatBeforeRefresh: true,
+          syncRevenueCatReason: "purchase confirmation",
+        })
+      } catch (error) {
+        if (!deferredLowerTierChange) throw error
+        console.warn(
+          "[RevenueCat] Deferred subscription change not synced yet",
+          error
+        )
+      }
       if (confirmed === "production") {
         toast.success(
-          wasSubscribed ? "Subscription updated" : "Subscription activated"
+          deferredLowerTierChange
+            ? "Subscription change submitted"
+            : wasSubscribed
+              ? "Subscription updated"
+              : "Subscription activated"
         )
         return
       }
       if (confirmed === "testflight") {
         toast.success("TestFlight purchase verified")
+        return
+      }
+      if (deferredLowerTierChange) {
+        toast.success("Subscription change submitted")
         return
       }
 

@@ -564,6 +564,140 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(4)
   })
 
+  it("treats lower-tier Apple product changes as scheduled when the new SKU is deferred", async () => {
+    mocks.plansQuery.data = [
+      {
+        billingPeriod: "monthly",
+        description: "Spark monthly access",
+        id: "default:spark_monthly:spark_ditto_monthly",
+        packageIdentifier: "spark_monthly",
+        packageType: "CUSTOM",
+        periodText: "Monthly",
+        price: 5,
+        priceText: "$5.00",
+        currencyCode: "USD",
+        productId: "spark_ditto_monthly",
+        tierNumber: 1,
+        title: "Spark Ditto",
+      },
+      {
+        billingPeriod: "monthly",
+        description: "Hero monthly access",
+        id: "default:hero_monthly:hero_ditto_monthly",
+        packageIdentifier: "hero_monthly",
+        packageType: "CUSTOM",
+        periodText: "Monthly",
+        price: 20,
+        priceText: "$20.00",
+        currencyCode: "USD",
+        productId: "hero_ditto_monthly",
+        tierNumber: 3,
+        title: "Hero Ditto",
+      },
+      {
+        billingPeriod: "yearly",
+        description: "Spark yearly access",
+        id: "default:spark_yearly:spark_ditto_yearly",
+        packageIdentifier: "spark_yearly",
+        packageType: "CUSTOM",
+        periodText: "Yearly",
+        price: 50,
+        pricePerMonthText: "$4.17",
+        priceText: "$50.00",
+        currencyCode: "USD",
+        productId: "spark_ditto_yearly",
+        tierNumber: 1,
+        title: "Spark Ditto Annual",
+      },
+      {
+        billingPeriod: "yearly",
+        description: "Hero yearly access",
+        id: "default:hero_yearly:hero_ditto_yearly",
+        packageIdentifier: "hero_yearly",
+        packageType: "CUSTOM",
+        periodText: "Yearly",
+        price: 200,
+        pricePerMonthText: "$16.67",
+        priceText: "$200.00",
+        currencyCode: "USD",
+        productId: "hero_ditto_yearly",
+        tierNumber: 3,
+        title: "Hero Ditto Annual",
+      },
+    ]
+    mocks.userQuery.data = {
+      balance: 20_000_000_000,
+      billingProvider: "revenuecat",
+      cancelAtPeriodEnd: false,
+      planTier: 3,
+      subscriptionStatus: "active",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["hero_ditto_monthly"],
+      managementURL: "https://apps.apple.com/account/subscriptions",
+      subscriptionsByProductIdentifier: {
+        hero_ditto_monthly: {
+          unsubscribeDetectedAt: null,
+          willRenew: true,
+        },
+      },
+    }
+    mocks.purchaseRevenueCatPlan.mockResolvedValue({
+      customerInfo: {
+        activeSubscriptions: ["hero_ditto_monthly"],
+        subscriptionsByProductIdentifier: {
+          hero_ditto_monthly: {
+            unsubscribeDetectedAt: null,
+            willRenew: true,
+          },
+        },
+      },
+      entitlementActive: true,
+      productIdentifier: "spark_ditto_yearly",
+      purchaseActive: false,
+    })
+    mocks.refreshRevenueCatSubscription.mockResolvedValue({
+      active: true,
+      balance: 20_000_000_000,
+      planTier: 3,
+      subscriptionStatus: "active",
+    })
+    mocks.userQuery.refetch.mockImplementation(() =>
+      Promise.resolve({ data: mocks.userQuery.data })
+    )
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Tier 1 Spark Ditto Annual/i,
+      })
+    )
+    const primaryAction = screen.getByRole("button", {
+      name: /Schedule downgrade/i,
+    })
+    expect(primaryAction).not.toBeDisabled()
+    fireEvent.click(primaryAction)
+
+    await waitFor(
+      () =>
+        expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledWith(
+          "user-1",
+          "default:spark_yearly:spark_ditto_yearly"
+        ),
+      { timeout: 7000 }
+    )
+    await waitFor(
+      () =>
+        expect(mocks.toast.success).toHaveBeenCalledWith(
+          "Subscription change submitted"
+        ),
+      { timeout: 7000 }
+    )
+    expect(mocks.toast.error).not.toHaveBeenCalled()
+  })
+
   it("retries purchase confirmation until TestFlight tokens appear from refresh", async () => {
     mocks.userQuery.data = {
       balance: 0,
