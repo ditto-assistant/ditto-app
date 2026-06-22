@@ -39,6 +39,7 @@ import {
   useDisableAdmin,
   useEnableAdmin,
   useRenameAdmin,
+  useRenameAdminSlug,
   useRevokeAdminKey,
   useUpdateAdminKey,
 } from "@/hooks/useAdminKeys"
@@ -508,6 +509,7 @@ const AdminAccountHeader: Component<{
   const user = useUser()
   const renameAdmin = useRenameAdmin()
   const disableAdmin = useDisableAdmin()
+  const renameSlug = useRenameAdminSlug()
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const freeUntilLabel = createMemo(() => {
@@ -519,6 +521,9 @@ const AdminAccountHeader: Component<{
 
   const [editing, setEditing] = createSignal(false)
   const [name, setName] = createSignal(props.name)
+  // Slug (org ID) editing — the org ID is now renameable in place.
+  const [editingSlug, setEditingSlug] = createSignal(false)
+  const [slug, setSlug] = createSignal(props.adminID)
 
   const dittoHandle = createMemo(() =>
     user.isLoading
@@ -553,6 +558,20 @@ const AdminAccountHeader: Component<{
       variant: "destructive",
       onConfirm: () => disableAdmin.mutate(),
     })
+  }
+
+  const startEditSlug = () => {
+    setSlug(props.adminID)
+    setEditingSlug(true)
+  }
+  const saveSlug = async () => {
+    const next = slug().trim()
+    if (!next || next === props.adminID) {
+      setEditingSlug(false)
+      return
+    }
+    await renameSlug.mutateAsync({ slug: next })
+    setEditingSlug(false)
   }
 
   return (
@@ -605,13 +624,56 @@ const AdminAccountHeader: Component<{
           <div class="min-w-0">
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-base font-semibold">{props.name}</span>
-              <Badge variant="secondary" class="font-mono text-[11px]">
-                {props.adminID}
-              </Badge>
+              <Show
+                when={!editingSlug()}
+                fallback={
+                  <span class="flex items-center gap-1">
+                    <Input
+                      value={slug()}
+                      onInput={(e) => setSlug(e.currentTarget.value)}
+                      class="h-7 w-44 font-mono text-[11px]"
+                      aria-label="Organization ID"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault()
+                          void saveSlug()
+                        }
+                      }}
+                    />
+                    <Button
+                      size="sm"
+                      disabled={renameSlug.isPending || !slug().trim()}
+                      onClick={saveSlug}
+                    >
+                      {renameSlug.isPending ? "Saving…" : "Save"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setEditingSlug(false)}
+                    >
+                      Cancel
+                    </Button>
+                  </span>
+                }
+              >
+                <Badge variant="secondary" class="font-mono text-[11px]">
+                  {props.adminID}
+                </Badge>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-6 px-1"
+                  onClick={startEditSlug}
+                  aria-label="Edit org ID"
+                >
+                  <Pencil class="h-3.5 w-3.5" />
+                </Button>
+              </Show>
             </div>
             <p class="mt-1 text-xs text-muted-foreground">
-              Your org ID is stable and used in the API; the name is just a
-              display label.
+              Your org ID is used in the API. You can rename it; the name beside
+              it is just a display label.
               <Show when={freeUntilLabel()}>
                 {" "}
                 Free until {freeUntilLabel()}.
@@ -629,7 +691,7 @@ const AdminAccountHeader: Component<{
             </Button>
           </div>
         </div>
-        <div>
+        <div class="flex flex-wrap gap-1">
           <Button
             variant="ghost"
             size="sm"

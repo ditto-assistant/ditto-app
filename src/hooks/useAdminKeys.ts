@@ -9,6 +9,7 @@ import {
   disableAdminAccount,
   enableAdminAccount,
   renameAdminAccount,
+  renameAdminSlug,
   revokeAdminKey,
   updateAdminKey,
 } from "@/api/adminKeys"
@@ -95,6 +96,29 @@ export function useDisableAdmin() {
     },
     onError: (error: Error) => {
       toast.error(error.message || "Failed to disable Ditto Admin")
+    },
+  }))
+}
+
+export function useRenameAdminSlug() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  return useMutation(() => ({
+    mutationFn: async (input: { slug: string }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await renameAdminSlug(input)
+      if (result.err || !result.ok) {
+        throw result.err ?? new Error("Failed to rename org ID")
+      }
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
+      toast.success("Org ID updated")
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Failed to rename org ID")
     },
   }))
 }
