@@ -53,9 +53,9 @@ const DedicatedGraphsSection: Component = () => {
       content: (
         <span>
           This permanently deletes the graph{" "}
-          <span class="font-mono">{g.appID}</span> and its CI/agent keys. It
-          can't be undone. (Memories in this graph remain in your account's
-          Memories tab.)
+          <span class="font-mono">{g.appID}</span> — all of its memories and
+          content, plus its CI/agent keys. This can't be undone. Your other
+          graphs (including your main Memories) are unaffected.
         </span>
       ),
       confirmLabel: "Delete graph",

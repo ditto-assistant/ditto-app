@@ -4,6 +4,7 @@ import {
   Lock,
   type LucideProps,
   Network,
+  Trash2,
   UserRoundMinus,
   UserRoundPlus,
   Users,
@@ -19,6 +20,7 @@ import {
   Switch as MatchSwitch,
   Show,
 } from "solid-js"
+import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { AppResponse } from "@/api/appStore"
 import {
   friendShareDisplayName,
@@ -34,6 +36,10 @@ import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import {
+  useAccessibleKnowledgeGraphs,
+  useDeleteAccessibleKnowledgeGraph,
+} from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useApps, useRenameGraphSlug } from "@/hooks/useAppStore"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
@@ -667,6 +673,82 @@ function SlugRenameCard(props: { graph: AppResponse }) {
   )
 }
 
+// AppGraphsPanel lists the app knowledge graphs another app provisioned for the
+// user (not their own dedicated graphs, and not their main memory) and lets them
+// permanently delete their data in any one — the "delete the graph, not the app"
+// action. The app keeps existing and can re-provision a fresh empty graph if the
+// user uses it again. Hidden when the user has no such graphs.
+function AppGraphsPanel() {
+  const graphsQuery = useAccessibleKnowledgeGraphs()
+  const deleteGraph = useDeleteAccessibleKnowledgeGraph()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  // Only third-party-provisioned app graphs: has an appID, not main, not owned
+  // (owned dedicated graphs are deleted from the Developer tab, app and all).
+  const appGraphs = createMemo<AccessibleKnowledgeGraph[]>(() =>
+    graphsQuery.isLoading || graphsQuery.isPending
+      ? []
+      : (graphsQuery.data?.knowledgeGraphs ?? []).filter(
+          (g) => !g.isMain && !g.owned && g.appID !== ""
+        )
+  )
+
+  const confirmDelete = (g: AccessibleKnowledgeGraph) => {
+    const label = g.name || g.alias || g.appID
+    showConfirmationDialog({
+      title: `Delete your data in ${label}?`,
+      content: `This permanently deletes your memories and content in this app graph. The app itself is unaffected and can create a fresh empty graph if you use it again. This can't be undone.`,
+      confirmLabel: "Delete graph",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: () => deleteGraph.mutate(g.appID),
+    })
+  }
+
+  return (
+    <Show when={appGraphs().length > 0}>
+      <section aria-labelledby="kg-app-graphs-heading" class="space-y-3">
+        <div>
+          <h3 id="kg-app-graphs-heading" class="text-sm font-semibold">
+            App graphs
+          </h3>
+          <p class="mt-1 text-sm text-muted-foreground">
+            Graphs other apps created for you. Deleting one removes your data in
+            it without affecting the app.
+          </p>
+        </div>
+        <ul class="space-y-2" aria-label="App knowledge graphs">
+          <For each={appGraphs()}>
+            {(g) => (
+              <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
+                <div class="min-w-0">
+                  <p class="truncate text-sm font-medium">
+                    {g.name || g.alias || g.appID}
+                  </p>
+                  <p class="truncate font-mono text-xs text-muted-foreground">
+                    {g.appID}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="text-destructive"
+                  disabled={deleteGraph.isPending}
+                  onClick={() => confirmDelete(g)}
+                  aria-label={`Delete your data in ${g.name || g.appID}`}
+                >
+                  <Trash2 class="h-4 w-4" />
+                  Delete
+                </Button>
+              </li>
+            )}
+          </For>
+        </ul>
+      </section>
+    </Show>
+  )
+}
+
 export default function KnowledgeGraphsTabContent() {
   const apps = useApps()
   // The owner's dedicated graphs (excluding archived). Main memory is implicit.
@@ -707,6 +789,7 @@ export default function KnowledgeGraphsTabContent() {
         <SharedWithYouPanel />
         <SubscribePanel />
         <SubscriptionsList />
+        <AppGraphsPanel />
       </div>
     </div>
   )

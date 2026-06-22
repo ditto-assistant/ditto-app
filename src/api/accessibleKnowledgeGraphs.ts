@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
 
 // One knowledge graph the user can browse in the Memories tab. The UI labels and
 // switches by `alias` ("main" for the user's main KG, or the app id for an app
@@ -10,6 +11,12 @@ export const AccessibleKnowledgeGraphSchema = z.object({
   appID: z.string().optional().default(""),
   canRead: z.boolean().optional().default(true),
   canWrite: z.boolean().optional().default(false),
+  // A friendly label (the app/graph name) when known; the UI prefers it over
+  // the bare alias.
+  name: z.string().optional().default(""),
+  // True for graphs the user created themselves (their own dedicated graphs);
+  // false for app KGs another app provisioned for them.
+  owned: z.boolean().optional().default(false),
 })
 
 export type AccessibleKnowledgeGraph = z.infer<
@@ -26,4 +33,29 @@ export const MAIN_KG_ALIAS = "main"
 // Human-readable label for a KG in the selector.
 export function knowledgeGraphLabel(kg: AccessibleKnowledgeGraph): string {
   return kg.isMain || kg.alias === MAIN_KG_ALIAS ? "Main memory" : kg.alias
+}
+
+// Permanently delete the caller's OWN knowledge graph for an app — purges that
+// graph's memories/content + grants, leaving the app itself and every other
+// user's KG intact. The backend derives the kg_id from the verified caller, so a
+// user can only ever delete their own graph.
+export async function deleteAccessibleKnowledgeGraph(
+  appID: string
+): Promise<{ ok: true } | Error> {
+  try {
+    const response = await fetchWithDittoHeaders(
+      () => `/api/v5/knowledge-graphs/${encodeURIComponent(appID)}`,
+      { method: "DELETE" }
+    )
+    if (!response.ok) {
+      const errorText = await response.text()
+      return new Error(
+        `Failed to delete graph: HTTP ${response.status} - ${errorText}`
+      )
+    }
+    return { ok: true }
+  } catch (error) {
+    console.error("Error deleting knowledge graph:", error)
+    return error instanceof Error ? error : new Error("Unknown error occurred")
+  }
 }
