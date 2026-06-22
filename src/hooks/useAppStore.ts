@@ -18,6 +18,7 @@ import {
   PublishRequestSchema,
   putTryoutLink,
   renameGraphSlug,
+  revokeGraphKey,
   StoreAppsResponseSchema,
   submitPublishRequest,
   TryoutLinkSchema,
@@ -107,6 +108,25 @@ export function useGraphKeys(appId: Accessor<string>) {
     staleTime: 15 * 1000,
     fallback: { keys: [] },
   })
+}
+
+// Revoke one of a graph's CI/agent keys. Refreshes that graph's key list.
+export function useRevokeGraphKey() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: { appId: string; keyId: number }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await revokeGraphKey(input.appId, input.keyId)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["graphKeys"] })
+      toast.success("Key revoked")
+    },
+    onError: (e: Error) => toast.error(e.message || "Failed to revoke key"),
+  }))
 }
 
 // Edit an existing key's tool allowlist (empty = all tools).
