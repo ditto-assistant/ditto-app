@@ -18,6 +18,7 @@ import {
   getPairIdsBySubjectId,
   patchSubject,
 } from "@/api/kg"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
@@ -351,6 +352,9 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
   const topSubjects = useTopSubjects()
+  // A subscribed graph is read-only — hide the edit affordances (the backend
+  // also rejects edits to a graph the caller doesn't own).
+  const writable = useSelectedKgWritable()
 
   // Inline editing state
   const [editingName, setEditingName] = createSignal(false)
@@ -466,14 +470,16 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               <h2 class="font-serif text-xl font-semibold leading-tight text-foreground">
                 {props.subject.name}
               </h2>
-              <button
-                type="button"
-                onClick={startEditName}
-                class="opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
-                aria-label="Edit subject name"
-              >
-                <Pencil class="h-3.5 w-3.5" />
-              </button>
+              <Show when={writable()}>
+                <button
+                  type="button"
+                  onClick={startEditName}
+                  class="opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
+                  aria-label="Edit subject name"
+                >
+                  <Pencil class="h-3.5 w-3.5" />
+                </button>
+              </Show>
             </div>
           }
         >
@@ -525,13 +531,15 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
             <Show
               when={props.subject.description}
               fallback={
-                <button
-                  type="button"
-                  onClick={startEditDesc}
-                  class="text-sm italic text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  Add a description…
-                </button>
+                <Show when={writable()}>
+                  <button
+                    type="button"
+                    onClick={startEditDesc}
+                    class="text-sm italic text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    Add a description…
+                  </button>
+                </Show>
               }
             >
               <div class="flex items-start gap-2">
@@ -540,14 +548,16 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                     {props.subject.description!}
                   </MarkdownRenderer>
                 </div>
-                <button
-                  type="button"
-                  onClick={startEditDesc}
-                  class="opacity-0 group-hover:opacity-100 mt-0.5 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all shrink-0"
-                  aria-label="Edit description"
-                >
-                  <Pencil class="h-3.5 w-3.5" />
-                </button>
+                <Show when={writable()}>
+                  <button
+                    type="button"
+                    onClick={startEditDesc}
+                    class="opacity-0 group-hover:opacity-100 mt-0.5 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all shrink-0"
+                    aria-label="Edit description"
+                  >
+                    <Pencil class="h-3.5 w-3.5" />
+                  </button>
+                </Show>
               </div>
             </Show>
           </div>

@@ -18,6 +18,7 @@ import InsightHistoryList from "@/components/memories/InsightHistoryList"
 import InsightScopeControls from "@/components/memories/InsightScopeControls"
 import { useInsightReport } from "@/hooks/useInsightReport"
 import { useInsightRateLimit } from "@/hooks/useInsightRateLimit"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 
 function formatCreatedAt(iso?: string): string {
@@ -43,6 +44,9 @@ function formatCreatedAt(iso?: string): string {
 const MemoryInsightsView: Component = () => {
   const insight = useInsightReport()
   const rateLimit = useInsightRateLimit()
+  // A subscribed graph is read-only: hide the generate controls (the owner's
+  // reports still show below).
+  const writable = useSelectedKgWritable()
 
   // null = follow the latest report; otherwise show this specific report (a
   // freshly generated one or a pick from history).
@@ -60,11 +64,13 @@ const MemoryInsightsView: Component = () => {
   return (
     <div class="h-full min-h-0 overflow-y-auto">
       <div class="mx-auto max-w-3xl space-y-4 px-4 py-5">
-        <InsightScopeControls
-          generating={insight.generating()}
-          onGenerate={(scope) => void handleGenerate(scope)}
-          rateLimit={rateLimit.status()}
-        />
+        <Show when={writable()}>
+          <InsightScopeControls
+            generating={insight.generating()}
+            onGenerate={(scope) => void handleGenerate(scope)}
+            rateLimit={rateLimit.status()}
+          />
+        </Show>
 
         <Show
           when={!insight.isLoading()}
