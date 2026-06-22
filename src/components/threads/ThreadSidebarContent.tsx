@@ -1,7 +1,8 @@
 import { Bot, Home, LoaderCircle, Plus } from "lucide-solid"
-import { createMemo, For, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type { Session } from "@/api/sessions"
+import { MoveThreadDialog } from "./MoveThreadDialog"
 import { ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -42,6 +43,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   } = useThreads()
   const { streamingAssistant } = useConversationHistory()
   const modal = useModal()
+  // The external agent thread whose memories the user is moving into a graph.
+  const [moveSession, setMoveSession] = createSignal<Session | null>(null)
   const navigationLocked = createMemo(() => !!streamingAssistant())
   const chatSurfaceIsSelected = createMemo(() => mainSurface() === "chat")
   const newAgentTitle = () =>
@@ -305,12 +308,19 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                   onSwitch={() => handleSwitch(session.id)}
                   onTogglePinned={() => handleTogglePinned(session)}
                   onArchive={() => handleArchive(session)}
+                  onMove={
+                    props.compact ? undefined : () => setMoveSession(session)
+                  }
                 />
               )}
             </For>
           </div>
         </Show>
       </div>
+      <MoveThreadDialog
+        session={moveSession()}
+        onClose={() => setMoveSession(null)}
+      />
     </div>
   )
 }

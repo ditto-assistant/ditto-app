@@ -1,4 +1,4 @@
-import { Archive, Bot, Pin, Plug2 } from "lucide-solid"
+import { Archive, Bot, FolderInput, Pin, Plug2 } from "lucide-solid"
 import { Show } from "solid-js"
 import type { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
@@ -19,6 +19,8 @@ interface ThreadItemProps {
   onSwitch: () => void
   onTogglePinned: () => void
   onArchive: () => void
+  /** When set (external agent threads), shows a "Move to dedicated graph" action. */
+  onMove?: () => void
 }
 
 export function ThreadItem(props: ThreadItemProps) {
@@ -124,6 +126,23 @@ export function ThreadItem(props: ThreadItemProps) {
         >
           <Pin class={cn("h-3 w-3", props.session.pinned && "fill-current")} />
         </Button>
+        <Show when={props.onMove}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-6 w-6 text-muted-foreground hover:text-foreground"
+            disabled={props.disabled}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (props.disabled) return
+              props.onMove?.()
+            }}
+            aria-label="Move memories to a dedicated graph"
+            title="Move to dedicated graph"
+          >
+            <FolderInput class="h-3 w-3" />
+          </Button>
+        </Show>
         <Button
           variant="ghost"
           size="icon"
