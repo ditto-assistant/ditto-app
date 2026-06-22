@@ -1,6 +1,5 @@
 import { Camera, CameraOff, Mic, MicOff, Phone } from "lucide-solid"
 import { createEffect, createMemo, For, Show } from "solid-js"
-import AudioWaveVisualizer from "@/components/AudioWaveVisualizer"
 import { MannequinCosmos } from "@/components/MannequinCosmos"
 import VideoPreview from "@/components/VideoPreview"
 import { Badge } from "@/components/ui/badge"
@@ -66,13 +65,11 @@ export default function LiveMode() {
 
         {/* Live presence */}
         <div class="live-mode-stage flex-1">
-          <MannequinCosmos variant="live" />
-          <div class="live-mode-audio-meter" aria-hidden="true">
-            <AudioWaveVisualizer
-              amplitude={liveMode.amplitude()}
-              state={liveMode.state()}
-            />
-          </div>
+          <MannequinCosmos
+            variant="live"
+            liveState={liveMode.state()}
+            amplitude={liveMode.amplitude()}
+          />
         </div>
 
         {/* Transcripts - scrolling at bottom */}

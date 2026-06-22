@@ -2,6 +2,46 @@
 
 .new-chat-cosmos {
   --new-chat-mannequin-map: url("/assets/ditto-mannequin-live-figure.png");
+  --mannequin-tone-crown: color-mix(
+    in oklch,
+    var(--primary) 42%,
+    var(--construction-purple) 24%
+  );
+  --mannequin-tone-face: color-mix(
+    in oklch,
+    var(--construction-red) 42%,
+    var(--primary) 22%
+  );
+  --mannequin-tone-shadow: color-mix(
+    in oklch,
+    var(--construction-blue) 54%,
+    var(--background) 14%
+  );
+  --mannequin-tone-body: color-mix(
+    in oklch,
+    var(--primary) 36%,
+    var(--construction-purple) 34%
+  );
+  --mannequin-tone-base-a: color-mix(
+    in oklch,
+    var(--background) 66%,
+    var(--construction-blue) 20%
+  );
+  --mannequin-tone-base-b: color-mix(
+    in oklch,
+    var(--primary) 28%,
+    var(--construction-purple) 42%
+  );
+  --mannequin-tone-base-c: color-mix(
+    in oklch,
+    var(--construction-red) 32%,
+    var(--background) 36%
+  );
+  --mannequin-live-glow-color: var(--primary);
+  --live-flow-duration: 18s;
+  --live-glow-opacity: 0.24;
+  --live-pulse-scale: 1;
+  --live-saturation: 1.08;
 
   position: absolute;
   inset: 0;
@@ -36,7 +76,8 @@
 
 .new-chat-mannequin-color,
 .new-chat-mannequin-depth,
-.new-chat-mannequin-sheen {
+.new-chat-mannequin-sheen,
+.new-chat-mannequin-live-glow {
   position: absolute;
   inset: 0;
   background-position: center;
@@ -45,7 +86,8 @@
 }
 
 .new-chat-mannequin-color,
-.new-chat-mannequin-sheen {
+.new-chat-mannequin-sheen,
+.new-chat-mannequin-live-glow {
   mask-image: var(--new-chat-mannequin-map);
   mask-mode: alpha;
   mask-position: center;
@@ -61,30 +103,29 @@
   background:
     radial-gradient(
       ellipse at 54% 20%,
-      color-mix(in oklch, var(--primary) 42%, var(--construction-purple) 24%) 0,
+      var(--mannequin-tone-crown) 0,
       transparent 19%
     ),
     radial-gradient(
       ellipse at 66% 38%,
-      color-mix(in oklch, var(--construction-red) 42%, var(--primary) 22%) 0,
+      var(--mannequin-tone-face) 0,
       transparent 28%
     ),
     radial-gradient(
       ellipse at 38% 48%,
-      color-mix(in oklch, var(--construction-blue) 54%, var(--background) 14%) 0,
+      var(--mannequin-tone-shadow) 0,
       transparent 34%
     ),
     radial-gradient(
       ellipse at 58% 70%,
-      color-mix(in oklch, var(--primary) 36%, var(--construction-purple) 34%) 0,
+      var(--mannequin-tone-body) 0,
       transparent 35%
     ),
     linear-gradient(
       142deg,
-      color-mix(in oklch, var(--background) 66%, var(--construction-blue) 20%),
-      color-mix(in oklch, var(--primary) 28%, var(--construction-purple) 42%)
-        52%,
-      color-mix(in oklch, var(--construction-red) 32%, var(--background) 36%)
+      var(--mannequin-tone-base-a),
+      var(--mannequin-tone-base-b) 52%,
+      var(--mannequin-tone-base-c)
     );
   background-size:
     108% 108%,
@@ -123,6 +164,24 @@
     );
   mix-blend-mode: screen;
   opacity: 0.36;
+}
+
+.new-chat-mannequin-live-glow {
+  opacity: 0;
+  background:
+    radial-gradient(
+      ellipse at 58% 30%,
+      color-mix(in oklch, var(--mannequin-live-glow-color) 70%, transparent) 0,
+      transparent 24%
+    ),
+    radial-gradient(
+      ellipse at 47% 63%,
+      color-mix(in oklch, var(--mannequin-live-glow-color) 42%, transparent) 0,
+      transparent 34%
+    );
+  mix-blend-mode: screen;
+  transform: scale(var(--live-pulse-scale));
+  transform-origin: 52% 50%;
 }
 
 .dark .new-chat-mannequin {
@@ -199,7 +258,7 @@
   top: 53%;
   width: min(78vmin, 52rem);
   opacity: 0.92;
-  transform: translate3d(-50%, -50%, 0) rotateX(1deg) rotateY(-3deg);
+  animation: new-chat-mannequin-live-float 16s ease-in-out infinite alternate;
   filter: drop-shadow(
       0 44px 96px color-mix(in oklch, var(--foreground) 18%, transparent)
     )
@@ -208,21 +267,113 @@
     );
 }
 
-.dark .new-chat-cosmos-live .new-chat-mannequin {
-  opacity: 0.88;
+.new-chat-cosmos-live .new-chat-mannequin-color {
+  filter: saturate(var(--live-saturation)) contrast(1.05);
+  animation: new-chat-mannequin-live-color var(--live-flow-duration) ease-in-out
+    infinite alternate;
 }
 
-.live-mode-audio-meter {
-  position: absolute;
-  right: clamp(1rem, 5vw, 4rem);
-  bottom: clamp(1rem, 5vh, 3rem);
-  z-index: 1;
-  width: 12rem;
-  height: 12rem;
-  overflow: visible;
-  opacity: 0.82;
-  transform: scale(0.42);
-  transform-origin: bottom right;
+.new-chat-cosmos-live .new-chat-mannequin-live-glow {
+  opacity: var(--live-glow-opacity);
+  animation: new-chat-mannequin-live-glow var(--live-flow-duration) ease-in-out
+    infinite alternate;
+}
+
+.new-chat-cosmos-live.is-listening {
+  --mannequin-tone-crown: color-mix(
+    in oklch,
+    var(--primary) 54%,
+    var(--construction-blue) 24%
+  );
+  --mannequin-tone-face: color-mix(
+    in oklch,
+    var(--construction-purple) 44%,
+    var(--primary) 24%
+  );
+  --mannequin-tone-shadow: color-mix(
+    in oklch,
+    var(--construction-blue) 60%,
+    var(--background) 18%
+  );
+  --mannequin-tone-body: color-mix(
+    in oklch,
+    var(--primary) 34%,
+    var(--construction-blue) 32%
+  );
+  --mannequin-tone-base-a: color-mix(
+    in oklch,
+    var(--background) 72%,
+    var(--construction-blue) 18%
+  );
+  --mannequin-tone-base-b: color-mix(
+    in oklch,
+    var(--primary) 32%,
+    var(--construction-purple) 34%
+  );
+  --mannequin-tone-base-c: color-mix(
+    in oklch,
+    var(--construction-blue) 26%,
+    var(--background) 44%
+  );
+  --mannequin-live-glow-color: var(--primary);
+}
+
+.new-chat-cosmos-live.is-speaking {
+  --mannequin-tone-crown: color-mix(
+    in oklch,
+    var(--construction-red) 38%,
+    var(--primary) 26%
+  );
+  --mannequin-tone-face: color-mix(
+    in oklch,
+    oklch(74% 0.14 45) 54%,
+    var(--primary) 22%
+  );
+  --mannequin-tone-shadow: color-mix(
+    in oklch,
+    var(--construction-purple) 42%,
+    var(--background) 24%
+  );
+  --mannequin-tone-body: color-mix(
+    in oklch,
+    var(--construction-red) 30%,
+    var(--primary) 36%
+  );
+  --mannequin-tone-base-a: color-mix(
+    in oklch,
+    var(--background) 58%,
+    var(--construction-purple) 20%
+  );
+  --mannequin-tone-base-b: color-mix(
+    in oklch,
+    oklch(72% 0.13 48) 38%,
+    var(--primary) 30%
+  );
+  --mannequin-tone-base-c: color-mix(
+    in oklch,
+    var(--construction-red) 34%,
+    var(--background) 34%
+  );
+  --mannequin-live-glow-color: oklch(74% 0.14 45);
+}
+
+.new-chat-cosmos-live.is-connecting,
+.new-chat-cosmos-live.is-thinking {
+  --mannequin-tone-crown: color-mix(
+    in oklch,
+    oklch(76% 0.12 76) 48%,
+    var(--primary) 20%
+  );
+  --mannequin-tone-face: color-mix(
+    in oklch,
+    var(--primary) 34%,
+    oklch(76% 0.12 76) 30%
+  );
+  --mannequin-live-glow-color: oklch(76% 0.12 76);
+}
+
+.dark .new-chat-cosmos-live .new-chat-mannequin {
+  opacity: 0.88;
 }
 
 @keyframes new-chat-mannequin-float {
@@ -255,6 +406,52 @@
   }
 }
 
+@keyframes new-chat-mannequin-live-float {
+  from {
+    transform: translate3d(-50%, -50%, 0) rotateX(1deg) rotateY(-3deg)
+      scale(var(--live-pulse-scale));
+  }
+
+  to {
+    transform: translate3d(-50.8%, -51.2%, 0) rotateX(0deg) rotateY(3deg)
+      scale(var(--live-pulse-scale));
+  }
+}
+
+@keyframes new-chat-mannequin-live-color {
+  from {
+    background-position:
+      48% 48%,
+      54% 50%,
+      44% 52%,
+      56% 54%,
+      center;
+  }
+
+  to {
+    background-position:
+      56% 40%,
+      46% 56%,
+      58% 60%,
+      44% 46%,
+      center;
+  }
+}
+
+@keyframes new-chat-mannequin-live-glow {
+  from {
+    background-position:
+      48% 42%,
+      52% 62%;
+  }
+
+  to {
+    background-position:
+      58% 34%,
+      45% 70%;
+  }
+}
+
 @media (max-width: 720px) {
   .new-chat-mannequin {
     top: 57%;
@@ -269,16 +466,12 @@
   .new-chat-cosmos-live .new-chat-mannequin {
     width: min(112vmin, 38rem);
   }
-
-  .live-mode-audio-meter {
-    right: 0.75rem;
-    bottom: 0.75rem;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .new-chat-mannequin,
-  .new-chat-mannequin-color {
+  .new-chat-mannequin-color,
+  .new-chat-mannequin-live-glow {
     animation: none;
   }
 }
