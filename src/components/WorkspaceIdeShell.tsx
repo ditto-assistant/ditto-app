@@ -11,7 +11,6 @@ import {
   Search,
   Settings as SettingsIcon,
   Sun,
-  Timer,
   X,
 } from "lucide-solid"
 import {
@@ -73,12 +72,6 @@ interface IdePanelItem {
   label: string
   icon: LucideIcon
   badge?: number
-}
-
-interface WorkbenchSignalItem {
-  label: string
-  value: string
-  icon: LucideIcon
 }
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "workspace-ide-sidebar-collapsed"
@@ -169,29 +162,9 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
   })
   const activeAgentName = () =>
     activeThreadId() ? activeSession()?.title || "Agent" : "Main Agent"
-  const menuItems = createMemo(() =>
-    panelItems().filter((item) => item.id !== "chat")
-  )
   const statusItems = createMemo(() =>
     panelItems().filter((item) => item.id !== "chat")
   )
-  const codeSignalItems = createMemo<WorkbenchSignalItem[]>(() => [
-    {
-      label: "Tasks",
-      value: badgeLabel(runningJobCount()) ?? "0",
-      icon: Timer,
-    },
-    {
-      label: "Files",
-      value: badgeLabel(artifactCount.data) ?? "0",
-      icon: Briefcase,
-    },
-    {
-      label: "Memory",
-      value: badgeLabel(memoryCount.count) ?? "0",
-      icon: Network,
-    },
-  ])
   const wordmarkSrc = () =>
     theme.effectiveTheme() === "dark"
       ? "/assets/ditto-logo-text-sidebar.png"
@@ -423,38 +396,7 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
             </button>
           </div>
         </div>
-        <nav class="workspace-ide-menu-strip" aria-label="Ditto sections">
-          <For each={menuItems()}>
-            {(item) => (
-              <IdeMenuButton
-                item={item}
-                selected={workspacePanel() === item.id}
-                onSelect={() => selectPanel(item.id)}
-              />
-            )}
-          </For>
-        </nav>
-
         <div class="workspace-ide-right-cluster">
-          <div class="workspace-ide-toolbar-title" aria-live="polite">
-            {(() => {
-              const Icon = activeToolbarItem().icon
-              return <Icon class="h-4 w-4 text-primary" />
-            })()}
-            <span>{activeToolbarItem().label}</span>
-          </div>
-          <Show
-            when={workspacePanel() === "code" && mainSurface() !== "settings"}
-          >
-            <div
-              class="workspace-ide-signal-strip"
-              aria-label="Code workspace status"
-            >
-              <For each={codeSignalItems()}>
-                {(item) => <WorkbenchSignal item={item} />}
-              </For>
-            </div>
-          </Show>
           <button
             ref={(element) => {
               searchButtonRef = element
@@ -633,42 +575,5 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
         />
       </Portal>
     </div>
-  )
-}
-
-function WorkbenchSignal(props: { item: WorkbenchSignalItem }) {
-  return (
-    <span class="workspace-ide-signal">
-      <props.item.icon class="h-3.5 w-3.5" />
-      <span class="workspace-ide-signal-label">{props.item.label}</span>
-      <span class="workspace-ide-signal-value">{props.item.value}</span>
-    </span>
-  )
-}
-
-function IdeMenuButton(props: {
-  item: IdePanelItem
-  selected: boolean
-  onSelect: () => void
-}) {
-  const label = createMemo(() => badgeLabel(props.item.badge))
-
-  return (
-    <button
-      type="button"
-      class={cn(
-        "workspace-ide-menu-item",
-        props.selected && "workspace-ide-menu-item-active"
-      )}
-      onClick={props.onSelect}
-      aria-label={props.item.label}
-      aria-current={props.selected ? "page" : undefined}
-    >
-      <props.item.icon class="h-3.5 w-3.5" />
-      <span>{props.item.label}</span>
-      <Show when={label()}>
-        {(value) => <span class="workspace-ide-menu-badge">{value()}</span>}
-      </Show>
-    </button>
   )
 }

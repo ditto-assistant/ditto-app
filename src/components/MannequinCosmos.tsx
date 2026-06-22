@@ -37,10 +37,9 @@ export const MannequinCosmos: Component<MannequinCosmosProps> = (props) => {
         "--live-amplitude": liveAmplitude().toFixed(3),
         "--live-glow-opacity": (0.24 + liveAmplitude() * 0.34).toFixed(3),
         "--live-flow-duration": `${Math.max(
-          5.5,
-          16 - liveAmplitude() * 7
+          8,
+          20 - liveAmplitude() * 6
         ).toFixed(2)}s`,
-        "--live-pulse-scale": (1 + liveAmplitude() * 0.035).toFixed(3),
         "--live-saturation": (1.08 + liveAmplitude() * 0.34).toFixed(3),
       }) as JSX.CSSProperties
   )
@@ -58,6 +57,9 @@ export const MannequinCosmos: Component<MannequinCosmosProps> = (props) => {
     >
       <div class="new-chat-mannequin">
         <div class="new-chat-mannequin-color" />
+        <div class="new-chat-mannequin-state is-listening" />
+        <div class="new-chat-mannequin-state is-thinking" />
+        <div class="new-chat-mannequin-state is-speaking" />
         <div class="new-chat-mannequin-depth" />
         <div class="new-chat-mannequin-sheen" />
         <div class="new-chat-mannequin-live-glow" />

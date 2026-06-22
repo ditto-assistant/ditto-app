@@ -40,7 +40,6 @@
   --mannequin-live-glow-color: var(--primary);
   --live-flow-duration: 18s;
   --live-glow-opacity: 0.24;
-  --live-pulse-scale: 1;
   --live-saturation: 1.08;
 
   position: absolute;
@@ -75,6 +74,7 @@
 }
 
 .new-chat-mannequin-color,
+.new-chat-mannequin-state,
 .new-chat-mannequin-depth,
 .new-chat-mannequin-sheen,
 .new-chat-mannequin-live-glow {
@@ -86,6 +86,7 @@
 }
 
 .new-chat-mannequin-color,
+.new-chat-mannequin-state,
 .new-chat-mannequin-sheen,
 .new-chat-mannequin-live-glow {
   mask-image: var(--new-chat-mannequin-map);
@@ -97,6 +98,115 @@
   -webkit-mask-position: center;
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-size: contain;
+}
+
+.new-chat-mannequin-state {
+  opacity: 0;
+  background-size:
+    118% 118%,
+    128% 128%,
+    126% 126%,
+    116% 116%,
+    100% 100%;
+  filter: saturate(var(--live-saturation)) contrast(1.04);
+  mix-blend-mode: soft-light;
+  transition:
+    opacity 1500ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 1500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.new-chat-mannequin-state.is-listening {
+  background:
+    radial-gradient(
+      ellipse at 48% 20%,
+      color-mix(in oklch, var(--primary) 60%, transparent) 0,
+      transparent 24%
+    ),
+    radial-gradient(
+      ellipse at 64% 38%,
+      color-mix(in oklch, var(--construction-blue) 36%, transparent) 0,
+      transparent 30%
+    ),
+    radial-gradient(
+      ellipse at 38% 58%,
+      color-mix(in oklch, var(--construction-purple) 34%, transparent) 0,
+      transparent 34%
+    ),
+    radial-gradient(
+      ellipse at 56% 78%,
+      color-mix(in oklch, var(--primary) 34%, transparent) 0,
+      transparent 32%
+    ),
+    linear-gradient(
+      140deg,
+      color-mix(in oklch, var(--background) 58%, var(--construction-blue) 24%),
+      color-mix(in oklch, var(--primary) 36%, var(--construction-purple) 28%)
+    );
+  opacity: var(--state-listening-alpha);
+}
+
+.new-chat-mannequin-state.is-thinking {
+  background:
+    radial-gradient(
+      ellipse at 52% 22%,
+      color-mix(in oklch, oklch(76% 0.12 76) 58%, transparent) 0,
+      transparent 24%
+    ),
+    radial-gradient(
+      ellipse at 66% 42%,
+      color-mix(in oklch, var(--primary) 40%, transparent) 0,
+      transparent 30%
+    ),
+    radial-gradient(
+      ellipse at 38% 58%,
+      color-mix(in oklch, var(--construction-purple) 42%, transparent) 0,
+      transparent 36%
+    ),
+    radial-gradient(
+      ellipse at 58% 76%,
+      color-mix(in oklch, oklch(70% 0.11 110) 32%, transparent) 0,
+      transparent 34%
+    ),
+    linear-gradient(
+      150deg,
+      color-mix(in oklch, var(--background) 54%, oklch(76% 0.12 76) 28%),
+      color-mix(in oklch, var(--primary) 30%, var(--construction-blue) 24%)
+    );
+  opacity: var(--state-thinking-alpha);
+}
+
+.new-chat-mannequin-state.is-speaking {
+  background:
+    radial-gradient(
+      ellipse at 56% 22%,
+      color-mix(in oklch, oklch(74% 0.14 45) 64%, transparent) 0,
+      transparent 24%
+    ),
+    radial-gradient(
+      ellipse at 66% 38%,
+      color-mix(in oklch, var(--construction-red) 46%, transparent) 0,
+      transparent 30%
+    ),
+    radial-gradient(
+      ellipse at 38% 56%,
+      color-mix(in oklch, var(--primary) 38%, transparent) 0,
+      transparent 36%
+    ),
+    radial-gradient(
+      ellipse at 58% 78%,
+      color-mix(in oklch, var(--construction-purple) 36%, transparent) 0,
+      transparent 34%
+    ),
+    linear-gradient(
+      142deg,
+      color-mix(
+        in oklch,
+        var(--background) 52%,
+        var(--construction-purple) 24%
+      ),
+      color-mix(in oklch, oklch(74% 0.14 45) 42%, var(--primary) 26%)
+    );
+  opacity: var(--state-speaking-alpha);
 }
 
 .new-chat-mannequin-color {
@@ -180,8 +290,10 @@
       transparent 34%
     );
   mix-blend-mode: screen;
-  transform: scale(var(--live-pulse-scale));
   transform-origin: 52% 50%;
+  transition:
+    opacity 1500ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 1500ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark .new-chat-mannequin {
@@ -347,6 +459,12 @@
   z-index: 1;
 }
 
+.new-chat-cosmos-live {
+  --state-listening-alpha: 0.2;
+  --state-thinking-alpha: 0;
+  --state-speaking-alpha: 0;
+}
+
 .live-mode-transcript-rail {
   position: absolute;
   top: clamp(5rem, 12vh, 8rem);
@@ -424,7 +542,7 @@
   top: 51%;
   width: min(82vmin, 54rem);
   opacity: 0.92;
-  animation: new-chat-mannequin-live-float 16s ease-in-out infinite alternate;
+  animation: new-chat-mannequin-live-presence 24s ease-in-out infinite alternate;
   filter: drop-shadow(
       0 44px 96px color-mix(in oklch, var(--foreground) 18%, transparent)
     )
@@ -439,6 +557,11 @@
     infinite alternate;
 }
 
+.new-chat-cosmos-live .new-chat-mannequin-state {
+  animation: new-chat-mannequin-state-flow var(--live-flow-duration) ease-in-out
+    infinite alternate;
+}
+
 .new-chat-cosmos-live .new-chat-mannequin-live-glow {
   opacity: var(--live-glow-opacity);
   animation: new-chat-mannequin-live-glow var(--live-flow-duration) ease-in-out
@@ -446,95 +569,24 @@
 }
 
 .new-chat-cosmos-live.is-listening {
-  --mannequin-tone-crown: color-mix(
-    in oklch,
-    var(--primary) 54%,
-    var(--construction-blue) 24%
-  );
-  --mannequin-tone-face: color-mix(
-    in oklch,
-    var(--construction-purple) 44%,
-    var(--primary) 24%
-  );
-  --mannequin-tone-shadow: color-mix(
-    in oklch,
-    var(--construction-blue) 60%,
-    var(--background) 18%
-  );
-  --mannequin-tone-body: color-mix(
-    in oklch,
-    var(--primary) 34%,
-    var(--construction-blue) 32%
-  );
-  --mannequin-tone-base-a: color-mix(
-    in oklch,
-    var(--background) 72%,
-    var(--construction-blue) 18%
-  );
-  --mannequin-tone-base-b: color-mix(
-    in oklch,
-    var(--primary) 32%,
-    var(--construction-purple) 34%
-  );
-  --mannequin-tone-base-c: color-mix(
-    in oklch,
-    var(--construction-blue) 26%,
-    var(--background) 44%
-  );
+  --state-listening-alpha: calc(0.58 + var(--live-amplitude, 0) * 0.12);
+  --state-thinking-alpha: 0;
+  --state-speaking-alpha: 0;
   --mannequin-live-glow-color: var(--primary);
 }
 
 .new-chat-cosmos-live.is-speaking {
-  --mannequin-tone-crown: color-mix(
-    in oklch,
-    var(--construction-red) 38%,
-    var(--primary) 26%
-  );
-  --mannequin-tone-face: color-mix(
-    in oklch,
-    oklch(74% 0.14 45) 54%,
-    var(--primary) 22%
-  );
-  --mannequin-tone-shadow: color-mix(
-    in oklch,
-    var(--construction-purple) 42%,
-    var(--background) 24%
-  );
-  --mannequin-tone-body: color-mix(
-    in oklch,
-    var(--construction-red) 30%,
-    var(--primary) 36%
-  );
-  --mannequin-tone-base-a: color-mix(
-    in oklch,
-    var(--background) 58%,
-    var(--construction-purple) 20%
-  );
-  --mannequin-tone-base-b: color-mix(
-    in oklch,
-    oklch(72% 0.13 48) 38%,
-    var(--primary) 30%
-  );
-  --mannequin-tone-base-c: color-mix(
-    in oklch,
-    var(--construction-red) 34%,
-    var(--background) 34%
-  );
+  --state-listening-alpha: 0.12;
+  --state-thinking-alpha: 0;
+  --state-speaking-alpha: calc(0.66 + var(--live-amplitude, 0) * 0.18);
   --mannequin-live-glow-color: oklch(74% 0.14 45);
 }
 
 .new-chat-cosmos-live.is-connecting,
 .new-chat-cosmos-live.is-thinking {
-  --mannequin-tone-crown: color-mix(
-    in oklch,
-    oklch(76% 0.12 76) 48%,
-    var(--primary) 20%
-  );
-  --mannequin-tone-face: color-mix(
-    in oklch,
-    var(--primary) 34%,
-    oklch(76% 0.12 76) 30%
-  );
+  --state-listening-alpha: 0.1;
+  --state-thinking-alpha: 0.72;
+  --state-speaking-alpha: 0;
   --mannequin-live-glow-color: oklch(76% 0.12 76);
 }
 
@@ -572,15 +624,13 @@
   }
 }
 
-@keyframes new-chat-mannequin-live-float {
+@keyframes new-chat-mannequin-live-presence {
   from {
-    transform: translate3d(-50%, -50%, 0) rotateX(1deg) rotateY(-3deg)
-      scale(var(--live-pulse-scale));
+    transform: translate3d(-50%, -50%, 0) rotateX(1deg) rotateY(-3deg);
   }
 
   to {
-    transform: translate3d(-50.8%, -51.2%, 0) rotateX(0deg) rotateY(3deg)
-      scale(var(--live-pulse-scale));
+    transform: translate3d(-50%, -50%, 0) rotateX(0deg) rotateY(3deg);
   }
 }
 
@@ -600,6 +650,35 @@
       46% 56%,
       58% 60%,
       44% 46%,
+      center;
+  }
+}
+
+@keyframes new-chat-mannequin-state-flow {
+  from {
+    background-position:
+      48% 40%,
+      58% 44%,
+      42% 58%,
+      56% 74%,
+      center;
+  }
+
+  50% {
+    background-position:
+      54% 34%,
+      50% 50%,
+      56% 62%,
+      48% 66%,
+      center;
+  }
+
+  to {
+    background-position:
+      60% 42%,
+      44% 56%,
+      50% 68%,
+      60% 58%,
       center;
   }
 }
@@ -669,6 +748,7 @@
 @media (prefers-reduced-motion: reduce) {
   .new-chat-mannequin,
   .new-chat-mannequin-color,
+  .new-chat-mannequin-state,
   .new-chat-mannequin-live-glow,
   .live-mode-light {
     animation: none;
