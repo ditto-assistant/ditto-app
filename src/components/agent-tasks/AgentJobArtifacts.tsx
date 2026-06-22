@@ -1,18 +1,23 @@
 import {
   Ban,
+  Database,
   ExternalLink,
+  FileArchive,
   FileText,
   FileWarning,
   Github,
   Image as ImageIcon,
+  Info,
   Music,
   Package,
 } from "lucide-solid"
-import { createMemo, For, type JSX, Show } from "solid-js"
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { AgentJobArtifactManifestEntry } from "@/api/agentJobs"
-import { useAgentJobArtifacts } from "@/hooks/useAgentJobs"
+import { VirtualizedList } from "@/components/ui/VirtualizedList"
+import { useAgentJobArtifactsInfinite } from "@/hooks/useAgentJobs"
 import { setRightPaneTab, useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { cn } from "@/lib/utils"
 import { CollapsibleSection } from "./CollapsibleSection"
 
 interface AgentJobArtifactsProps {
@@ -57,9 +62,19 @@ const DISPOSITION_LABELS: Record<string, string> = {
   skipped_binary: "Unsupported binary",
   skipped_empty: "Empty",
   skipped_read_error: "Couldn't read",
+  skipped_ignored: "Ignored (.gitignore)",
   repo_placeholder: "Linked to GitHub",
+  repo_stored: "Stored in Ditto",
   failed: "Failed to save",
 }
+
+// Dispositions shown elsewhere (Files list / Repositories), excluded from "Not saved".
+const SKIP_HIDDEN = new Set(["persisted", "repo_placeholder", "repo_stored"])
+
+// Sections render at most this many rows inline; the rest are behind a "Show all"
+// toggle that swaps in a virtualized list — so a run with 1000s of files mounts
+// ~20 DOM nodes per section by default instead of thousands.
+const SECTION_CAP = 20
 
 function dispositionLabel(d: string): string {
   return DISPOSITION_LABELS[d] ?? d
@@ -67,17 +82,281 @@ function dispositionLabel(d: string): string {
 
 function dispositionIcon(d: string): JSX.Element {
   if (d === "repo_placeholder") return <Github class="h-3.5 w-3.5" />
+  if (d === "repo_stored") return <Database class="h-3.5 w-3.5" />
   if (d === "failed") return <FileWarning class="h-3.5 w-3.5" />
   return <Ban class="h-3.5 w-3.5" />
 }
 
+type Meta = Record<string, unknown> | undefined
+const metaStr = (m: Meta, k: string): string => {
+  const v = m?.[k]
+  return typeof v === "string" ? v : ""
+}
+const metaBool = (m: Meta, k: string): boolean => m?.[k] === true
+
+// A small "where does this live" chip. Every file Ditto keeps is stored in Ditto
+// and opens in Files; GitHub-backed repos are linked, not copied.
+const StorageBadge = (p: { kind: "ditto" | "github"; label?: string }) => (
+  <span
+    class={cn(
+      "shrink-0 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-medium",
+      p.kind === "github"
+        ? "border-border bg-muted/40 text-muted-foreground"
+        : "border-primary/30 bg-primary/10 text-primary"
+    )}
+  >
+    {p.kind === "github" ? (
+      <Github class="h-2.5 w-2.5" />
+    ) : (
+      <Database class="h-2.5 w-2.5" />
+    )}
+    {p.label ?? (p.kind === "github" ? "GitHub" : "In Ditto")}
+  </span>
+)
+
+// Row heights (px) for the virtualized "Show all" view — must clear each row's
+// actual rendered height (two-line file/repo rows vs one-line manifest rows).
+const FILE_ROW_H = 52
+const COMPACT_ROW_H = 38
+
+// Module-scope row component (hoisted so it isn't recreated per parent render).
+// A clickable file row that opens the artifact in the Files pane.
+const FileRow = (p: {
+  artifactId: string
+  agentId?: string | null
+  fileType: string
+  title: string
+  path: string
+  sizeBytes: number
+  fromRepo?: boolean
+  onOpen: (artifactId: string, agentId?: string | null) => void
+}) => (
+  <button
+    type="button"
+    onClick={() => p.onOpen(p.artifactId, p.agentId ?? null)}
+    class="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/50"
+    title={`Open ${p.path} in Files`}
+  >
+    <span class="shrink-0 text-muted-foreground">
+      {artifactIcon(p.fileType)}
+    </span>
+    <span class="min-w-0 flex-1">
+      <span class="block truncate text-[12px] font-medium text-foreground/90">
+        {p.title || p.path}
+      </span>
+      <span class="block truncate text-[10px] text-muted-foreground">
+        {p.path}
+      </span>
+    </span>
+    <StorageBadge
+      kind="ditto"
+      label={p.fromRepo ? "In Ditto · repo" : "In Ditto"}
+    />
+    <Show when={p.sizeBytes > 0}>
+      <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+        {formatBytes(p.sizeBytes)}
+      </span>
+    </Show>
+    <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
+      <ExternalLink class="h-3 w-3" />
+      Open in Files
+    </span>
+  </button>
+)
+
+// A repository card: a GitHub link when we have a URL, else a non-clickable row.
+const RepoLinkRow = (p: { repo: AgentArtifact }) => {
+  const url = metaStr(p.repo.metadata, "repoUrl")
+  const name =
+    metaStr(p.repo.metadata, "repoFullName") || p.repo.title || p.repo.path
+  const branch = metaStr(p.repo.metadata, "branch")
+  const rowClass =
+    "flex w-full items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-left"
+  const Inner = () => (
+    <>
+      <span class="shrink-0 text-muted-foreground">
+        <Github class="h-3.5 w-3.5" />
+      </span>
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-[12px] font-medium text-foreground/90">
+          {name}
+        </span>
+        <Show when={branch}>
+          <span class="block truncate text-[10px] text-muted-foreground">
+            branch {branch}
+          </span>
+        </Show>
+      </span>
+      <StorageBadge kind="github" label="On GitHub" />
+    </>
+  )
+  // Only render a clickable link when we actually have a URL; otherwise an
+  // href="#" is a dead "View" that looks actionable.
+  return (
+    <Show
+      when={url}
+      fallback={
+        <div class={rowClass} title={name}>
+          <Inner />
+        </div>
+      }
+    >
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        class={`${rowClass} transition-colors hover:bg-muted/50`}
+        title={`Open ${name} on GitHub`}
+      >
+        <Inner />
+        <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
+          <ExternalLink class="h-3 w-3" />
+          View
+        </span>
+      </a>
+    </Show>
+  )
+}
+
+// A repo stored in Ditto. Large repos are bundled into a single .zip artifact
+// (rather than thousands of per-file rows) — when that archive exists the row
+// becomes clickable and opens the .zip in Files; otherwise it's an info-only row.
+const StoredRepoRow = (p: {
+  entry: AgentJobArtifactManifestEntry
+  archive?: AgentArtifact
+  onOpen: (artifactId: string, agentId?: string | null) => void
+}) => {
+  const archivedCount = () => {
+    const n = p.archive?.metadata?.archivedFileCount
+    return typeof n === "number" && n > 0 ? n : 0
+  }
+  const rowClass =
+    "flex w-full items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-1.5 text-left"
+  const Inner = () => (
+    <>
+      <span class="shrink-0 text-primary/80">
+        <Show when={p.archive} fallback={<Database class="h-3.5 w-3.5" />}>
+          <FileArchive class="h-3.5 w-3.5" />
+        </Show>
+      </span>
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-[11px] text-foreground/80">
+          {p.entry.sourcePath}
+        </span>
+        <Show when={archivedCount() > 0}>
+          <span class="block truncate text-[10px] text-muted-foreground">
+            {archivedCount()} files bundled into a .zip
+          </span>
+        </Show>
+      </span>
+      <StorageBadge kind="ditto" label="Stored in Ditto" />
+    </>
+  )
+  return (
+    <Show
+      when={p.archive}
+      fallback={
+        <div class={rowClass} title={p.entry.reason || undefined}>
+          <Inner />
+        </div>
+      }
+    >
+      {(archive) => (
+        <button
+          type="button"
+          onClick={() => p.onOpen(archive().id, archive().agentId)}
+          class={`${rowClass} transition-colors hover:bg-primary/10`}
+          title={`Open ${archive().title} in Files`}
+        >
+          <Inner />
+          <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
+            <ExternalLink class="h-3 w-3" />
+            Open .zip
+          </span>
+        </button>
+      )}
+    </Show>
+  )
+}
+
+const NotSavedRow = (p: { entry: AgentJobArtifactManifestEntry }) => (
+  <div
+    class="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/10 px-3 py-1.5"
+    title={p.entry.reason || undefined}
+  >
+    <span class="shrink-0 text-muted-foreground/70">
+      {dispositionIcon(p.entry.disposition)}
+    </span>
+    <span class="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+      {p.entry.sourcePath}
+    </span>
+    <span class="shrink-0 text-[10px] text-muted-foreground/80">
+      {dispositionLabel(p.entry.disposition)}
+    </span>
+    <Show when={p.entry.sizeBytes && p.entry.sizeBytes > 0}>
+      <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
+        {formatBytes(p.entry.sizeBytes ?? 0)}
+      </span>
+    </Show>
+  </div>
+)
+
+// Renders up to SECTION_CAP rows inline; beyond that, a "Show all N" toggle swaps
+// in a virtualized (windowed) list so large sections never mount thousands of
+// DOM nodes. Keeps the panel responsive at 1000+ artifacts / manifest rows.
+function CappedList<T>(props: {
+  items: T[]
+  itemHeight: number
+  render: (item: T, index: number) => JSX.Element
+}) {
+  const [showAll, setShowAll] = createSignal(false)
+  const overflowing = createMemo(() => props.items.length > SECTION_CAP)
+  return (
+    <>
+      <Show
+        when={showAll() && overflowing()}
+        fallback={
+          <For
+            each={
+              overflowing() ? props.items.slice(0, SECTION_CAP) : props.items
+            }
+          >
+            {(item, i) => props.render(item, i())}
+          </For>
+        }
+      >
+        <VirtualizedList
+          items={props.items}
+          itemHeight={props.itemHeight}
+          overscan={8}
+          class="max-h-80 rounded-lg"
+          renderItem={(item, i) => (
+            <div class="pb-1.5">{props.render(item, i)}</div>
+          )}
+        />
+      </Show>
+      <Show when={overflowing()}>
+        <button
+          type="button"
+          onClick={() => setShowAll((v) => !v)}
+          class="self-start px-1 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {showAll() ? "Show fewer" : `Show all ${props.items.length}`}
+        </button>
+      </Show>
+    </>
+  )
+}
+
 /**
  * Per-run artifact panel: lists the files a DittoCode run persisted (click to
- * open in the artifact viewer) plus a manifest of files that were NOT saved,
- * each with a reason — so a run's full output is always accountable.
+ * open in the artifact viewer), the repositories it touched (linked to GitHub or
+ * stored in Ditto), plus a manifest of files that were NOT saved with a reason —
+ * so a run's full output, and where each part lives, is always accountable.
  */
 export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
-  const query = useAgentJobArtifacts(() => props.jobId, props.enabled)
+  const query = useAgentJobArtifactsInfinite(() => props.jobId, props.enabled)
+  const pages = createMemo(() => query.data?.pages ?? [])
   const { viewArtifact } = useArtifactViewer()
 
   // This panel lives in the agent-tasks pane, so requesting the artifact isn't
@@ -100,16 +379,57 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
     setRightPaneTab("files")
   }
 
-  const artifacts = createMemo<AgentArtifact[]>(
-    () => query.data?.artifacts ?? []
+  const allArtifacts = createMemo<AgentArtifact[]>(() =>
+    pages().flatMap((p) => p.artifacts)
+  )
+
+  // GitHub-backed repos are persisted as placeholder artifacts (a link card),
+  // not real file copies — pull them out so they render as repositories, not as
+  // an ordinary "file produced".
+  const repoLinks = createMemo(() =>
+    allArtifacts().filter((a) => metaBool(a.metadata, "isRepoPlaceholder"))
+  )
+  // A large Ditto-stored repo is bundled into one .zip artifact instead of
+  // thousands of per-file rows. Pull those out of the file list and attach them
+  // to their stored-repo card (below) so they don't swell "Files produced".
+  const repoArchives = createMemo(() =>
+    allArtifacts().filter((a) => metaBool(a.metadata, "isRepoArchive"))
+  )
+  const archiveByDir = createMemo(() => {
+    const m = new Map<string, AgentArtifact>()
+    for (const a of repoArchives()) {
+      const dir =
+        metaStr(a.metadata, "repoDir") || metaStr(a.metadata, "projectDir")
+      if (dir) m.set(dir, a)
+    }
+    return m
+  })
+  const artifacts = createMemo(() =>
+    allArtifacts().filter(
+      (a) =>
+        !metaBool(a.metadata, "isRepoPlaceholder") &&
+        !metaBool(a.metadata, "isRepoArchive")
+    )
   )
 
   // Ids already rendered in the "Files produced" list above, so the manifest
   // sections don't duplicate them.
-  const shownIds = createMemo(() => new Set(artifacts().map((a) => a.id)))
+  const shownIds = createMemo(() => new Set(allArtifacts().map((a) => a.id)))
 
-  const manifest = createMemo<AgentJobArtifactManifestEntry[]>(
-    () => query.data?.manifest ?? []
+  const manifest = createMemo<AgentJobArtifactManifestEntry[]>(() =>
+    pages().flatMap((p) => p.manifest)
+  )
+
+  // Repos whose canonical home is Ditto (no GitHub link / unpushed / dirty) —
+  // their non-ignored files were copied into Ditto. Reported in the manifest.
+  // Dedup against linked repos so a repo can't appear in both lists.
+  const linkedDirs = createMemo(
+    () => new Set(repoLinks().map((r) => metaStr(r.metadata, "projectDir")))
+  )
+  const storedRepos = createMemo(() =>
+    manifest().filter(
+      (m) => m.disposition === "repo_stored" && !linkedDirs().has(m.sourcePath)
+    )
   )
 
   // Persisted files the manifest records that AREN'T in the artifacts page above
@@ -124,73 +444,42 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
     )
   )
 
-  // Files that did NOT make it into Files (skipped/failed/placeholder) — listed
-  // with a reason, no link.
+  // Files that did NOT make it into Files (skipped/failed) — listed with a
+  // reason, no link. Repo link/store outcomes are shown above as repositories,
+  // not as failures, so they're excluded here.
   const notSaved = createMemo(() =>
-    manifest().filter((m) => m.disposition !== "persisted")
+    manifest().filter((m) => !SKIP_HIDDEN.has(m.disposition))
   )
 
-  // Total persisted count vs. what this page returned — the server caps the
-  // page, so surface the gap rather than silently showing a partial list as
-  // if it were the run's complete output.
-  const total = createMemo(() => query.data?.total ?? artifacts().length)
-  const truncated = createMemo(() => query.data?.truncated ?? false)
-  const manifestTruncated = createMemo(
-    () => query.data?.manifestTruncated ?? false
-  )
+  // More artifacts than loaded so far → a "+" in the section title. The total is
+  // stable across pages, so compare it to what's been accumulated.
+  const total = createMemo(() => pages()[0]?.total ?? allArtifacts().length)
+  const truncated = createMemo(() => allArtifacts().length < total())
+
+  const repoCount = createMemo(() => repoLinks().length + storedRepos().length)
 
   const hasAnything = createMemo(
     () =>
-      artifacts().length > 0 || moreSaved().length > 0 || notSaved().length > 0
+      artifacts().length > 0 ||
+      repoCount() > 0 ||
+      moreSaved().length > 0 ||
+      notSaved().length > 0
   )
 
-  // A clickable file row that opens the artifact in the Files pane. Used for both
-  // the persisted artifacts and the manifest's saved-but-off-page entries.
-  const FileRow = (p: {
-    artifactId: string
-    agentId?: string | null
-    fileType: string
-    title: string
-    path: string
-    sizeBytes: number
-  }) => (
-    <button
-      type="button"
-      onClick={() => openInFiles(p.artifactId, p.agentId ?? null)}
-      class="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/50"
-      title={`Open ${p.path} in Files`}
-    >
-      <span class="shrink-0 text-muted-foreground">
-        {artifactIcon(p.fileType)}
-      </span>
-      <span class="min-w-0 flex-1">
-        <span class="block truncate text-[12px] font-medium text-foreground/90">
-          {p.title || p.path}
-        </span>
-        <span class="block truncate text-[10px] text-muted-foreground">
-          {p.path}
-        </span>
-      </span>
-      <Show when={p.sizeBytes > 0}>
-        <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-          {formatBytes(p.sizeBytes)}
-        </span>
-      </Show>
-      <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
-        <ExternalLink class="h-3 w-3" />
-        Open in Files
-      </span>
-    </button>
-  )
+  // Title reflects only the file rows shown. artifacts() excludes repo
+  // placeholders, so it must NOT be compared against the server total() (which
+  // counts them) — that produced false "N of total"/truncation. A trailing "+"
+  // signals the page was capped; repo-only runs drop the file count entirely.
+  const sectionTitle = createMemo(() => {
+    const n = artifacts().length
+    if (n === 0 && repoCount() > 0) return "Run output"
+    return `Files produced (${n}${truncated() ? "+" : ""})`
+  })
 
   return (
     <Show when={!query.isPending && (hasAnything() || query.isError)}>
       <CollapsibleSection
-        title={`Files produced (${
-          truncated()
-            ? `${artifacts().length} of ${total()}`
-            : artifacts().length
-        })`}
+        title={sectionTitle()}
         icon={<Package class="h-4 w-4" />}
         defaultExpanded={false}
       >
@@ -213,8 +502,22 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
           }
         >
           <div class="flex flex-col gap-1.5">
-            <For each={artifacts()}>
-              {(artifact) => (
+            {/* Plain-language explainer of where this run's output lives. */}
+            <div class="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/10 px-3 py-2 text-[10.5px] leading-relaxed text-muted-foreground">
+              <Info class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                Files this run created are saved in{" "}
+                <span class="font-medium text-foreground/80">Ditto</span> and
+                open in Files. Repos connected to GitHub stay on GitHub (not
+                copied here); a repo with no GitHub link is stored in Ditto.
+                Build outputs and <code>.gitignore</code>d files are skipped.
+              </span>
+            </div>
+
+            <CappedList
+              items={artifacts()}
+              itemHeight={FILE_ROW_H}
+              render={(artifact) => (
                 <FileRow
                   artifactId={artifact.id}
                   agentId={artifact.agentId}
@@ -222,16 +525,20 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
                   title={artifact.title}
                   path={artifact.path}
                   sizeBytes={artifact.sizeBytes}
+                  fromRepo={metaBool(artifact.metadata, "isStoredRepo")}
+                  onOpen={openInFiles}
                 />
               )}
-            </For>
+            />
 
             <Show when={moreSaved().length > 0}>
               <div class="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                 More files in this run ({moreSaved().length})
               </div>
-              <For each={moreSaved()}>
-                {(entry) => {
+              <CappedList
+                items={moreSaved()}
+                itemHeight={FILE_ROW_H}
+                render={(entry) => {
                   const label = entry.artifactPath || entry.sourcePath
                   return (
                     <FileRow
@@ -240,45 +547,58 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
                       title={label}
                       path={label}
                       sizeBytes={entry.sizeBytes ?? 0}
+                      onOpen={openInFiles}
                     />
                   )
                 }}
-              </For>
+              />
+            </Show>
+
+            {/* Repositories: where code lives — GitHub link or Ditto copy. */}
+            <Show when={repoCount() > 0}>
+              <div class="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                Repositories ({repoCount()})
+              </div>
+              <CappedList
+                items={repoLinks()}
+                itemHeight={FILE_ROW_H}
+                render={(repo) => <RepoLinkRow repo={repo} />}
+              />
+              <CappedList
+                items={storedRepos()}
+                itemHeight={FILE_ROW_H}
+                render={(entry) => (
+                  <StoredRepoRow
+                    entry={entry}
+                    archive={archiveByDir().get(entry.sourcePath)}
+                    onOpen={openInFiles}
+                  />
+                )}
+              />
             </Show>
 
             <Show when={notSaved().length > 0}>
               <div class="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                 Not saved ({notSaved().length})
               </div>
-              <For each={notSaved()}>
-                {(entry) => (
-                  <div
-                    class="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/10 px-3 py-1.5"
-                    title={entry.reason || undefined}
-                  >
-                    <span class="shrink-0 text-muted-foreground/70">
-                      {dispositionIcon(entry.disposition)}
-                    </span>
-                    <span class="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
-                      {entry.sourcePath}
-                    </span>
-                    <span class="shrink-0 text-[10px] text-muted-foreground/80">
-                      {dispositionLabel(entry.disposition)}
-                    </span>
-                    <Show when={entry.sizeBytes && entry.sizeBytes > 0}>
-                      <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
-                        {formatBytes(entry.sizeBytes ?? 0)}
-                      </span>
-                    </Show>
-                  </div>
-                )}
-              </For>
+              <CappedList
+                items={notSaved()}
+                itemHeight={COMPACT_ROW_H}
+                render={(entry) => <NotSavedRow entry={entry} />}
+              />
             </Show>
 
-            <Show when={manifestTruncated()}>
-              <div class="px-1 py-1 text-[10px] text-muted-foreground/70">
-                Some entries aren't shown here (manifest truncated).
-              </div>
+            {/* Server-side pagination: fetch the next page of files/manifest
+                rows on demand instead of loading everything up front. */}
+            <Show when={query.hasNextPage}>
+              <button
+                type="button"
+                onClick={() => query.fetchNextPage()}
+                disabled={query.isFetchingNextPage}
+                class="mt-1 self-center rounded-md border border-border px-3 py-1 text-[11px] font-medium text-foreground/90 transition-colors hover:bg-muted/50 disabled:opacity-60"
+              >
+                {query.isFetchingNextPage ? "Loading…" : "Load more"}
+              </button>
             </Show>
           </div>
         </Show>
