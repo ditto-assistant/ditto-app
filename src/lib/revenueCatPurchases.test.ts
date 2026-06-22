@@ -5,6 +5,7 @@ import {
   initRevenueCatPurchases,
   isRevenueCatPurchaseCancelled,
   loadRevenueCatPlans,
+  logOutRevenueCatPurchases,
   purchaseRevenueCatPlan,
   resetRevenueCatPurchasesForTests,
   syncRevenueCatCustomerInfo,
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => ({
     logIn: vi.fn(() =>
       Promise.resolve({ created: false, customerInfo: makeCustomerInfo() })
     ),
+    logOut: vi.fn(() => Promise.resolve({ customerInfo: makeCustomerInfo() })),
     purchasePackage: vi.fn(),
     invalidateCustomerInfoCache: vi.fn(() => Promise.resolve()),
     setEmail: vi.fn(() => Promise.resolve()),
@@ -139,6 +141,21 @@ describe("revenueCatPurchases", () => {
     })
     expect(mocks.purchases.setEmail).toHaveBeenCalledWith({
       email: "user@example.com",
+    })
+  })
+
+  it("does not log out the RevenueCat SDK and create an anonymous user on sign out", async () => {
+    await initRevenueCatPurchases("user-1", "user@example.com")
+    await logOutRevenueCatPurchases()
+
+    mocks.purchases.isConfigured.mockResolvedValueOnce({ isConfigured: true })
+    mocks.purchases.getAppUserID.mockResolvedValueOnce({ appUserID: "user-1" })
+
+    await initRevenueCatPurchases("user-2", "next@example.com")
+
+    expect(mocks.purchases.logOut).not.toHaveBeenCalled()
+    expect(mocks.purchases.logIn).toHaveBeenCalledWith({
+      appUserID: "user-2",
     })
   })
 

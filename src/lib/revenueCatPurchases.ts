@@ -37,7 +37,6 @@ type RevenueCatPurchases = Awaited<
 
 const DEFAULT_REVENUECAT_ENTITLEMENT_ID = "pro"
 const PURCHASE_CANCELLED_ERROR_CODE = "1"
-const LOG_OUT_ANONYMOUS_USER_ERROR_CODE = "22"
 const ENABLE_REVENUECAT_DEBUG =
   import.meta.env.VITE_REVENUECAT_DEBUG === "true" || import.meta.env.DEV
 
@@ -226,23 +225,9 @@ export async function initRevenueCatPurchases(
 export async function logOutRevenueCatPurchases(): Promise<void> {
   if (!isRevenueCatIOSAvailable()) return
 
-  try {
-    const { Purchases } = await getRevenueCatModule()
-    const configuration = await Purchases.isConfigured().catch(() => ({
-      isConfigured: false,
-    }))
-    if (configuration.isConfigured) {
-      await Purchases.logOut()
-    }
-  } catch (error) {
-    if (!isRevenueCatLogOutAnonymousError(error)) {
-      console.warn("[RevenueCat] Unable to log out purchases user", error)
-    }
-  } finally {
-    configuredAppUserID = null
-    configurePromise = null
-    latestPackagesByPlanId = new Map()
-  }
+  configuredAppUserID = null
+  configurePromise = null
+  latestPackagesByPlanId = new Map()
 }
 
 function cleanProductTitle(title: string): string {
@@ -591,14 +576,6 @@ export function isRevenueCatPurchaseCancelled(error: unknown): boolean {
   return (
     candidate.userCancelled === true ||
     candidate.code === PURCHASE_CANCELLED_ERROR_CODE
-  )
-}
-
-function isRevenueCatLogOutAnonymousError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { code?: unknown }).code === LOG_OUT_ANONYMOUS_USER_ERROR_CODE
   )
 }
 
