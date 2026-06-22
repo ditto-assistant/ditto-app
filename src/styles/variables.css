@@ -112,34 +112,13 @@
   --sidebar-border: color-mix(in oklch, var(--foreground) 16%, transparent);
   --sidebar-ring: var(--ring);
 
-  /* App-wide glass material. Opaque text sits over translucent surfaces. */
-  --app-background:
-    radial-gradient(
-      ellipse at 9% -8%,
-      oklch(99% 0.006 85 / 86%) 0,
-      transparent 30rem
-    ),
-    radial-gradient(
-      ellipse at 50% 8%,
-      color-mix(in oklch, var(--primary) 28%, transparent) 0,
-      transparent 29rem
-    ),
-    radial-gradient(
-      ellipse at 78% 18%,
-      oklch(76% 0.12 315 / 24%) 0,
-      transparent 31rem
-    ),
-    radial-gradient(
-      ellipse at 18% 76%,
-      oklch(78% 0.09 195 / 22%) 0,
-      transparent 30rem
-    ),
-    linear-gradient(
-      145deg,
-      color-mix(in oklch, var(--background) 78%, var(--primary) 11%),
-      var(--background) 45%,
-      color-mix(in oklch, var(--background) 72%, var(--plum) 14%)
-    );
+  /* App-wide material. Keep the ground dimensional without decorative glow blobs. */
+  --app-background: linear-gradient(
+    145deg,
+    color-mix(in oklch, var(--background) 78%, var(--primary) 11%),
+    var(--background) 45%,
+    color-mix(in oklch, var(--background) 72%, var(--plum) 14%)
+  );
   --glass-chrome: color-mix(in oklch, var(--paper) 46%, transparent);
   --glass-panel: color-mix(in oklch, var(--paper) 42%, transparent);
   --glass-card: color-mix(in oklch, var(--paper) 34%, transparent);
@@ -147,18 +126,12 @@
   --glass-backdrop: color-mix(in oklch, var(--background) 56%, transparent);
   --glass-border: color-mix(in oklch, var(--foreground) 18%, transparent);
   --glass-highlight: color-mix(in oklch, var(--paper) 76%, transparent);
-  --glass-sheen:
-    linear-gradient(
-      135deg,
-      color-mix(in oklch, var(--paper) 74%, transparent) 0%,
-      color-mix(in oklch, var(--paper) 18%, transparent) 40%,
-      color-mix(in oklch, var(--primary) 12%, transparent) 100%
-    ),
-    radial-gradient(
-      circle at 16% 0%,
-      color-mix(in oklch, var(--paper) 58%, transparent) 0,
-      transparent 30%
-    );
+  --glass-sheen: linear-gradient(
+    135deg,
+    color-mix(in oklch, var(--paper) 74%, transparent) 0%,
+    color-mix(in oklch, var(--paper) 18%, transparent) 40%,
+    color-mix(in oklch, var(--primary) 12%, transparent) 100%
+  );
   --glass-blur: 34px;
   --glass-saturation: 1.48;
   --glass-shadow:
@@ -334,28 +307,12 @@
   --sidebar-border: color-mix(in oklch, var(--foreground) 16%, transparent);
   --sidebar-ring: var(--ring);
 
-  --app-background:
-    radial-gradient(
-      ellipse at 50% 15%,
-      color-mix(in oklch, var(--primary) 22%, transparent) 0,
-      transparent 24rem
-    ),
-    radial-gradient(
-      ellipse at 78% 20%,
-      oklch(70% 0.16 315 / 20%) 0,
-      transparent 28rem
-    ),
-    radial-gradient(
-      ellipse at 22% 72%,
-      oklch(74% 0.12 190 / 16%) 0,
-      transparent 26rem
-    ),
-    linear-gradient(
-      135deg,
-      color-mix(in oklch, var(--background) 72%, var(--primary) 7%),
-      var(--background) 52%,
-      color-mix(in oklch, var(--background) 76%, var(--plum) 10%)
-    );
+  --app-background: linear-gradient(
+    135deg,
+    color-mix(in oklch, var(--background) 72%, var(--primary) 7%),
+    var(--background) 52%,
+    color-mix(in oklch, var(--background) 76%, var(--plum) 10%)
+  );
   --glass-chrome: color-mix(in oklch, var(--background) 54%, transparent);
   --glass-panel: color-mix(in oklch, var(--card) 56%, transparent);
   --glass-card: color-mix(in oklch, var(--background) 38%, transparent);
