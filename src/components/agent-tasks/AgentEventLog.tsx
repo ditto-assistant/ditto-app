@@ -297,29 +297,36 @@ function StartupProgress(props: {
 
   return (
     <div class="agent-event-log-startup">
-      <div class="agent-event-log-startup-title">
-        <Bot class="h-4 w-4" />
-        Agent is starting up
-        <span>{Math.floor(elapsed())}s</span>
+      <div class="aurora agent-event-log-startup-aurora" aria-hidden="true">
+        <div class="aurora-blob aurora-blob-1" />
+        <div class="aurora-blob aurora-blob-2" />
+        <div class="aurora-blob aurora-blob-3" />
       </div>
-      <ol class="agent-event-log-startup-list">
-        <For each={STARTUP_STEPS}>
-          {(step, index) => {
-            const state = () =>
-              index() < reached()
-                ? "done"
-                : index() === reached()
-                  ? "active"
-                  : "todo"
-            return (
-              <li class={`agent-event-log-startup-step is-${state()}`}>
-                <span aria-hidden="true" />
-                {step.label}
-              </li>
-            )
-          }}
-        </For>
-      </ol>
+      <div class="agent-event-log-startup-content">
+        <div class="agent-event-log-startup-title">
+          <Bot class="h-4 w-4" />
+          Agent is starting up
+          <span>{Math.floor(elapsed())}s</span>
+        </div>
+        <ol class="agent-event-log-startup-list">
+          <For each={STARTUP_STEPS}>
+            {(step, index) => {
+              const state = () =>
+                index() < reached()
+                  ? "done"
+                  : index() === reached()
+                    ? "active"
+                    : "todo"
+              return (
+                <li class={`agent-event-log-startup-step is-${state()}`}>
+                  <span aria-hidden="true" />
+                  {step.label}
+                </li>
+              )
+            }}
+          </For>
+        </ol>
+      </div>
     </div>
   )
 }
@@ -450,6 +457,11 @@ export function AgentEventLog(props: AgentEventLogProps) {
 
   return (
     <section class="agent-event-log">
+      <div class="agent-event-log-ambient" aria-hidden="true">
+        <span class="agent-event-log-ambient-field is-primary" />
+        <span class="agent-event-log-ambient-field is-accent" />
+        <span class="agent-event-log-ambient-field is-positive" />
+      </div>
       <button
         type="button"
         class="agent-event-log-header"
