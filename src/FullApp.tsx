@@ -63,7 +63,7 @@ const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
-const GraphClaim = lazy(() => import("@/screens/GraphClaim"))
+const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
 
@@ -350,12 +350,12 @@ const FullApp = () => (
                               )}
                             />
                             <Route
-                              path="/graphs/claim/:token"
+                              path="/graphs/transfers"
                               component={() => (
                                 <Suspense fallback={<FullScreenSpinner />}>
                                   <AuthenticatedRoute>
                                     <Layout class="device-auth-layout">
-                                      <GraphClaim />
+                                      <GraphTransfers />
                                     </Layout>
                                   </AuthenticatedRoute>
                                 </Suspense>

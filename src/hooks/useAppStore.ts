@@ -4,14 +4,17 @@ import { toast } from "sonner-solid"
 import { z } from "zod"
 import {
   acceptAppInvite,
+  acceptGraphTransfer,
   acceptTryout,
   AppInvitesResponseSchema,
   AppsListResponseSchema,
-  claimGraphTransfer,
+  cancelGraphTransfer,
   createApp,
   createGraphTransfer,
+  declineGraphTransfer,
   deleteApp,
   GraphKeysListSchema,
+  IncomingGraphTransfersSchema,
   mintGraphKey,
   MyAppInvitesResponseSchema,
   type PublishRequestInput,
@@ -170,40 +173,90 @@ export function useRenameGraphSlug() {
   }))
 }
 
-// Mint a one-time claim link to transfer a dedicated graph to another Ditto
-// account (personal -> business, email change). Returns the link/token, shown
-// once, so the caller can hand it to the target account.
+// Address a transfer of a graph you own to another account (by @username or
+// email). The target approves/denies in their own Ditto UI.
 export function useCreateGraphTransfer() {
+  const { user } = useAuth()
+  return useMutation(() => ({
+    mutationFn: async (input: { appId: string; target: string }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await createGraphTransfer(input.appId, input.target)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: (res) =>
+      toast.success(
+        `Transfer sent to @${res?.targetUsername || "the account"}`
+      ),
+    onError: (e: Error) => toast.error(e.message || "Failed to send transfer"),
+  }))
+}
+
+// Cancel a graph's pending outgoing transfer (owner).
+export function useCancelGraphTransfer() {
   const { user } = useAuth()
   return useMutation(() => ({
     mutationFn: async (appId: string) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await createGraphTransfer(appId)
+      const result = await cancelGraphTransfer(appId)
       if (result.err) throw result.err
       return result.ok
     },
+    onSuccess: () => toast.success("Transfer cancelled"),
     onError: (e: Error) =>
-      toast.error(e.message || "Failed to create transfer link"),
+      toast.error(e.message || "Failed to cancel transfer"),
   }))
 }
 
-// Claim a transfer as the target account: reparents the graph's data + ownership
-// to the signed-in user.
-export function useClaimGraphTransfer() {
+// Incoming graph transfers addressed to the current account (the inbox).
+export function useIncomingGraphTransfers() {
+  return useDittoQuery({
+    queryKey: "incomingGraphTransfers",
+    url: "/api/v5/graph-transfers/incoming",
+    schema: IncomingGraphTransfersSchema,
+    staleTime: 30 * 1000,
+    fallback: { transfers: [] },
+  })
+}
+
+// Accept an incoming transfer: reparents the graph + ownership to the signed-in
+// user. Refreshes apps + accessible graphs + the inbox.
+export function useAcceptGraphTransfer() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation(() => ({
-    mutationFn: async (token: string) => {
+    mutationFn: async (transferId: number) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await claimGraphTransfer(token)
+      const result = await acceptGraphTransfer(transferId)
       if (result.err) throw result.err
       return result.ok
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["incomingGraphTransfers"] })
+      toast.success("Graph transferred to you")
     },
-    onError: (e: Error) => toast.error(e.message || "Claim failed"),
+    onError: (e: Error) => toast.error(e.message || "Accept failed"),
+  }))
+}
+
+// Decline an incoming transfer.
+export function useDeclineGraphTransfer() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (transferId: number) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await declineGraphTransfer(transferId)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["incomingGraphTransfers"] })
+      toast.success("Transfer declined")
+    },
+    onError: (e: Error) => toast.error(e.message || "Decline failed"),
   }))
 }
 
