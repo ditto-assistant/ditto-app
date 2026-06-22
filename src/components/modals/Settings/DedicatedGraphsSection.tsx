@@ -25,6 +25,7 @@ import {
 } from "@/hooks/useAppStore"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
+import CIInstructions from "./CIInstructions"
 import GraphKeysList from "./GraphKeysList"
 import ToolPicker from "./ToolPicker"
 
@@ -263,9 +264,14 @@ const DedicatedGraphsSection: Component = () => {
                       </Button>
                     </div>
                     <p class="mt-1.5 text-[11px] text-muted-foreground">
-                      Set it as <code>DITTO_API_KEY</code> in your CI secrets.
                       The agent's memories write only to this graph.
                     </p>
+                    <div class="mt-3 border-t border-border/60 pt-3">
+                      <CIInstructions
+                        apiKey={mintedKey()?.apiKey ?? ""}
+                        graphAlias={g.appID}
+                      />
+                    </div>
                   </div>
                 </Show>
 
