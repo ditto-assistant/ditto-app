@@ -6,6 +6,7 @@ import BillingTabContent from "./BillingTabContent"
 const mocks = vi.hoisted(() => ({
   isNative: false,
   isNativeIOS: false,
+  revenueCatIOSAvailable: false,
   userData: {
     balance: 0,
     billingProvider: "none",
@@ -30,6 +31,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.isNative,
   isNativeIOSPlatform: () => mocks.isNativeIOS,
+}))
+
+vi.mock("@/lib/revenueCatPurchases", () => ({
+  isRevenueCatIOSAvailable: () => mocks.revenueCatIOSAvailable,
 }))
 
 vi.mock("./NativeBillingLink", () => ({
@@ -84,6 +89,7 @@ describe("BillingTabContent", () => {
     vi.unstubAllEnvs()
     mocks.isNative = false
     mocks.isNativeIOS = false
+    mocks.revenueCatIOSAvailable = false
     mocks.userData = {
       balance: 0,
       billingProvider: "none",
@@ -106,11 +112,23 @@ describe("BillingTabContent", () => {
   it("renders RevenueCat billing for native iOS", () => {
     mocks.isNative = true
     mocks.isNativeIOS = true
+    mocks.revenueCatIOSAvailable = true
 
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("RevenueCat billing")).toBeInTheDocument()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
+  })
+
+  it("renders browser handoff billing for native iOS when TestFlight hides native billing", () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    mocks.revenueCatIOSAvailable = false
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Browser handoff billing")).toBeInTheDocument()
+    expect(screen.queryByText("RevenueCat billing")).toBeNull()
   })
 
   it("keeps browser handoff billing for other native platforms", () => {

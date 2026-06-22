@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   hasRevenueCatCancelledRenewal,
   initRevenueCatPurchases,
+  isRevenueCatIOSAvailable,
   isRevenueCatPurchaseCancelled,
   loadRevenueCatPlans,
   logOutRevenueCatPurchases,
@@ -112,6 +113,7 @@ function makePackage(overrides: Record<string, unknown> = {}) {
 
 describe("revenueCatPurchases", () => {
   beforeEach(() => {
+    vi.unstubAllEnvs()
     mocks.isNative = true
     mocks.platform = "ios"
     vi.clearAllMocks()
@@ -123,6 +125,16 @@ describe("revenueCatPurchases", () => {
 
   it("does not configure RevenueCat outside native iOS", async () => {
     mocks.isNative = false
+
+    await initRevenueCatPurchases("user-1")
+
+    expect(mocks.purchases.configure).not.toHaveBeenCalled()
+  })
+
+  it("disables RevenueCat when native billing is hidden for a TestFlight build", async () => {
+    vi.stubEnv("VITE_TESTFLIGHT_HIDE_NATIVE_BILLING", "true")
+
+    expect(isRevenueCatIOSAvailable()).toBe(false)
 
     await initRevenueCatPurchases("user-1")
 

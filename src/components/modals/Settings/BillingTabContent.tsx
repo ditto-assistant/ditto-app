@@ -40,13 +40,14 @@ import {
   getInitialBillingStoreEnvironment,
   loadBillingStoreEnvironment,
 } from "@/lib/billingEnvironment"
-import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
+import { isNativePlatform } from "@/lib/platform"
 import {
   canShowTestFlightBillingFields,
   formatTestFlightSubscriptionStatus,
   hasActiveTestFlightSubscription,
   testFlightPlanTierNumber,
 } from "@/lib/testFlightBilling"
+import { isRevenueCatIOSAvailable } from "@/lib/revenueCatPurchases"
 import { cn } from "@/lib/utils"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
@@ -396,7 +397,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
 }
 
 const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => (
-  <Show when={isNativeIOSPlatform()} fallback={<NativeBillingLink />}>
+  <Show when={isRevenueCatIOSAvailable()} fallback={<NativeBillingLink />}>
     <NativeRevenueCatBillingCard embedded={props.embedded} />
   </Show>
 )

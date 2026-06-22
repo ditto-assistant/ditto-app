@@ -54,7 +54,10 @@ function getRevenueCatModule() {
 }
 
 export function isRevenueCatIOSAvailable(): boolean {
-  return isNativeIOSPlatform()
+  return (
+    isNativeIOSPlatform() &&
+    import.meta.env.VITE_TESTFLIGHT_HIDE_NATIVE_BILLING !== "true"
+  )
 }
 
 export function getRevenueCatEntitlementId(): string {
@@ -75,7 +78,9 @@ function getDefaultOfferingIdentifier(): string | undefined {
 
 function requireIOSPurchaseSupport() {
   if (!isRevenueCatIOSAvailable()) {
-    throw new Error("RevenueCat purchases are only available in native iOS.")
+    throw new Error(
+      "RevenueCat purchases are hidden for this build or only available in native iOS."
+    )
   }
 }
 
