@@ -283,9 +283,9 @@ const DedicatedGraphsSection: Component = () => {
                   g.parentAppID && "ml-4 border-l-primary/40"
                 )}
               >
-                <div class="flex items-center justify-between gap-3">
+                <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div class="min-w-0">
-                    <p class="flex items-center gap-2 truncate text-sm font-medium">
+                    <p class="flex flex-wrap items-center gap-2 text-sm font-medium">
                       {g.name || g.appID}
                       <Show when={g.kind === "app"}>
                         <span class="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
@@ -307,7 +307,7 @@ const DedicatedGraphsSection: Component = () => {
                       {g.appID}
                     </p>
                   </div>
-                  <div class="flex shrink-0 items-center gap-1">
+                  <div class="flex flex-wrap items-center gap-1 sm:shrink-0">
                     <Button
                       variant="ghost"
                       size="sm"
