@@ -12,6 +12,8 @@ import {
 } from "@/hooks/useAppStore"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
+import GraphKeysList from "./GraphKeysList"
+import ToolPicker from "./ToolPicker"
 
 // DedicatedGraphsSection — create a single-purpose, user-owned knowledge graph
 // and get a CI/agent key scoped to ONLY that graph. The graph shows up in the
@@ -181,35 +183,11 @@ const DedicatedGraphsSection: Component = () => {
                     <p class="mb-1.5 text-xs text-muted-foreground">
                       Tools this key can use (all enabled by default):
                     </p>
-                    <div class="flex flex-wrap gap-1.5">
-                      <For each={allTools()}>
-                        {(tool) => {
-                          const on = () => toolChecked(g.appID, tool.name)
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => toggleTool(g.appID, tool.name)}
-                              aria-pressed={on()}
-                              title={tool.description}
-                              class={cn(
-                                "flex items-center gap-1 rounded border px-2 py-1 font-mono text-[11px] transition-colors",
-                                on()
-                                  ? "border-primary bg-primary/10 text-foreground"
-                                  : "border-border text-muted-foreground hover:bg-muted/50"
-                              )}
-                            >
-                              <Show
-                                when={on()}
-                                fallback={<span class="h-3 w-3" />}
-                              >
-                                <Check class="h-3 w-3 text-primary" />
-                              </Show>
-                              {tool.name}
-                            </button>
-                          )
-                        }}
-                      </For>
-                    </div>
+                    <ToolPicker
+                      tools={allTools()}
+                      selected={(n) => toolChecked(g.appID, n)}
+                      onToggle={(n) => toggleTool(g.appID, n)}
+                    />
                   </div>
                 </Show>
 
@@ -242,6 +220,9 @@ const DedicatedGraphsSection: Component = () => {
                     </p>
                   </div>
                 </Show>
+
+                {/* Existing keys for this graph — edit each key's tool surface. */}
+                <GraphKeysList appId={g.appID} />
               </li>
             )}
           </For>

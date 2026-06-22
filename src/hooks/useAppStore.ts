@@ -9,8 +9,10 @@ import {
   AppsListResponseSchema,
   createApp,
   deleteApp,
+  GraphKeysListSchema,
   mintGraphKey,
   MyAppInvitesResponseSchema,
+  updateGraphKeyTools,
   type PublishRequestInput,
   PublishRequestSchema,
   putTryoutLink,
@@ -90,6 +92,36 @@ export function useMintGraphKey() {
       return result.ok
     },
     onError: (e: Error) => toast.error(e.message || "Failed to mint key"),
+  }))
+}
+
+// The live keys scoped to one dedicated graph (for the manage/edit UI).
+export function useGraphKeys(appId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: ["graphKeys", appId()],
+    url: `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys`,
+    schema: GraphKeysListSchema,
+    staleTime: 15 * 1000,
+    fallback: { keys: [] },
+  })
+}
+
+// Edit an existing key's tool allowlist (empty = all tools).
+export function useUpdateGraphKeyTools() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: { keyId: number; tools: string[] }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await updateGraphKeyTools(input.keyId, input.tools)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["graphKeys"] })
+      toast.success("Tools updated")
+    },
+    onError: (e: Error) => toast.error(e.message || "Failed to update tools"),
   }))
 }
 
