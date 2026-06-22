@@ -244,19 +244,185 @@
   animation: none;
 }
 
+.live-mode-shell {
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      ellipse at 18% 72%,
+      color-mix(in oklch, var(--primary) 15%, transparent) 0,
+      transparent 30rem
+    ),
+    radial-gradient(
+      ellipse at 80% 26%,
+      color-mix(in oklch, var(--construction-purple) 14%, transparent) 0,
+      transparent 34rem
+    ),
+    color-mix(in oklch, var(--background) 96%, var(--construction-blue) 4%);
+}
+
+.live-mode-status {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 1rem);
+  left: clamp(1rem, 2vw, 2rem);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid color-mix(in oklch, var(--foreground) 13%, transparent);
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--background) 54%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, var(--foreground) 10%, transparent),
+    0 18px 42px -34px color-mix(in oklch, var(--primary) 48%, transparent);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+
 .live-mode-stage {
-  position: relative;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   isolation: isolate;
   overflow: hidden;
 }
 
-.live-mode-stage .new-chat-cosmos {
+.live-mode-background-lights {
+  position: absolute;
+  inset: 0;
   z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.live-mode-light {
+  position: absolute;
+  width: 26rem;
+  aspect-ratio: 1;
+  border-radius: 999px;
+  opacity: 0.42;
+  filter: blur(44px);
+  mix-blend-mode: screen;
+  transform: translate3d(0, 0, 0);
+  animation: live-mode-light-drift 24s ease-in-out infinite alternate;
+}
+
+.live-mode-light.is-one {
+  top: 10%;
+  left: 22%;
+  background: radial-gradient(
+    circle,
+    color-mix(in oklch, var(--primary) 44%, transparent) 0,
+    transparent 67%
+  );
+}
+
+.live-mode-light.is-two {
+  right: 12%;
+  bottom: 20%;
+  width: 32rem;
+  background: radial-gradient(
+    circle,
+    color-mix(in oklch, var(--construction-red) 26%, transparent) 0,
+    transparent 70%
+  );
+  animation-delay: -8s;
+}
+
+.live-mode-light.is-three {
+  left: 36%;
+  bottom: 4%;
+  width: 30rem;
+  background: radial-gradient(
+    circle,
+    color-mix(in oklch, var(--construction-blue) 34%, transparent) 0,
+    transparent 72%
+  );
+  animation-delay: -14s;
+}
+
+.live-mode-stage .new-chat-cosmos {
+  z-index: 1;
+}
+
+.live-mode-transcript-rail {
+  position: absolute;
+  top: clamp(5rem, 12vh, 8rem);
+  bottom: calc(6.8rem + env(safe-area-inset-bottom, 0px));
+  left: clamp(1rem, 3vw, 2.5rem);
+  z-index: 4;
+  display: flex;
+  width: min(25rem, 28vw);
+  min-width: 18rem;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  overflow-y: auto;
+  padding: 0.25rem 0.4rem 0.4rem 0;
+  color: color-mix(in oklch, var(--foreground) 84%, transparent);
+  scrollbar-width: thin;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    black 4rem,
+    black calc(100% - 1.5rem),
+    transparent 100%
+  );
+}
+
+.live-mode-transcript-line {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 0.85rem;
+  padding: 0.4rem 0.55rem;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+  background: color-mix(in oklch, var(--background) 18%, transparent);
+  text-shadow: 0 1px 10px
+    color-mix(in oklch, var(--background) 82%, transparent);
+}
+
+.live-mode-transcript-line.is-user {
+  align-self: flex-start;
+  color: color-mix(in oklch, var(--foreground) 68%, transparent);
+}
+
+.live-mode-transcript-line.is-assistant {
+  align-self: flex-start;
+  color: color-mix(in oklch, var(--foreground) 90%, transparent);
+}
+
+.live-mode-transcript-speaker {
+  font-weight: 650;
+  color: color-mix(in oklch, var(--primary) 70%, var(--foreground) 30%);
+}
+
+.live-mode-tool-badge {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 4rem);
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+}
+
+.live-mode-controls {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 1.35rem);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  transform: translateX(-50%);
 }
 
 .new-chat-cosmos-live .new-chat-mannequin {
-  top: 53%;
-  width: min(78vmin, 52rem);
+  top: 51%;
+  width: min(82vmin, 54rem);
   opacity: 0.92;
   animation: new-chat-mannequin-live-float 16s ease-in-out infinite alternate;
   filter: drop-shadow(
@@ -452,6 +618,28 @@
   }
 }
 
+@keyframes live-mode-light-drift {
+  from {
+    transform: translate3d(-2%, -1%, 0) scale(0.96);
+  }
+
+  to {
+    transform: translate3d(4%, 3%, 0) scale(1.08);
+  }
+}
+
+@media (max-width: 1020px) {
+  .live-mode-transcript-rail {
+    top: auto;
+    right: 1rem;
+    bottom: calc(6.8rem + env(safe-area-inset-bottom, 0px));
+    left: auto;
+    width: min(24rem, calc(100vw - 2rem));
+    max-height: 28vh;
+    min-width: 0;
+  }
+}
+
 @media (max-width: 720px) {
   .new-chat-mannequin {
     top: 57%;
@@ -464,14 +652,25 @@
   }
 
   .new-chat-cosmos-live .new-chat-mannequin {
-    width: min(112vmin, 38rem);
+    top: 49%;
+    width: min(118vmin, 40rem);
+  }
+
+  .live-mode-status {
+    left: 1rem;
+    top: calc(env(safe-area-inset-top, 0px) + 0.75rem);
+  }
+
+  .live-mode-light {
+    width: 20rem;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .new-chat-mannequin,
   .new-chat-mannequin-color,
-  .new-chat-mannequin-live-glow {
+  .new-chat-mannequin-live-glow,
+  .live-mode-light {
     animation: none;
   }
 }

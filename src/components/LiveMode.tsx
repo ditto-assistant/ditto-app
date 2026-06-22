@@ -54,9 +54,9 @@ export default function LiveMode() {
 
   return (
     <Show when={liveMode.isActive()}>
-      <div class="fixed inset-0 z-300 bg-background/95 backdrop-blur-sm flex flex-col">
+      <div class="live-mode-shell fixed inset-0 z-300 bg-background/95 backdrop-blur-sm">
         {/* Header with state indicator */}
-        <div class="flex items-center justify-between p-4">
+        <div class="live-mode-status">
           <div class="flex items-center gap-2">
             <div class={cn("h-2.5 w-2.5 rounded-full", stateDotClass())} />
             <span class="text-sm text-muted-foreground">{stateLabel()}</span>
@@ -64,7 +64,12 @@ export default function LiveMode() {
         </div>
 
         {/* Live presence */}
-        <div class="live-mode-stage flex-1">
+        <div class="live-mode-stage">
+          <div class="live-mode-background-lights" aria-hidden="true">
+            <span class="live-mode-light is-one" />
+            <span class="live-mode-light is-two" />
+            <span class="live-mode-light is-three" />
+          </div>
           <MannequinCosmos
             variant="live"
             liveState={liveMode.state()}
@@ -72,22 +77,17 @@ export default function LiveMode() {
           />
         </div>
 
-        {/* Transcripts - scrolling at bottom */}
-        <div
-          ref={transcriptContainerRef}
-          class="max-h-[30vh] overflow-y-auto px-4 pb-2"
-        >
+        {/* Transcripts */}
+        <div ref={transcriptContainerRef} class="live-mode-transcript-rail">
           <For each={liveMode.transcripts()}>
             {(t) => (
               <div
                 class={cn(
-                  "text-sm py-1",
-                  t.role === "user"
-                    ? "text-muted-foreground"
-                    : "text-foreground"
+                  "live-mode-transcript-line",
+                  t.role === "user" ? "is-user" : "is-assistant"
                 )}
               >
-                <span class="font-medium">
+                <span class="live-mode-transcript-speaker">
                   {t.role === "user" ? "You" : "Ditto"}:
                 </span>{" "}
                 {t.text}
@@ -99,7 +99,7 @@ export default function LiveMode() {
         {/* Tool call badge */}
         <Show when={liveMode.activeToolCall()}>
           {(tc) => (
-            <div class="flex justify-center px-4 pb-2">
+            <div class="live-mode-tool-badge">
               <Badge variant="secondary">Using {tc().name}...</Badge>
             </div>
           )}
@@ -112,7 +112,7 @@ export default function LiveMode() {
         />
 
         {/* Controls */}
-        <div class="flex items-center justify-center gap-4 p-6 pb-safe">
+        <div class="live-mode-controls">
           <Button
             variant="ghost"
             size="icon"
