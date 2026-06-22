@@ -20,6 +20,7 @@ import {
   updateApp,
   uploadAppIcon,
 } from "@/api/appStore"
+import { MCPToolsResponseSchema } from "@/api/mcpTools"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -78,14 +79,30 @@ export function useCreateApp() {
 export function useMintGraphKey() {
   const { user } = useAuth()
   return useMutation(() => ({
-    mutationFn: async (input: { appId: string; name?: string }) => {
+    mutationFn: async (input: {
+      appId: string
+      name?: string
+      tools?: string[]
+    }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await mintGraphKey(input.appId, input.name)
+      const result = await mintGraphKey(input.appId, input.name, input.tools)
       if (result.err) throw result.err
       return result.ok
     },
     onError: (e: Error) => toast.error(e.message || "Failed to mint key"),
   }))
+}
+
+// The MCP tool catalog — the tools a developer can pick from when building a
+// custom key surface.
+export function useMCPTools() {
+  return useDittoQuery({
+    queryKey: "mcpTools",
+    url: "/api/v5/mcp/tools",
+    schema: MCPToolsResponseSchema,
+    staleTime: 5 * 60 * 1000,
+    fallback: { tools: [] },
+  })
 }
 
 export function useUpdateApp() {
