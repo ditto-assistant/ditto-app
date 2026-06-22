@@ -47,6 +47,7 @@ import {
   resumeAgentJob,
   sendAgentJobMessage,
 } from "@/api/agentJobs"
+import { AgentEventLog } from "@/components/agent-tasks/AgentEventLog"
 import type { GitHubRepo } from "@/api/github"
 import { JobQAPanel } from "@/components/agent-tasks/JobQAPanel"
 import { setNewAgentTaskDefaults } from "@/components/agent-tasks/NewAgentModal"
@@ -973,6 +974,51 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                             Agent Output
                           </div>
                           <div class="code-workspace-output-content">
+                            <JobQAPanel events={events()} />
+
+                            <AgentEventLog
+                              events={events()}
+                              isRunning={isRunnableStatus(job())}
+                              jobId={job().id}
+                              jobCreatedAt={job().createdAt}
+                              cloudRunStatus={job().cloudRunStatus}
+                              firstEventAt={job().firstEventAt}
+                            />
+
+                            <Show when={job().output}>
+                              <div class="code-workspace-output-block code-workspace-output-final">
+                                <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Final Output
+                                </div>
+                                <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                                  {job().output}
+                                </p>
+                              </div>
+                            </Show>
+
+                            <Show when={job().errorMessage && !props.embedded}>
+                              <div class="code-workspace-output-block code-workspace-output-error">
+                                <div class="text-[10px] font-semibold uppercase tracking-wide text-destructive">
+                                  Error
+                                </div>
+                                <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-destructive">
+                                  {job().errorMessage}
+                                </p>
+                              </div>
+                            </Show>
+
+                            <Show
+                              when={
+                                !job().output &&
+                                (!job().errorMessage || props.embedded) &&
+                                !isLiveJob(job())
+                              }
+                            >
+                              <div class="code-workspace-output-empty">
+                                No agent text output was recorded for this task.
+                              </div>
+                            </Show>
+
                             <Show when={isLiveJob(job())}>
                               <div class="code-workspace-output-control">
                                 <div class="code-workspace-output-control-row">
@@ -1025,7 +1071,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                                 <div class="code-workspace-output-input-row">
                                   <textarea
                                     value={liveMessage()}
-                                    rows={2}
+                                    rows={1}
                                     onInput={(event) =>
                                       setLiveMessage(event.currentTarget.value)
                                     }
@@ -1040,10 +1086,10 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                                     }}
                                     placeholder={
                                       !agentIsReady(job())
-                                        ? "Type guidance here. Send unlocks when the agent connects."
+                                        ? "Agent is starting up..."
                                         : askMode()
                                           ? "Ask the agent a question..."
-                                          : "Message the agent to steer it..."
+                                          : "Steer this task..."
                                     }
                                     class="code-workspace-output-input"
                                     aria-label={
@@ -1072,42 +1118,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                                     <Send class="h-4 w-4" />
                                   </button>
                                 </div>
-                              </div>
-                            </Show>
-
-                            <JobQAPanel events={events()} />
-
-                            <Show when={job().output}>
-                              <div class="code-workspace-output-block">
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                  Output
-                                </div>
-                                <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
-                                  {job().output}
-                                </p>
-                              </div>
-                            </Show>
-
-                            <Show when={job().errorMessage && !props.embedded}>
-                              <div class="code-workspace-output-block code-workspace-output-error">
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-destructive">
-                                  Error
-                                </div>
-                                <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-destructive">
-                                  {job().errorMessage}
-                                </p>
-                              </div>
-                            </Show>
-
-                            <Show
-                              when={
-                                !job().output &&
-                                (!job().errorMessage || props.embedded) &&
-                                !isLiveJob(job())
-                              }
-                            >
-                              <div class="code-workspace-output-empty">
-                                No agent text output was recorded for this task.
                               </div>
                             </Show>
                           </div>

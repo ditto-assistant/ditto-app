@@ -1447,24 +1447,19 @@
   flex: 1;
   min-height: 0;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   overflow-y: auto;
-  padding-right: 4px;
+  padding-right: 2px;
 }
 
 .workspace-ide-shell .code-workspace-output-section {
   display: flex;
-  flex: 1 1 42%;
-  min-height: clamp(240px, 36vh, 520px);
+  flex: 1 1 48%;
+  min-height: clamp(300px, 42vh, 680px);
   flex-direction: column;
-  background:
-    radial-gradient(
-      circle at 12% 12%,
-      color-mix(in oklch, var(--primary) 8%, transparent),
-      transparent 38%
-    ),
-    color-mix(in oklch, var(--background) 36%, transparent);
-  padding: 12px 14px 14px;
+  border-top: 1px solid color-mix(in oklch, var(--foreground) 9%, transparent);
+  background: transparent;
+  padding: 12px 14px 0;
 }
 
 .workspace-ide-shell .code-workspace-output-heading {
@@ -1532,14 +1527,14 @@
   flex-shrink: 0;
   gap: 8px;
   position: sticky;
-  top: 0;
+  bottom: 0;
   z-index: 1;
-  border-bottom: 1px solid
-    color-mix(in oklch, var(--foreground) 8%, transparent);
-  background:
-    var(--workspace-glass-sheen),
-    color-mix(in oklch, var(--card) 16%, transparent);
-  padding-bottom: 10px;
+  margin-top: auto;
+  border-top: 1px solid color-mix(in oklch, var(--foreground) 8%, transparent);
+  background: color-mix(in oklch, var(--background) 88%, transparent);
+  padding: 10px 0 2px;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 .workspace-ide-shell .code-workspace-output-control-row,
@@ -1554,9 +1549,9 @@
   display: inline-flex;
   min-width: 0;
   overflow: hidden;
-  border-radius: 7px;
-  border: 1px solid var(--workspace-glass-border);
-  background: color-mix(in oklch, var(--card) 18%, transparent);
+  border-radius: 6px;
+  border: 1px solid color-mix(in oklch, var(--foreground) 12%, transparent);
+  background: transparent;
 }
 
 .workspace-ide-shell .code-workspace-output-mode-button,
@@ -1577,8 +1572,8 @@
 }
 
 .workspace-ide-shell .code-workspace-output-mode-button {
-  height: 30px;
-  padding: 0 10px;
+  height: 28px;
+  padding: 0 9px;
 }
 
 .workspace-ide-shell .code-workspace-output-mode-button + button {
@@ -1605,12 +1600,12 @@
 }
 
 .workspace-ide-shell .code-workspace-output-pause-button {
-  height: 30px;
+  height: 28px;
   margin-left: auto;
-  border-radius: 7px;
-  border: 1px solid var(--workspace-glass-border);
-  background: color-mix(in oklch, var(--card) 18%, transparent);
-  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in oklch, var(--foreground) 12%, transparent);
+  background: transparent;
+  padding: 0 9px;
 }
 
 .workspace-ide-shell .code-workspace-output-pause-button:disabled,
@@ -1620,21 +1615,19 @@
 }
 
 .workspace-ide-shell .code-workspace-output-input {
-  min-height: 54px;
+  min-height: 42px;
   min-width: 0;
   flex: 1;
   resize: vertical;
-  border-radius: 7px;
-  border: 1px solid var(--workspace-glass-border);
-  background:
-    var(--workspace-glass-sheen),
-    color-mix(in oklch, var(--card) 18%, transparent);
-  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in oklch, var(--foreground) 14%, transparent);
+  background: color-mix(in oklch, var(--background) 64%, transparent);
+  padding: 10px 11px;
   color: var(--foreground);
   font-size: 12px;
   line-height: 1.45;
   outline: none;
-  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+  box-shadow: none;
 }
 
 .workspace-ide-shell .code-workspace-output-input::placeholder {
@@ -1643,16 +1636,14 @@
 
 .workspace-ide-shell .code-workspace-output-input:focus-visible {
   border-color: color-mix(in oklch, var(--primary) 38%, transparent);
-  box-shadow:
-    inset 0 1px 0 var(--workspace-glass-highlight),
-    0 0 0 2px color-mix(in oklch, var(--primary) 18%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 18%, transparent);
 }
 
 .workspace-ide-shell .code-workspace-output-send-button {
-  height: 54px;
+  height: 42px;
   width: 42px;
   flex-shrink: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: color-mix(in oklch, var(--primary) 24%, transparent);
   color: var(--primary);
 }
@@ -1665,6 +1656,9 @@
 .workspace-ide-shell .job-qa-panel {
   display: grid;
   gap: 6px;
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--foreground) 8%, transparent);
+  padding-bottom: 10px;
 }
 
 .workspace-ide-shell .job-qa-panel-title,
@@ -1748,6 +1742,281 @@
   padding: 12px 2px;
   text-align: left;
   font-size: 12px;
+}
+
+.workspace-ide-shell .agent-event-log {
+  position: relative;
+  display: flex;
+  min-height: clamp(180px, 28vh, 520px);
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.workspace-ide-shell .agent-event-log-header {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--foreground) 8%, transparent);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 720;
+  letter-spacing: 0.02em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.workspace-ide-shell .agent-event-log-header svg {
+  color: var(--muted-foreground);
+  transition: transform 160ms ease;
+}
+
+.workspace-ide-shell .agent-event-log-live-dot {
+  height: 7px;
+  width: 7px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--muted-foreground) 42%, transparent);
+}
+
+.workspace-ide-shell .agent-event-log-live-dot.is-running {
+  background: oklch(73% 0.14 155);
+  box-shadow: 0 0 0 3px
+    color-mix(in oklch, oklch(73% 0.14 155) 16%, transparent);
+}
+
+.workspace-ide-shell .agent-event-log-live-label,
+.workspace-ide-shell .agent-event-log-count {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 720;
+  letter-spacing: 0.03em;
+}
+
+.workspace-ide-shell .agent-event-log-live-label {
+  color: oklch(73% 0.14 155);
+}
+
+.workspace-ide-shell .agent-event-log-body {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 0 4px;
+}
+
+.workspace-ide-shell .agent-event-log-list {
+  display: grid;
+  gap: 0;
+}
+
+.workspace-ide-shell .agent-event-log-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.workspace-ide-shell .agent-event-log-row-marker {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+}
+
+.workspace-ide-shell .agent-event-log-row-icon {
+  display: inline-flex;
+  height: 24px;
+  width: 24px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--foreground) 12%, transparent);
+  color: var(--muted-foreground);
+}
+
+.workspace-ide-shell .agent-event-log-row-icon.is-tool {
+  color: oklch(74% 0.13 74);
+}
+
+.workspace-ide-shell .agent-event-log-row-icon.is-code {
+  color: var(--primary);
+}
+
+.workspace-ide-shell .agent-event-log-row-icon.is-output {
+  color: oklch(73% 0.14 155);
+}
+
+.workspace-ide-shell .agent-event-log-row-icon.is-status {
+  color: oklch(75% 0.12 92);
+}
+
+.workspace-ide-shell .agent-event-log-row-icon.is-user {
+  color: color-mix(in oklch, var(--primary) 75%, var(--foreground));
+}
+
+.workspace-ide-shell .agent-event-log-row-line {
+  width: 1px;
+  flex: 1;
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+
+.workspace-ide-shell .agent-event-log-row-main {
+  min-width: 0;
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--foreground) 7%, transparent);
+  padding: 0 0 12px;
+}
+
+.workspace-ide-shell .agent-event-log-row + .agent-event-log-row {
+  padding-top: 12px;
+}
+
+.workspace-ide-shell .agent-event-log-row-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.workspace-ide-shell .agent-event-log-row-label {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 760;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.workspace-ide-shell .agent-event-log-row-label.is-tool {
+  color: oklch(74% 0.13 74);
+}
+
+.workspace-ide-shell .agent-event-log-row-label.is-code,
+.workspace-ide-shell .agent-event-log-row-label.is-user {
+  color: var(--primary);
+}
+
+.workspace-ide-shell .agent-event-log-row-label.is-output {
+  color: oklch(73% 0.14 155);
+}
+
+.workspace-ide-shell .agent-event-log-row-label.is-status {
+  color: oklch(75% 0.12 92);
+}
+
+.workspace-ide-shell .agent-event-log-row-meta time {
+  color: color-mix(in oklch, var(--muted-foreground) 70%, transparent);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.workspace-ide-shell .agent-event-log-row-content {
+  margin-top: 5px;
+  max-width: 92ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: color-mix(in oklch, var(--foreground) 84%, transparent);
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    monospace;
+  font-size: 12px;
+  line-height: 1.52;
+}
+
+.workspace-ide-shell .agent-event-log-row-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 680;
+}
+
+.workspace-ide-shell .agent-event-log-row-toggle svg {
+  transition: transform 160ms ease;
+}
+
+.workspace-ide-shell .agent-event-log-empty {
+  padding: 18px 2px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.workspace-ide-shell .agent-event-log-startup {
+  display: grid;
+  gap: 10px;
+  padding: 10px 2px 16px;
+}
+
+.workspace-ide-shell .agent-event-log-startup-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.workspace-ide-shell .agent-event-log-startup-title span {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 640;
+}
+
+.workspace-ide-shell .agent-event-log-startup-list {
+  display: grid;
+  gap: 7px;
+  padding-left: 1px;
+}
+
+.workspace-ide-shell .agent-event-log-startup-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: color-mix(in oklch, var(--muted-foreground) 72%, transparent);
+  font-size: 12px;
+}
+
+.workspace-ide-shell .agent-event-log-startup-step > span {
+  height: 8px;
+  width: 8px;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--muted-foreground) 28%, transparent);
+}
+
+.workspace-ide-shell .agent-event-log-startup-step.is-active {
+  color: var(--foreground);
+  font-weight: 680;
+}
+
+.workspace-ide-shell .agent-event-log-startup-step.is-active > span {
+  background: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 16%, transparent);
+}
+
+.workspace-ide-shell .agent-event-log-startup-step.is-done > span {
+  background: oklch(73% 0.14 155);
+}
+
+.workspace-ide-shell .agent-event-log-scroll-button {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  height: 28px;
+  width: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--foreground) 12%, transparent);
+  background: color-mix(in oklch, var(--background) 84%, transparent);
+  color: var(--muted-foreground);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 .workspace-ide-shell .code-workspace-review-body .rounded-md,
