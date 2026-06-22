@@ -3,6 +3,23 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
 
+type MockPurchasePlan = {
+  billingPeriod: "monthly" | "yearly" | "other"
+  currencyCode?: string
+  description: string
+  id: string
+  introOfferText?: string
+  packageIdentifier: string
+  packageType: string
+  periodText: string
+  price: number
+  pricePerMonthText?: string
+  priceText: string
+  productId: string
+  tierNumber: number
+  title: string
+}
+
 const mocks = vi.hoisted(() => ({
   authUser: { email: "test@example.com", uid: "user-1" } as {
     email: string
@@ -55,7 +72,7 @@ const mocks = vi.hoisted(() => ({
         tierNumber: 1,
         title: "Ditto Plus Annual",
       },
-    ],
+    ] as MockPurchasePlan[],
     isError: false,
     isLoading: false,
     isPending: false,
