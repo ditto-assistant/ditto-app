@@ -418,6 +418,15 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
           plan.billingPeriod !== current.billingPeriod))
     )
   }
+  const isSameTierBillingPeriodChange = (plan: NativePurchasePlan | null) => {
+    const current = currentPlan()
+    return (
+      !!plan &&
+      !!current &&
+      plan.tierNumber === current.tierNumber &&
+      plan.billingPeriod !== current.billingPeriod
+    )
+  }
   const scheduledPlan = createMemo(() => {
     const id = scheduledPlanId()
     return id ? (plans().find((plan) => plan.id === id) ?? null) : null
@@ -448,7 +457,6 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     account()?.subscriptionStatus === "canceled"
   const isPlanEnding = (plan: NativePurchasePlan | null) => {
     if (!plan || !isCurrentPlan(plan)) return false
-    if (scheduledPlan()) return true
 
     const subscriptionInfo = subscriptionInfoForPlan(plan)
     if (subscriptionInfo) {
@@ -539,14 +547,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
 
     const current = currentPlan()
     if (!current) return "Switch plan"
-    if (
-      plan.billingPeriod !== current.billingPeriod &&
-      plan.tierNumber === current.tierNumber
-    ) {
-      return plan.billingPeriod === "yearly"
-        ? "Switch to yearly"
-        : "Switch to monthly"
-    }
+    if (isSameTierBillingPeriodChange(plan)) return "Schedule change"
     if (plan.tierNumber > current.tierNumber) return "Upgrade plan"
     if (plan.tierNumber < current.tierNumber) return "Schedule downgrade"
     return "Switch plan"
@@ -736,7 +737,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     try {
       const purchase = await purchaseRevenueCatPlan(appUserID, plan.id)
       const scheduledPlanChange =
-        potentialScheduledPlanChange && !purchase.purchaseActive
+        potentialScheduledPlanChange && !purchase.productActive
       if (scheduledPlanChange) setScheduledPlanId(plan.id)
       await customerInfoQuery.refetch()
       let confirmed: "production" | "testflight" | null = null

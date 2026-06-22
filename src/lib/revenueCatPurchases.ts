@@ -28,6 +28,7 @@ export interface NativePurchaseResult {
   customerInfo: CustomerInfo
   productIdentifier: string
   entitlementActive: boolean
+  productActive: boolean
   purchaseActive: boolean
 }
 
@@ -453,6 +454,13 @@ export function hasActiveRevenueCatEntitlement(
   )
 }
 
+export function hasActiveRevenueCatProduct(
+  customerInfo: CustomerInfo,
+  productIdentifier: string
+): boolean {
+  return (customerInfo.activeSubscriptions ?? []).includes(productIdentifier)
+}
+
 export function hasActiveRevenueCatPurchase(
   customerInfo: CustomerInfo,
   productIdentifier?: string
@@ -461,7 +469,7 @@ export function hasActiveRevenueCatPurchase(
 
   const activeSubscriptions = customerInfo.activeSubscriptions ?? []
   if (productIdentifier) {
-    return activeSubscriptions.includes(productIdentifier)
+    return hasActiveRevenueCatProduct(customerInfo, productIdentifier)
   }
   return activeSubscriptions.length > 0
 }
@@ -528,15 +536,23 @@ export async function purchaseRevenueCatPlan(
   let customerInfo = result.customerInfo
   logCustomerInfo("customer info after purchase", customerInfo)
 
-  if (!hasActiveRevenueCatPurchase(customerInfo, productIdentifier)) {
+  if (
+    !hasActiveRevenueCatProduct(customerInfo, productIdentifier) &&
+    !hasActiveRevenueCatEntitlement(customerInfo)
+  ) {
     customerInfo =
       (await syncAndReloadCustomerInfo(Purchases, "purchase")) ?? customerInfo
   }
+  const productActive = hasActiveRevenueCatProduct(
+    customerInfo,
+    productIdentifier
+  )
 
   return {
     customerInfo,
     productIdentifier,
     entitlementActive: hasActiveRevenueCatEntitlement(customerInfo),
+    productActive,
     purchaseActive: hasActiveRevenueCatPurchase(
       customerInfo,
       productIdentifier
@@ -561,10 +577,11 @@ export async function restoreRevenueCatPurchases(
   return {
     customerInfo,
     productIdentifier:
-      customerInfo.activeSubscriptions[0] ??
-      customerInfo.allPurchasedProductIdentifiers[0] ??
+      customerInfo.activeSubscriptions?.[0] ??
+      customerInfo.allPurchasedProductIdentifiers?.[0] ??
       "",
     entitlementActive: hasActiveRevenueCatEntitlement(customerInfo),
+    productActive: (customerInfo.activeSubscriptions ?? []).length > 0,
     purchaseActive: hasActiveRevenueCatPurchase(customerInfo),
   }
 }

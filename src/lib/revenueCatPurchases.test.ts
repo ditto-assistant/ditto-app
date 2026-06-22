@@ -316,6 +316,7 @@ describe("revenueCatPurchases", () => {
 
     expect(mocks.purchases.purchasePackage).toHaveBeenCalledWith({ aPackage })
     expect(result.entitlementActive).toBe(true)
+    expect(result.productActive).toBe(false)
     expect(result.purchaseActive).toBe(true)
   })
 
@@ -342,6 +343,7 @@ describe("revenueCatPurchases", () => {
     const result = await purchaseRevenueCatPlan("user-1", plan.id)
 
     expect(result.entitlementActive).toBe(false)
+    expect(result.productActive).toBe(true)
     expect(result.purchaseActive).toBe(true)
     expect(mocks.purchases.syncPurchases).not.toHaveBeenCalled()
   })
@@ -374,6 +376,7 @@ describe("revenueCatPurchases", () => {
     expect(mocks.purchases.syncPurchases).toHaveBeenCalledOnce()
     expect(mocks.purchases.invalidateCustomerInfoCache).toHaveBeenCalledOnce()
     expect(result.entitlementActive).toBe(true)
+    expect(result.productActive).toBe(false)
     expect(result.purchaseActive).toBe(true)
   })
 
@@ -408,6 +411,7 @@ describe("revenueCatPurchases", () => {
     expect(mocks.purchases.syncPurchases).toHaveBeenCalledOnce()
     expect(mocks.purchases.invalidateCustomerInfoCache).toHaveBeenCalledOnce()
     expect(result.entitlementActive).toBe(false)
+    expect(result.productActive).toBe(true)
     expect(result.purchaseActive).toBe(true)
   })
 
