@@ -12,9 +12,6 @@ import {
   cancelAgentJob,
   deleteAgentJob,
   getAgentJobArtifacts,
-  pauseAgentJob,
-  resumeAgentJob,
-  sendAgentJobMessage,
 } from "@/api/agentJobs"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
