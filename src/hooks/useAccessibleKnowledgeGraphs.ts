@@ -1,3 +1,4 @@
+import { createMemo } from "solid-js"
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
@@ -5,6 +6,7 @@ import {
   deleteAccessibleKnowledgeGraph,
   MAIN_KG_ALIAS,
 } from "@/api/accessibleKnowledgeGraphs"
+import { selectedKgAlias } from "@/hooks/useHomeScreen"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage } from "@/types/errors"
 
@@ -32,6 +34,21 @@ export function useAccessibleKnowledgeGraphs() {
         },
       ],
     },
+  })
+}
+
+// Whether the currently-selected Memories KG is writable by the caller. A
+// subscribed graph (someone else's) is read-only, so write controls (generate
+// insight, edit/delete subject) hide. Guards .data with isLoading and defaults
+// to writable while loading / for an unknown alias — the backend is the real
+// enforcement, so this only drives UI affordances, never security.
+export function useSelectedKgWritable() {
+  const kgQuery = useAccessibleKnowledgeGraphs()
+  return createMemo(() => {
+    if (kgQuery.isLoading || kgQuery.isPending) return true
+    const list = kgQuery.data?.knowledgeGraphs ?? []
+    const g = list.find((k) => k.alias === selectedKgAlias())
+    return g ? g.canWrite : true
   })
 }
 

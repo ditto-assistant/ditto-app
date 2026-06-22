@@ -30,9 +30,17 @@ export const AccessibleKnowledgeGraphsResponseSchema = z.object({
 // MAIN is the stable alias for the user's primary KG (matches kgauth.MainAlias).
 export const MAIN_KG_ALIAS = "main"
 
-// Human-readable label for a KG in the selector.
+// Human-readable label for a KG in the selector. Prefers the friendly name (an
+// app/graph name, or a subscribed graph's title) over the bare alias.
 export function knowledgeGraphLabel(kg: AccessibleKnowledgeGraph): string {
-  return kg.isMain || kg.alias === MAIN_KG_ALIAS ? "Main memory" : kg.alias
+  if (kg.isMain || kg.alias === MAIN_KG_ALIAS) return "Main memory"
+  return kg.name?.trim() || kg.alias
+}
+
+// A subscribed graph (someone else's, read-only) is addressed by handle and the
+// caller can't write to it. Drives the Memories tab's read-only affordances.
+export function isSubscribedGraph(kg: AccessibleKnowledgeGraph): boolean {
+  return !kg.isMain && !kg.owned && !kg.canWrite
 }
 
 // Permanently delete the caller's OWN knowledge graph for an app — purges that
