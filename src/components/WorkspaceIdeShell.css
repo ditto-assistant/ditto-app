@@ -591,8 +591,8 @@
   height: 100%;
   max-width: none;
   grid-template-columns:
-    minmax(320px, 380px) minmax(0, 1fr)
-    minmax(320px, 360px);
+    minmax(300px, 340px) minmax(620px, 1fr)
+    minmax(300px, 330px);
   gap: 0;
   min-width: 0;
   overflow: hidden;
@@ -601,12 +601,12 @@
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-navigator-collapsed {
-  grid-template-columns: 48px minmax(0, 1fr) minmax(320px, 360px);
+  grid-template-columns: 48px minmax(620px, 1fr) minmax(300px, 330px);
 }
 
 .workspace-ide-shell
   .code-workspace-embedded-grid.code-workspace-details-collapsed {
-  grid-template-columns: minmax(340px, 460px) minmax(0, 1fr) 48px;
+  grid-template-columns: minmax(340px, 460px) minmax(720px, 1fr) 48px;
 }
 
 .workspace-ide-shell
@@ -628,7 +628,7 @@
   min-height: 0;
   min-width: 0;
   overflow: hidden;
-  padding: 4px;
+  padding: 0;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb-color) transparent;
 }
@@ -642,9 +642,15 @@
 
 .workspace-ide-shell .code-workspace-embedded-pane-left,
 .workspace-ide-shell .code-workspace-embedded-pane-right {
-  background: var(--workspace-glass-sheen), var(--workspace-panel);
-  backdrop-filter: blur(30px) saturate(1.18);
-  -webkit-backdrop-filter: blur(30px) saturate(1.18);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in oklch, var(--card) 18%, transparent),
+      color-mix(in oklch, var(--card) 7%, transparent)
+    ),
+    var(--workspace-panel);
+  backdrop-filter: blur(22px) saturate(1.12);
+  -webkit-backdrop-filter: blur(22px) saturate(1.12);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane-left {
@@ -714,6 +720,17 @@
 .workspace-ide-shell .code-workspace-review-panel {
   grid-column: 1;
   grid-row: 1;
+  background:
+    radial-gradient(
+      circle at 38% 12%,
+      color-mix(in oklch, var(--primary) 9%, transparent),
+      transparent 34%
+    ),
+    linear-gradient(
+      155deg,
+      color-mix(in oklch, var(--card) 18%, transparent),
+      color-mix(in oklch, var(--background) 34%, transparent)
+    );
 }
 
 .workspace-ide-shell .code-workspace-launch-panel {
@@ -841,7 +858,7 @@
   display: flex;
   flex: 1;
   min-height: 0;
-  padding: 8px 10px;
+  padding: 0;
 }
 
 .workspace-ide-shell .code-workspace-review-summary {
@@ -851,19 +868,26 @@
   height: 100%;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 10px;
+  gap: 0;
 }
 
 .workspace-ide-shell .code-workspace-review-target-card {
   display: flex;
   min-height: 0;
+  flex: 0 0 auto;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   border-radius: 0;
   border: 0;
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--foreground) 8%, transparent);
   background: transparent;
-  padding: 0;
+  padding: 12px 14px 13px;
   box-shadow: none;
+}
+
+.workspace-ide-shell .code-workspace-review-target-card > p {
+  max-width: 78ch;
 }
 
 .workspace-ide-shell .code-workspace-review-target-topline {
@@ -881,8 +905,9 @@
   overflow: hidden;
   border-radius: 0;
   border: 0;
-  border-top: 1px solid color-mix(in oklch, var(--foreground) 9%, transparent);
-  background: transparent;
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--foreground) 8%, transparent);
+  background: color-mix(in oklch, var(--card) 10%, transparent);
 }
 
 .workspace-ide-shell .code-workspace-review-meta-item {
@@ -891,12 +916,17 @@
   align-items: center;
   gap: 7px;
   background: transparent;
-  padding: 8px 10px 0 0;
+  border-right: 1px solid color-mix(in oklch, var(--foreground) 7%, transparent);
+  padding: 8px 12px;
   color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 680;
   text-transform: uppercase;
   letter-spacing: 0;
+}
+
+.workspace-ide-shell .code-workspace-review-meta-item:last-child {
+  border-right: 0;
 }
 
 .workspace-ide-shell .code-workspace-review-meta-item strong {
@@ -1025,7 +1055,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: 8px;
+  padding: 10px 12px 12px;
 }
 
 .workspace-ide-shell .code-workspace-runs-list {
@@ -1037,10 +1067,12 @@
 .workspace-ide-shell .code-workspace-task-archive-tabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 3px;
-  border-radius: 7px;
-  background: color-mix(in oklch, var(--muted) 14%, transparent);
-  padding: 3px;
+  gap: 0;
+  border-radius: 0;
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--foreground) 8%, transparent);
+  background: transparent;
+  padding: 0;
 }
 
 .workspace-ide-shell .code-workspace-task-archive-tab {
@@ -1050,7 +1082,7 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  border-radius: 5px;
+  border-radius: 0;
   color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 700;
@@ -1068,8 +1100,8 @@
 
 .workspace-ide-shell .code-workspace-task-archive-tab-active {
   color: var(--foreground);
-  background: var(--workspace-selection);
-  box-shadow: inset 0 0 0 1px var(--workspace-selection-border);
+  background: color-mix(in oklch, var(--primary) 9%, transparent);
+  box-shadow: inset 0 -1px 0 var(--primary);
 }
 
 .workspace-ide-shell .code-workspace-task-archive-count {
@@ -1086,7 +1118,7 @@
 }
 
 .workspace-ide-shell .code-workspace-task-card {
-  min-height: 78px;
+  min-height: 74px;
   border-color: var(--workspace-glass-border);
   background:
     var(--workspace-glass-sheen),
@@ -1167,7 +1199,7 @@
   .code-workspace-runs-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 320px));
-  gap: 8px;
+  gap: 0;
   align-content: start;
 }
 
@@ -1212,6 +1244,11 @@
   display: flex;
   min-height: 0;
   flex-direction: column;
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklch, var(--card) 10%, transparent),
+    transparent
+  );
 }
 
 .workspace-ide-shell .code-workspace-details-panel [class*="grid-cols-3"] {
@@ -1281,18 +1318,24 @@
   flex: 1;
   min-height: 0;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   overflow-y: auto;
-  padding-right: 2px;
+  padding-right: 4px;
 }
 
 .workspace-ide-shell .code-workspace-output-section {
   display: flex;
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 42%;
+  min-height: clamp(240px, 36vh, 520px);
   flex-direction: column;
-  border-top: 1px solid color-mix(in oklch, var(--foreground) 9%, transparent);
-  padding-top: 8px;
+  background:
+    radial-gradient(
+      circle at 12% 12%,
+      color-mix(in oklch, var(--primary) 8%, transparent),
+      transparent 38%
+    ),
+    color-mix(in oklch, var(--background) 36%, transparent);
+  padding: 12px 14px 14px;
 }
 
 .workspace-ide-shell .code-workspace-output-heading {
@@ -1300,7 +1343,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: 8px;
-  padding: 0 0 8px;
+  padding: 0 0 9px;
   color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 720;
@@ -1557,14 +1600,23 @@
   border-top: 1px solid color-mix(in oklch, var(--foreground) 8%, transparent);
   max-height: none;
   overflow-y: auto;
-  padding: 10px 0 0;
+  padding: 12px 0 0;
+}
+
+.workspace-ide-shell .code-workspace-output-block:first-of-type {
+  border-top-color: transparent;
+  padding-top: 0;
+}
+
+.workspace-ide-shell .code-workspace-output-block p {
+  max-width: 82ch;
 }
 
 .workspace-ide-shell .code-workspace-output-empty {
   border-radius: 7px;
   border: 0;
   color: var(--muted-foreground);
-  padding: 4px 2px;
+  padding: 12px 2px;
   text-align: left;
   font-size: 12px;
 }
@@ -1737,8 +1789,6 @@
   .code-workspace-embedded-grid
   .code-workspace-review-files
   button,
-.workspace-ide-shell .code-workspace-embedded-grid .code-workspace-output-block,
-.workspace-ide-shell .code-workspace-embedded-grid .code-workspace-output-error,
 .workspace-ide-shell
   .code-workspace-embedded-grid
   .code-workspace-output-content
@@ -1853,13 +1903,25 @@
   .code-workspace-embedded-grid
   .code-workspace-output-error {
   max-height: none;
-  padding: 0 !important;
+  padding: 12px 0 0 !important;
 }
 
 .workspace-ide-shell
   .code-workspace-embedded-grid
   .code-workspace-output-error {
+  border-top-color: color-mix(
+    in oklch,
+    var(--destructive) 28%,
+    transparent
+  ) !important;
   color: var(--destructive);
+}
+
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-output-block:first-of-type {
+  border-top-color: transparent !important;
+  padding-top: 0 !important;
 }
 
 .workspace-ide-shell .code-workspace-embedded-grid .code-workspace-empty-panel {

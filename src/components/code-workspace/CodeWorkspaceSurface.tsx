@@ -691,7 +691,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     </div>
                   </div>
 
-                  <div class="grid grid-cols-4 border-b border-border">
+                  <div class="code-workspace-navigator-metrics grid grid-cols-4 border-b border-border">
                     <Metric label="Tasks" value={activeJobs().length} />
                     <Metric label="Live" value={runningJobCount()} />
                     <Metric label="Files" value={fileChanges().length} />
@@ -1071,12 +1071,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                                 <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                                   Output
                                 </div>
-                                <p
-                                  class={cn(
-                                    "mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground",
-                                    props.embedded && "line-clamp-3"
-                                  )}
-                                >
+                                <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
                                   {job().output}
                                 </p>
                               </div>
