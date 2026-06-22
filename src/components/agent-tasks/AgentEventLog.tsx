@@ -456,7 +456,9 @@ export function AgentEventLog(props: AgentEventLogProps) {
   }
 
   return (
-    <section class="agent-event-log">
+    <section
+      class={cn("agent-event-log", !expanded() && "agent-event-log-collapsed")}
+    >
       <div class="agent-event-log-ambient" aria-hidden="true">
         <span class="agent-event-log-ambient-field is-primary" />
         <span class="agent-event-log-ambient-field is-accent" />
@@ -526,7 +528,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
           </Show>
         </div>
       </Show>
-      <Show when={showScrollButton()}>
+      <Show when={expanded() && showScrollButton()}>
         <button
           type="button"
           class="agent-event-log-scroll-button"
