@@ -581,6 +581,80 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(4)
   })
 
+  it("marks a deferred yearly switch as scheduled and keeps the current plan ending", async () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      billingProvider: "revenuecat",
+      cancelAtPeriodEnd: false,
+      planTier: 1,
+      subscriptionStatus: "active",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["ditto_plus_monthly"],
+      managementURL: "https://apps.apple.com/account/subscriptions",
+      subscriptionsByProductIdentifier: {
+        ditto_plus_monthly: {
+          unsubscribeDetectedAt: null,
+          willRenew: true,
+        },
+      },
+    }
+    mocks.purchaseRevenueCatPlan.mockResolvedValue({
+      customerInfo: {
+        activeSubscriptions: ["ditto_plus_monthly"],
+        subscriptionsByProductIdentifier: {
+          ditto_plus_monthly: {
+            unsubscribeDetectedAt: null,
+            willRenew: true,
+          },
+        },
+      },
+      entitlementActive: true,
+      productIdentifier: "ditto_plus_annual",
+      purchaseActive: false,
+    })
+    mocks.refreshRevenueCatSubscription.mockResolvedValue({
+      active: true,
+      balance: 0,
+      planTier: 1,
+      subscriptionStatus: "active",
+    })
+    mocks.userQuery.refetch.mockImplementation(() =>
+      Promise.resolve({ data: mocks.userQuery.data })
+    )
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    fireEvent.click(screen.getByRole("button", { name: /Switch to yearly/i }))
+
+    await waitFor(
+      () =>
+        expect(mocks.toast.success).toHaveBeenCalledWith(
+          "Subscription change submitted"
+        ),
+      { timeout: 7000 }
+    )
+    expect(screen.getByText("Subscription scheduled")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "You'll switch to Ditto Plus Annual - Yearly when your current Apple subscription period ends."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getAllByText("Scheduled").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Subscription ending").length).toBeGreaterThan(0)
+    expect(
+      screen
+        .getAllByRole("button", { name: /Scheduled/i })
+        .some((button) => button.hasAttribute("disabled"))
+    ).toBe(true)
+
+    fireEvent.click(screen.getByRole("button", { name: "Monthly" }))
+
+    expect(screen.getByText("Ending")).toBeInTheDocument()
+    expect(screen.queryByText("Current")).toBeNull()
+  })
+
   it("treats lower-tier Apple product changes as scheduled when the new SKU is deferred", async () => {
     mocks.plansQuery.data = [
       {
@@ -713,6 +787,14 @@ describe("NativeRevenueCatBillingCard", () => {
       { timeout: 7000 }
     )
     expect(mocks.toast.error).not.toHaveBeenCalled()
+    expect(screen.getByText("Subscription scheduled")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "You'll switch to Spark Ditto Annual - Yearly when your current Apple subscription period ends."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getAllByText("Scheduled").length).toBeGreaterThan(0)
+    expect(screen.getAllByText("Subscription ending").length).toBeGreaterThan(0)
   })
 
   it("retries purchase confirmation until TestFlight tokens appear from refresh", async () => {

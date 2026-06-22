@@ -327,6 +327,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const [isConfirmingCancellation, setIsConfirmingCancellation] =
     createSignal(false)
   const [isReconciling, setIsReconciling] = createSignal(false)
+  const [scheduledPlanId, setScheduledPlanId] = createSignal<string | null>(
+    null
+  )
   const [lastAutoSyncedCancellation, setLastAutoSyncedCancellation] =
     createSignal("")
 
@@ -404,15 +407,23 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   })
   const hasRevenueCatOnlySubscription = () =>
     currentPlan() !== null && !hasSubscription()
-  const isDeferredLowerTierChange = (plan: NativePurchasePlan | null) => {
+  const isPotentialScheduledPlanChange = (plan: NativePurchasePlan | null) => {
     const current = currentPlan()
     return (
       !!plan &&
       hasAppleManagedSubscription() &&
       !!current &&
-      plan.tierNumber < current.tierNumber
+      (plan.tierNumber < current.tierNumber ||
+        (plan.tierNumber === current.tierNumber &&
+          plan.billingPeriod !== current.billingPeriod))
     )
   }
+  const scheduledPlan = createMemo(() => {
+    const id = scheduledPlanId()
+    return id ? (plans().find((plan) => plan.id === id) ?? null) : null
+  })
+  const isScheduledPlan = (plan: NativePurchasePlan) =>
+    scheduledPlan()?.id === plan.id
   const isCurrentPlan = (plan: NativePurchasePlan) => {
     const activeProducts = activeProductIds()
     if (activeProducts.has(plan.productId)) return true
@@ -437,6 +448,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     account()?.subscriptionStatus === "canceled"
   const isPlanEnding = (plan: NativePurchasePlan | null) => {
     if (!plan || !isCurrentPlan(plan)) return false
+    if (scheduledPlan()) return true
 
     const subscriptionInfo = subscriptionInfoForPlan(plan)
     if (subscriptionInfo) {
@@ -476,6 +488,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       .join("|")
   })
   const planStatusLabel = (plan: NativePurchasePlan) => {
+    if (isScheduledPlan(plan)) return "Scheduled"
     if (!isCurrentPlan(plan)) return null
     if (isPlanEnding(plan)) return "Ending"
     return hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
@@ -505,6 +518,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     plans().some((plan) => plan.billingPeriod === period)
   const planActionLabel = (plan: NativePurchasePlan | null) => {
     if (!plan) return "Select a plan"
+    if (isScheduledPlan(plan)) return "Scheduled"
     if (isCurrentPlan(plan)) {
       if (isPlanEnding(plan)) return "Resume subscription"
       if (
@@ -543,6 +557,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       isBusy() ||
       plans().length === 0 ||
       !plan ||
+      isScheduledPlan(plan) ||
       (isCurrentPlan(plan) && !isPlanEnding(plan))
     )
   }
@@ -561,6 +576,17 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       ) ?? plans().find((plan) => plan.billingPeriod === period)
     setSelectedPlanId(nextPlan?.id ?? null)
   }
+
+  createEffect(() => {
+    const plan = scheduledPlan()
+    if (!plan) return
+    if (
+      !hasAppleManagedSubscription() ||
+      activeProductIds().has(plan.productId)
+    ) {
+      setScheduledPlanId(null)
+    }
+  })
 
   const reconcileAccount = async (
     options: ReconcileAccountOptions = {}
@@ -705,21 +731,22 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
 
     const startingAccount = account()
     const wasSubscribed = hasAppleManagedSubscription()
-    const deferredLowerTierChange = isDeferredLowerTierChange(plan)
+    const potentialScheduledPlanChange = isPotentialScheduledPlanChange(plan)
     setPurchasePlanId(plan.id)
     try {
       const purchase = await purchaseRevenueCatPlan(appUserID, plan.id)
+      const scheduledPlanChange =
+        potentialScheduledPlanChange && !purchase.purchaseActive
+      if (scheduledPlanChange) setScheduledPlanId(plan.id)
       await customerInfoQuery.refetch()
       let confirmed: "production" | "testflight" | null = null
       try {
         confirmed = await reconcileAccount({
-          expectedPlanTier: deferredLowerTierChange
-            ? undefined
-            : plan.tierNumber,
-          minimumBalance: deferredLowerTierChange
+          expectedPlanTier: scheduledPlanChange ? undefined : plan.tierNumber,
+          minimumBalance: scheduledPlanChange
             ? undefined
             : (startingAccount?.balance ?? 0) + 1,
-          minimumTestBalance: deferredLowerTierChange
+          minimumTestBalance: scheduledPlanChange
             ? undefined
             : (startingAccount?.testBalance ?? 0) + 1,
           requireRefreshSuccess: wasSubscribed,
@@ -727,7 +754,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
           syncRevenueCatReason: "purchase confirmation",
         })
       } catch (error) {
-        if (!deferredLowerTierChange) throw error
+        if (!scheduledPlanChange) throw error
         console.warn(
           "[RevenueCat] Deferred subscription change not synced yet",
           error
@@ -735,7 +762,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       }
       if (confirmed === "production") {
         toast.success(
-          deferredLowerTierChange
+          scheduledPlanChange
             ? "Subscription change submitted"
             : wasSubscribed
               ? "Subscription updated"
@@ -747,7 +774,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         toast.success("TestFlight purchase verified")
         return
       }
-      if (deferredLowerTierChange) {
+      if (scheduledPlanChange) {
         toast.success("Subscription change submitted")
         return
       }
@@ -978,6 +1005,20 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                     </div>
                   </div>
                 </Show>
+                <Show when={scheduledPlan()}>
+                  {(plan) => (
+                    <div class="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/10 p-3 text-sm">
+                      <Check class="mt-0.5 h-4 w-4 text-primary" />
+                      <div>
+                        <div class="font-medium">Subscription scheduled</div>
+                        <div class="mt-0.5 text-muted-foreground">
+                          You'll switch to {plan().title} - {plan().periodText}{" "}
+                          when your current Apple subscription period ends.
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </Show>
 
                 <Show
                   when={!plansQuery.isLoading && !plansQuery.isPending}
@@ -1142,7 +1183,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                       when={
                                         isSelected() ||
                                         isPurchasing() ||
-                                        isCurrent()
+                                        isCurrent() ||
+                                        isScheduledPlan(plan)
                                       }
                                     >
                                       <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
@@ -1167,7 +1209,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                                   ) && !hasSubscription()
                                                 ? "TestFlight active"
                                                 : "Current plan"
-                                            : "Selected"}
+                                            : isScheduledPlan(plan)
+                                              ? "Scheduled"
+                                              : "Selected"}
                                       </span>
                                     </Show>
                                   </button>
