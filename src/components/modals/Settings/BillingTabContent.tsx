@@ -89,14 +89,14 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     getInitialBillingStoreEnvironment()
   )
 
-  const user = () => (userQuery.isLoading ? undefined : userQuery.data)
+  const user = () => (userQuery.isPending ? undefined : userQuery.data)
 
   onMount(() => {
     void loadBillingStoreEnvironment().then(setBillingEnvironment)
   })
 
   const paidTiers = createMemo(() => {
-    if (tiersQuery.isLoading) return []
+    if (tiersQuery.isPending) return []
     return (tiersQuery.data?.tiers ?? []).filter((tier) =>
       monthlyPriceForTier(tier)
     )
@@ -117,7 +117,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     hasActiveTestFlightSubscription(user(), billingEnvironment())
   const testFlightTierNumber = () => testFlightPlanTierNumber(user())
   const testFlightTier = () =>
-    (tiersQuery.data?.tiers ?? []).find(
+    (tiersQuery.isPending ? [] : (tiersQuery.data?.tiers ?? [])).find(
       (tier) => tier.planTier === (testFlightTierNumber() ?? 0)
     )
   const testFlightStatusLabel = () =>
@@ -238,7 +238,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
             fallback={
               <>
                 <Show
-                  when={!tiersQuery.isLoading}
+                  when={!tiersQuery.isPending}
                   fallback={
                     <div class="grid gap-3 md:grid-cols-3">
                       <Skeleton class="h-36 rounded-lg" />
@@ -312,7 +312,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                       class="w-full"
                       disabled={
                         billingAction() !== null ||
-                        tiersQuery.isLoading ||
+                        tiersQuery.isPending ||
                         !selectedTier()
                       }
                       onClick={handleSubscribe}

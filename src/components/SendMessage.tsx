@@ -94,6 +94,7 @@ import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { MOBILE_KEYBOARD_DISMISSED_EVENT } from "@/lib/iosKeyboardState"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
@@ -154,8 +155,6 @@ type UploadFailure = {
 type ModelButtonState = "loading" | "error" | "ready"
 
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
-const MOBILE_KEYBOARD_DISMISSED_EVENT = "ditto:mobile-keyboard-dismissed"
-
 function isMarkdownContentType(contentType: string): boolean {
   const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
   return normalized === "text/markdown" || normalized === "text/x-markdown"

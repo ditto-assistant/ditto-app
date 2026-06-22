@@ -107,10 +107,15 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   const [enabledDraft, setEnabledDraft] = createSignal(true)
 
   const providers = () =>
-    providersQuery.isLoading ? [] : (providersQuery.data?.providers ?? [])
+    providersQuery.isLoading || providersQuery.isPending
+      ? []
+      : (providersQuery.data?.providers ?? [])
   const statusesByProvider = createMemo(() => {
     const statuses = new Map<string, KeyStorageStatus>()
-    const keys = keysQuery.isLoading ? [] : (keysQuery.data?.keys ?? [])
+    const keys =
+      keysQuery.isLoading || keysQuery.isPending
+        ? []
+        : (keysQuery.data?.keys ?? [])
     for (const status of keys) {
       statuses.set(status.provider, status)
     }
@@ -249,7 +254,14 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
       </div>
 
       <Switch>
-        <Match when={providersQuery.isLoading || keysQuery.isLoading}>
+        <Match
+          when={
+            providersQuery.isLoading ||
+            providersQuery.isPending ||
+            keysQuery.isLoading ||
+            keysQuery.isPending
+          }
+        >
           <div class="grid gap-4 p-4 md:grid-cols-[300px_1fr] md:p-6">
             <Skeleton class="h-80 rounded-lg" />
             <Skeleton class="h-80 rounded-lg" />
@@ -262,7 +274,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
         </Match>
         <Match when={true}>
           <div class="grid min-h-0 flex-1 gap-4 overflow-hidden p-4 md:grid-cols-[300px_1fr] md:p-6">
-            <div class="min-h-0 overflow-y-auto">
+            <div class="min-h-0 overflow-y-auto" data-scroll-reset-guard>
               <div class="flex flex-col gap-2">
                 <For each={visibleProviders()}>
                   {(provider) => (
@@ -279,7 +291,10 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
 
             <Show when={selectedProvider()}>
               {(provider) => (
-                <div class="min-h-0 overflow-y-auto rounded-lg border bg-card/70">
+                <div
+                  class="min-h-0 overflow-y-auto rounded-lg border bg-card/70"
+                  data-scroll-reset-guard
+                >
                   <div class="flex items-start justify-between gap-4 border-b p-4">
                     <div class="min-w-0">
                       <div class="flex items-center gap-2">

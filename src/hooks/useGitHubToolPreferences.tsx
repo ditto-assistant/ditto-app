@@ -32,15 +32,17 @@ export function useGitHubToolPreferences(): {
   // GitHub tools are ON by default once an account is connected — `undefined`
   // means "never set", which the backend treats as enabled. Only an explicit
   // `false` disables them.
-  const githubTools = () =>
-    userQuery.data?.preferences?.tools?.githubTools ?? true
-  const githubReadOnly = () =>
-    userQuery.data?.preferences?.tools?.githubReadOnly ?? false
+  const safeTools = () => {
+    if (userQuery.isPending) return undefined
+    return userQuery.data?.preferences?.tools
+  }
+  const githubTools = () => safeTools()?.githubTools ?? true
+  const githubReadOnly = () => safeTools()?.githubReadOnly ?? false
 
   // The backend persists `tools` wholesale, so always send the full object
   // (current values + this patch) to avoid clobbering the other tool prefs.
   const fullTools = (patch: GitHubToolPatch) => {
-    const t = userQuery.data?.preferences?.tools
+    const t = safeTools()
     return {
       imageGeneration: t?.imageGeneration ?? true,
       googleSearch: t?.googleSearch ?? true,
@@ -107,6 +109,6 @@ export function useGitHubToolPreferences(): {
     setGitHubTools: (enabled) => mutation.mutate({ githubTools: enabled }),
     setGitHubReadOnly: (enabled) =>
       mutation.mutate({ githubReadOnly: enabled }),
-    isPending: () => mutation.isPending,
+    isPending: () => userQuery.isPending || mutation.isPending,
   }
 }

@@ -604,7 +604,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   const authAvatar = useUserAvatar()
   const [editingProfile, setEditingProfile] =
     createSignal<EditingProfile | null>(null)
-  const user = () => userQuery.data
+  const user = () => (userQuery.isPending ? undefined : userQuery.data)
   const userAvatarSource = createMemo(() => user()?.avatarURL || authAvatar())
   const userAvatar = usePersistentAvatarSrc(userAvatarSource)
   const username = () => user()?.handle || user()?.username || ""

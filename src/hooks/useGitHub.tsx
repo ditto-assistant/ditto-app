@@ -38,6 +38,7 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
       resolveEnabled(options.enabled) &&
       !!user()?.uid &&
       !status.isLoading &&
+      !status.isPending &&
       !!status.data?.connected,
     staleTime: 60_000,
   }))

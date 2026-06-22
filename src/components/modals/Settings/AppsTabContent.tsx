@@ -198,7 +198,7 @@ const MyInvites: Component = () => {
   const invites = useMyAppInvites()
   const accept = useAcceptAppInvite()
   const list = createMemo(() =>
-    invites.isLoading ? [] : (invites.data?.invites ?? [])
+    invites.isLoading || invites.isPending ? [] : (invites.data?.invites ?? [])
   )
   return (
     <Show when={list().length > 0}>
@@ -243,7 +243,9 @@ const MyInvites: Component = () => {
 // ===== discover: public store catalog =====
 const DiscoverApps: Component = () => {
   const apps = useStoreApps()
-  const list = createMemo(() => (apps.isLoading ? [] : (apps.data?.apps ?? [])))
+  const list = createMemo(() =>
+    apps.isLoading || apps.isPending ? [] : (apps.data?.apps ?? [])
+  )
   return (
     <section class="space-y-3">
       <div>
@@ -289,7 +291,7 @@ const AppsTabContent: Component = () => {
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const status = createMemo(() => {
-    if (googleStatus.isLoading) return null
+    if (googleStatus.isLoading || googleStatus.isPending) return null
     return googleStatus.data
   })
 
@@ -343,7 +345,7 @@ const AppsTabContent: Component = () => {
   }
 
   return (
-    <div class="settings-apps-content p-4 space-y-6 h-full overflow-y-auto">
+    <div class="settings-apps-content space-y-6 p-4">
       {/* App data sharing (Ditto memory access requests + grants) */}
       <Card>
         <CardContent class="pt-6">
@@ -399,7 +401,7 @@ const AppsTabContent: Component = () => {
             like Work or Personal to make account selection clearer.
           </p>
           <Show
-            when={!googleStatus.isLoading}
+            when={!googleStatus.isLoading && !googleStatus.isPending}
             fallback={
               <div class="space-y-2">
                 <Skeleton class="h-8 w-full" />
@@ -457,7 +459,7 @@ const AppsTabContent: Component = () => {
         </CardHeader>
         <CardContent>
           <Show
-            when={!googleStatus.isLoading}
+            when={!googleStatus.isLoading && !googleStatus.isPending}
             fallback={
               <div class="space-y-3">
                 <For each={[1, 2, 3, 4]}>
@@ -511,7 +513,9 @@ const GitHubSection: Component = () => {
     })
   }
 
-  const allRepos = createMemo(() => (repos.isLoading ? [] : (repos.data ?? [])))
+  const allRepos = createMemo(() =>
+    repos.isLoading || repos.isPending ? [] : (repos.data ?? [])
+  )
 
   // Group repos by owner
   const groupedRepos = createMemo(() => {
@@ -569,7 +573,7 @@ const GitHubSection: Component = () => {
         </p>
 
         <Show
-          when={!status.isLoading}
+          when={!status.isLoading && !status.isPending}
           fallback={
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
@@ -709,7 +713,7 @@ const GitHubSection: Component = () => {
 
                   {/* Repos */}
                   <Show
-                    when={!repos.isLoading}
+                    when={!repos.isLoading && !repos.isPending}
                     fallback={
                       <div class="space-y-2">
                         <For each={[1, 2, 3]}>
@@ -775,7 +779,10 @@ const GitHubSection: Component = () => {
                       </div>
 
                       {/* Grouped by owner */}
-                      <div class="space-y-3 max-h-[400px] overflow-y-auto">
+                      <div
+                        class="max-h-[400px] space-y-3 overflow-y-auto"
+                        data-scroll-reset-guard
+                      >
                         <For each={[...groupedRepos().entries()]}>
                           {([owner, ownerRepos]) => (
                             <div class="space-y-1">

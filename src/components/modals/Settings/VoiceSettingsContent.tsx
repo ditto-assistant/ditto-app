@@ -135,7 +135,9 @@ const VoiceSettingsContent: Component = () => {
 
   /** Only Chirp 3 HD voices, grouped by gender */
   const voicesByGender = createMemo(() => {
-    if (query.isLoading) return { Male: [] as Voice[], Female: [] as Voice[] }
+    if (query.isLoading || query.isPending) {
+      return { Male: [] as Voice[], Female: [] as Voice[] }
+    }
     const all = query.data?.voices ?? []
     const chirp = all.filter((v) => v.name.includes("Chirp3-HD"))
     const groups: Record<string, Voice[]> = { Female: [], Male: [] }
@@ -156,7 +158,7 @@ const VoiceSettingsContent: Component = () => {
       </div>
 
       <Show
-        when={!query.isLoading}
+        when={!query.isLoading && !query.isPending}
         fallback={
           <div class="flex items-center justify-center py-8">
             <div class="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />

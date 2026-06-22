@@ -28,13 +28,17 @@ export function getHourInTimezone(timezone?: string): number {
   const tz =
     timezone && timezone.trim().length > 0 ? timezone : getBrowserTimezone()
   try {
-    const hourString = new Date().toLocaleTimeString("en-US", {
+    const date = new Date()
+    const formatter = new Intl.DateTimeFormat("en-US", {
       timeZone: tz,
-      hour: "numeric",
-      hour12: false,
+      hour: "2-digit",
+      hourCycle: "h23",
     })
+    const hourString =
+      formatter.formatToParts(date).find((part) => part.type === "hour")
+        ?.value ?? formatter.format(date)
     const hour = Number.parseInt(hourString, 10)
-    return Number.isNaN(hour) ? new Date().getHours() : hour
+    return Number.isNaN(hour) ? date.getHours() : hour % 24
   } catch {
     return new Date().getHours()
   }

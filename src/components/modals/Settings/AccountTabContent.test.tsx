@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   userQuery: {
     data: undefined as unknown,
     isLoading: false,
+    isPending: false,
   },
   avatarURL: "https://example.com/avatar.png",
   persistentAvatarURL: "blob:account-avatar",

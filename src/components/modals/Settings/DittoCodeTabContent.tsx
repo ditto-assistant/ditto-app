@@ -246,7 +246,10 @@ const DittoCodeTabContent: Component = () => {
                     </div>
                   }
                 >
-                  <div class="flex max-h-80 flex-col gap-1.5 overflow-auto pr-1">
+                  <div
+                    class="flex max-h-80 flex-col gap-1.5 overflow-auto pr-1"
+                    data-scroll-reset-guard
+                  >
                     <For each={visibleModels()}>
                       {(model) => (
                         <ModelRow

@@ -1028,7 +1028,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   })
 
   const activeKeys = () => {
-    if (keysQuery.isLoading) return []
+    if (keysQuery.isLoading || keysQuery.isPending) return []
     return (keysQuery.data?.keys ?? []).filter((k) => !k.revokedAt)
   }
 
@@ -1078,7 +1078,9 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
 
   return (
     <Switch>
-      <Match when={auth.isLoading() || keysQuery.isLoading}>
+      <Match
+        when={auth.isLoading() || keysQuery.isLoading || keysQuery.isPending}
+      >
         <div class="p-4 space-y-6">
           <Card>
             <CardHeader>

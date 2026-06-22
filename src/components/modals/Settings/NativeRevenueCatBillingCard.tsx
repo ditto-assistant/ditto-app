@@ -287,12 +287,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     account()?.billingProvider === "stripe" &&
     account()?.subscriptionStatus === "active"
   const isTestEnvironment = () => isTestBillingEnvironment(billingEnvironment())
-  const hasAppleManagedSubscription = () =>
-    hasSubscription() ||
-    hasActiveTestFlightSubscription(account(), billingEnvironment())
   const canShowExternalWebBilling = () => appStorefront.isUSAppStorefront()
-  const shouldShowExternalSubscribeOption = () =>
-    canShowExternalWebBilling() && !hasSubscription()
   const shouldShowTokenBalances = () => !hasActiveWebBilling()
   const balanceLabel = () => (shouldShowTokenBalances() ? "Tokens" : "Balance")
   const testBalanceLabel = () =>
@@ -332,6 +327,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const [isConfirmingCancellation, setIsConfirmingCancellation] =
     createSignal(false)
   const [isReconciling, setIsReconciling] = createSignal(false)
+  const [scheduledPlanId, setScheduledPlanId] = createSignal<string | null>(
+    null
+  )
   const [lastAutoSyncedCancellation, setLastAutoSyncedCancellation] =
     createSignal("")
 
@@ -350,6 +348,12 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     if (!info) return new Set<string>()
     return new Set(info.activeSubscriptions ?? [])
   })
+  const hasAppleManagedSubscription = () =>
+    hasSubscription() ||
+    hasActiveTestFlightSubscription(account(), billingEnvironment()) ||
+    activeProductIds().size > 0
+  const shouldShowExternalSubscribeOption = () =>
+    canShowExternalWebBilling() && !hasAppleManagedSubscription()
   const activePlan = createMemo<NativePurchasePlan | null>(() => {
     const activeProducts = activeProductIds()
     return plans().find((plan) => activeProducts.has(plan.productId)) ?? null
@@ -403,6 +407,38 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   })
   const hasRevenueCatOnlySubscription = () =>
     currentPlan() !== null && !hasSubscription()
+  const isPotentialScheduledPlanChange = (plan: NativePurchasePlan | null) => {
+    const current = currentPlan()
+    const currentTier =
+      current?.tierNumber ??
+      (hasAppleManagedSubscription()
+        ? (account()?.planTier ?? account()?.testPlanTier ?? 0)
+        : 0)
+    return (
+      !!plan &&
+      hasAppleManagedSubscription() &&
+      currentTier > 0 &&
+      (plan.tierNumber < currentTier ||
+        (plan.tierNumber === currentTier &&
+          (!current?.billingPeriod ||
+            plan.billingPeriod !== current.billingPeriod)))
+    )
+  }
+  const isSameTierBillingPeriodChange = (plan: NativePurchasePlan | null) => {
+    const current = currentPlan()
+    return (
+      !!plan &&
+      !!current &&
+      plan.tierNumber === current.tierNumber &&
+      plan.billingPeriod !== current.billingPeriod
+    )
+  }
+  const scheduledPlan = createMemo(() => {
+    const id = scheduledPlanId()
+    return id ? (plans().find((plan) => plan.id === id) ?? null) : null
+  })
+  const isScheduledPlan = (plan: NativePurchasePlan) =>
+    scheduledPlan()?.id === plan.id
   const isCurrentPlan = (plan: NativePurchasePlan) => {
     const activeProducts = activeProductIds()
     if (activeProducts.has(plan.productId)) return true
@@ -427,6 +463,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     account()?.subscriptionStatus === "canceled"
   const isPlanEnding = (plan: NativePurchasePlan | null) => {
     if (!plan || !isCurrentPlan(plan)) return false
+    if (scheduledPlan()) return true
 
     const subscriptionInfo = subscriptionInfoForPlan(plan)
     if (subscriptionInfo) {
@@ -466,6 +503,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       .join("|")
   })
   const planStatusLabel = (plan: NativePurchasePlan) => {
+    if (isScheduledPlan(plan)) return "Scheduled"
     if (!isCurrentPlan(plan)) return null
     if (isPlanEnding(plan)) return "Ending"
     return hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
@@ -495,42 +533,40 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     plans().some((plan) => plan.billingPeriod === period)
   const planActionLabel = (plan: NativePurchasePlan | null) => {
     if (!plan) return "Select a plan"
+    if (isScheduledPlan(plan)) return "Scheduled"
     if (isCurrentPlan(plan)) {
+      if (isPlanEnding(plan)) return "Resume subscription"
       if (
         hasActiveTestFlightSubscription(account(), billingEnvironment()) &&
         !hasSubscription()
       ) {
         return "TestFlight active"
       }
-      return isPlanEnding(plan) ? "Subscription ending" : "Current plan"
+      return "Current plan"
     }
-    if (currentSubscriptionIsEnding()) return "Subscription ending"
-    if (!hasSubscription() && !hasTestFlightOnlySubscription()) {
+    if (
+      !hasSubscription() &&
+      !hasTestFlightOnlySubscription() &&
+      !hasRevenueCatOnlySubscription()
+    ) {
       return "Subscribe with Apple"
     }
 
     const current = currentPlan()
     if (!current) return "Switch plan"
-    if (
-      plan.billingPeriod !== current.billingPeriod &&
-      plan.tierNumber === current.tierNumber
-    ) {
-      return plan.billingPeriod === "yearly"
-        ? "Switch to yearly"
-        : "Switch to monthly"
-    }
+    if (isSameTierBillingPeriodChange(plan)) return "Schedule change"
     if (plan.tierNumber > current.tierNumber) return "Upgrade plan"
-    if (plan.tierNumber < current.tierNumber) return "Downgrade plan"
+    if (plan.tierNumber < current.tierNumber) return "Schedule downgrade"
     return "Switch plan"
   }
   const primaryActionDisabled = () => {
     const plan = selectedPlan()
     return (
       isBusy() ||
-      currentSubscriptionIsEnding() ||
       plans().length === 0 ||
       !plan ||
-      isCurrentPlan(plan)
+      isScheduledPlan(plan) ||
+      (isCurrentPlan(plan) && !isPlanEnding(plan))
     )
   }
 
@@ -548,6 +584,17 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       ) ?? plans().find((plan) => plan.billingPeriod === period)
     setSelectedPlanId(nextPlan?.id ?? null)
   }
+
+  createEffect(() => {
+    const plan = scheduledPlan()
+    if (!plan) return
+    if (
+      !hasAppleManagedSubscription() ||
+      activeProductIds().has(plan.productId)
+    ) {
+      setScheduledPlanId(null)
+    }
+  })
 
   const reconcileAccount = async (
     options: ReconcileAccountOptions = {}
@@ -682,35 +729,60 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     const appUserID = authUser()?.uid
     if (
       !plan ||
-      currentSubscriptionIsEnding() ||
       !appUserID ||
-      (hasAppleManagedSubscription() && isCurrentPlan(plan))
+      (hasAppleManagedSubscription() &&
+        isCurrentPlan(plan) &&
+        !isPlanEnding(plan))
     ) {
       return
     }
 
     const startingAccount = account()
     const wasSubscribed = hasAppleManagedSubscription()
+    const potentialScheduledPlanChange = isPotentialScheduledPlanChange(plan)
     setPurchasePlanId(plan.id)
     try {
       const purchase = await purchaseRevenueCatPlan(appUserID, plan.id)
+      const scheduledPlanChange = potentialScheduledPlanChange
+      if (scheduledPlanChange) setScheduledPlanId(plan.id)
       await customerInfoQuery.refetch()
-      const confirmed = await reconcileAccount({
-        expectedPlanTier: plan.tierNumber,
-        minimumBalance: (startingAccount?.balance ?? 0) + 1,
-        minimumTestBalance: (startingAccount?.testBalance ?? 0) + 1,
-        requireRefreshSuccess: wasSubscribed,
-        syncRevenueCatBeforeRefresh: true,
-        syncRevenueCatReason: "purchase confirmation",
-      })
+      let confirmed: "production" | "testflight" | null = null
+      try {
+        confirmed = await reconcileAccount({
+          expectedPlanTier: scheduledPlanChange ? undefined : plan.tierNumber,
+          minimumBalance: scheduledPlanChange
+            ? undefined
+            : (startingAccount?.balance ?? 0) + 1,
+          minimumTestBalance: scheduledPlanChange
+            ? undefined
+            : (startingAccount?.testBalance ?? 0) + 1,
+          requireRefreshSuccess: wasSubscribed,
+          syncRevenueCatBeforeRefresh: true,
+          syncRevenueCatReason: "purchase confirmation",
+        })
+      } catch (error) {
+        if (!scheduledPlanChange) throw error
+        console.warn(
+          "[RevenueCat] Deferred subscription change not synced yet",
+          error
+        )
+      }
       if (confirmed === "production") {
         toast.success(
-          wasSubscribed ? "Subscription updated" : "Subscription activated"
+          scheduledPlanChange
+            ? "Subscription change submitted"
+            : wasSubscribed
+              ? "Subscription updated"
+              : "Subscription activated"
         )
         return
       }
       if (confirmed === "testflight") {
         toast.success("TestFlight purchase verified")
+        return
+      }
+      if (scheduledPlanChange) {
+        toast.success("Subscription change submitted")
         return
       }
 
@@ -940,6 +1012,20 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                     </div>
                   </div>
                 </Show>
+                <Show when={scheduledPlan()}>
+                  {(plan) => (
+                    <div class="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/10 p-3 text-sm">
+                      <Check class="mt-0.5 h-4 w-4 text-primary" />
+                      <div>
+                        <div class="font-medium">Subscription scheduled</div>
+                        <div class="mt-0.5 text-muted-foreground">
+                          You'll switch to {plan().title} - {plan().periodText}{" "}
+                          when your current Apple subscription period ends.
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </Show>
 
                 <Show
                   when={!plansQuery.isLoading && !plansQuery.isPending}
@@ -1104,7 +1190,8 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                       when={
                                         isSelected() ||
                                         isPurchasing() ||
-                                        isCurrent()
+                                        isCurrent() ||
+                                        isScheduledPlan(plan)
                                       }
                                     >
                                       <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
@@ -1129,7 +1216,9 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                                                   ) && !hasSubscription()
                                                 ? "TestFlight active"
                                                 : "Current plan"
-                                            : "Selected"}
+                                            : isScheduledPlan(plan)
+                                              ? "Scheduled"
+                                              : "Selected"}
                                       </span>
                                     </Show>
                                   </button>
@@ -1162,7 +1251,12 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                       {isReconciling() ? "Finishing setup" : "Opening Apple"}
                     </Show>
                   </Button>
-                  <Show when={hasAppleManagedSubscription()}>
+                  <Show
+                    when={
+                      hasAppleManagedSubscription() &&
+                      !currentSubscriptionIsEnding()
+                    }
+                  >
                     <Show
                       when={isConfirmingCancellation()}
                       fallback={
