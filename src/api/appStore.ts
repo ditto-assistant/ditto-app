@@ -14,6 +14,10 @@ export const AppResponseSchema = z.object({
   slug: z.string().optional().default(""),
   enabled: z.boolean().optional().default(false),
   archived: z.boolean().optional().default(false),
+  // 'app' = a full developer app (shown in My apps); 'graph' = a lightweight
+  // dedicated graph (shown under Settings → Graphs). Defaults to 'app' for
+  // tolerance with older payloads.
+  kind: z.string().optional().default("app"),
   createdAt: z.string().optional().default(""),
 })
 export type AppResponse = z.infer<typeof AppResponseSchema>
@@ -33,6 +37,51 @@ export function createApp(name: string): Promise<Result<AppResponse>> {
     method: "POST",
     body: { name },
   })
+}
+
+// ===== dedicated graphs (lightweight; NO developer org required) =====
+
+export const GraphsListResponseSchema = z.object({
+  graphs: z.array(AppResponseSchema).default([]),
+})
+
+// List the caller's lightweight dedicated graphs (kind='graph'). Owner-scoped;
+// works for a user who never became a developer.
+export function listGraphs(): Promise<
+  Result<z.infer<typeof GraphsListResponseSchema>>
+> {
+  return fetchDittoAPI("/api/v5/graphs", GraphsListResponseSchema)
+}
+
+// Create a lightweight dedicated graph — does NOT enable a developer org or
+// create a "My apps" entry (unlike createApp).
+export function createDedicatedGraph(
+  name: string
+): Promise<Result<AppResponse>> {
+  return fetchDittoAPI("/api/v5/graphs", AppResponseSchema, {
+    method: "POST",
+    body: { name },
+  })
+}
+
+export const PromoteGraphResponseSchema = z.object({
+  appID: z.string().optional().default(""),
+  name: z.string().optional().default(""),
+  kind: z.string().optional().default("app"),
+})
+
+// Promote a dedicated graph into a full developer app: enables the user's Ditto
+// Admin org (named by orgName the first time) and flips kind to 'app' in place —
+// the app_id / kg_id never change.
+export function promoteGraphToApp(
+  appId: string,
+  orgName?: string
+): Promise<Result<z.infer<typeof PromoteGraphResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/promote`,
+    PromoteGraphResponseSchema,
+    { method: "POST", body: orgName ? { orgName } : {} }
+  )
 }
 
 // A one-time scoped MCP key for a dedicated graph. apiKey is shown ONCE.
