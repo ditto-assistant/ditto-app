@@ -47,12 +47,12 @@ export function JobQAPanel(props: { events: AgentJobEvent[] }) {
   const pairs = createMemo(() => buildPairs(props.events))
   return (
     <Show when={pairs().length > 0}>
-      <section>
-        <h2 class="mb-2 flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <section class="job-qa-panel">
+        <h2 class="job-qa-panel-title">
           <MessagesSquare class="h-3.5 w-3.5" />
           Q&amp;A
         </h2>
-        <div class="flex flex-col gap-2">
+        <div class="job-qa-panel-list">
           <For each={pairs()}>{(pair) => <QAItem pair={pair} />}</For>
         </div>
       </section>
@@ -63,31 +63,23 @@ export function JobQAPanel(props: { events: AgentJobEvent[] }) {
 function QAItem(props: { pair: QAPair }) {
   const [open, setOpen] = createSignal(true)
   return (
-    <div class="overflow-hidden rounded-xl border border-border bg-card/60">
-      <div class="border-b border-border px-3 py-2">
-        <div class="text-[10px] font-semibold uppercase tracking-wide text-primary">
-          You asked
-        </div>
-        <div class="mt-0.5 text-[13px] text-foreground">
-          {props.pair.question}
-        </div>
+    <div class="job-qa-item">
+      <div class="job-qa-question">
+        <div class="job-qa-kicker">You asked</div>
+        <div class="job-qa-question-text">{props.pair.question}</div>
       </div>
       <Show
         when={props.pair.answer}
         fallback={
-          <div class="px-3 py-2 text-[12px] italic text-muted-foreground">
-            Waiting for the agent to answer…
-          </div>
+          <div class="job-qa-waiting">Waiting for the agent to answer…</div>
         }
       >
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          class="flex w-full items-center justify-between px-3 py-2 text-left"
+          class="job-qa-answer-toggle"
         >
-          <span class="text-[10px] font-semibold uppercase tracking-wide text-green-400">
-            Agent answered
-          </span>
+          <span>Agent answered</span>
           <ChevronDown
             class={cn(
               "h-4 w-4 text-muted-foreground transition-transform",
@@ -96,7 +88,7 @@ function QAItem(props: { pair: QAPair }) {
           />
         </button>
         <Show when={open()}>
-          <div class="px-3 pb-3 text-[13px] leading-relaxed">
+          <div class="job-qa-answer">
             <MarkdownRenderer>{props.pair.answer!}</MarkdownRenderer>
           </div>
         </Show>

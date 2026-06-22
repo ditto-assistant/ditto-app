@@ -1036,16 +1036,43 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                         </Show>
 
                         <Show when={isLiveJob(job())}>
-                          <div class="rounded-md border border-border bg-background p-3">
-                            <div class="mb-2 flex items-center justify-between gap-2">
-                              <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                Live controls
+                          <div class="code-workspace-output-control">
+                            <div class="code-workspace-output-control-row">
+                              <div class="code-workspace-output-mode-group">
+                                <button
+                                  type="button"
+                                  onClick={() => setAskMode(false)}
+                                  aria-pressed={!askMode()}
+                                  class={cn(
+                                    "code-workspace-output-mode-button",
+                                    !askMode() &&
+                                      "code-workspace-output-mode-button-active"
+                                  )}
+                                  title="Steer the task direction"
+                                >
+                                  <Compass class="h-3.5 w-3.5" />
+                                  Steer
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setAskMode(true)}
+                                  aria-pressed={askMode()}
+                                  class={cn(
+                                    "code-workspace-output-mode-button",
+                                    askMode() &&
+                                      "code-workspace-output-mode-button-active"
+                                  )}
+                                  title="Ask without redirecting the task"
+                                >
+                                  <HelpCircle class="h-3.5 w-3.5" />
+                                  Ask
+                                </button>
                               </div>
                               <button
                                 type="button"
                                 onClick={pauseSelectedJob}
                                 disabled={controlBusy()}
-                                class="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border bg-muted/25 px-2 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35 disabled:opacity-50"
+                                class="code-workspace-output-pause-button"
                               >
                                 <Show
                                   when={pausedJobs[job().id]}
@@ -1056,50 +1083,36 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                                 {pausedJobs[job().id] ? "Resume" : "Pause"}
                               </button>
                             </div>
-                            <div class="flex min-w-0 items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setAskMode((value) => !value)}
-                                class={cn(
-                                  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-                                  askMode()
-                                    ? "border-primary/35 bg-primary/10 text-primary"
-                                    : "border-border bg-muted/25 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                )}
-                                title={
-                                  askMode()
-                                    ? "Ask without redirecting the task"
-                                    : "Steer the task direction"
-                                }
-                              >
-                                <Show
-                                  when={askMode()}
-                                  fallback={<Compass class="h-3.5 w-3.5" />}
-                                >
-                                  <HelpCircle class="h-3.5 w-3.5" />
-                                </Show>
-                                {askMode() ? "Ask" : "Steer"}
-                              </button>
-                              <input
-                                type="text"
+
+                            <div class="code-workspace-output-input-row">
+                              <textarea
                                 value={liveMessage()}
-                                disabled={!agentIsReady(job())}
+                                rows={2}
                                 onInput={(event) =>
                                   setLiveMessage(event.currentTarget.value)
                                 }
                                 onKeyDown={(event) => {
-                                  if (event.key === "Enter") {
+                                  if (
+                                    event.key === "Enter" &&
+                                    !event.shiftKey
+                                  ) {
+                                    event.preventDefault()
                                     void sendMessageToSelectedJob()
                                   }
                                 }}
                                 placeholder={
                                   !agentIsReady(job())
-                                    ? "Agent is starting up..."
+                                    ? "Type guidance here. Send unlocks when the agent connects."
                                     : askMode()
                                       ? "Ask the agent a question..."
                                       : "Message the agent to steer it..."
                                 }
-                                class="h-9 min-w-0 flex-1 rounded-md border border-border bg-card px-3 text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-primary/35 disabled:cursor-not-allowed disabled:opacity-60"
+                                class="code-workspace-output-input"
+                                aria-label={
+                                  askMode()
+                                    ? "Ask this task agent a question"
+                                    : "Steer this task agent"
+                                }
                               />
                               <button
                                 type="button"
@@ -1109,7 +1122,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                                   messageSending() ||
                                   !liveMessage().trim()
                                 }
-                                class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground transition-opacity hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-primary/35 disabled:opacity-40"
+                                class="code-workspace-output-send-button"
                                 title={
                                   agentIsReady(job())
                                     ? "Send"

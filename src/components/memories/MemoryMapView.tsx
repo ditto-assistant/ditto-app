@@ -243,19 +243,17 @@ const MemoryMapView: Component<{ agentId?: string | null }> = (props) => {
   const [data] = createResource<
     KGGraph,
     { kg: string; agentId?: string | null }
-  >(
-    graphScope,
-    ({ kg, agentId }) =>
-      getKGGraph({
-        limit: 2000,
-        maxEdges: 8000,
-        minWeight: 0.02,
-        kg,
-        agentId,
-      }).then((res) => {
-        if (res.err) throw res.err
-        return res.ok ?? { nodes: [], edges: [] }
-      })
+  >(graphScope, ({ kg, agentId }) =>
+    getKGGraph({
+      limit: 2000,
+      maxEdges: 8000,
+      minWeight: 0.02,
+      kg,
+      agentId,
+    }).then((res) => {
+      if (res.err) throw res.err
+      return res.ok ?? { nodes: [], edges: [] }
+    })
   )
   const [layoutMode, setLayoutMode] = createSignal<LayoutMode>("radial")
   const [query, setQuery] = createSignal("")

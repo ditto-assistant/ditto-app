@@ -671,7 +671,7 @@
 .workspace-ide-shell .code-workspace-embedded-pane-main {
   background: transparent;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(480px, 1fr) minmax(68px, 0.1fr);
+  grid-template-rows: minmax(240px, auto) minmax(340px, 1fr);
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane > section {
@@ -853,7 +853,7 @@
   min-height: 0;
   height: 100%;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 10px;
 }
 
@@ -1287,6 +1287,204 @@
   gap: 6px;
 }
 
+.workspace-ide-shell .code-workspace-output-control {
+  display: grid;
+  flex-shrink: 0;
+  gap: 8px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--foreground) 8%, transparent);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 16%, transparent);
+  padding-bottom: 10px;
+}
+
+.workspace-ide-shell .code-workspace-output-control-row,
+.workspace-ide-shell .code-workspace-output-input-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.workspace-ide-shell .code-workspace-output-mode-group {
+  display: inline-flex;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 7px;
+  border: 1px solid var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--card) 18%, transparent);
+}
+
+.workspace-ide-shell .code-workspace-output-mode-button,
+.workspace-ide-shell .code-workspace-output-pause-button,
+.workspace-ide-shell .code-workspace-output-send-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 680;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    opacity 160ms ease;
+}
+
+.workspace-ide-shell .code-workspace-output-mode-button {
+  height: 30px;
+  padding: 0 10px;
+}
+
+.workspace-ide-shell .code-workspace-output-mode-button + button {
+  border-left: 1px solid var(--workspace-glass-border);
+}
+
+.workspace-ide-shell .code-workspace-output-mode-button:hover,
+.workspace-ide-shell .code-workspace-output-pause-button:hover {
+  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-shell .code-workspace-output-mode-button:focus-visible,
+.workspace-ide-shell .code-workspace-output-pause-button:focus-visible,
+.workspace-ide-shell .code-workspace-output-send-button:focus-visible,
+.workspace-ide-shell .job-qa-answer-toggle:focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--primary) 34%, transparent);
+  outline-offset: 2px;
+}
+
+.workspace-ide-shell .code-workspace-output-mode-button-active {
+  background: color-mix(in oklch, var(--primary) 16%, transparent);
+  color: var(--primary);
+}
+
+.workspace-ide-shell .code-workspace-output-pause-button {
+  height: 30px;
+  margin-left: auto;
+  border-radius: 7px;
+  border: 1px solid var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--card) 18%, transparent);
+  padding: 0 10px;
+}
+
+.workspace-ide-shell .code-workspace-output-pause-button:disabled,
+.workspace-ide-shell .code-workspace-output-send-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.workspace-ide-shell .code-workspace-output-input {
+  min-height: 54px;
+  min-width: 0;
+  flex: 1;
+  resize: vertical;
+  border-radius: 7px;
+  border: 1px solid var(--workspace-glass-border);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 18%, transparent);
+  padding: 9px 11px;
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1.45;
+  outline: none;
+  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+}
+
+.workspace-ide-shell .code-workspace-output-input::placeholder {
+  color: var(--muted-foreground);
+}
+
+.workspace-ide-shell .code-workspace-output-input:focus-visible {
+  border-color: color-mix(in oklch, var(--primary) 38%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--workspace-glass-highlight),
+    0 0 0 2px color-mix(in oklch, var(--primary) 18%, transparent);
+}
+
+.workspace-ide-shell .code-workspace-output-send-button {
+  height: 54px;
+  width: 42px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  background: color-mix(in oklch, var(--primary) 24%, transparent);
+  color: var(--primary);
+}
+
+.workspace-ide-shell .code-workspace-output-send-button:not(:disabled):hover {
+  background: color-mix(in oklch, var(--primary) 30%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-shell .job-qa-panel {
+  display: grid;
+  gap: 6px;
+}
+
+.workspace-ide-shell .job-qa-panel-title,
+.workspace-ide-shell .job-qa-answer-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 720;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.workspace-ide-shell .job-qa-panel-list {
+  display: grid;
+  gap: 0;
+}
+
+.workspace-ide-shell .job-qa-item {
+  border-top: 1px solid color-mix(in oklch, var(--foreground) 8%, transparent);
+  padding: 8px 0;
+}
+
+.workspace-ide-shell .job-qa-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.workspace-ide-shell .job-qa-kicker {
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 720;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.workspace-ide-shell .job-qa-question-text,
+.workspace-ide-shell .job-qa-answer {
+  margin-top: 3px;
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.workspace-ide-shell .job-qa-waiting {
+  margin-top: 5px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.workspace-ide-shell .job-qa-answer-toggle {
+  width: 100%;
+  justify-content: space-between;
+  padding: 7px 0 0;
+  text-align: left;
+  color: color-mix(in oklch, var(--primary) 72%, var(--foreground));
+}
+
 .workspace-ide-shell .code-workspace-output-brief {
   border-color: transparent;
   background: transparent;
@@ -1309,7 +1507,20 @@
 }
 
 .workspace-ide-shell .code-workspace-embedded-grid .code-workspace-output-body {
-  padding: 6px 8px;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+  padding: 8px 10px;
+}
+
+.workspace-ide-shell
+  .code-workspace-embedded-grid
+  .code-workspace-output-content {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 .workspace-ide-shell .code-workspace-output-meta {
@@ -1601,7 +1812,7 @@
 .workspace-ide-shell
   .code-workspace-embedded-grid
   .code-workspace-output-error {
-  max-height: 96px;
+  max-height: none;
   padding: 0 !important;
 }
 
