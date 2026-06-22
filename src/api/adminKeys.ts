@@ -98,6 +98,21 @@ export function disableAdminAccount(): Promise<Result<AdminAccount>> {
   })
 }
 
+/**
+ * Renames the org's stable slug (its org ID) in place. The slug used to be
+ * immutable; this lets the user change it without a delete+recreate. Because it's
+ * the same org row, the free-trial window is preserved. Server normalizes to
+ * [a-z0-9-] and 409s if another account already holds the slug.
+ */
+export function renameAdminSlug(input: {
+  slug: string
+}): Promise<Result<AdminAccount>> {
+  return fetchDittoAPI("/api/v5/admin/account/slug", AdminAccountSchema, {
+    method: "PATCH",
+    body: input,
+  })
+}
+
 // --- Key API functions ---
 
 export function listAdminScopes(): Promise<Result<AdminScopeCatalog>> {
