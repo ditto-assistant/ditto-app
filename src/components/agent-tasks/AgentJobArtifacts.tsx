@@ -2,6 +2,7 @@ import {
   Ban,
   Database,
   ExternalLink,
+  FileArchive,
   FileText,
   FileWarning,
   Github,
@@ -217,20 +218,66 @@ const RepoLinkRow = (p: { repo: AgentArtifact }) => {
   )
 }
 
-const StoredRepoRow = (p: { entry: AgentJobArtifactManifestEntry }) => (
-  <div
-    class="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-1.5"
-    title={p.entry.reason || undefined}
-  >
-    <span class="shrink-0 text-primary/80">
-      <Database class="h-3.5 w-3.5" />
-    </span>
-    <span class="min-w-0 flex-1 truncate text-[11px] text-foreground/80">
-      {p.entry.sourcePath}
-    </span>
-    <StorageBadge kind="ditto" label="Stored in Ditto" />
-  </div>
-)
+// A repo stored in Ditto. Large repos are bundled into a single .zip artifact
+// (rather than thousands of per-file rows) — when that archive exists the row
+// becomes clickable and opens the .zip in Files; otherwise it's an info-only row.
+const StoredRepoRow = (p: {
+  entry: AgentJobArtifactManifestEntry
+  archive?: AgentArtifact
+  onOpen: (artifactId: string, agentId?: string | null) => void
+}) => {
+  const archivedCount = () => {
+    const n = p.archive?.metadata?.archivedFileCount
+    return typeof n === "number" && n > 0 ? n : 0
+  }
+  const rowClass =
+    "flex w-full items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-1.5 text-left"
+  const Inner = () => (
+    <>
+      <span class="shrink-0 text-primary/80">
+        <Show when={p.archive} fallback={<Database class="h-3.5 w-3.5" />}>
+          <FileArchive class="h-3.5 w-3.5" />
+        </Show>
+      </span>
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-[11px] text-foreground/80">
+          {p.entry.sourcePath}
+        </span>
+        <Show when={archivedCount() > 0}>
+          <span class="block truncate text-[10px] text-muted-foreground">
+            {archivedCount()} files bundled into a .zip
+          </span>
+        </Show>
+      </span>
+      <StorageBadge kind="ditto" label="Stored in Ditto" />
+    </>
+  )
+  return (
+    <Show
+      when={p.archive}
+      fallback={
+        <div class={rowClass} title={p.entry.reason || undefined}>
+          <Inner />
+        </div>
+      }
+    >
+      {(archive) => (
+        <button
+          type="button"
+          onClick={() => p.onOpen(archive().id, archive().agentId)}
+          class={`${rowClass} transition-colors hover:bg-primary/10`}
+          title={`Open ${archive().title} in Files`}
+        >
+          <Inner />
+          <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
+            <ExternalLink class="h-3 w-3" />
+            Open .zip
+          </span>
+        </button>
+      )}
+    </Show>
+  )
+}
 
 const NotSavedRow = (p: { entry: AgentJobArtifactManifestEntry }) => (
   <div
@@ -342,8 +389,27 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
   const repoLinks = createMemo(() =>
     allArtifacts().filter((a) => metaBool(a.metadata, "isRepoPlaceholder"))
   )
+  // A large Ditto-stored repo is bundled into one .zip artifact instead of
+  // thousands of per-file rows. Pull those out of the file list and attach them
+  // to their stored-repo card (below) so they don't swell "Files produced".
+  const repoArchives = createMemo(() =>
+    allArtifacts().filter((a) => metaBool(a.metadata, "isRepoArchive"))
+  )
+  const archiveByDir = createMemo(() => {
+    const m = new Map<string, AgentArtifact>()
+    for (const a of repoArchives()) {
+      const dir =
+        metaStr(a.metadata, "repoDir") || metaStr(a.metadata, "projectDir")
+      if (dir) m.set(dir, a)
+    }
+    return m
+  })
   const artifacts = createMemo(() =>
-    allArtifacts().filter((a) => !metaBool(a.metadata, "isRepoPlaceholder"))
+    allArtifacts().filter(
+      (a) =>
+        !metaBool(a.metadata, "isRepoPlaceholder") &&
+        !metaBool(a.metadata, "isRepoArchive")
+    )
   )
 
   // Ids already rendered in the "Files produced" list above, so the manifest
@@ -500,8 +566,14 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
               />
               <CappedList
                 items={storedRepos()}
-                itemHeight={COMPACT_ROW_H}
-                render={(entry) => <StoredRepoRow entry={entry} />}
+                itemHeight={FILE_ROW_H}
+                render={(entry) => (
+                  <StoredRepoRow
+                    entry={entry}
+                    archive={archiveByDir().get(entry.sourcePath)}
+                    onOpen={openInFiles}
+                  />
+                )}
               />
             </Show>
 
