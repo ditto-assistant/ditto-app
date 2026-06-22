@@ -1,9 +1,5 @@
 import {
-  Archive,
-  Boxes,
-  Check,
   ChevronRight,
-  Circle,
   Code2,
   ExternalLink,
   FileCode2,
@@ -12,22 +8,20 @@ import {
   GitBranch,
   Github,
   History,
-  ListChecks,
   Loader2,
   LucideIcon,
   Network,
   PanelRight,
   Play,
   RefreshCw,
-  ShieldCheck,
   Terminal,
-  Timer,
 } from "lucide-solid"
 import {
   createEffect,
   createMemo,
   createSignal,
   For,
+  type JSX,
   Match,
   onMount,
   Show,
@@ -48,7 +42,6 @@ import { extractCodeWorkspaceFileChanges } from "@/lib/codeWorkspaceJobFiles"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
-import { useAgentArtifactCount } from "@/hooks/useAgentArtifacts"
 import {
   useAgentJobActions,
   useAgentJobEvents,
@@ -62,28 +55,16 @@ import {
 } from "@/hooks/useGitHub"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
-import { useThreads } from "@/hooks/useThreads"
 import {
   deriveRepoFullName,
   getRecentRepos,
   type RecentRepo,
 } from "@/lib/recentRepos"
 
-type PlanStatus = "completed" | "inProgress" | "queued"
 type DetailPanelId = "context" | "repository" | "activity"
-
-interface PlanStep {
-  status: PlanStatus
-  label: string
-}
 
 const isRunnableStatus = (job: AgentJob | undefined) =>
   job?.status === "running" || job?.status === "pending"
-
-const isTerminalStatus = (job: AgentJob | undefined) =>
-  job?.status === "completed" ||
-  job?.status === "failed" ||
-  job?.status === "cancelled"
 
 const statusRank = (job: AgentJob) => {
   switch (job.status) {
@@ -163,13 +144,9 @@ const eventSummary = (payload: Record<string, unknown>) => {
 }
 
 export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
-  const { sessions } = useThreads()
   const { count: runningJobCount } = useRunningJobCount()
   const jobsQuery = useAgentJobsList()
   const { cancelJob } = useAgentJobActions()
-  const artifactCount = useAgentArtifactCount(() =>
-    sessions().map((session) => session.id)
-  )
   const githubStatus = useGitHubStatus()
   const githubRepos = useGitHubRepos()
   const githubOAuth = useGitHubOAuth()
@@ -255,46 +232,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
       pairCount: subject.pairCount,
     })
   }
-  const planSteps = createMemo<PlanStep[]>(() => {
-    const job = selectedJob()
-    return [
-      {
-        status: job ? "completed" : "queued",
-        label: job
-          ? "Selected a real Ditto Code run."
-          : "Start or select a Ditto Code run.",
-      },
-      {
-        status: repoUrl() ? "completed" : "queued",
-        label: repoUrl()
-          ? `Targeting ${repoLabel()}.`
-          : "Attach a repository in New Agent Task.",
-      },
-      {
-        status: isRunnableStatus(job)
-          ? "inProgress"
-          : isTerminalStatus(job)
-            ? "completed"
-            : "queued",
-        label: job
-          ? "Tracking the code harness lifecycle."
-          : "Dispatch a run to start lifecycle tracking.",
-      },
-      {
-        status:
-          fileChanges().length > 0
-            ? "completed"
-            : isRunnableStatus(job)
-              ? "inProgress"
-              : "queued",
-        label:
-          fileChanges().length > 0
-            ? "Streaming touched files into the review tree."
-            : "Touched files appear from agent events and output.",
-      },
-    ]
-  })
-
   createEffect(() => {
     const list = jobs()
     const current = selectedJobId()
@@ -442,18 +379,19 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     </div>
                   </div>
 
-                  <div class="grid grid-cols-4 border-b border-border">
-                    <Metric label="Tasks" value={jobs().length} />
-                    <Metric label="Live" value={runningJobCount()} />
-                    <Metric label="Files" value={fileChanges().length} />
-                    <Metric label="Docs" value={artifactCount.data ?? 0} />
-                  </div>
-
                   <div class="code-workspace-runs-panel-body space-y-3 p-3">
                     <div class="flex items-center justify-between gap-2">
-                      <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        <History class="h-3.5 w-3.5" />
-                        Tasks
+                      <div class="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <History class="h-3.5 w-3.5 shrink-0" />
+                        <span>Tasks</span>
+                        <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+                          {jobs().length}
+                        </span>
+                        <Show when={runningJobCount() > 0}>
+                          <span class="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
+                            {runningJobCount()} live
+                          </span>
+                        </Show>
                       </div>
                       <div class="flex items-center gap-1.5">
                         <Show when={props.embedded}>
@@ -530,31 +468,27 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <PanelRight class="h-3.5 w-3.5" />
-                    Review Focus
+                    Task Workspace
                   </div>
                   <div class="mt-1 flex min-w-0 items-center gap-2">
                     <h2 class="min-w-0 truncate text-sm font-semibold text-foreground">
-                      <Show
-                        when={selectedChange()}
-                        fallback={selectedJob()?.prompt ?? "No run selected"}
-                      >
-                        {(change) => (
-                          <span class="font-mono">{change().path}</span>
-                        )}
-                      </Show>
+                      {selectedJob()?.prompt ?? "No task selected"}
                     </h2>
-                    <Show when={selectedChange()}>
-                      {(change) => (
-                        <DiffStatLabel
-                          additions={change().additions ?? 0}
-                          deletions={change().deletions ?? 0}
-                          showParentheses
-                        />
-                      )}
+                    <Show when={selectedJob()}>
+                      {(job) => <StatusBadge status={job().status} />}
                     </Show>
                   </div>
                 </div>
                 <div class="code-workspace-review-actions flex shrink-0 items-center gap-2">
+                  <Show when={isRunnableStatus(selectedJob())}>
+                    <button
+                      type="button"
+                      onClick={() => void stopSelectedJob()}
+                      class="inline-flex h-8 items-center rounded-md border border-destructive/35 bg-destructive/10 px-2.5 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/15 focus:outline-none focus:ring-2 focus:ring-destructive/30"
+                    >
+                      Stop
+                    </button>
+                  </Show>
                   <button
                     type="button"
                     class={cn(
@@ -597,14 +531,12 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   }
                 >
                   {(job) => (
-                    <div class="grid h-full min-h-0 gap-3 lg:grid-cols-[minmax(0,1fr)_240px]">
-                      <div class="min-w-0 rounded-md border border-border bg-background p-3">
-                        <div class="flex min-w-0 items-start justify-between gap-3">
+                    <div class="code-workspace-task-workspace">
+                      <div class="code-workspace-task-summary">
+                        <div class="code-workspace-task-context-row">
                           <div class="min-w-0">
-                            <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                              Active Review Target
-                            </div>
-                            <div class="mt-1 truncate font-mono text-sm font-semibold text-foreground">
+                            <div class="code-workspace-kicker">Target</div>
+                            <div class="truncate font-mono text-sm font-semibold text-foreground">
                               <Show
                                 when={selectedChange()}
                                 fallback={repoLabel()}
@@ -623,47 +555,70 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                             )}
                           </Show>
                         </div>
-                        <p class="mt-3 line-clamp-3 text-sm leading-relaxed text-foreground">
+                        <p class="mt-3 max-w-4xl text-sm leading-relaxed text-foreground">
                           {job().prompt}
                         </p>
-                        <Show when={job().output}>
-                          <p class="mt-3 line-clamp-4 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
-                            {job().output}
-                          </p>
-                        </Show>
                       </div>
 
-                      <div class="grid min-w-0 gap-3 sm:grid-cols-3 lg:grid-cols-1">
-                        <div class="rounded-md border border-border bg-background p-3">
-                          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            Files
-                          </div>
-                          <div class="mt-1 flex items-center justify-between gap-2">
-                            <span class="text-xl font-semibold tabular-nums text-foreground">
-                              {fileChanges().length}
-                            </span>
+                      <div class="code-workspace-task-stats">
+                        <InlineStat
+                          label="Files"
+                          value={fileChanges().length}
+                          detail={
                             <DiffStatLabel
                               additions={totalStat().additions}
                               deletions={totalStat().deletions}
                               showParentheses
                             />
-                          </div>
+                          }
+                        />
+                        <InlineStat label="Events" value={events().length} />
+                        <InlineStat
+                          label="Runtime"
+                          value={formatRuntime(job().runtimeSeconds)}
+                        />
+                        <InlineStat
+                          label="Tokens"
+                          value={job().totalTokens.toLocaleString()}
+                        />
+                        <InlineStat
+                          label="Cost"
+                          value={formatCost(job().estimatedCostMillicents)}
+                        />
+                      </div>
+
+                      <div class="code-workspace-output-section">
+                        <div class="code-workspace-output-heading">
+                          <Terminal class="h-3.5 w-3.5" />
+                          Agent Output
                         </div>
-                        <div class="rounded-md border border-border bg-background p-3">
-                          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            Status
-                          </div>
-                          <div class="mt-2">
-                            <StatusBadge status={job().status} />
-                          </div>
-                        </div>
-                        <div class="rounded-md border border-border bg-background p-3">
-                          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            Runtime
-                          </div>
-                          <div class="mt-1 text-sm font-semibold text-foreground">
-                            {formatRuntime(job().runtimeSeconds)}
-                          </div>
+                        <div class="code-workspace-output-log">
+                          <Show
+                            when={job().output || job().errorMessage}
+                            fallback={
+                              <div class="text-sm text-muted-foreground">
+                                {isRunnableStatus(job())
+                                  ? "Agent is starting up..."
+                                  : "No agent output was recorded for this task."}
+                              </div>
+                            }
+                          >
+                            <Show when={job().output}>
+                              <p class="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                                {job().output}
+                              </p>
+                            </Show>
+                            <Show when={job().errorMessage}>
+                              <div class="mt-3 border-t border-destructive/25 pt-3">
+                                <div class="code-workspace-kicker text-destructive">
+                                  Error
+                                </div>
+                                <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-destructive">
+                                  {job().errorMessage}
+                                </p>
+                              </div>
+                            </Show>
+                          </Show>
                         </div>
                       </div>
                     </div>
@@ -705,94 +660,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                   </Show>
                 </div>
               </Show>
-            </section>
-
-            <section class="code-workspace-output-panel rounded-lg border border-border bg-card/50">
-              <div class="flex items-center gap-2 border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <Terminal class="h-3.5 w-3.5" />
-                Agent Output
-              </div>
-              <div class="code-workspace-output-body p-4">
-                <Show
-                  when={selectedJob()}
-                  fallback={
-                    <EmptyPanel
-                      icon={Terminal}
-                      title="Nothing selected"
-                      body="Pick a run from the left column or start a new Agent Task."
-                    />
-                  }
-                >
-                  {(job) => (
-                    <div
-                      class={cn(
-                        props.embedded
-                          ? "code-workspace-output-content"
-                          : "space-y-4"
-                      )}
-                    >
-                      <div class="rounded-md border border-border bg-background p-3">
-                        <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                          Task
-                        </div>
-                        <p
-                          class={cn(
-                            "mt-1 text-sm leading-relaxed text-foreground",
-                            props.embedded && "line-clamp-2"
-                          )}
-                        >
-                          {job().prompt}
-                        </p>
-                      </div>
-
-                      <Show when={job().output}>
-                        <div class="rounded-md border border-border bg-background p-3">
-                          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            Output
-                          </div>
-                          <p
-                            class={cn(
-                              "mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground",
-                              props.embedded && "line-clamp-3"
-                            )}
-                          >
-                            {job().output}
-                          </p>
-                        </div>
-                      </Show>
-
-                      <Show when={job().errorMessage}>
-                        <div class="rounded-md border border-destructive/30 bg-destructive/10 p-3">
-                          <div class="text-[10px] font-semibold uppercase tracking-wide text-destructive">
-                            Error
-                          </div>
-                          <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-destructive">
-                            {job().errorMessage}
-                          </p>
-                        </div>
-                      </Show>
-
-                      <div class="grid gap-3 sm:grid-cols-3">
-                        <StatCard
-                          icon={Timer}
-                          label="Runtime"
-                          value={formatRuntime(job().runtimeSeconds)}
-                        />
-                        <StatCard
-                          icon={Boxes}
-                          label="Tokens"
-                          value={job().totalTokens.toLocaleString()}
-                        />
-                        <StatCard
-                          icon={Archive}
-                          label="Cost"
-                          value={formatCost(job().estimatedCostMillicents)}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </Show>
-              </div>
             </section>
           </main>
 
@@ -858,11 +725,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       <PanelRight class="h-3.5 w-3.5 shrink-0 text-primary" />
                       Details
                     </div>
-                    <Show when={runningJobCount() > 0}>
-                      <span class="rounded-md bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary">
-                        {runningJobCount()} live
-                      </span>
-                    </Show>
                   </div>
                   <div class="mt-3 grid grid-cols-3 gap-1.5">
                     <DetailTab
@@ -878,7 +740,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       onClick={() => setActiveDetailPanel("repository")}
                     />
                     <DetailTab
-                      icon={ListChecks}
+                      icon={Terminal}
                       label="Activity"
                       selected={activeDetailPanel() === "activity"}
                       onClick={() => setActiveDetailPanel("activity")}
@@ -892,7 +754,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       <MemoryContextPanel
                         subjects={memoryContextSubjects()}
                         isLoading={topSubjects.isPending()}
-                        totalCount={topSubjects.totalCount()}
                         onSelectSubject={openMemoryContextSubject}
                       />
                     </Match>
@@ -929,12 +790,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       />
                     </Match>
                     <Match when={activeDetailPanel() === "activity"}>
-                      <ActivityDetailPanel
-                        events={events()}
-                        steps={planSteps()}
-                        canStop={isRunnableStatus(selectedJob())}
-                        onStop={() => void stopSelectedJob()}
-                      />
+                      <ActivityDetailPanel events={events()} />
                     </Match>
                   </Switch>
                 </div>
@@ -950,7 +806,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
 function MemoryContextPanel(props: {
   subjects: Subject[]
   isLoading: boolean
-  totalCount: number
   onSelectSubject: (subject: Subject) => void
 }) {
   const visibleSubjects = createMemo(() => props.subjects.slice(0, 6))
@@ -965,11 +820,10 @@ function MemoryContextPanel(props: {
   )
 
   return (
-    <div class="space-y-3 p-4">
-      <div class="rounded-md border border-border bg-background">
-        <div class="flex items-start gap-2 px-3 py-2.5">
-          <ShieldCheck class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-          <div class="min-w-0">
+    <div class="code-workspace-inspector-body">
+      <div class="code-workspace-detail-section">
+        <div class="code-workspace-detail-section-header">
+          <div>
             <div class="text-xs font-semibold text-foreground">
               Private memory context
             </div>
@@ -977,27 +831,23 @@ function MemoryContextPanel(props: {
               Real memory subjects from this authenticated workspace.
             </div>
           </div>
+          <Show when={props.isLoading}>
+            <Loader2 class="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+          </Show>
         </div>
-        <div class="grid grid-cols-2 divide-x divide-border border-t border-border">
+        <div class="code-workspace-inspector-metrics">
           <ContextMetric label="Subjects" value={visibleSubjects().length} />
           <ContextMetric label="Records" value={totalPairs()} />
         </div>
       </div>
 
-      <div class="rounded-md border border-border bg-background">
-        <div class="flex items-center justify-between border-b border-border px-3 py-2">
-          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Memory subjects
-          </div>
-          <Show when={props.isLoading}>
-            <Loader2 class="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-          </Show>
-        </div>
-        <div class="space-y-2 px-3 py-2.5">
+      <div class="code-workspace-detail-section">
+        <div class="code-workspace-kicker">Memory subjects</div>
+        <div class="mt-2 space-y-1">
           <Show
             when={visibleSubjects().length > 0}
             fallback={
-              <div class="rounded-md bg-muted/45 px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">
+              <div class="px-1 py-2 text-[11px] leading-snug text-muted-foreground">
                 No memory subjects are available yet.
               </div>
             }
@@ -1006,7 +856,7 @@ function MemoryContextPanel(props: {
               {(subject) => (
                 <button
                   type="button"
-                  class="group w-full rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+                  class="group w-full border-t border-border/60 px-1 py-2 text-left transition-colors first:border-t-0 hover:bg-muted/35 focus:outline-none focus:ring-2 focus:ring-primary/35"
                   onClick={() => props.onSelectSubject(subject)}
                 >
                   <div class="flex min-w-0 items-center justify-between gap-2">
@@ -1068,9 +918,9 @@ function RepositoryDetailPanel(props: {
   canOpenRepo: boolean
 }) {
   return (
-    <div class="code-workspace-repository-body space-y-3 p-4">
-      <div class="rounded-md border border-border bg-background p-3">
-        <div class="mb-2 flex items-center justify-between gap-3">
+    <div class="code-workspace-inspector-body code-workspace-repository-body">
+      <div class="code-workspace-detail-section">
+        <div class="mb-3 flex items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-2">
             <Github class="h-3.5 w-3.5 shrink-0 text-primary" />
             <span class="truncate text-xs font-semibold text-foreground">
@@ -1118,38 +968,19 @@ function RepositoryDetailPanel(props: {
   )
 }
 
-function ActivityDetailPanel(props: {
-  events: AgentJobEvent[]
-  steps: PlanStep[]
-  canStop: boolean
-  onStop: () => void
-}) {
+function ActivityDetailPanel(props: { events: AgentJobEvent[] }) {
   return (
-    <div class="code-workspace-activity-body space-y-3 p-3">
-      <div class="rounded-md border border-border bg-background">
-        <div class="flex items-center gap-2 border-b border-border px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-          <ListChecks class="h-3.5 w-3.5 text-primary" />
-          Run Plan
-        </div>
-        <RunPlanPanel
-          steps={props.steps}
-          canStop={props.canStop}
-          onStop={props.onStop}
-        />
-      </div>
-
-      <div class="rounded-md border border-border bg-background">
-        <div class="flex items-center gap-2 border-b border-border px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+    <div class="code-workspace-inspector-body code-workspace-activity-body">
+      <div class="code-workspace-detail-section">
+        <div class="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
           <Terminal class="h-3.5 w-3.5 text-primary" />
           Recent Events
         </div>
-        <div class="space-y-1 p-2 font-mono text-[11px] text-muted-foreground">
+        <div class="mt-2 font-mono text-[11px] text-muted-foreground">
           <Show
             when={props.events.length > 0}
             fallback={
-              <div class="rounded-md bg-muted/45 px-2.5 py-2">
-                Select a run with agent activity.
-              </div>
+              <div class="px-1 py-2">Select a run with agent activity.</div>
             }
           >
             <For each={props.events.slice(-5)}>
@@ -1158,7 +989,7 @@ function ActivityDetailPanel(props: {
                   event.payload as Record<string, unknown>
                 )
                 return (
-                  <div class="rounded-md bg-muted/45 px-2.5 py-2">
+                  <div class="border-t border-border/60 px-1 py-2 first:border-t-0">
                     <span class="text-primary">{event.eventType}</span>
                     <Show when={summary}>
                       <span class="text-muted-foreground"> {summary}</span>
@@ -1169,19 +1000,6 @@ function ActivityDetailPanel(props: {
             </For>
           </Show>
         </div>
-      </div>
-    </div>
-  )
-}
-
-function Metric(props: { label: string; value: number }) {
-  return (
-    <div class="code-workspace-metric border-r border-border px-3 py-3 last:border-r-0">
-      <div class="code-workspace-metric-value text-lg font-semibold tabular-nums text-foreground">
-        {props.value}
-      </div>
-      <div class="code-workspace-metric-label text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-        {props.label}
       </div>
     </div>
   )
@@ -1211,49 +1029,6 @@ function DetailTab(props: {
   )
 }
 
-function RunPlanPanel(props: {
-  steps: PlanStep[]
-  canStop: boolean
-  onStop: () => void
-}) {
-  return (
-    <div class="code-workspace-plan-list space-y-1 p-3">
-      <Show when={props.canStop}>
-        <button
-          type="button"
-          onClick={props.onStop}
-          class="mb-2 inline-flex h-7 items-center gap-1.5 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 text-[11px] font-semibold text-destructive transition-colors hover:bg-destructive/15 focus:outline-none focus:ring-2 focus:ring-destructive/30"
-        >
-          Stop run
-        </button>
-      </Show>
-      <For each={props.steps}>
-        {(step) => (
-          <div
-            class={cn(
-              "code-workspace-plan-step flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors",
-              step.status === "inProgress" && "bg-primary/10",
-              step.status === "completed" && "bg-muted/60"
-            )}
-          >
-            <PlanStatusIcon status={step.status} />
-            <p
-              class={cn(
-                "text-sm leading-snug",
-                step.status === "completed"
-                  ? "text-muted-foreground line-through decoration-muted-foreground/25"
-                  : "text-foreground"
-              )}
-            >
-              {step.label}
-            </p>
-          </div>
-        )}
-      </For>
-    </div>
-  )
-}
-
 function DiffStatLabel(props: {
   additions: number
   deletions: number
@@ -1271,6 +1046,24 @@ function DiffStatLabel(props: {
         <span class="text-muted-foreground/70">)</span>
       </Show>
     </span>
+  )
+}
+
+function InlineStat(props: {
+  label: string
+  value: string | number
+  detail?: JSX.Element
+}) {
+  return (
+    <div class="code-workspace-inline-stat">
+      <span class="code-workspace-kicker">{props.label}</span>
+      <span class="font-semibold tabular-nums text-foreground">
+        {props.value}
+      </span>
+      <Show when={props.detail}>
+        {(detail) => <span class="ml-1">{detail()}</span>}
+      </Show>
+    </div>
   )
 }
 
@@ -1467,42 +1260,6 @@ function RailButton(props: {
   )
 }
 
-function PlanStatusIcon(props: { status: PlanStatus }) {
-  return (
-    <Switch>
-      <Match when={props.status === "completed"}>
-        <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-          <Check class="h-3 w-3" />
-        </span>
-      </Match>
-      <Match when={props.status === "inProgress"}>
-        <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-          <Loader2 class="h-3 w-3 animate-spin" />
-        </span>
-      </Match>
-      <Match when={true}>
-        <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border bg-muted/30">
-          <Circle class="h-2 w-2 fill-muted-foreground/40 text-muted-foreground/40" />
-        </span>
-      </Match>
-    </Switch>
-  )
-}
-
-function StatCard(props: { label: string; value: string; icon: LucideIcon }) {
-  return (
-    <div class="rounded-md border border-border bg-background px-3 py-2">
-      <div class="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-        <props.icon class="h-3.5 w-3.5 text-primary" />
-        {props.label}
-      </div>
-      <div class="mt-1 text-sm font-semibold text-foreground">
-        {props.value}
-      </div>
-    </div>
-  )
-}
-
 function ContextRow(props: { label: string; value: string }) {
   return (
     <div class="flex items-start justify-between gap-4 text-sm">
@@ -1519,34 +1276,34 @@ function RepoList(props: {
   repos: { label: string; url: string; meta: string }[]
 }) {
   return (
-    <div class="space-y-1.5">
-      <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-        {props.title}
-      </div>
+    <div class="code-workspace-detail-section">
+      <div class="code-workspace-kicker">{props.title}</div>
       <Show
         when={props.repos.length > 0}
         fallback={
-          <div class="rounded-md bg-background px-2.5 py-2 text-xs text-muted-foreground">
+          <div class="mt-2 px-1 py-2 text-xs text-muted-foreground">
             None yet
           </div>
         }
       >
-        <For each={props.repos}>
-          {(repo) => (
-            <a
-              href={repo.url}
-              target="_blank"
-              rel="noreferrer"
-              class="flex min-w-0 items-center gap-2 rounded-md bg-background px-2.5 py-2 text-xs text-foreground transition-colors hover:bg-muted"
-            >
-              <Github class="h-3.5 w-3.5 shrink-0 text-primary" />
-              <span class="min-w-0 flex-1 truncate">{repo.label}</span>
-              <span class="shrink-0 text-[10px] text-muted-foreground">
-                {repo.meta}
-              </span>
-            </a>
-          )}
-        </For>
+        <div class="mt-2">
+          <For each={props.repos}>
+            {(repo) => (
+              <a
+                href={repo.url}
+                target="_blank"
+                rel="noreferrer"
+                class="flex min-w-0 items-center gap-2 border-t border-border/60 px-1 py-2 text-xs text-foreground transition-colors first:border-t-0 hover:bg-muted/35"
+              >
+                <Github class="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span class="min-w-0 flex-1 truncate">{repo.label}</span>
+                <span class="shrink-0 text-[10px] text-muted-foreground">
+                  {repo.meta}
+                </span>
+              </a>
+            )}
+          </For>
+        </div>
       </Show>
     </div>
   )
