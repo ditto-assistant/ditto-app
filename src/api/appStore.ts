@@ -84,6 +84,24 @@ export function listGraphKeys(
   )
 }
 
+// Revoke one of a graph's CI/agent keys (owner-scoped). The key stops working
+// immediately; the graph's memories are untouched.
+export const RevokeGraphKeyResponseSchema = z.object({
+  ok: z.boolean().optional().default(false),
+  keyID: z.number().optional().default(0),
+})
+
+export function revokeGraphKey(
+  appId: string,
+  keyId: number
+): Promise<Result<z.infer<typeof RevokeGraphKeyResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/graph-keys/${keyId}`,
+    RevokeGraphKeyResponseSchema,
+    { method: "DELETE" }
+  )
+}
+
 export const UpdateGraphKeyToolsSchema = z.object({
   keyID: z.number().optional().default(0),
   tools: z.array(z.string()).nullish(),
