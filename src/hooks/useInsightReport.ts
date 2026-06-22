@@ -10,6 +10,7 @@ import {
   InsightScopeInput,
 } from "@/api/insights"
 import { useAuth } from "@/hooks/useAuth"
+import { selectedKgAlias } from "@/hooks/useHomeScreen"
 import { hasErrorStatus } from "@/types/errors"
 
 // While polling for a freshly-imported report (generated asynchronously by the
@@ -46,8 +47,8 @@ async function pollUntilSettled(
   return null
 }
 
-function insightQueryKey(uid: string | undefined) {
-  return ["insight-latest", uid]
+function insightQueryKey(uid: string | undefined, kg: string) {
+  return ["insight-latest", uid, kg]
 }
 
 /**
@@ -65,9 +66,9 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
   const startedAt = Date.now()
 
   const query = useQuery(() => ({
-    queryKey: insightQueryKey(user()?.uid),
+    queryKey: insightQueryKey(user()?.uid, selectedKgAlias()),
     queryFn: async (): Promise<InsightReport | null> => {
-      const res = await getLatestInsight()
+      const res = await getLatestInsight(selectedKgAlias())
       if (res.err) {
         if (hasErrorStatus(res.err, 404)) return null
         throw res.err
@@ -105,9 +106,12 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
     const uid = user()?.uid
     if (!uid) return null
     if (generating()) return null
+    // Capture the KG up front too, so the cache writes below target the graph
+    // the report was generated for (not whatever is selected when they resolve).
+    const kg = selectedKgAlias()
     setGenerating(true)
     try {
-      const res = await generateInsight(scope)
+      const res = await generateInsight(scope, kg)
       if (res.err) {
         if (hasErrorStatus(res.err, 429)) {
           toast.error(
@@ -131,7 +135,7 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
       if (!pending) return null
       // Show the pending report right away (building state) and account for the
       // slot it just consumed.
-      queryClient.setQueryData(insightQueryKey(uid), pending)
+      queryClient.setQueryData(insightQueryKey(uid, kg), pending)
       queryClient.invalidateQueries({
         queryKey: ["insight-rate-limit", uid],
       })
@@ -150,7 +154,7 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
             : "Couldn't generate insights. Try again."
         )
       }
-      queryClient.setQueryData(insightQueryKey(uid), final)
+      queryClient.setQueryData(insightQueryKey(uid, kg), final)
       queryClient.invalidateQueries({
         queryKey: ["insight-history", uid],
       })
