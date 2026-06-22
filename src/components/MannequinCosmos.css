@@ -74,6 +74,7 @@
 }
 
 .new-chat-mannequin-color,
+.new-chat-mannequin-flow,
 .new-chat-mannequin-state,
 .new-chat-mannequin-depth,
 .new-chat-mannequin-sheen,
@@ -86,6 +87,7 @@
 }
 
 .new-chat-mannequin-color,
+.new-chat-mannequin-flow,
 .new-chat-mannequin-state,
 .new-chat-mannequin-sheen,
 .new-chat-mannequin-live-glow {
@@ -98,6 +100,39 @@
   -webkit-mask-position: center;
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-size: contain;
+}
+
+.new-chat-mannequin-flow {
+  background:
+    radial-gradient(
+      ellipse at 42% 18%,
+      color-mix(in oklch, var(--primary) 54%, transparent) 0,
+      transparent 20%
+    ),
+    radial-gradient(
+      ellipse at 70% 38%,
+      color-mix(in oklch, var(--construction-red) 34%, transparent) 0,
+      transparent 31%
+    ),
+    radial-gradient(
+      ellipse at 28% 58%,
+      color-mix(in oklch, var(--construction-blue) 38%, transparent) 0,
+      transparent 36%
+    ),
+    radial-gradient(
+      ellipse at 62% 78%,
+      color-mix(in oklch, var(--construction-purple) 36%, transparent) 0,
+      transparent 34%
+    );
+  background-size:
+    126% 126%,
+    138% 138%,
+    132% 132%,
+    124% 124%;
+  filter: saturate(1.16) contrast(1.03);
+  mix-blend-mode: soft-light;
+  opacity: 0.32;
+  animation: new-chat-mannequin-ambient-flow 30s ease-in-out infinite alternate;
 }
 
 .new-chat-mannequin-state {
@@ -356,6 +391,11 @@
   animation: none;
 }
 
+.appearance-mannequin-preview .new-chat-mannequin-flow {
+  animation-duration: 22s;
+  opacity: 0.26;
+}
+
 .live-mode-shell {
   position: fixed;
   inset: 0;
@@ -557,6 +597,12 @@
     infinite alternate;
 }
 
+.new-chat-cosmos-live .new-chat-mannequin-flow {
+  animation-duration: var(--live-flow-duration);
+  filter: saturate(var(--live-saturation)) contrast(1.04);
+  opacity: calc(0.22 + var(--live-amplitude, 0) * 0.12);
+}
+
 .new-chat-cosmos-live .new-chat-mannequin-state {
   animation: new-chat-mannequin-state-flow var(--live-flow-duration) ease-in-out
     infinite alternate;
@@ -621,6 +667,32 @@
       53% 58%,
       46% 48%,
       center;
+  }
+}
+
+@keyframes new-chat-mannequin-ambient-flow {
+  from {
+    background-position:
+      42% 18%,
+      70% 38%,
+      28% 58%,
+      62% 78%;
+  }
+
+  42% {
+    background-position:
+      54% 26%,
+      58% 44%,
+      38% 66%,
+      48% 70%;
+  }
+
+  to {
+    background-position:
+      62% 32%,
+      46% 52%,
+      52% 62%,
+      36% 76%;
   }
 }
 
@@ -748,6 +820,7 @@
 @media (prefers-reduced-motion: reduce) {
   .new-chat-mannequin,
   .new-chat-mannequin-color,
+  .new-chat-mannequin-flow,
   .new-chat-mannequin-state,
   .new-chat-mannequin-live-glow,
   .live-mode-light {

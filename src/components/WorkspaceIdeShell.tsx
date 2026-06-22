@@ -137,6 +137,9 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
       badge: memoryCount.count,
     },
   ])
+  const menuItems = createMemo(() =>
+    panelItems().filter((item) => item.id !== "chat")
+  )
 
   const activePanelItem = createMemo(
     () =>
@@ -396,6 +399,17 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
             </button>
           </div>
         </div>
+        <nav class="workspace-ide-menu-strip" aria-label="Workbench sections">
+          <For each={menuItems()}>
+            {(item) => (
+              <IdeMenuButton
+                item={item}
+                selected={workspacePanel() === item.id}
+                onClick={() => selectPanel(item.id)}
+              />
+            )}
+          </For>
+        </nav>
         <div class="workspace-ide-right-cluster">
           <button
             ref={(element) => {
@@ -575,5 +589,26 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
         />
       </Portal>
     </div>
+  )
+}
+
+function IdeMenuButton(props: {
+  item: IdePanelItem
+  selected: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      class={cn(
+        "workspace-ide-menu-item",
+        props.selected && "workspace-ide-menu-item-active"
+      )}
+      onClick={props.onClick}
+      aria-pressed={props.selected}
+    >
+      <props.item.icon class="h-3.5 w-3.5" />
+      <span>{props.item.label}</span>
+    </button>
   )
 }
