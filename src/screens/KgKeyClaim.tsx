@@ -4,6 +4,7 @@ import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import type { KgKeyClaimResult } from "@/api/kgKeyClaims"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import CIInstructions from "@/components/modals/Settings/CIInstructions"
 import { useAuth } from "@/hooks/useAuth"
 import { useClaimKgKey, useKgKeyClaimPreview } from "@/hooks/useKgKeyClaim"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -28,7 +29,6 @@ export default function KgKeyClaim() {
   const [errMsg, setErrMsg] = createSignal("")
   const [minted, setMinted] = createSignal<KgKeyClaimResult | null>(null)
   const [copiedKey, setCopiedKey] = createSignal(false)
-  const [copiedEnv, setCopiedEnv] = createSignal(false)
 
   const graphName = createMemo(() =>
     preview.isLoading || preview.isPending
@@ -69,17 +69,12 @@ export default function KgKeyClaim() {
     setCopiedKey(true)
     setTimeout(() => setCopiedKey(false), 2000)
   }
-  const copyEnv = async () => {
-    const snippet = minted()?.envSnippet
-    if (!snippet) return
-    await copyTextToClipboard(snippet)
-    setCopiedEnv(true)
-    setTimeout(() => setCopiedEnv(false), 2000)
-  }
 
   return (
     <div class="flex min-h-screen items-center justify-center p-4">
-      <Card class="w-full max-w-md">
+      <Card
+        class={cn("w-full", state() === "success" ? "max-w-xl" : "max-w-md")}
+      >
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <KeyRound class="h-5 w-5" />
@@ -115,27 +110,10 @@ export default function KgKeyClaim() {
                   </Button>
                 </div>
                 <div class="rounded-md border border-border p-2.5">
-                  <p class="mb-1.5 text-xs text-muted-foreground">
-                    Paste into your CI secrets / .env:
-                  </p>
-                  <div class="flex items-center gap-2">
-                    <code class="flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">
-                      {minted()?.envSnippet}
-                    </code>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={copyEnv}
-                      aria-label="Copy .env snippet"
-                    >
-                      <Show
-                        when={copiedEnv()}
-                        fallback={<Copy class="h-3.5 w-3.5" />}
-                      >
-                        <Check class={cn("h-3.5 w-3.5 text-primary")} />
-                      </Show>
-                    </Button>
-                  </div>
+                  <CIInstructions
+                    apiKey={minted()?.apiKey ?? ""}
+                    graphAlias={minted()?.alias}
+                  />
                 </div>
                 <Button class="w-full" onClick={() => navigate("/")}>
                   Done
