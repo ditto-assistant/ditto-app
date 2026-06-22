@@ -170,43 +170,90 @@ export function renameGraphSlug(
   )
 }
 
-// ===== ownership transfer (personal -> business, email change) =====
+// ===== ownership transfer (directed: address a specific account) =====
 
-// A one-time claim link to migrate a dedicated graph to another Ditto account.
-// claimToken is shown ONCE; hand the claimURL to the target account.
+// Created transfer (addressed to a target). Nothing moves until the target
+// accepts in their own Ditto UI.
 export const GraphTransferResponseSchema = z.object({
+  ok: z.boolean().optional().default(false),
+  transferId: z.number().optional().default(0),
   appID: z.string().optional().default(""),
-  claimURL: z.string().optional().default(""),
-  claimToken: z.string().optional().default(""),
+  targetUsername: z.string().optional().default(""),
   expiresAt: z.string().optional().default(""),
 })
 export type GraphTransferResponse = z.infer<typeof GraphTransferResponseSchema>
 
-// Mint a transfer claim link for a graph the caller owns. Nothing moves until
-// the target account claims it; re-issuing supersedes any prior pending offer.
+// Address a transfer of a graph you own to another account, by @username or
+// email. The target approves/denies it in their own Ditto UI (and gets an email).
 export function createGraphTransfer(
-  appId: string
+  appId: string,
+  target: string
 ): Promise<Result<GraphTransferResponse>> {
   return fetchDittoAPI(
     `/api/v5/admin/apps/${encodeURIComponent(appId)}/transfer`,
     GraphTransferResponseSchema,
-    { method: "POST", body: {} }
+    { method: "POST", body: { target } }
   )
 }
 
-export const ClaimGraphTransferResponseSchema = z.object({
+export const OkResponseSchema = z.object({
   ok: z.boolean().optional().default(false),
   appID: z.string().optional().default(""),
 })
 
-// Claim a transfer as the TARGET account: reparents the graph's data + ownership
-// to you and revokes the previous owner's keys scoped to it.
-export function claimGraphTransfer(
-  token: string
-): Promise<Result<z.infer<typeof ClaimGraphTransferResponseSchema>>> {
+// Cancel a graph's pending outgoing transfer (owner).
+export function cancelGraphTransfer(
+  appId: string
+): Promise<Result<z.infer<typeof OkResponseSchema>>> {
   return fetchDittoAPI(
-    `/api/v5/graph-transfers/${encodeURIComponent(token)}/claim`,
-    ClaimGraphTransferResponseSchema,
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/transfer/cancel`,
+    OkResponseSchema,
+    { method: "POST", body: {} }
+  )
+}
+
+// One incoming transfer addressed to the current account.
+export const IncomingGraphTransferSchema = z.object({
+  transferId: z.number().optional().default(0),
+  appID: z.string().optional().default(""),
+  graphName: z.string().optional().default(""),
+  fromUsername: z.string().optional().default(""),
+  fromEmail: z.string().optional().default(""),
+  createdAt: z.string().optional().default(""),
+  expiresAt: z.string().optional().default(""),
+})
+export type IncomingGraphTransfer = z.infer<typeof IncomingGraphTransferSchema>
+export const IncomingGraphTransfersSchema = z.object({
+  transfers: z.array(IncomingGraphTransferSchema).default([]),
+})
+
+export function listIncomingGraphTransfers(): Promise<
+  Result<z.infer<typeof IncomingGraphTransfersSchema>>
+> {
+  return fetchDittoAPI(
+    "/api/v5/graph-transfers/incoming",
+    IncomingGraphTransfersSchema
+  )
+}
+
+// Accept an incoming transfer: reparents the graph + ownership to you.
+export function acceptGraphTransfer(
+  transferId: number
+): Promise<Result<z.infer<typeof OkResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/graph-transfers/${transferId}/accept`,
+    OkResponseSchema,
+    { method: "POST", body: {} }
+  )
+}
+
+// Decline an incoming transfer.
+export function declineGraphTransfer(
+  transferId: number
+): Promise<Result<z.infer<typeof OkResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/graph-transfers/${transferId}/decline`,
+    OkResponseSchema,
     { method: "POST", body: {} }
   )
 }

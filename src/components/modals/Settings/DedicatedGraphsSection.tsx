@@ -1,32 +1,35 @@
 import {
+  Archive,
   ArrowLeftRight,
   Check,
   Copy,
   Database,
   KeyRound,
   Plus,
+  Trash2,
   Wrench,
 } from "lucide-solid"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
-import type {
-  AppResponse,
-  GraphKeyResponse,
-  GraphTransferResponse,
-} from "@/api/appStore"
+import type { AppResponse, GraphKeyResponse } from "@/api/appStore"
 import type { MCPTool } from "@/api/mcpTools"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useApps,
+  useCancelGraphTransfer,
   useCreateApp,
   useCreateGraphTransfer,
+  useDeleteApp,
   useMCPTools,
   useMintGraphKey,
+  useUpdateApp,
 } from "@/hooks/useAppStore"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 import CIInstructions from "./CIInstructions"
 import GraphKeysList from "./GraphKeysList"
+import IncomingGraphTransfers from "./IncomingGraphTransfers"
 import ToolPicker from "./ToolPicker"
 
 // DedicatedGraphsSection — create a single-purpose, user-owned knowledge graph
@@ -39,17 +42,36 @@ const DedicatedGraphsSection: Component = () => {
   const mintKey = useMintGraphKey()
   const mcpTools = useMCPTools()
   const createTransfer = useCreateGraphTransfer()
+  const cancelTransferMut = useCancelGraphTransfer()
+  const updateApp = useUpdateApp()
+  const deleteApp = useDeleteApp()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const confirmDelete = (g: AppResponse) => {
+    showConfirmationDialog({
+      title: `Delete ${g.name || g.appID}?`,
+      content: (
+        <span>
+          This permanently deletes the graph{" "}
+          <span class="font-mono">{g.appID}</span> and its CI/agent keys. It
+          can't be undone. (Memories in this graph remain in your account's
+          Memories tab.)
+        </span>
+      ),
+      confirmLabel: "Delete graph",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: () => deleteApp.mutate(g.appID),
+    })
+  }
 
   const [name, setName] = createSignal("")
   const [mintedFor, setMintedFor] = createSignal<string | null>(null)
   const [mintedKey, setMintedKey] = createSignal<GraphKeyResponse | null>(null)
   const [copied, setCopied] = createSignal(false)
-  // The active transfer claim link (shown once after minting), per graph.
+  // Which graph's transfer form is open, and the typed target (username/email).
   const [transferFor, setTransferFor] = createSignal<string | null>(null)
-  const [transfer, setTransfer] = createSignal<GraphTransferResponse | null>(
-    null
-  )
-  const [transferCopied, setTransferCopied] = createSignal(false)
+  const [transferTarget, setTransferTarget] = createSignal("")
   // Which graph's tool picker is open, and the per-graph selected tool names.
   const [pickerFor, setPickerFor] = createSignal<string | null>(null)
   const [toolSel, setToolSel] = createSignal<Record<string, string[]>>({})
@@ -62,13 +84,18 @@ const DedicatedGraphsSection: Component = () => {
   )
   const allToolNames = createMemo(() => allTools().map((t) => t.name))
 
-  // Open/close a graph's tool picker, seeding the selection to "all" on first open.
+  // Open/close a graph's tool picker, seeding the selection to "all" on first
+  // open. Only seed once the catalog has loaded — seeding [] before then would
+  // start the picker all-unchecked (and mint a key with no tools); toolChecked
+  // falls back to "all" while unseeded.
   const togglePicker = (appId: string) => {
     if (pickerFor() === appId) {
       setPickerFor(null)
       return
     }
-    setToolSel((m) => (m[appId] ? m : { ...m, [appId]: [...allToolNames()] }))
+    if (allToolNames().length > 0) {
+      setToolSel((m) => (m[appId] ? m : { ...m, [appId]: [...allToolNames()] }))
+    }
     setPickerFor(appId)
   }
   const toolChecked = (appId: string, tool: string) =>
@@ -125,22 +152,20 @@ const DedicatedGraphsSection: Component = () => {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  const onTransfer = (appId: string) => {
-    createTransfer.mutate(appId, {
-      onSuccess: (res) => {
-        setTransferFor(appId)
-        setTransfer(res ?? null)
-        setTransferCopied(false)
-      },
-    })
+  const toggleTransfer = (appId: string) => {
+    setTransferTarget("")
+    setTransferFor((cur) => (cur === appId ? null : appId))
   }
-
-  const copyTransfer = async () => {
-    const url = transfer()?.claimURL
-    if (!url) return
-    await copyTextToClipboard(url)
-    setTransferCopied(true)
-    setTimeout(() => setTransferCopied(false), 2000)
+  const sendTransfer = (appId: string) => {
+    const target = transferTarget().trim()
+    if (!target) return
+    createTransfer.mutate(
+      { appId, target },
+      { onSuccess: () => setTransferFor(null) }
+    )
+  }
+  const cancelTransfer = (appId: string) => {
+    cancelTransferMut.mutate(appId, { onSuccess: () => setTransferFor(null) })
   }
 
   return (
@@ -156,6 +181,9 @@ const DedicatedGraphsSection: Component = () => {
           main memory.
         </p>
       </div>
+
+      {/* Graphs other accounts are transferring TO you — approve/deny here. */}
+      <IncomingGraphTransfers />
 
       <form class="flex gap-2" onSubmit={onCreate}>
         <Input
@@ -184,8 +212,13 @@ const DedicatedGraphsSection: Component = () => {
               <li class="rounded-lg border border-border p-3">
                 <div class="flex items-center justify-between gap-3">
                   <div class="min-w-0">
-                    <p class="truncate text-sm font-medium">
+                    <p class="flex items-center gap-2 truncate text-sm font-medium">
                       {g.name || g.appID}
+                      <Show when={g.archived}>
+                        <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                          Archived
+                        </span>
+                      </Show>
                     </p>
                     <p class="truncate font-mono text-xs text-muted-foreground">
                       {g.appID}
@@ -215,12 +248,38 @@ const DedicatedGraphsSection: Component = () => {
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={createTransfer.isPending}
-                      onClick={() => onTransfer(g.appID)}
+                      aria-pressed={transferFor() === g.appID}
+                      onClick={() => toggleTransfer(g.appID)}
                       title="Transfer this graph to another Ditto account"
                     >
                       <ArrowLeftRight class="h-3.5 w-3.5" />
                       Transfer
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={updateApp.isPending}
+                      onClick={() =>
+                        updateApp.mutate({
+                          appId: g.appID,
+                          archived: !g.archived,
+                        })
+                      }
+                      title={g.archived ? "Unarchive graph" : "Archive graph"}
+                    >
+                      <Archive class="h-3.5 w-3.5" />
+                      {g.archived ? "Unarchive" : "Archive"}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      class="text-muted-foreground hover:text-destructive"
+                      disabled={deleteApp.isPending}
+                      onClick={() => confirmDelete(g)}
+                      aria-label="Delete graph"
+                      title="Permanently delete this graph"
+                    >
+                      <Trash2 class="h-3.5 w-3.5" />
                     </Button>
                   </div>
                 </div>
@@ -275,38 +334,52 @@ const DedicatedGraphsSection: Component = () => {
                   </div>
                 </Show>
 
-                {/* Transfer claim link: hand it to the target account. They
-                    sign into their own Ditto account and claim — the graph's
-                    data + ownership move to them and your keys are revoked. */}
-                <Show when={transferFor() === g.appID && transfer()?.claimURL}>
+                {/* Directed transfer: address it to a specific account. They
+                    approve/deny it in their own Ditto UI (and get an email).
+                    Nothing moves until they accept. */}
+                <Show when={transferFor() === g.appID}>
                   <div class="mt-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5">
                     <p class="mb-1.5 text-xs font-medium">
-                      Send this link to the account you're transferring to —
-                      it's shown once.
+                      Transfer ownership to another Ditto account
                     </p>
-                    <div class="flex items-center gap-2">
-                      <code class="flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">
-                        {transfer()?.claimURL}
-                      </code>
+                    <form
+                      class="flex gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        sendTransfer(g.appID)
+                      }}
+                    >
+                      <Input
+                        placeholder="@username or email"
+                        value={transferTarget()}
+                        onInput={(e) =>
+                          setTransferTarget(e.currentTarget.value)
+                        }
+                        class="h-8 text-xs"
+                        aria-label="Transfer target"
+                      />
                       <Button
-                        variant="ghost"
+                        type="submit"
                         size="sm"
-                        onClick={copyTransfer}
-                        aria-label="Copy transfer link"
+                        disabled={
+                          createTransfer.isPending || !transferTarget().trim()
+                        }
                       >
-                        <Show
-                          when={transferCopied()}
-                          fallback={<Copy class="h-3.5 w-3.5" />}
-                        >
-                          <Check class={cn("h-3.5 w-3.5 text-primary")} />
-                        </Show>
+                        Send
                       </Button>
-                    </div>
+                    </form>
                     <p class="mt-1.5 text-[11px] text-muted-foreground">
-                      When they claim it, this graph's memories and ownership
-                      move to their account and your keys for it stop working.
-                      Nothing happens until they claim it.
+                      They'll get an approve/deny request in their Ditto (and an
+                      email). On approval, this graph's memories + ownership
+                      move to them and your keys for it stop working.
                     </p>
+                    <button
+                      type="button"
+                      class="mt-1 text-[11px] text-muted-foreground hover:text-destructive hover:underline"
+                      onClick={() => cancelTransfer(g.appID)}
+                    >
+                      Cancel any pending transfer for this graph
+                    </button>
                   </div>
                 </Show>
 
