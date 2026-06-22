@@ -6,6 +6,7 @@ import {
   Database,
   KeyRound,
   Plus,
+  Rocket,
   Trash2,
   Wrench,
 } from "lucide-solid"
@@ -14,15 +15,17 @@ import type { AppResponse, GraphKeyResponse } from "@/api/appStore"
 import type { MCPTool } from "@/api/mcpTools"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { useAdminAccount } from "@/hooks/useAdminKeys"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
-  useApps,
   useCancelGraphTransfer,
-  useCreateApp,
+  useCreateDedicatedGraph,
   useCreateGraphTransfer,
   useDeleteApp,
+  useGraphs,
   useMCPTools,
   useMintGraphKey,
+  usePromoteGraph,
   useUpdateApp,
 } from "@/hooks/useAppStore"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -37,15 +40,21 @@ import ToolPicker from "./ToolPicker"
 // Memories tab; the key can never write to your main memory. "So easy an agent
 // could do it" — the same flow is available via the CLI (`heyditto graphs ...`).
 const DedicatedGraphsSection: Component = () => {
-  const apps = useApps()
-  const createApp = useCreateApp()
+  const graphsQuery = useGraphs()
+  const createGraph = useCreateDedicatedGraph()
   const mintKey = useMintGraphKey()
   const mcpTools = useMCPTools()
   const createTransfer = useCreateGraphTransfer()
   const cancelTransferMut = useCancelGraphTransfer()
   const updateApp = useUpdateApp()
   const deleteApp = useDeleteApp()
+  const promote = usePromoteGraph()
+  const adminAccount = useAdminAccount()
   const { showConfirmationDialog } = useConfirmationDialog()
+
+  // Whether the user is already a Ditto developer (has an enabled org). When true,
+  // promoting reuses it; when false, promoting creates one (we ask for its name).
+  const hasOrg = () => !adminAccount.isLoading && !!adminAccount.data?.enabled
 
   const confirmDelete = (g: AppResponse) => {
     showConfirmationDialog({
@@ -72,12 +81,16 @@ const DedicatedGraphsSection: Component = () => {
   // Which graph's transfer form is open, and the typed target (username/email).
   const [transferFor, setTransferFor] = createSignal<string | null>(null)
   const [transferTarget, setTransferTarget] = createSignal("")
+  // Which graph's "make it an app" panel is open, and the typed org name (only
+  // asked when the user has no developer org yet).
+  const [promoteFor, setPromoteFor] = createSignal<string | null>(null)
+  const [orgNameInput, setOrgNameInput] = createSignal("")
   // Which graph's tool picker is open, and the per-graph selected tool names.
   const [pickerFor, setPickerFor] = createSignal<string | null>(null)
   const [toolSel, setToolSel] = createSignal<Record<string, string[]>>({})
 
   const graphs = createMemo<AppResponse[]>(() =>
-    apps.isLoading ? [] : (apps.data?.apps ?? [])
+    graphsQuery.isLoading ? [] : (graphsQuery.data?.graphs ?? [])
   )
   const allTools = createMemo<MCPTool[]>(() =>
     mcpTools.isLoading ? [] : (mcpTools.data?.tools ?? [])
@@ -127,7 +140,7 @@ const DedicatedGraphsSection: Component = () => {
     e.preventDefault()
     const n = name().trim()
     if (!n) return
-    createApp.mutate(n, { onSuccess: () => setName("") })
+    createGraph.mutate(n, { onSuccess: () => setName("") })
   }
 
   const onMint = (appId: string) => {
@@ -168,6 +181,16 @@ const DedicatedGraphsSection: Component = () => {
     cancelTransferMut.mutate(appId, { onSuccess: () => setTransferFor(null) })
   }
 
+  const togglePromote = (appId: string) => {
+    setOrgNameInput("")
+    setPromoteFor((cur) => (cur === appId ? null : appId))
+  }
+  const doPromote = (appId: string) => {
+    // Org name only matters on first promotion (creating the org); reused after.
+    const orgName = hasOrg() ? undefined : orgNameInput().trim() || undefined
+    promote.mutate({ appId, orgName }, { onSuccess: () => setPromoteFor(null) })
+  }
+
   return (
     <section class="space-y-3">
       <div class="space-y-1">
@@ -190,9 +213,12 @@ const DedicatedGraphsSection: Component = () => {
           placeholder="Graph name (e.g. feedback-triager)"
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
-          disabled={createApp.isPending}
+          disabled={createGraph.isPending}
         />
-        <Button type="submit" disabled={createApp.isPending || !name().trim()}>
+        <Button
+          type="submit"
+          disabled={createGraph.isPending || !name().trim()}
+        >
           <Plus class="h-4 w-4" />
           Create
         </Button>
@@ -254,6 +280,16 @@ const DedicatedGraphsSection: Component = () => {
                     >
                       <ArrowLeftRight class="h-3.5 w-3.5" />
                       Transfer
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-pressed={promoteFor() === g.appID}
+                      onClick={() => togglePromote(g.appID)}
+                      title="Turn this graph into a full Ditto app you can build on"
+                    >
+                      <Rocket class="h-3.5 w-3.5" />
+                      Make it an app
                     </Button>
                     <Button
                       variant="ghost"
@@ -380,6 +416,55 @@ const DedicatedGraphsSection: Component = () => {
                     >
                       Cancel any pending transfer for this graph
                     </button>
+                  </div>
+                </Show>
+
+                {/* Promote: turn this lightweight graph into a full developer
+                    app (enables the org the first time). app_id/kg_id unchanged. */}
+                <Show when={promoteFor() === g.appID}>
+                  <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
+                    <p class="mb-1.5 text-xs font-medium">
+                      Make this graph a Ditto app
+                    </p>
+                    <p class="mb-2 text-[11px] text-muted-foreground">
+                      It becomes a full app you can publish and provision app
+                      graphs under — moved to{" "}
+                      <span class="font-medium">My apps</span> in Settings →
+                      Developer. Its memories and keys stay exactly as they are.
+                    </p>
+                    <form
+                      class="flex gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        doPromote(g.appID)
+                      }}
+                    >
+                      <Show when={!hasOrg()}>
+                        <Input
+                          placeholder="Developer org name (e.g. Future Trees)"
+                          value={orgNameInput()}
+                          onInput={(e) =>
+                            setOrgNameInput(e.currentTarget.value)
+                          }
+                          class="h-8 text-xs"
+                          aria-label="Developer org name"
+                        />
+                      </Show>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={promote.isPending}
+                      >
+                        <Rocket class="h-3.5 w-3.5" />
+                        Make it an app
+                      </Button>
+                    </form>
+                    <Show when={!hasOrg()}>
+                      <p class="mt-1.5 text-[11px] text-muted-foreground">
+                        This also makes you a Ditto developer — a free developer
+                        org is created (you can rename it later).
+                      </p>
+                    </Show>
                   </div>
                 </Show>
 

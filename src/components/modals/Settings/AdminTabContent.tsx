@@ -53,7 +53,6 @@ import {
   useUpdateApp,
   useUploadAppIcon,
 } from "@/hooks/useAppStore"
-import DedicatedGraphsSection from "@/components/modals/Settings/DedicatedGraphsSection"
 import { isMainScope, scopeLabel } from "@/hooks/useAppGrants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useUser } from "@/hooks/useUser"
@@ -1408,7 +1407,6 @@ const AdminTabContent: Component = () => {
             name={account.data?.name ?? ""}
             freeUntil={account.data?.freeUntil}
           />
-          <DedicatedGraphsSection />
           <MyAppsSection />
         </div>
       </Show>

@@ -10,13 +10,16 @@ import {
   AppsListResponseSchema,
   cancelGraphTransfer,
   createApp,
+  createDedicatedGraph,
   createGraphTransfer,
   declineGraphTransfer,
   deleteApp,
   GraphKeysListSchema,
+  GraphsListResponseSchema,
   IncomingGraphTransfersSchema,
   mintGraphKey,
   MyAppInvitesResponseSchema,
+  promoteGraphToApp,
   type PublishRequestInput,
   PublishRequestSchema,
   putTryoutLink,
@@ -77,9 +80,66 @@ export function useCreateApp() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       toast.success("App created")
     },
     onError: (e: Error) => toast.error(e.message || "Failed to create app"),
+  }))
+}
+
+// The caller's lightweight dedicated graphs (kind='graph'). Owner-scoped — needs
+// no developer org, so this works even before the user becomes a developer.
+export function useGraphs() {
+  return useDittoQuery({
+    queryKey: "dedicatedGraphs",
+    url: "/api/v5/graphs",
+    schema: GraphsListResponseSchema,
+    staleTime: 30 * 1000,
+    fallback: { graphs: [] },
+  })
+}
+
+// Create a lightweight dedicated graph (no developer org, no My-apps entry).
+export function useCreateDedicatedGraph() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (name: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await createDedicatedGraph(name)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+      toast.success("Graph created")
+    },
+    onError: (e: Error) => toast.error(e.message || "Failed to create graph"),
+  }))
+}
+
+// Promote a dedicated graph into a full developer app (enables the org + flips
+// kind in place). Invalidates graphs (it leaves the graph list), apps + admin
+// account (it joins My apps / enables the org).
+export function usePromoteGraph() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: { appId: string; orgName?: string }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await promoteGraphToApp(input.appId, input.orgName)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
+      toast.success("Graph promoted to an app")
+    },
+    onError: (e: Error) => toast.error(e.message || "Failed to promote graph"),
   }))
 }
 
@@ -166,6 +226,7 @@ export function useRenameGraphSlug() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       toast.success("Graph renamed")
     },
@@ -187,6 +248,7 @@ export function useCreateGraphTransfer() {
     },
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       toast.success(`Transfer sent to @${res?.targetUsername || "the account"}`)
     },
     onError: (e: Error) => toast.error(e.message || "Failed to send transfer"),
@@ -206,6 +268,7 @@ export function useCancelGraphTransfer() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       toast.success("Transfer cancelled")
     },
     onError: (e: Error) =>
@@ -238,6 +301,7 @@ export function useAcceptGraphTransfer() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["incomingGraphTransfers"] })
       toast.success("Graph transferred to you")
@@ -295,6 +359,7 @@ export function useUpdateApp() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
     },
     onError: (e: Error) => toast.error(e.message || "Failed to update app"),
   }))
@@ -314,6 +379,7 @@ export function useDeleteApp() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       toast.success("App deleted")
     },
     onError: (e: Error) => toast.error(e.message || "Failed to delete app"),

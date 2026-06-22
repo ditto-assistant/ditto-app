@@ -40,7 +40,8 @@ import {
   useAccessibleKnowledgeGraphs,
   useDeleteAccessibleKnowledgeGraph,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { useApps, useRenameGraphSlug } from "@/hooks/useAppStore"
+import { useGraphs, useRenameGraphSlug } from "@/hooks/useAppStore"
+import DedicatedGraphsSection from "@/components/modals/Settings/DedicatedGraphsSection"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDismissKnowledgeGraphShare,
@@ -750,12 +751,15 @@ function AppGraphsPanel() {
 }
 
 export default function KnowledgeGraphsTabContent() {
-  const apps = useApps()
+  const graphsQuery = useGraphs()
   // The owner's dedicated graphs (excluding archived). Main memory is implicit.
+  // Uses the lightweight owner-scoped graphs list (no developer org required).
   const ownedGraphs = createMemo<AppResponse[]>(() =>
-    apps.isLoading || apps.isPending
+    graphsQuery.isLoading || graphsQuery.isPending
       ? []
-      : ((apps.data?.apps ?? []) as AppResponse[]).filter((a) => !a.archived)
+      : ((graphsQuery.data?.graphs ?? []) as AppResponse[]).filter(
+          (a) => !a.archived
+        )
   )
   // "" = main memory; otherwise the selected dedicated graph's appID.
   const [selectedAppId, setSelectedAppId] = createSignal<string>("")
@@ -790,6 +794,12 @@ export default function KnowledgeGraphsTabContent() {
         <SubscribePanel />
         <SubscriptionsList />
         <AppGraphsPanel />
+      </div>
+
+      {/* Dedicated graphs (a developer tool) live last — create + manage
+          single-purpose graphs for agents/CI, below the everyday sharing UI. */}
+      <div class="border-t pt-6">
+        <DedicatedGraphsSection />
       </div>
     </div>
   )
