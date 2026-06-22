@@ -1,6 +1,5 @@
 import {
   Archive,
-  Boxes,
   Check,
   ChevronRight,
   Circle,
@@ -135,11 +134,6 @@ const sortedJobs = (jobs: readonly AgentJob[]) =>
     if (rankDiff !== 0) return rankDiff
     return Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
   })
-
-const formatCost = (millicents: number): string => {
-  if (!Number.isFinite(millicents) || millicents <= 0) return "$0.00"
-  return `$${(millicents / 100_000).toFixed(4)}`
-}
 
 const formatRuntime = (seconds: number): string => {
   if (!Number.isFinite(seconds) || seconds <= 0) return "0s"
@@ -961,6 +955,157 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                             <TaskHealthBadge job={job()} />
                           </div>
                         </div>
+
+                        <div class="code-workspace-output-section">
+                          <div class="code-workspace-output-heading">
+                            <Terminal class="h-3.5 w-3.5" />
+                            Agent Output
+                          </div>
+                          <div class="code-workspace-output-content">
+                            <Show when={isLiveJob(job())}>
+                              <div class="code-workspace-output-control">
+                                <div class="code-workspace-output-control-row">
+                                  <div class="code-workspace-output-mode-group">
+                                    <button
+                                      type="button"
+                                      onClick={() => setAskMode(false)}
+                                      aria-pressed={!askMode()}
+                                      class={cn(
+                                        "code-workspace-output-mode-button",
+                                        !askMode() &&
+                                          "code-workspace-output-mode-button-active"
+                                      )}
+                                      title="Steer the task direction"
+                                    >
+                                      <Compass class="h-3.5 w-3.5" />
+                                      Steer
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setAskMode(true)}
+                                      aria-pressed={askMode()}
+                                      class={cn(
+                                        "code-workspace-output-mode-button",
+                                        askMode() &&
+                                          "code-workspace-output-mode-button-active"
+                                      )}
+                                      title="Ask without redirecting the task"
+                                    >
+                                      <HelpCircle class="h-3.5 w-3.5" />
+                                      Ask
+                                    </button>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={pauseSelectedJob}
+                                    disabled={controlBusy()}
+                                    class="code-workspace-output-pause-button"
+                                  >
+                                    <Show
+                                      when={pausedJobs[job().id]}
+                                      fallback={<Pause class="h-3.5 w-3.5" />}
+                                    >
+                                      <Play class="h-3.5 w-3.5" />
+                                    </Show>
+                                    {pausedJobs[job().id] ? "Resume" : "Pause"}
+                                  </button>
+                                </div>
+
+                                <div class="code-workspace-output-input-row">
+                                  <textarea
+                                    value={liveMessage()}
+                                    rows={2}
+                                    onInput={(event) =>
+                                      setLiveMessage(event.currentTarget.value)
+                                    }
+                                    onKeyDown={(event) => {
+                                      if (
+                                        event.key === "Enter" &&
+                                        !event.shiftKey
+                                      ) {
+                                        event.preventDefault()
+                                        void sendMessageToSelectedJob()
+                                      }
+                                    }}
+                                    placeholder={
+                                      !agentIsReady(job())
+                                        ? "Type guidance here. Send unlocks when the agent connects."
+                                        : askMode()
+                                          ? "Ask the agent a question..."
+                                          : "Message the agent to steer it..."
+                                    }
+                                    class="code-workspace-output-input"
+                                    aria-label={
+                                      askMode()
+                                        ? "Ask this task agent a question"
+                                        : "Steer this task agent"
+                                    }
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void sendMessageToSelectedJob()
+                                    }
+                                    disabled={
+                                      !agentIsReady(job()) ||
+                                      messageSending() ||
+                                      !liveMessage().trim()
+                                    }
+                                    class="code-workspace-output-send-button"
+                                    title={
+                                      agentIsReady(job())
+                                        ? "Send"
+                                        : "Agent is still starting up"
+                                    }
+                                  >
+                                    <Send class="h-4 w-4" />
+                                  </button>
+                                </div>
+                              </div>
+                            </Show>
+
+                            <JobQAPanel events={events()} />
+
+                            <Show when={job().output}>
+                              <div class="code-workspace-output-block">
+                                <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                  Output
+                                </div>
+                                <p
+                                  class={cn(
+                                    "mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground",
+                                    props.embedded && "line-clamp-3"
+                                  )}
+                                >
+                                  {job().output}
+                                </p>
+                              </div>
+                            </Show>
+
+                            <Show when={job().errorMessage && !props.embedded}>
+                              <div class="code-workspace-output-block code-workspace-output-error">
+                                <div class="text-[10px] font-semibold uppercase tracking-wide text-destructive">
+                                  Error
+                                </div>
+                                <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-destructive">
+                                  {job().errorMessage}
+                                </p>
+                              </div>
+                            </Show>
+
+                            <Show
+                              when={
+                                !job().output &&
+                                (!job().errorMessage || props.embedded) &&
+                                !isLiveJob(job())
+                              }
+                            >
+                              <div class="code-workspace-output-empty">
+                                No agent text output was recorded for this task.
+                              </div>
+                            </Show>
+                          </div>
+                        </div>
                       </div>
                     </div>
                     <Show when={reviewFilesOpen()}>
@@ -998,205 +1143,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                         </Show>
                       </div>
                     </Show>
-                  </section>
-
-                  <section class="code-workspace-output-panel rounded-lg border border-border bg-card/50">
-                    <div class="flex items-center gap-2 border-b border-border px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      <Terminal class="h-3.5 w-3.5" />
-                      Agent Output
-                    </div>
-                    <div class="code-workspace-output-body p-4">
-                      <div
-                        class={cn(
-                          props.embedded
-                            ? "code-workspace-output-content"
-                            : "space-y-4"
-                        )}
-                      >
-                        <Show when={!props.embedded}>
-                          <div class="code-workspace-output-brief rounded-md border border-border bg-background p-3">
-                            <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                              Task
-                            </div>
-                            <div class="mt-1 flex min-w-0 items-center gap-2">
-                              <span class="truncate text-sm font-semibold text-foreground">
-                                {taskTitle(job())}
-                              </span>
-                              <Show when={isRunnableStatus(job())}>
-                                <TimeRemainingBadge
-                                  startISO={job().startedAt ?? job().createdAt}
-                                  timeoutSeconds={job().timeoutSeconds}
-                                />
-                              </Show>
-                            </div>
-                            <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
-                              {job().prompt}
-                            </p>
-                          </div>
-                        </Show>
-
-                        <Show when={isLiveJob(job())}>
-                          <div class="code-workspace-output-control">
-                            <div class="code-workspace-output-control-row">
-                              <div class="code-workspace-output-mode-group">
-                                <button
-                                  type="button"
-                                  onClick={() => setAskMode(false)}
-                                  aria-pressed={!askMode()}
-                                  class={cn(
-                                    "code-workspace-output-mode-button",
-                                    !askMode() &&
-                                      "code-workspace-output-mode-button-active"
-                                  )}
-                                  title="Steer the task direction"
-                                >
-                                  <Compass class="h-3.5 w-3.5" />
-                                  Steer
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setAskMode(true)}
-                                  aria-pressed={askMode()}
-                                  class={cn(
-                                    "code-workspace-output-mode-button",
-                                    askMode() &&
-                                      "code-workspace-output-mode-button-active"
-                                  )}
-                                  title="Ask without redirecting the task"
-                                >
-                                  <HelpCircle class="h-3.5 w-3.5" />
-                                  Ask
-                                </button>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={pauseSelectedJob}
-                                disabled={controlBusy()}
-                                class="code-workspace-output-pause-button"
-                              >
-                                <Show
-                                  when={pausedJobs[job().id]}
-                                  fallback={<Pause class="h-3.5 w-3.5" />}
-                                >
-                                  <Play class="h-3.5 w-3.5" />
-                                </Show>
-                                {pausedJobs[job().id] ? "Resume" : "Pause"}
-                              </button>
-                            </div>
-
-                            <div class="code-workspace-output-input-row">
-                              <textarea
-                                value={liveMessage()}
-                                rows={2}
-                                onInput={(event) =>
-                                  setLiveMessage(event.currentTarget.value)
-                                }
-                                onKeyDown={(event) => {
-                                  if (
-                                    event.key === "Enter" &&
-                                    !event.shiftKey
-                                  ) {
-                                    event.preventDefault()
-                                    void sendMessageToSelectedJob()
-                                  }
-                                }}
-                                placeholder={
-                                  !agentIsReady(job())
-                                    ? "Type guidance here. Send unlocks when the agent connects."
-                                    : askMode()
-                                      ? "Ask the agent a question..."
-                                      : "Message the agent to steer it..."
-                                }
-                                class="code-workspace-output-input"
-                                aria-label={
-                                  askMode()
-                                    ? "Ask this task agent a question"
-                                    : "Steer this task agent"
-                                }
-                              />
-                              <button
-                                type="button"
-                                onClick={() => void sendMessageToSelectedJob()}
-                                disabled={
-                                  !agentIsReady(job()) ||
-                                  messageSending() ||
-                                  !liveMessage().trim()
-                                }
-                                class="code-workspace-output-send-button"
-                                title={
-                                  agentIsReady(job())
-                                    ? "Send"
-                                    : "Agent is still starting up"
-                                }
-                              >
-                                <Send class="h-4 w-4" />
-                              </button>
-                            </div>
-                          </div>
-                        </Show>
-
-                        <JobQAPanel events={events()} />
-
-                        <Show when={job().output}>
-                          <div class="code-workspace-output-block rounded-md border border-border bg-background p-3">
-                            <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                              Output
-                            </div>
-                            <p
-                              class={cn(
-                                "mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground",
-                                props.embedded && "line-clamp-3"
-                              )}
-                            >
-                              {job().output}
-                            </p>
-                          </div>
-                        </Show>
-
-                        <Show when={job().errorMessage && !props.embedded}>
-                          <div class="code-workspace-output-block code-workspace-output-error rounded-md border border-destructive/30 bg-destructive/10 p-3">
-                            <div class="text-[10px] font-semibold uppercase tracking-wide text-destructive">
-                              Error
-                            </div>
-                            <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-destructive">
-                              {job().errorMessage}
-                            </p>
-                          </div>
-                        </Show>
-
-                        <Show
-                          when={
-                            !job().output &&
-                            (!job().errorMessage || props.embedded) &&
-                            !isLiveJob(job())
-                          }
-                        >
-                          <div class="code-workspace-output-empty">
-                            No agent text output was recorded for this task.
-                          </div>
-                        </Show>
-
-                        <Show when={!props.embedded}>
-                          <div class="code-workspace-output-meta">
-                            <StatCard
-                              icon={Timer}
-                              label="Runtime"
-                              value={formatRuntime(job().runtimeSeconds)}
-                            />
-                            <StatCard
-                              icon={Boxes}
-                              label="Tokens"
-                              value={job().totalTokens.toLocaleString()}
-                            />
-                            <StatCard
-                              icon={Archive}
-                              label="Cost"
-                              value={formatCost(job().estimatedCostMillicents)}
-                            />
-                          </div>
-                        </Show>
-                      </div>
-                    </div>
                   </section>
                 </>
               )}
@@ -1378,46 +1324,46 @@ function MemoryContextPanel(props: {
   return (
     <div
       class={cn(
-        "space-y-3 p-4",
+        "code-workspace-inspector-body",
         !props.hasSelectedTask && "code-workspace-details-quiet"
       )}
     >
-      <div class="rounded-md border border-border bg-background">
-        <div class="flex items-start gap-2 px-3 py-2.5">
-          <ShieldCheck class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-          <div class="min-w-0">
-            <div class="text-xs font-semibold text-foreground">
-              {props.hasSelectedTask
-                ? "Private memory context"
-                : "Workspace memory context"}
+      <div class="code-workspace-detail-section">
+        <div class="code-workspace-detail-section-header">
+          <div class="flex min-w-0 items-start gap-2">
+            <ShieldCheck class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-foreground">
+                {props.hasSelectedTask
+                  ? "Private memory context"
+                  : "Workspace memory context"}
+              </div>
+              <div class="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                {props.hasSelectedTask
+                  ? "Real memory subjects from this authenticated workspace."
+                  : "Memory is ready for the next task review."}
+              </div>
             </div>
-            <div class="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-              {props.hasSelectedTask
-                ? "Real memory subjects from this authenticated workspace."
-                : "Memory is ready for the next task review."}
-            </div>
-          </div>
-        </div>
-        <div class="grid grid-cols-2 divide-x divide-border border-t border-border">
-          <ContextMetric label="Subjects" value={props.totalCount} />
-          <ContextMetric label="Records" value={totalPairs()} />
-        </div>
-      </div>
-
-      <div class="rounded-md border border-border bg-background">
-        <div class="flex items-center justify-between border-b border-border px-3 py-2">
-          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            {props.hasSelectedTask ? "Memory subjects" : "Recent subjects"}
           </div>
           <Show when={props.isLoading}>
             <Loader2 class="h-3.5 w-3.5 animate-spin text-muted-foreground" />
           </Show>
         </div>
-        <div class="space-y-2 px-3 py-2.5">
+        <div class="code-workspace-inspector-metrics">
+          <ContextMetric label="Subjects" value={props.totalCount} />
+          <ContextMetric label="Records" value={totalPairs()} />
+        </div>
+      </div>
+
+      <div class="code-workspace-detail-section">
+        <div class="code-workspace-kicker">
+          {props.hasSelectedTask ? "Memory subjects" : "Recent subjects"}
+        </div>
+        <div class="mt-2 space-y-1">
           <Show
             when={visibleSubjects().length > 0}
             fallback={
-              <div class="rounded-md bg-muted/45 px-2.5 py-2 text-[11px] leading-snug text-muted-foreground">
+              <div class="px-1 py-2 text-[11px] leading-snug text-muted-foreground">
                 No memory subjects are available yet.
               </div>
             }
@@ -1426,7 +1372,7 @@ function MemoryContextPanel(props: {
               {(subject) => (
                 <button
                   type="button"
-                  class="group w-full rounded-md px-1.5 py-1.5 text-left transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+                  class="group w-full px-1 py-1.5 text-left transition-colors hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                   onClick={() => props.onSelectSubject(subject)}
                 >
                   <div class="flex min-w-0 items-center justify-between gap-2">
@@ -1442,7 +1388,7 @@ function MemoryContextPanel(props: {
                       {subject.description}
                     </div>
                   </Show>
-                  <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
+                  <div class="mt-1 h-1 overflow-hidden rounded-full bg-muted/45">
                     <div
                       class="h-full rounded-full bg-primary/60"
                       style={{
@@ -1465,7 +1411,7 @@ function MemoryContextPanel(props: {
 
 function ContextMetric(props: { label: string; value: string | number }) {
   return (
-    <div class="px-2.5 py-2">
+    <div class="px-0 py-2">
       <div class="truncate text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         {props.label}
       </div>
@@ -1556,8 +1502,8 @@ function RepositoryDetailPanel(props: {
   canOpenRepo: boolean
 }) {
   return (
-    <div class="code-workspace-repository-body space-y-3 p-4">
-      <div class="rounded-md border border-border bg-background p-3">
+    <div class="code-workspace-inspector-body">
+      <div class="code-workspace-detail-section">
         <div class="mb-2 flex items-center justify-between gap-3">
           <div class="flex min-w-0 items-center gap-2">
             <Github class="h-3.5 w-3.5 shrink-0 text-primary" />
@@ -1613,7 +1559,7 @@ function ActivityDetailPanel(props: {
   onStop: () => void
 }) {
   return (
-    <div class="code-workspace-activity-body space-y-3 p-3">
+    <div class="code-workspace-inspector-body code-workspace-activity-body">
       <Show when={props.canStop}>
         <button
           type="button"
@@ -1625,12 +1571,12 @@ function ActivityDetailPanel(props: {
         </button>
       </Show>
 
-      <div class="rounded-md border border-border bg-background">
-        <div class="flex items-center gap-2 border-b border-border px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+      <div class="code-workspace-detail-section">
+        <div class="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
           <Terminal class="h-3.5 w-3.5 text-primary" />
           Activity Timeline
         </div>
-        <div class="space-y-1 p-2 font-mono text-[11px] text-muted-foreground">
+        <div class="mt-2 space-y-1 font-mono text-[11px] text-muted-foreground">
           <Show
             when={props.events.length > 0}
             fallback={
@@ -2140,20 +2086,6 @@ function PlanStatusIcon(props: { status: PlanStatus }) {
         </span>
       </Match>
     </Switch>
-  )
-}
-
-function StatCard(props: { label: string; value: string; icon: LucideIcon }) {
-  return (
-    <div class="rounded-md border border-border bg-background px-3 py-2">
-      <div class="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-        <props.icon class="h-3.5 w-3.5 text-primary" />
-        {props.label}
-      </div>
-      <div class="mt-1 text-sm font-semibold text-foreground">
-        {props.value}
-      </div>
-    </div>
   )
 }
 
