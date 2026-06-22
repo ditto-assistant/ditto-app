@@ -1214,7 +1214,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       </span>
                     </Show>
                   </div>
-                  <div class="code-workspace-detail-tabs mt-3 grid grid-cols-2 gap-1.5">
+                  <div class="code-workspace-detail-tabs mt-3 grid grid-cols-2">
                     <DetailTab
                       icon={Network}
                       label="Context"
@@ -1458,7 +1458,7 @@ function TaskHealthBadge(props: { job: AgentJob }) {
       fallback={<StatusBadge status={props.job.status} />}
     >
       <span
-        class="inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/10 px-2 text-[11px] font-semibold text-destructive"
+        class="code-workspace-status-label code-workspace-status-label-attention inline-flex shrink-0 items-center gap-1.5 text-[11px] font-semibold"
         title={
           props.job.errorMessage ||
           (props.job.status === "cancelled"
@@ -1466,7 +1466,7 @@ function TaskHealthBadge(props: { job: AgentJob }) {
             : "Task failed")
         }
       >
-        <Circle class="h-2 w-2 fill-current" />
+        <Circle class="code-workspace-status-dot fill-current" />
         Attention
       </span>
     </Show>
@@ -1705,14 +1705,12 @@ function TimeRemainingBadge(props: {
   return (
     <span
       class={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-[10px] font-semibold tabular-nums",
-        remaining() > 60 && "bg-muted text-muted-foreground"
+        "inline-flex h-6 shrink-0 items-center gap-1 text-[10px] font-semibold tabular-nums",
+        remaining() > 60 && "text-muted-foreground"
       )}
       style={
         remaining() <= 60
           ? {
-              "background-color":
-                "color-mix(in oklch, var(--status-warning) 16%, transparent)",
               color: "var(--status-warning)",
             }
           : undefined
@@ -1749,10 +1747,8 @@ function DetailTab(props: {
       type="button"
       onClick={props.onClick}
       class={cn(
-        "flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-        props.selected
-          ? "border-primary/35 bg-primary/10 text-primary"
-          : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+        "code-workspace-detail-tab",
+        props.selected && "code-workspace-detail-tab-active"
       )}
       aria-pressed={props.selected}
     >
