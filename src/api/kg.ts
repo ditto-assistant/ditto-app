@@ -132,11 +132,12 @@ export type AtlasStatus = z.infer<typeof AtlasStatusSchema>
  * the pending subjects. Polled while pending to drive the pipeline indicator and
  * to know when to refetch the atlas with newly-built edges.
  */
-export function getAtlasStatus(): Promise<Result<AtlasStatus>> {
-  return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/kg/atlas/status`,
-    AtlasStatusSchema
-  )
+export function getAtlasStatus(kg?: string): Promise<Result<AtlasStatus>> {
+  return fetchDittoAPI((userId) => {
+    const base = `/api/v4/users/${userId}/kg/atlas/status`
+    // Scope to the selected KG (a dedicated/app graph); omitted/"main" -> main.
+    return kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+  }, AtlasStatusSchema)
 }
 
 const GetTopSubjectsResponseSchema = z.object({
