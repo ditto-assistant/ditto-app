@@ -618,15 +618,12 @@ export function WorkspaceIdeShell(props: WorkspaceIdeShellProps) {
             </button>
           )}
         </For>
-        <span
-          class={cn(
-            "workspace-ide-live-status",
-            navigationLocked() && "workspace-ide-live-status-active"
-          )}
-        >
-          <Command class="h-3.5 w-3.5" />
-          <span>{navigationLocked() ? "Responding" : "Ready"}</span>
-        </span>
+        <Show when={navigationLocked()}>
+          <span class="workspace-ide-live-status workspace-ide-live-status-active">
+            <Command class="h-3.5 w-3.5" />
+            <span>Responding</span>
+          </span>
+        </Show>
       </footer>
       <Portal mount={document.getElementById("modal-root") ?? document.body}>
         <QuickSearch
