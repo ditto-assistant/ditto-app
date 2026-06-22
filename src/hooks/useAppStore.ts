@@ -100,13 +100,19 @@ export function useGraphs() {
 }
 
 // Create a lightweight dedicated graph (no developer org, no My-apps entry).
+// Pass parentAppID to create it OWNED BY one of your apps (app owns many graphs).
 export function useCreateDedicatedGraph() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation(() => ({
-    mutationFn: async (name: string) => {
+    mutationFn: async (
+      input: string | { name: string; parentAppID?: string }
+    ) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await createDedicatedGraph(name)
+      const name = typeof input === "string" ? input : input.name
+      const parentAppID =
+        typeof input === "string" ? undefined : input.parentAppID
+      const result = await createDedicatedGraph(name, parentAppID)
       if (result.err) throw result.err
       return result.ok
     },
