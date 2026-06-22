@@ -18,6 +18,9 @@ export const AppResponseSchema = z.object({
   // dedicated graph (shown under Settings → Graphs). Defaults to 'app' for
   // tolerance with older payloads.
   kind: z.string().optional().default("app"),
+  // The app that owns this graph (empty = standalone). Lets one app own many
+  // graphs; the Graphs UI groups children under their parent app.
+  parentAppID: z.string().optional().default(""),
   createdAt: z.string().optional().default(""),
 })
 export type AppResponse = z.infer<typeof AppResponseSchema>
@@ -54,13 +57,15 @@ export function listGraphs(): Promise<
 }
 
 // Create a lightweight dedicated graph — does NOT enable a developer org or
-// create a "My apps" entry (unlike createApp).
+// create a "My apps" entry (unlike createApp). Pass parentAppID to create the
+// graph OWNED BY one of your apps (so an app can own many graphs).
 export function createDedicatedGraph(
-  name: string
+  name: string,
+  parentAppID?: string
 ): Promise<Result<AppResponse>> {
   return fetchDittoAPI("/api/v5/graphs", AppResponseSchema, {
     method: "POST",
-    body: { name },
+    body: parentAppID ? { name, parentAppID } : { name },
   })
 }
 

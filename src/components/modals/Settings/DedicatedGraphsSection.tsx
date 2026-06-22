@@ -92,6 +92,31 @@ const DedicatedGraphsSection: Component = () => {
   const graphs = createMemo<AppResponse[]>(() =>
     graphsQuery.isLoading ? [] : (graphsQuery.data?.graphs ?? [])
   )
+  // Apps own graphs. Order the flat list so standalone graphs come first, then
+  // each app immediately followed by the graphs it owns — so the grouping reads
+  // top-to-bottom without a nested component.
+  const appNameById = createMemo(() => {
+    const m = new Map<string, string>()
+    for (const g of graphs())
+      if (g.kind === "app") m.set(g.appID, g.name || g.appID)
+    return m
+  })
+  const parentName = (g: AppResponse) =>
+    g.parentAppID ? (appNameById().get(g.parentAppID) ?? g.parentAppID) : ""
+  const sortedGraphs = createMemo<AppResponse[]>(() => {
+    const all = graphs()
+    const apps = all.filter((g) => g.kind === "app")
+    const childrenOf = (id: string) => all.filter((g) => g.parentAppID === id)
+    const standalone = all.filter(
+      (g) => g.kind !== "app" && !appNameById().has(g.parentAppID)
+    )
+    const out: AppResponse[] = [...standalone]
+    for (const a of apps) {
+      out.push(a)
+      out.push(...childrenOf(a.appID))
+    }
+    return out
+  })
   const allTools = createMemo<MCPTool[]>(() =>
     mcpTools.isLoading ? [] : (mcpTools.data?.tools ?? [])
   )
@@ -181,6 +206,22 @@ const DedicatedGraphsSection: Component = () => {
     cancelTransferMut.mutate(appId, { onSuccess: () => setTransferFor(null) })
   }
 
+  // Inline "new graph in this app" form per app (app owns many graphs).
+  const [newGraphFor, setNewGraphFor] = createSignal<string | null>(null)
+  const [newGraphName, setNewGraphName] = createSignal("")
+  const toggleNewGraph = (appId: string) => {
+    setNewGraphName("")
+    setNewGraphFor((cur) => (cur === appId ? null : appId))
+  }
+  const createChildGraph = (parentAppID: string) => {
+    const n = newGraphName().trim()
+    if (!n) return
+    createGraph.mutate(
+      { name: n, parentAppID },
+      { onSuccess: () => setNewGraphFor(null) }
+    )
+  }
+
   const togglePromote = (appId: string) => {
     setOrgNameInput("")
     setPromoteFor((cur) => (cur === appId ? null : appId))
@@ -201,7 +242,8 @@ const DedicatedGraphsSection: Component = () => {
           A single-purpose knowledge graph you own — perfect for an agent in CI.
           Create one, drop its key into your pipeline, and the agent's memories
           land here (viewable in your Memories tab) without ever touching your
-          main memory.
+          main memory. Turn a graph into an <span class="font-medium">app</span>{" "}
+          to publish it and let it own several graphs — each with its own keys.
         </p>
       </div>
 
@@ -233,13 +275,28 @@ const DedicatedGraphsSection: Component = () => {
         }
       >
         <ul class="space-y-2">
-          <For each={graphs()}>
+          <For each={sortedGraphs()}>
             {(g) => (
-              <li class="rounded-lg border border-border p-3">
+              <li
+                class={cn(
+                  "rounded-lg border border-border p-3",
+                  g.parentAppID && "ml-4 border-l-primary/40"
+                )}
+              >
                 <div class="flex items-center justify-between gap-3">
                   <div class="min-w-0">
                     <p class="flex items-center gap-2 truncate text-sm font-medium">
                       {g.name || g.appID}
+                      <Show when={g.kind === "app"}>
+                        <span class="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                          App
+                        </span>
+                      </Show>
+                      <Show when={parentName(g)}>
+                        <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                          in {parentName(g)}
+                        </span>
+                      </Show>
                       <Show when={g.archived}>
                         <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
                           Archived
@@ -281,16 +338,33 @@ const DedicatedGraphsSection: Component = () => {
                       <ArrowLeftRight class="h-3.5 w-3.5" />
                       Transfer
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-pressed={promoteFor() === g.appID}
-                      onClick={() => togglePromote(g.appID)}
-                      title="Turn this graph into a full Ditto app you can build on"
-                    >
-                      <Rocket class="h-3.5 w-3.5" />
-                      Make it an app
-                    </Button>
+                    {/* An app owns graphs: add one here. */}
+                    <Show when={g.kind === "app"}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-pressed={newGraphFor() === g.appID}
+                        onClick={() => toggleNewGraph(g.appID)}
+                        title="Create a new graph owned by this app"
+                      >
+                        <Plus class="h-3.5 w-3.5" />
+                        New graph
+                      </Button>
+                    </Show>
+                    {/* Only a standalone graph can be turned into an app (additive —
+                        it stays a graph and gains app powers). */}
+                    <Show when={g.kind !== "app" && !g.parentAppID}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-pressed={promoteFor() === g.appID}
+                        onClick={() => togglePromote(g.appID)}
+                        title="Give this graph app powers — it stays a graph and can then own more graphs + be published"
+                      >
+                        <Rocket class="h-3.5 w-3.5" />
+                        Make it an app
+                      </Button>
+                    </Show>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -419,18 +493,55 @@ const DedicatedGraphsSection: Component = () => {
                   </div>
                 </Show>
 
-                {/* Promote: turn this lightweight graph into a full developer
-                    app (enables the org the first time). app_id/kg_id unchanged. */}
+                {/* New graph owned by this app (an app owns many graphs). */}
+                <Show when={newGraphFor() === g.appID}>
+                  <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
+                    <p class="mb-1.5 text-xs font-medium">
+                      New graph in {g.name || g.appID}
+                    </p>
+                    <form
+                      class="flex gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        createChildGraph(g.appID)
+                      }}
+                    >
+                      <Input
+                        placeholder="Graph name (e.g. incidents)"
+                        value={newGraphName()}
+                        onInput={(e) => setNewGraphName(e.currentTarget.value)}
+                        class="h-8 text-xs"
+                        aria-label="New graph name"
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={
+                          createGraph.isPending || !newGraphName().trim()
+                        }
+                      >
+                        <Plus class="h-3.5 w-3.5" />
+                        Create
+                      </Button>
+                    </form>
+                    <p class="mt-1.5 text-[11px] text-muted-foreground">
+                      Its own KG with its own scoped keys, owned by this app.
+                    </p>
+                  </div>
+                </Show>
+
+                {/* Promote: give this graph app powers (additive — it stays a
+                    graph). Enables the org the first time. app_id/kg_id unchanged. */}
                 <Show when={promoteFor() === g.appID}>
                   <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
                     <p class="mb-1.5 text-xs font-medium">
-                      Make this graph a Ditto app
+                      Give this graph app powers
                     </p>
                     <p class="mb-2 text-[11px] text-muted-foreground">
-                      It becomes a full app you can publish and provision app
-                      graphs under — moved to{" "}
-                      <span class="font-medium">My apps</span> in Settings →
-                      Developer. Its memories and keys stay exactly as they are.
+                      It stays right here as a graph — and additionally becomes
+                      an app you can publish, and that can own more graphs.
+                      Nothing is moved or lost; its memories and keys are
+                      untouched.
                     </p>
                     <form
                       class="flex gap-2"
