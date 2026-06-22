@@ -1041,7 +1041,6 @@
 .workspace-ide-shell .code-workspace-repos-body,
 .workspace-ide-shell .code-workspace-repository-body,
 .workspace-ide-shell .code-workspace-events-body,
-.workspace-ide-shell .code-workspace-activity-body,
 .workspace-ide-shell .code-workspace-files-tree,
 .workspace-ide-shell .code-workspace-review-files {
   min-height: 0;
@@ -1228,11 +1227,6 @@
   padding: 8px;
 }
 
-.workspace-ide-shell .code-workspace-activity-body {
-  flex: 1;
-  padding: 6px;
-}
-
 .workspace-ide-shell .code-workspace-review-files {
   max-height: min(280px, 38vh);
   background: transparent;
@@ -1251,7 +1245,7 @@
   );
 }
 
-.workspace-ide-shell .code-workspace-details-panel [class*="grid-cols-3"] {
+.workspace-ide-shell .code-workspace-detail-tabs {
   gap: 6px;
 }
 
@@ -1311,6 +1305,77 @@
 .workspace-ide-shell .code-workspace-activity-checkpoint {
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 12px;
+}
+
+.workspace-ide-shell .code-workspace-focus-activity {
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--foreground) 8%, transparent);
+  background: color-mix(in oklch, var(--card) 7%, transparent);
+}
+
+.workspace-ide-shell .code-workspace-focus-activity-trigger {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 720;
+  text-align: left;
+  text-transform: uppercase;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.workspace-ide-shell .code-workspace-focus-activity-trigger:hover {
+  background: color-mix(in oklch, var(--foreground) 5%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-shell .code-workspace-focus-activity-trigger:focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--primary) 34%, transparent);
+  outline-offset: -2px;
+}
+
+.workspace-ide-shell .code-workspace-focus-activity-body {
+  display: grid;
+  gap: 8px;
+  max-height: min(220px, 28vh);
+  overflow-y: auto;
+  border-top: 1px solid color-mix(in oklch, var(--foreground) 7%, transparent);
+  padding: 8px 14px 10px;
+}
+
+.workspace-ide-shell
+  .code-workspace-focus-activity
+  .code-workspace-activity-checkpoints {
+  display: grid;
+  gap: 0;
+}
+
+.workspace-ide-shell
+  .code-workspace-focus-activity
+  .code-workspace-activity-event,
+.workspace-ide-shell
+  .code-workspace-focus-activity
+  .code-workspace-activity-checkpoint {
+  border-radius: 0;
+  background: transparent;
+  border-top: 1px solid color-mix(in oklch, var(--foreground) 7%, transparent);
+  padding: 7px 0;
+}
+
+.workspace-ide-shell
+  .code-workspace-focus-activity
+  .code-workspace-activity-event:first-child,
+.workspace-ide-shell
+  .code-workspace-focus-activity
+  .code-workspace-activity-checkpoint:first-child {
+  border-top: 0;
 }
 
 .workspace-ide-shell .code-workspace-output-content {
@@ -1623,8 +1688,7 @@
 
 .workspace-ide-shell .code-workspace-review-body .rounded-md,
 .workspace-ide-shell .code-workspace-details-body .rounded-md,
-.workspace-ide-shell .code-workspace-repository-body .rounded-md,
-.workspace-ide-shell .code-workspace-activity-body .rounded-md {
+.workspace-ide-shell .code-workspace-repository-body .rounded-md {
   border-color: var(--workspace-glass-border);
   background:
     var(--workspace-glass-sheen),
@@ -1640,10 +1704,6 @@
 .workspace-ide-shell
   .code-workspace-embedded-grid
   .code-workspace-repository-body
-  .rounded-md,
-.workspace-ide-shell
-  .code-workspace-embedded-grid
-  .code-workspace-activity-body
   .rounded-md,
 .workspace-ide-shell
   .code-workspace-embedded-grid
@@ -1675,10 +1735,7 @@
   > div,
 .workspace-ide-shell
   .code-workspace-embedded-grid
-  .code-workspace-repository-body,
-.workspace-ide-shell
-  .code-workspace-embedded-grid
-  .code-workspace-activity-body {
+  .code-workspace-repository-body {
   padding: 8px !important;
 }
 
@@ -1691,11 +1748,6 @@
   .code-workspace-embedded-grid
   .code-workspace-repository-body
   > *
-  + *,
-.workspace-ide-shell
-  .code-workspace-embedded-grid
-  .code-workspace-activity-body
-  > *
   + * {
   border-top: 1px solid color-mix(in oklch, var(--foreground) 8%, transparent);
   padding-top: 10px;
@@ -1704,10 +1756,6 @@
 .workspace-ide-shell
   .code-workspace-embedded-grid
   .code-workspace-details-body
-  [class*="border-b"],
-.workspace-ide-shell
-  .code-workspace-embedded-grid
-  .code-workspace-activity-body
   [class*="border-b"] {
   border-bottom-color: color-mix(
     in oklch,
@@ -1802,21 +1850,11 @@
   .code-workspace-embedded-grid
   .code-workspace-repository-body
   .rounded-md,
-.workspace-ide-shell
-  .code-workspace-embedded-grid
-  .code-workspace-activity-body
-  .rounded-md,
 .workspace-ide-shell .code-workspace-embedded-grid .code-workspace-launch-icon,
 .workspace-ide-shell
   .code-workspace-embedded-grid
   .code-workspace-launch-meta
   > div,
-.workspace-ide-shell
-  .code-workspace-embedded-grid
-  .code-workspace-activity-event,
-.workspace-ide-shell
-  .code-workspace-embedded-grid
-  .code-workspace-activity-checkpoint,
 .workspace-ide-shell
   .code-workspace-embedded-grid
   .code-workspace-repository-body

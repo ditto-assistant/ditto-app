@@ -85,7 +85,7 @@ import {
 } from "@/lib/recentRepos"
 
 type PlanStatus = "completed" | "inProgress" | "queued"
-type DetailPanelId = "context" | "repository" | "activity"
+type DetailPanelId = "context" | "repository"
 type TaskStageStatus = "complete" | "active" | "waiting" | "failed"
 type TaskListMode = "active" | "archived"
 
@@ -333,6 +333,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   const [navigatorCollapsed, setNavigatorCollapsed] = createSignal(false)
   const [detailsCollapsed, setDetailsCollapsed] = createSignal(false)
   const [reviewFilesOpen, setReviewFilesOpen] = createSignal(false)
+  const [activityOpen, setActivityOpen] = createSignal(false)
   const [taskListMode, setTaskListMode] = createSignal<TaskListMode>("active")
   const [archivedTaskIds, setArchivedTaskIds] = createSignal<string[]>([])
   const [askMode, setAskMode] = createSignal(false)
@@ -485,6 +486,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   createEffect(() => {
     selectedJobId()
     setAskMode(false)
+    setActivityOpen(false)
     setLiveMessage("")
   })
 
@@ -563,7 +565,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
     try {
       await sendAgentJobMessage(uid, job.id, text, askMode() ? "ask" : "steer")
       setLiveMessage("")
-      setActiveDetailPanel("activity")
+      setActivityOpen(true)
       toast.success(askMode() ? "Question sent" : "Guidance sent")
       queryClient.invalidateQueries({
         queryKey: ["agent-job-events", job.id],
@@ -956,6 +958,15 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                           </div>
                         </div>
 
+                        <FocusActivityDisclosure
+                          events={events()}
+                          steps={planSteps()}
+                          open={activityOpen()}
+                          canStop={isRunnableStatus(job())}
+                          onToggle={() => setActivityOpen((open) => !open)}
+                          onStop={() => void stopSelectedJob()}
+                        />
+
                         <div class="code-workspace-output-section">
                           <div class="code-workspace-output-heading">
                             <Terminal class="h-3.5 w-3.5" />
@@ -1179,15 +1190,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       setDetailsCollapsed(false)
                     }}
                   />
-                  <RailButton
-                    icon={Terminal}
-                    label="Activity"
-                    selected={activeDetailPanel() === "activity"}
-                    onClick={() => {
-                      setActiveDetailPanel("activity")
-                      setDetailsCollapsed(false)
-                    }}
-                  />
                 </section>
               }
             >
@@ -1212,7 +1214,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       </span>
                     </Show>
                   </div>
-                  <div class="mt-3 grid grid-cols-3 gap-1.5">
+                  <div class="code-workspace-detail-tabs mt-3 grid grid-cols-2 gap-1.5">
                     <DetailTab
                       icon={Network}
                       label="Context"
@@ -1224,12 +1226,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       label="Repo"
                       selected={activeDetailPanel() === "repository"}
                       onClick={() => setActiveDetailPanel("repository")}
-                    />
-                    <DetailTab
-                      icon={ListChecks}
-                      label="Activity"
-                      selected={activeDetailPanel() === "activity"}
-                      onClick={() => setActiveDetailPanel("activity")}
                     />
                   </div>
                 </div>
@@ -1275,14 +1271,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                         onConnect={() => void githubOAuth.connect()}
                         onOpenRepo={openRepo}
                         canOpenRepo={!!repoUrlToHtmlUrl(repoUrl())}
-                      />
-                    </Match>
-                    <Match when={activeDetailPanel() === "activity"}>
-                      <ActivityDetailPanel
-                        events={events()}
-                        steps={planSteps()}
-                        canStop={isRunnableStatus(selectedJob())}
-                        onStop={() => void stopSelectedJob()}
                       />
                     </Match>
                   </Switch>
@@ -1440,7 +1428,7 @@ function TaskDiagnosticNotice(props: {
         ? "The runner reported activity, but the task ended before a reviewable file set was available."
         : "The runner did not send enough activity to build a review target."
     }
-    return "Ditto completed the task without detecting generated or edited files. Check Activity for raw events, or start a new task with a repository attached."
+    return "Ditto completed the task without detecting generated or edited files. Open Activity for raw events, or start a new task with a repository attached."
   }
 
   return (
@@ -1547,65 +1535,90 @@ function RepositoryDetailPanel(props: {
   )
 }
 
-function ActivityDetailPanel(props: {
+function FocusActivityDisclosure(props: {
   events: AgentJobEvent[]
   steps: PlanStep[]
+  open: boolean
   canStop: boolean
+  onToggle: () => void
   onStop: () => void
 }) {
   return (
-    <div class="code-workspace-inspector-body code-workspace-activity-body">
-      <Show when={props.canStop}>
-        <button
-          type="button"
-          onClick={props.onStop}
-          class="code-workspace-stop-task-button inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/35 bg-destructive/10 px-3 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/15 focus:outline-none focus:ring-2 focus:ring-destructive/30"
-        >
-          <Pause class="h-3.5 w-3.5" />
-          Stop task
-        </button>
-      </Show>
+    <div class="code-workspace-focus-activity">
+      <button
+        type="button"
+        class="code-workspace-focus-activity-trigger"
+        aria-expanded={props.open}
+        onClick={props.onToggle}
+      >
+        <span class="flex min-w-0 items-center gap-2">
+          <ListChecks class="h-3.5 w-3.5 shrink-0 text-primary" />
+          <span class="truncate">Activity</span>
+        </span>
+        <span class="ml-auto flex min-w-0 items-center gap-2 text-muted-foreground">
+          <span class="truncate">
+            {props.events.length > 0
+              ? `${props.events.length} events`
+              : "Lifecycle checklist"}
+          </span>
+          <ChevronRight
+            class={cn(
+              "h-3.5 w-3.5 shrink-0 transition-transform",
+              props.open && "rotate-90"
+            )}
+          />
+        </span>
+      </button>
 
-      <div class="code-workspace-detail-section">
-        <div class="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-          <Terminal class="h-3.5 w-3.5 text-primary" />
-          Activity Timeline
-        </div>
-        <div class="mt-2 space-y-1 font-mono text-[11px] text-muted-foreground">
-          <Show
-            when={props.events.length > 0}
-            fallback={
-              <div class="code-workspace-activity-checkpoints space-y-1">
-                <For each={props.steps}>
-                  {(step) => (
-                    <div class="code-workspace-activity-checkpoint">
-                      <PlanStatusIcon status={step.status} />
-                      <span>{step.label}</span>
-                    </div>
-                  )}
-                </For>
-              </div>
-            }
-          >
-            <For each={props.events.slice(-8)}>
-              {(event) => {
-                const summary = eventSummary(
-                  event.payload as Record<string, unknown>
-                )
-                return (
-                  <div class="code-workspace-activity-event">
-                    <span class="text-primary">{event.eventType}</span>
-                    <span class="text-muted-foreground">
-                      {" "}
-                      {summary || "recorded"}
-                    </span>
-                  </div>
-                )
-              }}
-            </For>
+      <Show when={props.open}>
+        <div class="code-workspace-focus-activity-body">
+          <Show when={props.canStop}>
+            <button
+              type="button"
+              onClick={props.onStop}
+              class="code-workspace-stop-task-button inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/35 bg-destructive/10 px-3 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/15 focus:outline-none focus:ring-2 focus:ring-destructive/30"
+            >
+              <Pause class="h-3.5 w-3.5" />
+              Stop task
+            </button>
           </Show>
+
+          <div class="font-mono text-[11px] text-muted-foreground">
+            <Show
+              when={props.events.length > 0}
+              fallback={
+                <div class="code-workspace-activity-checkpoints">
+                  <For each={props.steps}>
+                    {(step) => (
+                      <div class="code-workspace-activity-checkpoint">
+                        <PlanStatusIcon status={step.status} />
+                        <span>{step.label}</span>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              }
+            >
+              <For each={props.events.slice(-8)}>
+                {(event) => {
+                  const summary = eventSummary(
+                    event.payload as Record<string, unknown>
+                  )
+                  return (
+                    <div class="code-workspace-activity-event">
+                      <span class="text-primary">{event.eventType}</span>
+                      <span class="text-muted-foreground">
+                        {" "}
+                        {summary || "recorded"}
+                      </span>
+                    </div>
+                  )
+                }}
+              </For>
+            </Show>
+          </div>
         </div>
-      </div>
+      </Show>
     </div>
   )
 }
