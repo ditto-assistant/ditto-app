@@ -45,10 +45,23 @@ export function useKnowledgeGraphSharesToMe() {
   })
 }
 
-export function useKnowledgeGraphFriendShares() {
+// kgSuffix builds the optional ?kg=<appID> selector for owner-side hooks. Empty
+// (the default) targets the user's main memory.
+function kgSuffix(kg?: Accessor<string>): string {
+  const v = (kg?.() ?? "").trim()
+  return v ? `?kg=${encodeURIComponent(v)}` : ""
+}
+function kgKey(kg?: Accessor<string>): string {
+  return (kg?.() ?? "").trim()
+}
+
+// Owner-side sharing hooks take an optional `kg` accessor — the appID of a
+// dedicated graph to configure, or "" for the user's main memory. The kg is part
+// of the query key so switching graphs refetches that graph's settings.
+export function useKnowledgeGraphFriendShares(kg?: Accessor<string>) {
   return useDittoQuery({
-    queryKey: knowledgeGraphFriendSharesQueryKey,
-    url: (userId) => `/api/v4/users/${userId}/kg/friend-shares`,
+    queryKey: () => [...knowledgeGraphFriendSharesQueryKey, kgKey(kg)],
+    url: (userId) => `/api/v4/users/${userId}/kg/friend-shares${kgSuffix(kg)}`,
     schema: KnowledgeGraphFriendSharesSchema,
     fallback: [],
     staleTime: 60 * 1000,
@@ -72,10 +85,11 @@ export function useSubscribableGraphSearch(term: Accessor<string>) {
   })
 }
 
-export function useKnowledgeGraphSharingSettings() {
+export function useKnowledgeGraphSharingSettings(kg?: Accessor<string>) {
   return useDittoQuery({
-    queryKey: knowledgeGraphSharingSettingsQueryKey,
-    url: (userId) => `/api/v4/users/${userId}/kg/sharing-settings`,
+    queryKey: () => [...knowledgeGraphSharingSettingsQueryKey, kgKey(kg)],
+    url: (userId) =>
+      `/api/v4/users/${userId}/kg/sharing-settings${kgSuffix(kg)}`,
     schema: KnowledgeGraphSharingSettingsSchema,
     staleTime: 60 * 1000,
   })
@@ -91,10 +105,10 @@ export function useKnowledgeGraphSubscriptions() {
   })
 }
 
-export function useKnowledgeGraphSubscribers() {
+export function useKnowledgeGraphSubscribers(kg?: Accessor<string>) {
   return useDittoQuery({
-    queryKey: knowledgeGraphSubscribersQueryKey,
-    url: (userId) => `/api/v4/users/${userId}/kg/subscribers`,
+    queryKey: () => [...knowledgeGraphSubscribersQueryKey, kgKey(kg)],
+    url: (userId) => `/api/v4/users/${userId}/kg/subscribers${kgSuffix(kg)}`,
     schema: KnowledgeGraphSubscribersSchema,
     fallback: [],
     staleTime: 60 * 1000,
@@ -138,11 +152,12 @@ export function useDismissKnowledgeGraphShare() {
   }))
 }
 
-export function useShareKnowledgeGraphWithFriend() {
+export function useShareKnowledgeGraphWithFriend(kg?: Accessor<string>) {
   const invalidate = useInvalidateKnowledgeGraphQueries()
 
   return createMutation(() => ({
-    mutationFn: (username: string) => shareKnowledgeGraphWithFriend(username),
+    mutationFn: (username: string) =>
+      shareKnowledgeGraphWithFriend(username, kg?.()),
     onSuccess: (share) => {
       invalidate()
       toast.success(`Shared your graph with @${share.friendUsername}`)
@@ -158,11 +173,12 @@ export function useShareKnowledgeGraphWithFriend() {
   }))
 }
 
-export function useRevokeKnowledgeGraphFriendShare() {
+export function useRevokeKnowledgeGraphFriendShare(kg?: Accessor<string>) {
   const invalidate = useInvalidateKnowledgeGraphQueries()
 
   return createMutation(() => ({
-    mutationFn: (username: string) => revokeKnowledgeGraphFriendShare(username),
+    mutationFn: (username: string) =>
+      revokeKnowledgeGraphFriendShare(username, kg?.()),
     onSuccess: () => {
       invalidate()
       toast.success("Sharing revoked")
@@ -174,12 +190,12 @@ export function useRevokeKnowledgeGraphFriendShare() {
   }))
 }
 
-export function useUpdateKnowledgeGraphSharingSettings() {
+export function useUpdateKnowledgeGraphSharingSettings(kg?: Accessor<string>) {
   const invalidate = useInvalidateKnowledgeGraphQueries()
 
   return createMutation(() => ({
     mutationFn: (input: UpdateKnowledgeGraphSharingSettingsInput) =>
-      updateKnowledgeGraphSharingSettings(input),
+      updateKnowledgeGraphSharingSettings(input, kg?.()),
     onSuccess: () => {
       invalidate()
       toast.success("Knowledge graph sharing updated")
