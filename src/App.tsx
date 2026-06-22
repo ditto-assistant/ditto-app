@@ -14,6 +14,11 @@ import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import {
+  evaluateIOSKeyboardState,
+  getEditableElement,
+  MOBILE_KEYBOARD_DISMISSED_EVENT,
+} from "@/lib/iosKeyboardState"
 import { persistOptions, queryClient } from "./lib/queryClient"
 
 // Defer service worker registration to avoid blocking Firebase auth
@@ -84,8 +89,6 @@ const isOnboardingEntry =
   (window.location.pathname.startsWith("/mcp") ||
     window.location.pathname.startsWith("/connect/"))
 
-const MOBILE_KEYBOARD_DISMISSED_EVENT = "ditto:mobile-keyboard-dismissed"
-
 function applySnapshotThemeOverride() {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
   const theme = new URL(window.location.href).searchParams.get("snapshotTheme")
@@ -123,30 +126,25 @@ function App() {
     // on editable focus so toolbar/chrome viewport changes do not make the app
     // behave as if the software keyboard is present.
     let initialHeight = window.visualViewport?.height ?? window.innerHeight
-    const hasEditableFocus = () => {
-      const activeElement = document.activeElement
-      if (!(activeElement instanceof HTMLElement)) return false
-      if (activeElement.isContentEditable) return true
-      return (
-        activeElement instanceof HTMLInputElement ||
-        activeElement instanceof HTMLTextAreaElement ||
-        activeElement instanceof HTMLSelectElement
-      )
-    }
+    let dismissedKeyboardFocus: HTMLElement | null = null
     const handleKeyboard = () => {
       const vv = window.visualViewport
       if (!vv) return
 
-      const keyboardHeight = Math.max(0, initialHeight - vv.height)
-      const isKeyboardOpen = hasEditableFocus() && keyboardHeight > 150
-
-      if (!isKeyboardOpen) {
-        initialHeight = Math.max(initialHeight, vv.height)
-      }
+      const keyboardState = evaluateIOSKeyboardState({
+        initialHeight,
+        viewportHeight: vv.height,
+        activeElement: document.activeElement,
+        dismissedKeyboardFocus,
+      })
+      initialHeight = keyboardState.nextInitialHeight
+      dismissedKeyboardFocus = keyboardState.dismissedKeyboardFocus
 
       document.documentElement.style.setProperty(
         "--ios-keyboard-height",
-        isKeyboardOpen ? `${keyboardHeight}px` : "0px"
+        keyboardState.isKeyboardOpen
+          ? `${keyboardState.keyboardHeight}px`
+          : "0px"
       )
       document.documentElement.style.setProperty(
         "--ios-visual-viewport-height",
@@ -156,7 +154,10 @@ function App() {
         "--ios-visual-viewport-offset-top",
         `${vv.offsetTop}px`
       )
-      document.body.classList.toggle("ios-keyboard-open", isKeyboardOpen)
+      document.body.classList.toggle(
+        "ios-keyboard-open",
+        keyboardState.isKeyboardOpen
+      )
     }
 
     const clearKeyboardState = () => {
@@ -175,7 +176,15 @@ function App() {
       })
     }
     const handleKeyboardDismissed = () => {
+      dismissedKeyboardFocus = getEditableElement(document.activeElement)
       clearKeyboardState()
+      handleKeyboardAfterFocusChange()
+    }
+    const handlePotentialKeyboardReopen = (event: Event) => {
+      if (!dismissedKeyboardFocus) return
+      if (!(event.target instanceof Element)) return
+      if (!getEditableElement(event.target)) return
+      dismissedKeyboardFocus = null
       handleKeyboardAfterFocusChange()
     }
 
@@ -184,6 +193,9 @@ function App() {
       window.visualViewport.addEventListener("scroll", handleKeyboard)
       window.addEventListener("focusin", handleKeyboard)
       window.addEventListener("focusout", handleKeyboardAfterFocusChange)
+      window.addEventListener("pointerdown", handlePotentialKeyboardReopen, {
+        capture: true,
+      })
       window.addEventListener(
         MOBILE_KEYBOARD_DISMISSED_EVENT,
         handleKeyboardDismissed
@@ -204,6 +216,11 @@ function App() {
         window.visualViewport?.removeEventListener("scroll", handleKeyboard)
         window.removeEventListener("focusin", handleKeyboard)
         window.removeEventListener("focusout", handleKeyboardAfterFocusChange)
+        window.removeEventListener(
+          "pointerdown",
+          handlePotentialKeyboardReopen,
+          { capture: true }
+        )
         window.removeEventListener(
           MOBILE_KEYBOARD_DISMISSED_EVENT,
           handleKeyboardDismissed
