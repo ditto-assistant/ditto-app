@@ -32,6 +32,31 @@ export function createApp(name: string): Promise<Result<AppResponse>> {
   })
 }
 
+// A one-time scoped MCP key for a dedicated graph. apiKey is shown ONCE.
+export const GraphKeyResponseSchema = z.object({
+  apiKey: z.string().optional().default(""),
+  keyID: z.number().optional().default(0),
+  name: z.string().optional().default(""),
+  appID: z.string().optional().default(""),
+  alias: z.string().optional().default(""),
+  kgID: z.string().optional().default(""),
+  createdAt: z.string().optional().default(""),
+})
+export type GraphKeyResponse = z.infer<typeof GraphKeyResponseSchema>
+
+// Mint a CI/agent key SCOPED to this dedicated graph (writes only that graph,
+// never the user's main memory). The key is returned once.
+export function mintGraphKey(
+  appId: string,
+  name?: string
+): Promise<Result<GraphKeyResponse>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/graph-key`,
+    GraphKeyResponseSchema,
+    { method: "POST", body: { name } }
+  )
+}
+
 export function updateApp(
   appId: string,
   updates: { name?: string; enabled?: boolean; archived?: boolean }
