@@ -409,13 +409,19 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     currentPlan() !== null && !hasSubscription()
   const isPotentialScheduledPlanChange = (plan: NativePurchasePlan | null) => {
     const current = currentPlan()
+    const currentTier =
+      current?.tierNumber ??
+      (hasAppleManagedSubscription()
+        ? (account()?.planTier ?? account()?.testPlanTier ?? 0)
+        : 0)
     return (
       !!plan &&
       hasAppleManagedSubscription() &&
-      !!current &&
-      (plan.tierNumber < current.tierNumber ||
-        (plan.tierNumber === current.tierNumber &&
-          plan.billingPeriod !== current.billingPeriod))
+      currentTier > 0 &&
+      (plan.tierNumber < currentTier ||
+        (plan.tierNumber === currentTier &&
+          (!current?.billingPeriod ||
+            plan.billingPeriod !== current.billingPeriod)))
     )
   }
   const isSameTierBillingPeriodChange = (plan: NativePurchasePlan | null) => {
@@ -457,6 +463,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     account()?.subscriptionStatus === "canceled"
   const isPlanEnding = (plan: NativePurchasePlan | null) => {
     if (!plan || !isCurrentPlan(plan)) return false
+    if (scheduledPlan()) return true
 
     const subscriptionInfo = subscriptionInfoForPlan(plan)
     if (subscriptionInfo) {
@@ -736,8 +743,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     setPurchasePlanId(plan.id)
     try {
       const purchase = await purchaseRevenueCatPlan(appUserID, plan.id)
-      const scheduledPlanChange =
-        potentialScheduledPlanChange && !purchase.productActive
+      const scheduledPlanChange = potentialScheduledPlanChange
       if (scheduledPlanChange) setScheduledPlanId(plan.id)
       await customerInfoQuery.refetch()
       let confirmed: "production" | "testflight" | null = null
