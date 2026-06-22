@@ -1,7 +1,8 @@
 import { useNavigate, useParams } from "@solidjs/router"
-import { Check, Copy, KeyRound, Loader2, XCircle } from "lucide-solid"
+import { Check, Copy, KeyRound, Loader2, Pencil, XCircle } from "lucide-solid"
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import type { KgKeyClaimResult } from "@/api/kgKeyClaims"
+import GraphKeyToolEditor from "@/components/modals/Settings/GraphKeyToolEditor"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import CIInstructions from "@/components/modals/Settings/CIInstructions"
@@ -29,6 +30,7 @@ export default function KgKeyClaim() {
   const [errMsg, setErrMsg] = createSignal("")
   const [minted, setMinted] = createSignal<KgKeyClaimResult | null>(null)
   const [copiedKey, setCopiedKey] = createSignal(false)
+  const [toolsOpen, setToolsOpen] = createSignal(true)
 
   const graphName = createMemo(() =>
     preview.isLoading || preview.isPending
@@ -40,6 +42,10 @@ export default function KgKeyClaim() {
       ? ""
       : (preview.data?.managedByAgentId ?? "")
   )
+  const mintedToolsLabel = createMemo(() => {
+    const tools = minted()?.tools
+    return tools && tools.length ? `${tools.length} tools` : "all tools"
+  })
 
   const onClaim = async () => {
     if (!user()?.uid) {
@@ -51,6 +57,7 @@ export default function KgKeyClaim() {
     try {
       const res = await claim.mutateAsync(token())
       setMinted(res ?? null)
+      setToolsOpen(true)
       setState("success")
     } catch (err) {
       setErrMsg(
@@ -115,6 +122,34 @@ export default function KgKeyClaim() {
                     graphAlias={minted()?.alias}
                   />
                 </div>
+                <Show when={(minted()?.keyID ?? 0) > 0}>
+                  <div class="rounded-md border border-border p-2.5">
+                    <div class="mb-2 flex items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <p class="text-xs font-medium">Key tools</p>
+                        <p class="truncate text-[11px] text-muted-foreground">
+                          {mintedToolsLabel()}
+                        </p>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setToolsOpen((v) => !v)}
+                      >
+                        <Pencil class="h-3 w-3" /> Edit tools
+                      </Button>
+                    </div>
+                    <Show when={toolsOpen()}>
+                      <GraphKeyToolEditor
+                        keyId={minted()?.keyID ?? 0}
+                        initialTools={minted()?.tools}
+                        onSaved={(tools) =>
+                          setMinted((m) => (m ? { ...m, tools } : m))
+                        }
+                      />
+                    </Show>
+                  </div>
+                </Show>
                 <Button class="w-full" onClick={() => navigate("/")}>
                   Done
                 </Button>
