@@ -10,6 +10,7 @@ import {
 } from "lucide-solid"
 import {
   type Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -17,6 +18,7 @@ import {
   Switch as MatchSwitch,
   Show,
 } from "solid-js"
+import type { AppResponse } from "@/api/appStore"
 import {
   friendShareDisplayName,
   knowledgeGraphDisplayName,
@@ -30,6 +32,8 @@ import {
 import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { useApps, useRenameGraphSlug } from "@/hooks/useAppStore"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDismissKnowledgeGraphShare,
@@ -567,14 +571,141 @@ function SubscribersList() {
   )
 }
 
+// GraphPicker lets the user choose which of their graphs to configure — their
+// main memory or any dedicated graph they own. Sharing + addressing controls
+// below operate on the selected graph.
+function GraphPicker(props: {
+  graphs: AppResponse[]
+  selected: string
+  onSelect: (appId: string) => void
+}) {
+  return (
+    <section class="space-y-2">
+      <label for="kg-graph-picker" class="text-sm font-semibold">
+        Graph
+      </label>
+      <select
+        id="kg-graph-picker"
+        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        value={props.selected}
+        onChange={(e) => props.onSelect(e.currentTarget.value)}
+      >
+        <option value="">Main memory</option>
+        <For each={props.graphs}>
+          {(g) => (
+            <option value={g.appID}>{g.name || g.slug || g.appID}</option>
+          )}
+        </For>
+      </select>
+      <p class="text-xs text-muted-foreground">
+        Configure addressing and sharing for your main memory or any dedicated
+        graph you own.
+      </p>
+    </section>
+  )
+}
+
+// SlugRenameCard renames a dedicated graph's handle-namespaced slug (GitHub-repo
+// style). The previous slug keeps resolving via a permanent redirect.
+function SlugRenameCard(props: { graph: AppResponse }) {
+  const rename = useRenameGraphSlug()
+  const current = () => props.graph.slug || props.graph.appID
+  const [draft, setDraft] = createSignal(current())
+  // Reset the draft whenever the selected graph changes.
+  createEffect(() => setDraft(props.graph.slug || props.graph.appID))
+
+  const dirty = () => {
+    const next = draft().trim()
+    return next !== "" && next !== current()
+  }
+  const save = () => {
+    if (!dirty() || rename.isPending) return
+    rename.mutate({ appId: props.graph.appID, slug: draft().trim() })
+  }
+
+  return (
+    <section class="space-y-3">
+      <div>
+        <h3 class="text-sm font-semibold">Graph address</h3>
+        <p class="mt-1 text-sm text-muted-foreground">
+          A handle-namespaced slug, like a GitHub repo. Renaming keeps the old
+          address working via a permanent redirect.
+        </p>
+      </div>
+      <div class="flex items-center gap-2">
+        <Input
+          value={draft()}
+          onInput={(e) => setDraft(e.currentTarget.value)}
+          placeholder="graph-slug"
+          class="h-8 font-mono text-xs"
+          aria-label="Graph slug"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault()
+              save()
+            }
+          }}
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!dirty() || rename.isPending}
+          onClick={save}
+        >
+          <Show when={rename.isPending}>
+            <Loader2 class="h-3.5 w-3.5 animate-spin" />
+          </Show>
+          Save
+        </Button>
+      </div>
+      <p class="font-mono text-xs text-muted-foreground">{props.graph.appID}</p>
+    </section>
+  )
+}
+
 export default function KnowledgeGraphsTabContent() {
+  const apps = useApps()
+  // The owner's dedicated graphs (excluding archived). Main memory is implicit.
+  const ownedGraphs = createMemo<AppResponse[]>(() =>
+    apps.isLoading || apps.isPending
+      ? []
+      : ((apps.data?.apps ?? []) as AppResponse[]).filter((a) => !a.archived)
+  )
+  // "" = main memory; otherwise the selected dedicated graph's appID.
+  const [selectedAppId, setSelectedAppId] = createSignal<string>("")
+  const selectedGraph = createMemo<AppResponse | null>(
+    () => ownedGraphs().find((g) => g.appID === selectedAppId()) ?? null
+  )
+
   return (
     <div class="space-y-8 p-4">
-      <GraphSharingPanel />
-      <SharedWithYouPanel />
-      <SubscribePanel />
-      <SubscriptionsList />
-      <SubscribersList />
+      <Show when={ownedGraphs().length > 0}>
+        <GraphPicker
+          graphs={ownedGraphs()}
+          selected={selectedAppId()}
+          onSelect={setSelectedAppId}
+        />
+      </Show>
+
+      <MatchSwitch>
+        {/* A dedicated graph you own: address (slug) + (sharing, next PR). */}
+        <Match when={selectedGraph()}>
+          {(g) => <SlugRenameCard graph={g()} />}
+        </Match>
+        {/* Main memory: visibility + who's subscribed to it. */}
+        <Match when={!selectedGraph()}>
+          <GraphSharingPanel />
+          <SubscribersList />
+        </Match>
+      </MatchSwitch>
+
+      {/* Graphs you follow — these are about you as a subscriber, independent of
+          which of your own graphs is selected above. */}
+      <div class="space-y-8 border-t pt-6">
+        <SharedWithYouPanel />
+        <SubscribePanel />
+        <SubscriptionsList />
+      </div>
     </div>
   )
 }

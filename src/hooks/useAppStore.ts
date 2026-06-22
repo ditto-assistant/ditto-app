@@ -17,6 +17,7 @@ import {
   type PublishRequestInput,
   PublishRequestSchema,
   putTryoutLink,
+  renameGraphSlug,
   StoreAppsResponseSchema,
   submitPublishRequest,
   TryoutLinkSchema,
@@ -124,6 +125,28 @@ export function useUpdateGraphKeyTools() {
       toast.success("Tools updated")
     },
     onError: (e: Error) => toast.error(e.message || "Failed to update tools"),
+  }))
+}
+
+// Rename a dedicated graph's handle-namespaced slug. The old slug keeps
+// resolving via a permanent redirect; refreshes the apps + accessible-graphs
+// caches so the new slug shows everywhere.
+export function useRenameGraphSlug() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: { appId: string; slug: string }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await renameGraphSlug(input.appId, input.slug)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+      toast.success("Graph renamed")
+    },
+    onError: (e: Error) => toast.error(e.message || "Failed to rename graph"),
   }))
 }
 
