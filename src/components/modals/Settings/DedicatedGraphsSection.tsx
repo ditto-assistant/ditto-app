@@ -58,13 +58,18 @@ const DedicatedGraphsSection: Component = () => {
   )
   const allToolNames = createMemo(() => allTools().map((t) => t.name))
 
-  // Open/close a graph's tool picker, seeding the selection to "all" on first open.
+  // Open/close a graph's tool picker, seeding the selection to "all" on first
+  // open. Only seed once the catalog has loaded — seeding [] before then would
+  // start the picker all-unchecked (and mint a key with no tools); toolChecked
+  // falls back to "all" while unseeded.
   const togglePicker = (appId: string) => {
     if (pickerFor() === appId) {
       setPickerFor(null)
       return
     }
-    setToolSel((m) => (m[appId] ? m : { ...m, [appId]: [...allToolNames()] }))
+    if (allToolNames().length > 0) {
+      setToolSel((m) => (m[appId] ? m : { ...m, [appId]: [...allToolNames()] }))
+    }
     setPickerFor(appId)
   }
   const toolChecked = (appId: string, tool: string) =>

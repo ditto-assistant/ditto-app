@@ -61,6 +61,9 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
   const [secretName, setSecretName] = createSignal("DITTO_API_KEY")
   const name = () => secretName().trim() || "DITTO_API_KEY"
   const key = () => props.apiKey
+  // POSIX single-quote escape for safe interpolation into copyable shell
+  // commands — the secret name and repo are user-typed, so never inline them raw.
+  const shq = (v: string) => `'${v.replace(/'/g, "'\\''")}'`
 
   // GitHub repo picker (only if the user connected GitHub).
   const ghStatus = useGitHubStatus()
@@ -81,11 +84,11 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
 
   const mcpURL = getCurrentMCPURL()
   const ghCmd = () =>
-    `gh secret set ${name()} --repo ${repo() || "<owner>/<repo>"} --body "${key()}"`
+    `gh secret set ${shq(name())} --repo ${shq(repo() || "<owner>/<repo>")} --body ${shq(key())}`
   const awsCmd = () =>
-    `aws secretsmanager create-secret --name ${name()} --secret-string "${key()}"`
+    `aws secretsmanager create-secret --name ${shq(name())} --secret-string ${shq(key())}`
   const gcloudCmd = () =>
-    `printf '%s' "${key()}" | gcloud secrets create ${name()} --data-file=-`
+    `printf '%s' ${shq(key())} | gcloud secrets create ${shq(name())} --data-file=-`
   const mcpConfig = () =>
     `{
   "mcpServers": {
@@ -96,8 +99,8 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
   }
 }`
   const cliCmd = () =>
-    `export DITTO_API_KEY="${key()}"\nheyditto save "hello from CI"${
-      props.graphAlias ? ` --kg ${props.graphAlias}` : ""
+    `export DITTO_API_KEY=${shq(key())}\nheyditto save "hello from CI"${
+      props.graphAlias ? ` --kg ${shq(props.graphAlias)}` : ""
     }`
 
   return (
@@ -204,7 +207,7 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
           <CopyBlock label="Create the secret" text={awsCmd()} />
           <CopyBlock
             label="Or update an existing secret"
-            text={`aws secretsmanager put-secret-value --secret-id ${name()} --secret-string "${key()}"`}
+            text={`aws secretsmanager put-secret-value --secret-id ${shq(name())} --secret-string ${shq(key())}`}
           />
         </div>
       </Show>
@@ -214,7 +217,7 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
           <CopyBlock label="Create the secret" text={gcloudCmd()} />
           <CopyBlock
             label="Or add a new version"
-            text={`printf '%s' "${key()}" | gcloud secrets versions add ${name()} --data-file=-`}
+            text={`printf '%s' ${shq(key())} | gcloud secrets versions add ${shq(name())} --data-file=-`}
           />
         </div>
       </Show>

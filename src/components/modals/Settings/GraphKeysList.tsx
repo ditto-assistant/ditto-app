@@ -17,7 +17,11 @@ function shortDate(iso: string): string {
   if (!iso) return ""
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ""
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
+  return d.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  })
 }
 
 // GraphKeysList — lists a dedicated graph's existing keys and lets the owner edit
@@ -60,6 +64,9 @@ const GraphKeysList: Component<{ appId: string }> = (props) => {
       s.includes(name) ? s.filter((x) => x !== name) : [...s, name]
     )
   const save = (keyID: number) => {
+    // Don't save against an unloaded catalog — the all-vs-subset comparison below
+    // would be meaningless and could wrongly clear the key's tools.
+    if (allNames().length === 0) return
     // All selected → send empty (= all tools); otherwise the chosen subset.
     const tools = sel().length === allNames().length ? [] : sel()
     updateTools.mutate(

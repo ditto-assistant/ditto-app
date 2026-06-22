@@ -177,6 +177,7 @@ export function useRenameGraphSlug() {
 // email). The target approves/denies in their own Ditto UI.
 export function useCreateGraphTransfer() {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (input: { appId: string; target: string }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -184,10 +185,10 @@ export function useCreateGraphTransfer() {
       if (result.err) throw result.err
       return result.ok
     },
-    onSuccess: (res) =>
-      toast.success(
-        `Transfer sent to @${res?.targetUsername || "the account"}`
-      ),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      toast.success(`Transfer sent to @${res?.targetUsername || "the account"}`)
+    },
     onError: (e: Error) => toast.error(e.message || "Failed to send transfer"),
   }))
 }
@@ -195,6 +196,7 @@ export function useCreateGraphTransfer() {
 // Cancel a graph's pending outgoing transfer (owner).
 export function useCancelGraphTransfer() {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (appId: string) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -202,7 +204,10 @@ export function useCancelGraphTransfer() {
       if (result.err) throw result.err
       return result.ok
     },
-    onSuccess: () => toast.success("Transfer cancelled"),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
+      toast.success("Transfer cancelled")
+    },
     onError: (e: Error) =>
       toast.error(e.message || "Failed to cancel transfer"),
   }))
