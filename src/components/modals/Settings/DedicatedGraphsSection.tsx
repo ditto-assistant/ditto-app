@@ -1,12 +1,25 @@
-import { Check, Copy, Database, KeyRound, Plus, Wrench } from "lucide-solid"
+import {
+  ArrowLeftRight,
+  Check,
+  Copy,
+  Database,
+  KeyRound,
+  Plus,
+  Wrench,
+} from "lucide-solid"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
-import type { AppResponse, GraphKeyResponse } from "@/api/appStore"
+import type {
+  AppResponse,
+  GraphKeyResponse,
+  GraphTransferResponse,
+} from "@/api/appStore"
 import type { MCPTool } from "@/api/mcpTools"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
   useApps,
   useCreateApp,
+  useCreateGraphTransfer,
   useMCPTools,
   useMintGraphKey,
 } from "@/hooks/useAppStore"
@@ -24,11 +37,18 @@ const DedicatedGraphsSection: Component = () => {
   const createApp = useCreateApp()
   const mintKey = useMintGraphKey()
   const mcpTools = useMCPTools()
+  const createTransfer = useCreateGraphTransfer()
 
   const [name, setName] = createSignal("")
   const [mintedFor, setMintedFor] = createSignal<string | null>(null)
   const [mintedKey, setMintedKey] = createSignal<GraphKeyResponse | null>(null)
   const [copied, setCopied] = createSignal(false)
+  // The active transfer claim link (shown once after minting), per graph.
+  const [transferFor, setTransferFor] = createSignal<string | null>(null)
+  const [transfer, setTransfer] = createSignal<GraphTransferResponse | null>(
+    null
+  )
+  const [transferCopied, setTransferCopied] = createSignal(false)
   // Which graph's tool picker is open, and the per-graph selected tool names.
   const [pickerFor, setPickerFor] = createSignal<string | null>(null)
   const [toolSel, setToolSel] = createSignal<Record<string, string[]>>({})
@@ -104,6 +124,24 @@ const DedicatedGraphsSection: Component = () => {
     setTimeout(() => setCopied(false), 2000)
   }
 
+  const onTransfer = (appId: string) => {
+    createTransfer.mutate(appId, {
+      onSuccess: (res) => {
+        setTransferFor(appId)
+        setTransfer(res ?? null)
+        setTransferCopied(false)
+      },
+    })
+  }
+
+  const copyTransfer = async () => {
+    const url = transfer()?.claimURL
+    if (!url) return
+    await copyTextToClipboard(url)
+    setTransferCopied(true)
+    setTimeout(() => setTransferCopied(false), 2000)
+  }
+
   return (
     <section class="space-y-3">
       <div class="space-y-1">
@@ -173,6 +211,16 @@ const DedicatedGraphsSection: Component = () => {
                       <KeyRound class="h-3.5 w-3.5" />
                       Generate key
                     </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={createTransfer.isPending}
+                      onClick={() => onTransfer(g.appID)}
+                      title="Transfer this graph to another Ditto account"
+                    >
+                      <ArrowLeftRight class="h-3.5 w-3.5" />
+                      Transfer
+                    </Button>
                   </div>
                 </div>
 
@@ -217,6 +265,41 @@ const DedicatedGraphsSection: Component = () => {
                     <p class="mt-1.5 text-[11px] text-muted-foreground">
                       Set it as <code>DITTO_API_KEY</code> in your CI secrets.
                       The agent's memories write only to this graph.
+                    </p>
+                  </div>
+                </Show>
+
+                {/* Transfer claim link: hand it to the target account. They
+                    sign into their own Ditto account and claim — the graph's
+                    data + ownership move to them and your keys are revoked. */}
+                <Show when={transferFor() === g.appID && transfer()?.claimURL}>
+                  <div class="mt-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5">
+                    <p class="mb-1.5 text-xs font-medium">
+                      Send this link to the account you're transferring to —
+                      it's shown once.
+                    </p>
+                    <div class="flex items-center gap-2">
+                      <code class="flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">
+                        {transfer()?.claimURL}
+                      </code>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={copyTransfer}
+                        aria-label="Copy transfer link"
+                      >
+                        <Show
+                          when={transferCopied()}
+                          fallback={<Copy class="h-3.5 w-3.5" />}
+                        >
+                          <Check class={cn("h-3.5 w-3.5 text-primary")} />
+                        </Show>
+                      </Button>
+                    </div>
+                    <p class="mt-1.5 text-[11px] text-muted-foreground">
+                      When they claim it, this graph's memories and ownership
+                      move to their account and your keys for it stop working.
+                      Nothing happens until they claim it.
                     </p>
                   </div>
                 </Show>
