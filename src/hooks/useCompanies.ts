@@ -7,11 +7,14 @@ import {
   CompaniesListSchema,
   type CompanyDomain,
   CompanyDomainsListSchema,
+  type CompanyInvite,
+  CompanyInvitesListSchema,
   type CompanyMember,
   CompanyMembersListSchema,
   createCompany,
   deleteCompanyDomain,
   removeCompanyMember,
+  revokeCompanyInvite,
   updateCompanyMember,
 } from "@/api/companies"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -46,6 +49,31 @@ export function useCompanyDomains(companyId: Accessor<string>) {
   })
 }
 
+export function useCompanyInvites(companyId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: ["companyInvites", companyId()],
+    url: `/api/v5/companies/${encodeURIComponent(companyId())}/invites`,
+    schema: CompanyInvitesListSchema,
+    enabled: () => companyId().length > 0,
+    fallback: { invites: [] as CompanyInvite[] },
+  })
+}
+
+export function useRevokeCompanyInvite(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (inviteId: string) => {
+      const r = await revokeCompanyInvite(companyId(), inviteId)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["companyInvites", companyId()],
+      }),
+  }))
+}
+
 export function useCreateCompany() {
   const queryClient = useQueryClient()
   return useMutation(() => ({
@@ -71,8 +99,13 @@ export function useAddCompanyMember(companyId: Accessor<string>) {
       return r.ok
     },
     onSuccess: () => {
+      // An add either creates a member (existing user) or a pending invite
+      // (unknown email) — refresh both lists.
       queryClient.invalidateQueries({
         queryKey: ["companyMembers", companyId()],
+      })
+      queryClient.invalidateQueries({
+        queryKey: ["companyInvites", companyId()],
       })
     },
   }))

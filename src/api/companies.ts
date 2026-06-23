@@ -62,15 +62,40 @@ export function createCompany(input: { name: string; slug?: string }) {
   })
 }
 
+// addCompanyMember returns 200 (existing user added → member view) or 202 (email
+// invite → invite view with acceptURL). We validate leniently and surface
+// acceptURL/status when present so the UI can show a copyable invite link.
+export const AddMemberResultSchema = z.object({
+  acceptURL: z.string().optional().default(""),
+  status: z.string().optional().default(""),
+  email: z.string().optional().default(""),
+})
+export type AddMemberResult = z.infer<typeof AddMemberResultSchema>
+
 export function addCompanyMember(
   companyId: string,
   input: { email?: string; uid?: string; role: string }
 ) {
-  // 200 (existing user added) or 202 (email invite); both validate leniently.
   return fetchDittoAPI(
     `/api/v5/companies/${enc(companyId)}/members`,
-    z.unknown(),
+    AddMemberResultSchema,
     { method: "POST", body: input }
+  )
+}
+
+export function listCompanyInvites(companyId: string) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/invites`,
+    CompanyInvitesListSchema,
+    { method: "GET" }
+  )
+}
+
+export function revokeCompanyInvite(companyId: string, inviteId: string) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/invites/${enc(inviteId)}`,
+    z.unknown(),
+    { method: "DELETE" }
   )
 }
 
