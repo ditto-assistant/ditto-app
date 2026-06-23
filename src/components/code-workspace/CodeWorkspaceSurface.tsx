@@ -13,7 +13,6 @@ import {
   Github,
   HelpCircle,
   History,
-  ListChecks,
   Loader2,
   LucideIcon,
   Network,
@@ -42,7 +41,6 @@ import { toast } from "sonner-solid"
 
 import {
   type AgentJob,
-  type AgentJobEvent,
   pauseAgentJob,
   resumeAgentJob,
   sendAgentJobMessage,
@@ -65,7 +63,6 @@ import { cn } from "@/lib/utils"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
 import { useAgentArtifactCount } from "@/hooks/useAgentArtifacts"
 import {
-  useAgentJobActions,
   useAgentJobEvents,
   useAgentJobsList,
   useRunningJobCount,
@@ -85,15 +82,9 @@ import {
   type RecentRepo,
 } from "@/lib/recentRepos"
 
-type PlanStatus = "completed" | "inProgress" | "queued"
 type DetailPanelId = "context" | "repository"
 type TaskStageStatus = "complete" | "active" | "waiting" | "failed"
 type TaskListMode = "active" | "archived"
-
-interface PlanStep {
-  status: PlanStatus
-  label: string
-}
 
 interface TaskStage {
   label: string
@@ -197,33 +188,11 @@ const writeArchivedTaskIds = (
   }
 }
 
-const truncate = (value: string, max = 150) =>
-  value.length <= max ? value : `${value.slice(0, max - 3)}...`
-
 const repoUrlToHtmlUrl = (url: string | undefined | null): string | null => {
   if (!url) return null
   const match = url.match(/github\.com[/:]([^/\s]+)\/([^/\s.]+)(?:\.git)?/i)
   if (!match) return url.startsWith("http") ? url : null
   return `https://github.com/${match[1]}/${match[2]}`
-}
-
-const eventSummary = (payload: Record<string, unknown>) => {
-  const path =
-    typeof payload.path === "string"
-      ? payload.path
-      : typeof payload.filePath === "string"
-        ? payload.filePath
-        : typeof payload.file === "string"
-          ? payload.file
-          : ""
-  const tool = typeof payload.tool === "string" ? payload.tool : ""
-  const message = typeof payload.message === "string" ? payload.message : ""
-  const content = typeof payload.content === "string" ? payload.content : ""
-  if (tool && path) return `${tool} ${path}`
-  if (path) return path
-  if (message) return message
-  if (content) return truncate(content, 90)
-  return ""
 }
 
 const taskProgress = (job: AgentJob) => {
@@ -318,7 +287,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   const activeAgentId = () => activeThreadId() ?? "main"
   const { count: runningJobCount } = useRunningJobCount()
   const jobsQuery = useAgentJobsList()
-  const { cancelJob } = useAgentJobActions()
   const artifactCount = useAgentArtifactCount(() => [activeAgentId()])
   const githubStatus = useGitHubStatus()
   const githubRepos = useGitHubRepos()
@@ -334,7 +302,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   const [navigatorCollapsed, setNavigatorCollapsed] = createSignal(false)
   const [detailsCollapsed, setDetailsCollapsed] = createSignal(false)
   const [reviewFilesOpen, setReviewFilesOpen] = createSignal(false)
-  const [activityOpen, setActivityOpen] = createSignal(false)
   const [taskListMode, setTaskListMode] = createSignal<TaskListMode>("active")
   const [archivedTaskIds, setArchivedTaskIds] = createSignal<string[]>([])
   const [askMode, setAskMode] = createSignal(false)
@@ -430,46 +397,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
       pairCount: subject.pairCount,
     })
   }
-  const planSteps = createMemo<PlanStep[]>(() => {
-    const job = selectedJob()
-    return [
-      {
-        status: job ? "completed" : "queued",
-        label: job
-          ? "Selected a real Ditto Code task."
-          : "Start or select a Ditto Code task.",
-      },
-      {
-        status: selectedJobRepoUrl() ? "completed" : "queued",
-        label: selectedJobRepoUrl()
-          ? `Targeting ${repoLabel()}.`
-          : "Attach a repository in New Agent Task.",
-      },
-      {
-        status: isRunnableStatus(job)
-          ? "inProgress"
-          : isTerminalStatus(job)
-            ? "completed"
-            : "queued",
-        label: job
-          ? "Tracking the code harness lifecycle."
-          : "Dispatch a task to start lifecycle tracking.",
-      },
-      {
-        status:
-          fileChanges().length > 0
-            ? "completed"
-            : isRunnableStatus(job)
-              ? "inProgress"
-              : "queued",
-        label:
-          fileChanges().length > 0
-            ? "Streaming touched files into the review tree."
-            : "Touched files appear from agent events and output.",
-      },
-    ]
-  })
-
   createEffect(() => {
     const list = jobs()
     const current = selectedJobId()
@@ -487,7 +414,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   createEffect(() => {
     selectedJobId()
     setAskMode(false)
-    setActivityOpen(false)
     setLiveMessage("")
   })
 
@@ -506,12 +432,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
     const url = repoUrlToHtmlUrl(repoUrl())
     if (!url) return
     window.open(url, "_blank", "noopener,noreferrer")
-  }
-  const stopSelectedJob = async () => {
-    const job = selectedJob()
-    if (!job || !isRunnableStatus(job)) return
-    await cancelJob(job.id)
-    void jobsQuery.refetch()
   }
   const archiveTask = (job: AgentJob) => {
     if (!isTerminalStatus(job)) {
@@ -566,7 +486,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
     try {
       await sendAgentJobMessage(uid, job.id, text, askMode() ? "ask" : "steer")
       setLiveMessage("")
-      setActivityOpen(true)
       toast.success(askMode() ? "Question sent" : "Guidance sent")
       queryClient.invalidateQueries({
         queryKey: ["agent-job-events", job.id],
@@ -958,15 +877,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                             <TaskHealthBadge job={job()} />
                           </div>
                         </div>
-
-                        <FocusActivityDisclosure
-                          events={events()}
-                          steps={planSteps()}
-                          open={activityOpen()}
-                          canStop={isRunnableStatus(job())}
-                          onToggle={() => setActivityOpen((open) => !open)}
-                          onStop={() => void stopSelectedJob()}
-                        />
 
                         <div class="code-workspace-output-section">
                           <div class="code-workspace-output-heading">
@@ -1545,94 +1455,6 @@ function RepositoryDetailPanel(props: {
   )
 }
 
-function FocusActivityDisclosure(props: {
-  events: AgentJobEvent[]
-  steps: PlanStep[]
-  open: boolean
-  canStop: boolean
-  onToggle: () => void
-  onStop: () => void
-}) {
-  return (
-    <div class="code-workspace-focus-activity">
-      <button
-        type="button"
-        class="code-workspace-focus-activity-trigger"
-        aria-expanded={props.open}
-        onClick={props.onToggle}
-      >
-        <span class="flex min-w-0 items-center gap-2">
-          <ListChecks class="h-3.5 w-3.5 shrink-0 text-primary" />
-          <span class="truncate">Activity</span>
-        </span>
-        <span class="ml-auto flex min-w-0 items-center gap-2 text-muted-foreground">
-          <span class="truncate">
-            {props.events.length > 0
-              ? `${props.events.length} events`
-              : "Lifecycle checklist"}
-          </span>
-          <ChevronRight
-            class={cn(
-              "h-3.5 w-3.5 shrink-0 transition-transform",
-              props.open && "rotate-90"
-            )}
-          />
-        </span>
-      </button>
-
-      <Show when={props.open}>
-        <div class="code-workspace-focus-activity-body">
-          <Show when={props.canStop}>
-            <button
-              type="button"
-              onClick={props.onStop}
-              class="code-workspace-stop-task-button inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/35 bg-destructive/10 px-3 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/15 focus:outline-none focus:ring-2 focus:ring-destructive/30"
-            >
-              <Pause class="h-3.5 w-3.5" />
-              Stop task
-            </button>
-          </Show>
-
-          <div class="font-mono text-[11px] text-muted-foreground">
-            <Show
-              when={props.events.length > 0}
-              fallback={
-                <div class="code-workspace-activity-checkpoints">
-                  <For each={props.steps}>
-                    {(step) => (
-                      <div class="code-workspace-activity-checkpoint">
-                        <PlanStatusIcon status={step.status} />
-                        <span>{step.label}</span>
-                      </div>
-                    )}
-                  </For>
-                </div>
-              }
-            >
-              <For each={props.events.slice(-8)}>
-                {(event) => {
-                  const summary = eventSummary(
-                    event.payload as Record<string, unknown>
-                  )
-                  return (
-                    <div class="code-workspace-activity-event">
-                      <span class="text-primary">{event.eventType}</span>
-                      <span class="text-muted-foreground">
-                        {" "}
-                        {summary || "recorded"}
-                      </span>
-                    </div>
-                  )
-                }}
-              </For>
-            </Show>
-          </div>
-        </div>
-      </Show>
-    </div>
-  )
-}
-
 function TaskLifecycleStrip(props: {
   job: AgentJob
   eventCount: number
@@ -2078,28 +1900,6 @@ function RailButton(props: {
     >
       <props.icon class="h-3.5 w-3.5" />
     </button>
-  )
-}
-
-function PlanStatusIcon(props: { status: PlanStatus }) {
-  return (
-    <Switch>
-      <Match when={props.status === "completed"}>
-        <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-          <Check class="h-3 w-3" />
-        </span>
-      </Match>
-      <Match when={props.status === "inProgress"}>
-        <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-          <Loader2 class="h-3 w-3 animate-spin" />
-        </span>
-      </Match>
-      <Match when={true}>
-        <span class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border bg-muted/30">
-          <Circle class="h-2 w-2 fill-muted-foreground/40 text-muted-foreground/40" />
-        </span>
-      </Match>
-    </Switch>
   )
 }
 
