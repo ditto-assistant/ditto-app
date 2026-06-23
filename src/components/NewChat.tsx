@@ -7,6 +7,7 @@ import {
   onCleanup,
   onMount,
 } from "solid-js"
+import CapabilityDiscovery from "@/components/CapabilityDiscovery"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { requestThreadView } from "@/hooks/useHomeScreen"
@@ -211,6 +212,8 @@ const NewChat: Component = () => {
               </Tooltip>
             </div>
           </div>
+
+          <CapabilityDiscovery />
         </div>
       </div>
     </div>
