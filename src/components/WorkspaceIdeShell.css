@@ -830,17 +830,9 @@
   max-width: 78ch;
 }
 
-.workspace-ide-shell .code-workspace-review-target-topline {
-  display: flex;
-  min-width: 0;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
 .workspace-ide-shell .code-workspace-review-meta-row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0;
   overflow: hidden;
   border-radius: 0;

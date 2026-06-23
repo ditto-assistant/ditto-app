@@ -58,6 +58,7 @@ import {
   summarizeCodeWorkspaceDiffStats,
 } from "@/lib/codeWorkspaceTree"
 import { extractCodeWorkspaceFileChanges } from "@/lib/codeWorkspaceJobFiles"
+import { cleanAgentOutputForReview } from "@/lib/codeWorkspaceOutput"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
@@ -354,6 +355,12 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
   const treeNodes = createMemo(() => buildCodeWorkspaceTree(fileChanges()))
   const totalStat = createMemo(() =>
     summarizeCodeWorkspaceDiffStats(fileChanges())
+  )
+  const displayOutput = createMemo(() =>
+    cleanAgentOutputForReview(
+      selectedJob()?.output,
+      fileChanges().map((change) => change.path)
+    )
   )
   const selectedChange = createMemo(() => {
     const path = selectedPath()
@@ -807,32 +814,11 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                     <div class="code-workspace-review-body">
                       <div class="code-workspace-review-summary">
                         <div class="code-workspace-review-target-card min-w-0">
-                          <div class="code-workspace-review-target-topline">
-                            <div class="min-w-0">
-                              <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                Active Review Target
-                              </div>
-                              <div class="mt-1 truncate font-mono text-base font-semibold text-foreground">
-                                <Show
-                                  when={selectedChange()}
-                                  fallback={repoLabel()}
-                                >
-                                  {(change) => change().path}
-                                </Show>
-                              </div>
-                            </div>
-                            <Show when={selectedChange()}>
-                              {(change) => (
-                                <DiffStatLabel
-                                  additions={change().additions ?? 0}
-                                  deletions={change().deletions ?? 0}
-                                  showParentheses
-                                />
-                              )}
-                            </Show>
+                          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                            Task Prompt
                           </div>
 
-                          <p class="mt-3 max-w-4xl text-sm leading-relaxed text-foreground">
+                          <p class="mt-2 max-w-4xl text-sm leading-relaxed text-foreground">
                             {job().prompt}
                           </p>
 
@@ -847,18 +833,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                           class="code-workspace-review-meta-row"
                           aria-label="Task review summary"
                         >
-                          <div class="code-workspace-review-meta-item">
-                            <FileCode2 class="h-3.5 w-3.5 text-primary" />
-                            <span>Files</span>
-                            <strong>{fileChanges().length}</strong>
-                            <Show when={fileChanges().length > 0}>
-                              <DiffStatLabel
-                                additions={totalStat().additions}
-                                deletions={totalStat().deletions}
-                                showParentheses
-                              />
-                            </Show>
-                          </div>
                           <div class="code-workspace-review-meta-item">
                             <History class="h-3.5 w-3.5 text-primary" />
                             <span>Events</span>
@@ -891,12 +865,14 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                               firstEventAt={job().firstEventAt}
                             />
 
-                            <Show when={job().output}>
-                              <div class="code-workspace-output-block code-workspace-output-final">
-                                <p class="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
-                                  {job().output}
-                                </p>
-                              </div>
+                            <Show when={displayOutput()}>
+                              {(output) => (
+                                <div class="code-workspace-output-block code-workspace-output-final">
+                                  <p class="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                                    {output()}
+                                  </p>
+                                </div>
+                              )}
                             </Show>
 
                             <Show when={job().errorMessage && !props.embedded}>
@@ -912,7 +888,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
 
                             <Show
                               when={
-                                !job().output &&
+                                !displayOutput() &&
                                 (!job().errorMessage || props.embedded) &&
                                 !isLiveJob(job())
                               }
