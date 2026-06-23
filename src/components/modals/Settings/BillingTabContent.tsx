@@ -101,16 +101,34 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
       monthlyPriceForTier(tier)
     )
   })
-  const fallbackTier = () =>
-    paidTiers().find((tier) => tier.mostPopular) ?? paidTiers()[0]
-  const selectedTier = () =>
-    paidTiers().find((tier) => tier.planTier === selectedPlanTier()) ??
-    fallbackTier()
 
   const hasPaidSubscription = () => {
     const status = user()?.subscriptionStatus
     return !!status && status !== "free" && status !== "canceled"
   }
+  // The tier the user is actively subscribed to (null when not subscribed).
+  const currentPlanTier = () => {
+    if (!hasPaidSubscription()) return null
+    const tier = user()?.planTier
+    return typeof tier === "number" && tier > 0 ? tier : null
+  }
+  // Default highlight: the user's current plan if subscribed, otherwise the
+  // recommended tier. Selecting a card overrides this via selectedPlanTier.
+  const fallbackTier = () => {
+    const current = currentPlanTier()
+    const currentTier =
+      current != null
+        ? paidTiers().find((tier) => tier.planTier === current)
+        : undefined
+    return (
+      currentTier ??
+      paidTiers().find((tier) => tier.mostPopular) ??
+      paidTiers()[0]
+    )
+  }
+  const selectedTier = () =>
+    paidTiers().find((tier) => tier.planTier === selectedPlanTier()) ??
+    fallbackTier()
   const showTestFlightFields = () =>
     canShowTestFlightBillingFields(user(), billingEnvironment())
   const hasTestFlightSubscription = () =>
@@ -294,7 +312,9 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                               <Show when={isSelected()}>
                                 <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
                                   <Check class="h-3.5 w-3.5" />
-                                  Selected
+                                  {currentPlanTier() === tier.planTier
+                                    ? "Current plan"
+                                    : "Selected"}
                                 </span>
                               </Show>
                             </button>
