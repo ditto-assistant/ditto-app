@@ -28,6 +28,7 @@ vi.mock("lucide-solid", () => {
   return {
     Archive: Icon,
     Bot: Icon,
+    Building2: Icon,
     FlaskConical: Icon,
     Handshake: Icon,
     HardDrive: Icon,
