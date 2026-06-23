@@ -7,12 +7,28 @@ const normalizeOutputFileLine = (line: string): string =>
     .replace(/^\.\//, "")
     .trim()
 
+const fileManifestHeadingPattern =
+  /^(files|files edited|edited files|changed files|modified files|touched files):\s*\.{0,}$/i
+
+const isStrongFileManifestLine = (
+  line: string,
+  knownFilePaths: ReadonlySet<string>
+): boolean =>
+  knownFilePaths.has(line) ||
+  line.includes("/") ||
+  line.includes("\\") ||
+  line.startsWith(".") ||
+  /\.[A-Za-z0-9][A-Za-z0-9_-]{0,12}$/.test(line)
+
+const isWeakFileManifestLine = (line: string): boolean =>
+  /^[A-Za-z0-9@+_.-]+$/.test(line)
+
 export const cleanAgentOutputForReview = (
   output: string | undefined | null,
   filePaths: readonly string[]
 ): string => {
   const trimmedOutput = output?.trimEnd() ?? ""
-  if (!trimmedOutput || filePaths.length === 0) return trimmedOutput
+  if (!trimmedOutput) return trimmedOutput
 
   const normalizedFilePaths = new Set(
     filePaths.map((path) => path.replace(/^\.\//, ""))
@@ -21,7 +37,7 @@ export const cleanAgentOutputForReview = (
   let filesHeaderIndex = -1
 
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (/^files:\s*\.{0,}$/i.test(lines[i].trim())) {
+    if (fileManifestHeadingPattern.test(lines[i].trim())) {
       filesHeaderIndex = i
       break
     }
@@ -38,10 +54,18 @@ export const cleanAgentOutputForReview = (
     return lines.slice(0, filesHeaderIndex).join("\n").trimEnd()
   }
 
-  const allManifestLinesAreStructuredFiles = manifestLines.every((line) =>
-    normalizedFilePaths.has(line)
+  const strongManifestLines = manifestLines.filter((line) =>
+    isStrongFileManifestLine(line, normalizedFilePaths)
+  )
+  const allManifestLinesLookLikeFiles = manifestLines.every(
+    (line) =>
+      isStrongFileManifestLine(line, normalizedFilePaths) ||
+      isWeakFileManifestLine(line)
   )
 
-  if (!allManifestLinesAreStructuredFiles) return trimmedOutput
+  if (!allManifestLinesLookLikeFiles || strongManifestLines.length === 0) {
+    return trimmedOutput
+  }
+
   return lines.slice(0, filesHeaderIndex).join("\n").trimEnd()
 }
