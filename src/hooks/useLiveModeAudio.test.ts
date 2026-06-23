@@ -336,6 +336,8 @@ describe("useLiveModeAudio", () => {
 
     audio().playPCM(base64PCM(0, 12000, -12000, 0))
 
+    expect(audio().isPlayingBack()).toBe(true)
+
     const context = MockAudioContext.instances[0]
     const playbackAnalyser = context.createdAnalysers[0]
     playbackAnalyser.getByteTimeDomainData.mockImplementation(
@@ -355,6 +357,7 @@ describe("useLiveModeAudio", () => {
 
     context.createdSources[0].onended?.()
 
+    expect(audio().isPlayingBack()).toBe(false)
     expect(audio().amplitude()).toBe(0)
   })
 })

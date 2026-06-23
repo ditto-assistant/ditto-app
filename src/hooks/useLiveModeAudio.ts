@@ -19,6 +19,7 @@ interface LiveModeAudio {
   playPCM: (base64: string) => void
   flushPlayback: () => void
   amplitude: Accessor<number>
+  isPlayingBack: Accessor<boolean>
   isMuted: Accessor<boolean>
   toggleMute: () => void
 }
@@ -77,6 +78,7 @@ function liveModeAudioConstraints(): MediaStreamConstraints {
 
 export function useLiveModeAudio(): LiveModeAudio {
   const [amplitude, setAmplitude] = createSignal(0)
+  const [isPlayingBack, setIsPlayingBack] = createSignal(false)
   const [isMuted, setIsMuted] = createSignal(false)
 
   let captureStream: MediaStream | null = null
@@ -342,7 +344,7 @@ export function useLiveModeAudio(): LiveModeAudio {
     if (!playbackAnalyser) {
       playbackAnalyser = ctx.createAnalyser()
       playbackAnalyser.fftSize = 512
-      playbackAnalyser.smoothingTimeConstant = 0.38
+      playbackAnalyser.smoothingTimeConstant = 0.1
       playbackAnalyserDataArray = new Uint8Array(
         playbackAnalyser.frequencyBinCount
       )
@@ -366,16 +368,22 @@ export function useLiveModeAudio(): LiveModeAudio {
     }
 
     if (activeSources.length === 0) {
+      setIsPlayingBack(false)
       setAmplitude(0)
       return
     }
 
     playbackAnalyser.getByteTimeDomainData(playbackAnalyserDataArray)
-    const nextAmplitude = calculateByteTimeDomainAmplitude(
+    const rawAmplitude = calculateByteTimeDomainAmplitude(
       playbackAnalyserDataArray,
-      4.8
+      1
     )
-    setAmplitude((previous) => Math.max(nextAmplitude, previous * 0.72))
+    const nextAmplitude = Math.min(1, Math.pow(rawAmplitude * 7.5, 0.72))
+    setAmplitude((previous) =>
+      nextAmplitude > previous
+        ? previous * 0.15 + nextAmplitude * 0.85
+        : previous * 0.58 + nextAmplitude * 0.42
+    )
     playbackAmplitudeFrameId = requestAnimationFrame(
       updateAmplitudeFromPlayback
     )
@@ -415,11 +423,13 @@ export function useLiveModeAudio(): LiveModeAudio {
     nextPlayTime += buffer.duration
 
     activeSources.push(source)
+    setIsPlayingBack(true)
     startPlaybackAmplitudeMeter()
     source.onended = () => {
       const idx = activeSources.indexOf(source)
       if (idx !== -1) activeSources.splice(idx, 1)
       if (activeSources.length === 0) {
+        setIsPlayingBack(false)
         stopPlaybackAmplitudeMeter()
         setAmplitude(0)
       }
@@ -435,6 +445,7 @@ export function useLiveModeAudio(): LiveModeAudio {
       }
     }
     activeSources = []
+    setIsPlayingBack(false)
     nextPlayTime = 0
     stopPlaybackAmplitudeMeter()
     setAmplitude(0)
@@ -474,6 +485,7 @@ export function useLiveModeAudio(): LiveModeAudio {
     playPCM,
     flushPlayback,
     amplitude,
+    isPlayingBack,
     isMuted,
     toggleMute,
   }

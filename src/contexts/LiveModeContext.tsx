@@ -87,6 +87,7 @@ interface LiveModeContextValue {
   transcripts: Accessor<Transcript[]>
   activeToolCall: Accessor<ToolCallInfo | null>
   amplitude: Accessor<number>
+  isPlayingBack: Accessor<boolean>
   /** True while the backend is generating a session summary after voice mode ends */
   isSummarizing: Accessor<boolean>
   /** Call to dismiss the summarizing indicator (e.g. when new messages arrive) */
@@ -665,6 +666,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     transcripts,
     activeToolCall,
     amplitude: audio.amplitude,
+    isPlayingBack: audio.isPlayingBack,
     isSummarizing,
     clearSummarizing,
     startLiveMode,

@@ -22,8 +22,14 @@ export default function LiveMode() {
     }
   })
 
+  const displayState = createMemo(() =>
+    liveMode.isPlayingBack() || liveMode.state() === "speaking"
+      ? "speaking"
+      : liveMode.state()
+  )
+
   const stateLabel = createMemo(() => {
-    switch (liveMode.state()) {
+    switch (displayState()) {
       case "connecting":
         return "Connecting..."
       case "listening":
@@ -38,7 +44,7 @@ export default function LiveMode() {
   })
 
   const stateDotClass = createMemo(() => {
-    switch (liveMode.state()) {
+    switch (displayState()) {
       case "connecting":
         return "bg-amber-400 animate-pulse"
       case "listening":
@@ -72,7 +78,7 @@ export default function LiveMode() {
           </div>
           <MannequinCosmos
             variant="live"
-            liveState={liveMode.state()}
+            liveState={displayState()}
             amplitude={liveMode.amplitude()}
           />
         </div>

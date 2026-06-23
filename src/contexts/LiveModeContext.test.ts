@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     playPCM: vi.fn(),
     flushPlayback: vi.fn(),
     amplitude: () => 0,
+    isPlayingBack: () => false,
     isMuted: vi.fn(() => false),
     toggleMute: vi.fn(),
   },

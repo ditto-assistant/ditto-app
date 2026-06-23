@@ -651,8 +651,8 @@
   filter: blur(0.14rem) saturate(var(--live-mouth-saturation))
     brightness(var(--live-mouth-brightness));
   transition:
-    opacity 90ms linear,
-    filter 110ms linear;
+    opacity 45ms linear,
+    filter 60ms linear;
 }
 
 .new-chat-cosmos-live.is-listening {
@@ -667,9 +667,9 @@
   --state-thinking-alpha: 0;
   --state-speaking-alpha: calc(0.66 + var(--live-amplitude, 0) * 0.18);
   --mannequin-live-glow-color: oklch(78% 0.2 148);
-  --live-mouth-alpha: calc(0.1 + var(--live-amplitude, 0) * 0.78);
-  --live-mouth-brightness: calc(1.06 + var(--live-amplitude, 0) * 0.82);
-  --live-mouth-saturation: calc(1.22 + var(--live-amplitude, 0) * 0.58);
+  --live-mouth-alpha: calc(0.06 + var(--live-amplitude, 0) * 0.94);
+  --live-mouth-brightness: calc(1.04 + var(--live-amplitude, 0) * 1.18);
+  --live-mouth-saturation: calc(1.18 + var(--live-amplitude, 0) * 0.82);
 }
 
 .new-chat-cosmos-live.is-speaking .new-chat-mannequin-mouth-light {
