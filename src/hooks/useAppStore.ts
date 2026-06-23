@@ -7,6 +7,7 @@ import {
   acceptGraphTransfer,
   acceptTryout,
   AppInvitesResponseSchema,
+  type AppResponse,
   AppsListResponseSchema,
   cancelGraphTransfer,
   createApp,
@@ -14,8 +15,10 @@ import {
   createGraphTransfer,
   declineGraphTransfer,
   deleteApp,
+  type GraphKey,
   GraphKeysListSchema,
   GraphsListResponseSchema,
+  type IncomingGraphTransfer,
   IncomingGraphTransfersSchema,
   mintGraphKey,
   MyAppInvitesResponseSchema,
@@ -32,7 +35,7 @@ import {
   updateGraphKeyTools,
   uploadAppIcon,
 } from "@/api/appStore"
-import { MCPToolsResponseSchema } from "@/api/mcpTools"
+import { type MCPTool, MCPToolsResponseSchema } from "@/api/mcpTools"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -64,7 +67,7 @@ export function useApps() {
     url: "/api/v5/admin/apps",
     schema: AppsListResponseSchema,
     staleTime: 30 * 1000,
-    fallback: { apps: [] },
+    fallback: { apps: [] as AppResponse[] },
   })
 }
 
@@ -95,7 +98,7 @@ export function useGraphs() {
     url: "/api/v5/graphs",
     schema: GraphsListResponseSchema,
     staleTime: 30 * 1000,
-    fallback: { graphs: [] },
+    fallback: { graphs: [] as AppResponse[] },
   })
 }
 
@@ -175,7 +178,7 @@ export function useGraphKeys(appId: Accessor<string>) {
     url: `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys`,
     schema: GraphKeysListSchema,
     staleTime: 15 * 1000,
-    fallback: { keys: [] },
+    fallback: { keys: [] as GraphKey[] },
   })
 }
 
@@ -289,7 +292,7 @@ export function useIncomingGraphTransfers() {
     url: "/api/v5/graph-transfers/incoming",
     schema: IncomingGraphTransfersSchema,
     staleTime: 30 * 1000,
-    fallback: { transfers: [] },
+    fallback: { transfers: [] as IncomingGraphTransfer[] },
   })
 }
 
@@ -343,7 +346,7 @@ export function useMCPTools() {
     url: "/api/v5/mcp/tools",
     schema: MCPToolsResponseSchema,
     staleTime: 5 * 60 * 1000,
-    fallback: { tools: [] },
+    fallback: { tools: [] as MCPTool[] },
   })
 }
 
@@ -456,7 +459,7 @@ export function useTryoutLink(appId: Accessor<string>) {
         token: "",
         acceptURL: "",
         enabled: false,
-        requestedScopes: [],
+        requestedScopes: [] as string[],
         scopesLocked: false,
         createdAt: "",
         rotatedAt: null,

@@ -1,4 +1,5 @@
 import { useNavigate, useParams } from "@solidjs/router"
+import { useQueryClient } from "@tanstack/solid-query"
 import {
   AlertTriangle,
   CheckCircle,
@@ -49,6 +50,7 @@ type ActionState = "idle" | "approving" | "declining" | "done"
 export default function AppConsent() {
   const params = useParams()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { user, isLoading: authLoading } = useAuth()
   const consentId = () => params.id ?? ""
 
@@ -126,6 +128,11 @@ export default function AppConsent() {
     }
     setDecision("approved")
     setActionState("done")
+    // Refresh the user's connected-apps view so the newly granted app appears
+    // without a hard refresh (the approve only flipped local state before — the
+    // Apps tab kept stale cached data, which is half of why approving "did
+    // nothing"). Prefix match also covers the userId-suffixed key.
+    queryClient.invalidateQueries({ queryKey: ["appGrants"] })
   }
 
   const handleDecline = async () => {
