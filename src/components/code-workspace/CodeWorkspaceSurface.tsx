@@ -829,6 +829,42 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                           />
                         </div>
 
+                        <Show when={reviewFilesOpen()}>
+                          <div
+                            id="code-workspace-review-files"
+                            class="code-workspace-review-files"
+                          >
+                            <Show
+                              when={treeNodes().length > 0}
+                              fallback={
+                                <EmptyPanel
+                                  icon={FileCode2}
+                                  title="No file paths yet"
+                                  body="Ditto will populate this from write/read events and output summaries."
+                                />
+                              }
+                            >
+                              <div class="space-y-0.5">
+                                <For each={treeNodes()}>
+                                  {(node) => (
+                                    <TreeNode
+                                      node={node}
+                                      depth={0}
+                                      selectedPath={selectedPath()}
+                                      expandedDirectories={expandedDirectories}
+                                      onToggleDirectory={toggleDirectory}
+                                      onSelectFile={(path) => {
+                                        setSelectedPath(path)
+                                        setReviewFilesOpen(false)
+                                      }}
+                                    />
+                                  )}
+                                </For>
+                              </div>
+                            </Show>
+                          </div>
+                        </Show>
+
                         <div
                           class="code-workspace-review-meta-row"
                           aria-label="Task review summary"
@@ -1003,41 +1039,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                         </div>
                       </div>
                     </div>
-                    <Show when={reviewFilesOpen()}>
-                      <div
-                        id="code-workspace-review-files"
-                        class="code-workspace-review-files border-t border-border"
-                      >
-                        <Show
-                          when={treeNodes().length > 0}
-                          fallback={
-                            <EmptyPanel
-                              icon={FileCode2}
-                              title="No file paths yet"
-                              body="Ditto will populate this from write/read events and output summaries."
-                            />
-                          }
-                        >
-                          <div class="space-y-0.5">
-                            <For each={treeNodes()}>
-                              {(node) => (
-                                <TreeNode
-                                  node={node}
-                                  depth={0}
-                                  selectedPath={selectedPath()}
-                                  expandedDirectories={expandedDirectories}
-                                  onToggleDirectory={toggleDirectory}
-                                  onSelectFile={(path) => {
-                                    setSelectedPath(path)
-                                    setReviewFilesOpen(false)
-                                  }}
-                                />
-                              )}
-                            </For>
-                          </div>
-                        </Show>
-                      </div>
-                    </Show>
                   </section>
                 </>
               )}

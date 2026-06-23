@@ -225,7 +225,7 @@ import {
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
-type ArtifactSourceFilter = "all" | "generated" | "uploaded"
+export type ArtifactSourceFilter = "all" | "generated" | "uploaded"
 type ArtifactFolderTarget = {
   path: string
   agentId?: string | null
@@ -508,6 +508,10 @@ export function groupArtifactsByProject(
       }
       groups.set(groupKey, group)
     }
+    const artifactCreated = artifact.createdAt || artifact.updatedAt || ""
+    if (timestampValue(artifactCreated) > timestampValue(group.created)) {
+      group.created = artifactCreated
+    }
     group.fileCount++
     if (!group.serviceUrl && meta?.serviceUrl) {
       group.serviceUrl = meta.serviceUrl as string
@@ -607,6 +611,24 @@ const projectDirForArtifact = (artifact: AgentArtifact) => {
 
 export const isProjectArtifactFile = (artifact: AgentArtifact) =>
   projectDirForArtifact(artifact).length > 0
+
+export const isStandaloneDocumentArtifact = (artifact: AgentArtifact) => {
+  if (isProjectArtifactFile(artifact)) return false
+
+  const normalizedPath = (artifact.path || artifact.originalFilename || "")
+    .trim()
+    .replace(/^\/+/, "")
+    .toLowerCase()
+  const isRootDocument = !!normalizedPath && !normalizedPath.includes("/")
+  const isDocsRootDocument = normalizedPath.startsWith("docs/")
+
+  return (
+    (isRootDocument || isDocsRootDocument) &&
+    (isMarkdownArtifact(artifact) ||
+      isHtmlArtifact(artifact) ||
+      isPdfArtifact(artifact))
+  )
+}
 
 export const shouldShowArtifactInDocsTab = (artifact: AgentArtifact) =>
   !isProjectArtifactFile(artifact) &&
