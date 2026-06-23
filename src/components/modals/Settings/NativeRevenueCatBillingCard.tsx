@@ -72,6 +72,8 @@ const RECONCILE_ATTEMPTS = 4
 const RECONCILE_DELAY_MS = 1250
 const TERMS_URL = "https://heyditto.ai/terms"
 const PRIVACY_URL = "https://heyditto.ai/privacy"
+const APPLE_STANDARD_EULA_URL =
+  "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
 const BILLING_PERIOD_TABS: Array<{
   label: string
   value: Extract<NativeBillingPeriod, "monthly" | "yearly">
@@ -1340,7 +1342,16 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
 
                 <p class="text-xs leading-5 text-muted-foreground">
                   Apple handles payment, plan changes, and cancellation. By
-                  subscribing, you agree to Ditto's{" "}
+                  subscribing, you agree to Apple's standard{" "}
+                  <a
+                    href={APPLE_STANDARD_EULA_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    EULA
+                  </a>{" "}
+                  for iOS apps as well as Ditto's{" "}
                   <a
                     href={TERMS_URL}
                     target="_blank"
