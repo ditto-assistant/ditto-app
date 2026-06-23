@@ -60,6 +60,13 @@ const SessionURLResponseSchema = z.object({
   url: z.string().url(),
 })
 
+// Stripe returns the user here after checkout/portal. The backend appends its
+// own status params (success/portalReturn) and the path-based router restores
+// the Usage settings surface from this path.
+function billingReturnURL() {
+  return `${window.location.origin}/settings/usage`
+}
+
 export interface CreateSubscriptionCheckoutSessionParams {
   email?: string
   lookupKey: string
@@ -90,7 +97,7 @@ export function createSubscriptionCheckoutSession(
         email: params.email,
         lookupKey: params.lookupKey,
         planTier: params.planTier,
-        baseURL: `${window.location.origin}${window.location.pathname}`,
+        baseURL: billingReturnURL(),
       },
     }
   )
@@ -105,7 +112,7 @@ export function createBillingPortalSession(
     {
       method: "POST",
       body: {
-        baseURL: `${window.location.origin}${window.location.pathname}`,
+        baseURL: billingReturnURL(),
         stripeCustomerID: params.stripeCustomerID,
         sessionID: params.sessionID,
       },
