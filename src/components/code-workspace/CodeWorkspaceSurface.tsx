@@ -879,10 +879,6 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                         </div>
 
                         <div class="code-workspace-output-section">
-                          <div class="code-workspace-output-heading">
-                            <Terminal class="h-3.5 w-3.5" />
-                            Agent Output
-                          </div>
                           <div class="code-workspace-output-content">
                             <JobQAPanel events={events()} />
 
@@ -897,10 +893,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
 
                             <Show when={job().output}>
                               <div class="code-workspace-output-block code-workspace-output-final">
-                                <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                  Final Output
-                                </div>
-                                <p class="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                                <p class="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
                                   {job().output}
                                 </p>
                               </div>
