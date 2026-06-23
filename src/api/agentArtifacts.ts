@@ -117,6 +117,21 @@ export interface ListAgentArtifactsOptions {
   fileType?: string
   contentType?: string
   path?: string
+  // When true, the server returns only artifacts that belong to a project
+  // (metadata.projectDir is set). Keeps the Projects view from downloading the
+  // entire artifact corpus and filtering client-side.
+  project?: boolean
+  // When set, returns only the files of a single project (exact match on
+  // metadata.projectDir). Used to lazily load one project's files on demand
+  // (preview / zip download) instead of up front.
+  projectDir?: string
+  // Restricts results to media artifacts of a kind server-side, so the
+  // Images/Audio views load only what they show instead of scanning the corpus.
+  kind?: "image" | "audio"
+  // When true, the server skips preview presigning and allows a larger page
+  // size (up to 1000). Tree/folder views set this so a big project loads in one
+  // request; previews are presigned on the per-artifact read instead.
+  compact?: boolean
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
@@ -141,10 +156,50 @@ export function listAgentArtifactsPage(
   if (options.fileType) params.set("fileType", options.fileType)
   if (options.contentType) params.set("contentType", options.contentType)
   if (options.path) params.set("path", options.path)
+  if (options.project) params.set("project", "true")
+  if (options.projectDir) params.set("projectDir", options.projectDir)
+  if (options.kind) params.set("kind", options.kind)
+  if (options.compact) params.set("compact", "true")
 
   return fetchDittoAPIOrThrow(
     () => `${artifactsPath(agentId)}?${params.toString()}`,
     AgentArtifactListResultSchema
+  )
+}
+
+const projectsPath = (agentId: string) =>
+  `/api/v5/agents/${encodeURIComponent(normalizeAgentId(agentId))}/projects`
+
+export const AgentProjectSchema = z.object({
+  projectDir: z.string(),
+  name: z.string(),
+  description: z.string().optional().default(""),
+  projectType: z.string().optional().default("app"),
+  entrypoint: z.string().optional().default("index.html"),
+  // The server omits/nulls repos for non-repo projects; tolerate both.
+  repos: z
+    .array(z.string())
+    .nullish()
+    .transform((value) => value ?? []),
+  serviceURL: z.string().optional().default(""),
+  fileCount: z.number().optional().default(0),
+  hasBackend: z.boolean().optional().default(false),
+  createdAt: z.string().optional().default(""),
+  updatedAt: z.string().optional().default(""),
+})
+
+export type AgentProject = z.infer<typeof AgentProjectSchema>
+
+export const AgentProjectsResponseSchema = z.object({
+  projects: z.array(AgentProjectSchema).optional().default([]),
+})
+
+// listAgentProjectsPage returns one aggregated row per DittoCode project for the
+// agent, so the Projects view never has to page through every file artifact.
+export function listAgentProjectsPage(agentId: string) {
+  return fetchDittoAPIOrThrow(
+    () => projectsPath(agentId),
+    AgentProjectsResponseSchema
   )
 }
 

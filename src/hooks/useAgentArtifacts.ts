@@ -9,11 +9,13 @@ import {
 import type { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import {
+  type AgentProject,
   createAgentArtifact,
   type CreateAgentArtifactInput,
   deleteAgentArtifact,
   type ListAgentArtifactsOptions,
   listAgentArtifactsPage,
+  listAgentProjectsPage,
   readAgentArtifact,
   renameAgentArtifact,
   type RenameAgentArtifactInput,
@@ -61,6 +63,9 @@ export const agentArtifactKeys = {
       filters.fileType ?? "",
       filters.contentType ?? "",
       filters.path ?? "",
+      filters.project ? "project" : "",
+      filters.compact ? "compact" : "",
+      filters.kind ?? "",
       pageSize,
       scopeKey,
     ] as const,
@@ -116,6 +121,50 @@ export const mergeAgentArtifactListPages = (
     pageSize,
     total: pages.reduce((total, listPage) => total + listPage.total, 0),
   }
+}
+
+const artifactPageItemKey = (item: AgentArtifact) =>
+  `${normalizedAgentId(item.agentId)}:${item.id}`
+
+/**
+ * Next-page resolver for the infinite artifacts query, with a hard termination
+ * guarantee: paging continues ONLY while the most recent page introduced at
+ * least one new `agentId:id` artifact. Because the set of artifact ids is
+ * finite, this can never loop — even when the backend reports a stale
+ * `nextPage`/`total` or returns an empty/repeated page (e.g. an over-counted
+ * total in all-agents mode, where one agent's count exceeds the rows actually
+ * returnable at a given offset). Returns the 1-based next page, or `undefined`
+ * to stop.
+ */
+export const getAgentArtifactsNextPageParam = (
+  lastPage: AgentArtifactListResult,
+  allPages: AgentArtifactListResult[]
+): number | undefined => {
+  // Forward-progress guard. If the last fetched page added no artifact we
+  // hadn't already loaded (empty page, or every row a duplicate), there is
+  // nothing more to fetch — stop regardless of what nextPage/total claim.
+  const seen = new Set<string>()
+  for (let i = 0; i < allPages.length - 1; i++) {
+    for (const item of allPages[i].items) seen.add(artifactPageItemKey(item))
+  }
+  const addedNew = lastPage.items.some(
+    (item) => !seen.has(artifactPageItemKey(item))
+  )
+  if (!addedNew) return undefined
+
+  // The page made progress: honor an explicit backend nextPage, otherwise keep
+  // paging while fewer rows are loaded than the reported total.
+  if (lastPage.nextPage && lastPage.nextPage > lastPage.page) {
+    return lastPage.nextPage
+  }
+  const loadedCount = allPages.reduce(
+    (count, page) => count + page.items.length,
+    0
+  )
+  if (loadedCount < lastPage.total) {
+    return lastPage.page + 1
+  }
+  return undefined
 }
 
 const agentArtifactDetailQueryKey = (
@@ -248,7 +297,13 @@ const removeArtifactFromListCaches = (
 
 export type AgentArtifactListFilters = Pick<
   ListAgentArtifactsOptions,
-  "artifactType" | "fileType" | "contentType" | "path"
+  | "artifactType"
+  | "fileType"
+  | "contentType"
+  | "path"
+  | "project"
+  | "compact"
+  | "kind"
 >
 
 export function useAgentArtifacts(
@@ -272,6 +327,7 @@ export function useAgentArtifacts(
         currentFilters.fileType ?? "",
         currentFilters.contentType ?? "",
         currentFilters.path ?? "",
+        currentFilters.project ? "project" : "",
         currentPageSize,
       ],
       queryFn: () =>
@@ -337,29 +393,63 @@ export function useAgentArtifactsInfinite(
         })
       },
       initialPageParam: 1,
-      getNextPageParam: (
-        lastPage: AgentArtifactListResult,
-        allPages: AgentArtifactListResult[]
-      ) => {
-        if (lastPage.nextPage && lastPage.nextPage > lastPage.page) {
-          return lastPage.nextPage
-        }
-
-        const loadedCount = allPages.reduce(
-          (count, page) => count + page.items.length,
-          0
-        )
-        if (lastPage.items.length > 0 && loadedCount < lastPage.total) {
-          return lastPage.page + 1
-        }
-        return undefined
-      },
+      getNextPageParam: getAgentArtifactsNextPageParam,
       enabled:
         !!userId &&
         (options.enabled?.() ?? true) &&
         (!isAllAgents || currentAllAgentIds.length > 0),
       staleTime: 30 * 1000,
       refetchOnWindowFocus: false,
+    }
+  })
+}
+
+export type AgentProjectWithAgent = AgentProject & { agentId: string }
+
+/**
+ * Lists aggregated DittoCode projects (one row per project) for an agent, or
+ * across all agents. Unlike the artifacts infinite query, this issues at most
+ * one request per agent (projects are returned un-paginated and few in number),
+ * so the Projects view no longer pages through hundreds of file artifacts.
+ */
+export function useAgentProjects(
+  agentId: Accessor<string>,
+  options: {
+    enabled?: Accessor<boolean>
+    allAgentIds?: Accessor<readonly string[]>
+  } = {}
+) {
+  const { user: authUser } = useAuth()
+
+  return useQuery<AgentProjectWithAgent[], Error>(() => {
+    const normalized = normalizedAgentId(agentId())
+    const userId = authUser()?.uid
+    const isAllAgents = normalized === ALL_AGENT_ARTIFACTS_ID
+    const allAgentIds = normalizeAllAgentIds(options.allAgentIds?.() ?? [])
+
+    return {
+      queryKey: [
+        "agent-projects",
+        normalized,
+        userId ?? "",
+        isAllAgents ? allAgentIds.join("|") : "",
+      ],
+      queryFn: async () => {
+        const withAgent = (agent: string) =>
+          listAgentProjectsPage(agent).then((result) =>
+            result.projects.map((project) => ({ ...project, agentId: agent }))
+          )
+        if (isAllAgents) {
+          const pages = await Promise.all(allAgentIds.map(withAgent))
+          return pages.flat()
+        }
+        return withAgent(normalized)
+      },
+      enabled:
+        !!userId &&
+        (options.enabled?.() ?? true) &&
+        (!isAllAgents || allAgentIds.length > 0),
+      staleTime: 30 * 1000,
     }
   })
 }
