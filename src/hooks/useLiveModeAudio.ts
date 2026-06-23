@@ -101,12 +101,16 @@ export function useLiveModeAudio(): LiveModeAudio {
       return
     }
 
+    setAmplitude(calculateFrameAmplitude(frame))
+  }
+
+  function calculateFrameAmplitude(frame: Float32Array) {
     let sum = 0
     for (let i = 0; i < frame.length; i++) {
       sum += frame[i] * frame[i]
     }
     const rms = Math.sqrt(sum / Math.max(frame.length, 1))
-    setAmplitude(Math.min(1, rms * 3))
+    return Math.min(1, rms * 3)
   }
 
   function updateAmplitudeFromAnalyser() {
@@ -326,6 +330,7 @@ export function useLiveModeAudio(): LiveModeAudio {
     for (let i = 0; i < int16.length; i++) {
       float32[i] = int16[i] / 32768
     }
+    setAmplitude(calculateFrameAmplitude(float32))
 
     const buffer = ctx.createBuffer(
       1,
@@ -349,6 +354,9 @@ export function useLiveModeAudio(): LiveModeAudio {
     source.onended = () => {
       const idx = activeSources.indexOf(source)
       if (idx !== -1) activeSources.splice(idx, 1)
+      if (activeSources.length === 0) {
+        setAmplitude(0)
+      }
     }
   }
 
@@ -362,6 +370,7 @@ export function useLiveModeAudio(): LiveModeAudio {
     }
     activeSources = []
     nextPlayTime = 0
+    setAmplitude(0)
   }
 
   function toggleMute() {

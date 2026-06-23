@@ -64,6 +64,7 @@ export const MannequinCosmos: Component<MannequinCosmosProps> = (props) => {
         <div class="new-chat-mannequin-depth" />
         <div class="new-chat-mannequin-sheen" />
         <div class="new-chat-mannequin-live-glow" />
+        <div class="new-chat-mannequin-mouth-light" />
       </div>
     </div>
   )

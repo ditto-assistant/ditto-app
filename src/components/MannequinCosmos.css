@@ -78,7 +78,8 @@
 .new-chat-mannequin-state,
 .new-chat-mannequin-depth,
 .new-chat-mannequin-sheen,
-.new-chat-mannequin-live-glow {
+.new-chat-mannequin-live-glow,
+.new-chat-mannequin-mouth-light {
   position: absolute;
   inset: 0;
   background-position: center;
@@ -90,7 +91,8 @@
 .new-chat-mannequin-flow,
 .new-chat-mannequin-state,
 .new-chat-mannequin-sheen,
-.new-chat-mannequin-live-glow {
+.new-chat-mannequin-live-glow,
+.new-chat-mannequin-mouth-light {
   mask-image: var(--new-chat-mannequin-map);
   mask-mode: alpha;
   mask-position: center;
@@ -214,32 +216,28 @@
   background:
     radial-gradient(
       ellipse at 56% 22%,
-      color-mix(in oklch, oklch(74% 0.14 45) 64%, transparent) 0,
+      color-mix(in oklch, oklch(78% 0.2 148) 62%, transparent) 0,
       transparent 24%
     ),
     radial-gradient(
       ellipse at 66% 38%,
-      color-mix(in oklch, var(--construction-red) 46%, transparent) 0,
+      color-mix(in oklch, oklch(82% 0.2 150) 50%, transparent) 0,
       transparent 30%
     ),
     radial-gradient(
       ellipse at 38% 56%,
-      color-mix(in oklch, var(--primary) 38%, transparent) 0,
+      color-mix(in oklch, var(--primary) 42%, transparent) 0,
       transparent 36%
     ),
     radial-gradient(
       ellipse at 58% 78%,
-      color-mix(in oklch, var(--construction-purple) 36%, transparent) 0,
+      color-mix(in oklch, oklch(72% 0.16 174) 36%, transparent) 0,
       transparent 34%
     ),
     linear-gradient(
       142deg,
-      color-mix(
-        in oklch,
-        var(--background) 52%,
-        var(--construction-purple) 24%
-      ),
-      color-mix(in oklch, oklch(74% 0.14 45) 42%, var(--primary) 26%)
+      color-mix(in oklch, var(--background) 52%, oklch(70% 0.12 170) 22%),
+      color-mix(in oklch, oklch(78% 0.2 148) 42%, var(--primary) 24%)
     );
   opacity: var(--state-speaking-alpha);
 }
@@ -329,6 +327,37 @@
   transition:
     opacity 1500ms cubic-bezier(0.22, 1, 0.36, 1),
     filter 1500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.new-chat-mannequin-mouth-light {
+  opacity: 0;
+  background:
+    radial-gradient(
+      ellipse at 62% 31%,
+      color-mix(in oklch, oklch(91% 0.18 142) 90%, transparent) 0,
+      color-mix(in oklch, oklch(80% 0.22 146) 42%, transparent) 5%,
+      transparent 15%
+    ),
+    radial-gradient(
+      ellipse at 64% 34%,
+      color-mix(in oklch, oklch(78% 0.2 154) 70%, transparent) 0,
+      transparent 20%
+    ),
+    radial-gradient(
+      ellipse at 58% 28%,
+      color-mix(in oklch, oklch(72% 0.18 166) 36%, transparent) 0,
+      transparent 24%
+    );
+  background-size:
+    108% 108%,
+    122% 122%,
+    132% 132%;
+  filter: blur(0.14rem) saturate(1.36) brightness(1.12);
+  mix-blend-mode: screen;
+  transform-origin: 62% 32%;
+  transition:
+    opacity 520ms ease,
+    filter 520ms ease;
 }
 
 .dark .new-chat-mannequin {
@@ -503,6 +532,8 @@
   --state-listening-alpha: 0.2;
   --state-thinking-alpha: 0;
   --state-speaking-alpha: 0;
+  --live-mouth-base: 0;
+  --live-mouth-peak: 0;
 }
 
 .live-mode-transcript-rail {
@@ -614,6 +645,10 @@
     infinite alternate;
 }
 
+.new-chat-cosmos-live .new-chat-mannequin-mouth-light {
+  opacity: var(--live-mouth-base);
+}
+
 .new-chat-cosmos-live.is-listening {
   --state-listening-alpha: calc(0.58 + var(--live-amplitude, 0) * 0.12);
   --state-thinking-alpha: 0;
@@ -625,7 +660,13 @@
   --state-listening-alpha: 0.12;
   --state-thinking-alpha: 0;
   --state-speaking-alpha: calc(0.66 + var(--live-amplitude, 0) * 0.18);
-  --mannequin-live-glow-color: oklch(74% 0.14 45);
+  --mannequin-live-glow-color: oklch(78% 0.2 148);
+  --live-mouth-base: calc(0.32 + var(--live-amplitude, 0) * 0.28);
+  --live-mouth-peak: calc(0.68 + var(--live-amplitude, 0) * 0.26);
+}
+
+.new-chat-cosmos-live.is-speaking .new-chat-mannequin-mouth-light {
+  animation: new-chat-mannequin-mouth-speak 760ms ease-in-out infinite;
 }
 
 .new-chat-cosmos-live.is-connecting,
@@ -769,6 +810,63 @@
   }
 }
 
+@keyframes new-chat-mannequin-mouth-speak {
+  0% {
+    opacity: var(--live-mouth-base);
+    filter: blur(0.16rem) saturate(1.24) brightness(1);
+    background-position:
+      60% 31%,
+      64% 34%,
+      58% 28%;
+  }
+
+  18% {
+    opacity: var(--live-mouth-peak);
+    filter: blur(0.12rem) saturate(1.62) brightness(1.32);
+    background-position:
+      63% 30%,
+      61% 36%,
+      60% 26%;
+  }
+
+  32% {
+    opacity: calc(var(--live-mouth-base) * 0.72);
+    filter: blur(0.2rem) saturate(1.18) brightness(0.94);
+  }
+
+  48% {
+    opacity: calc(var(--live-mouth-peak) * 0.88);
+    filter: blur(0.13rem) saturate(1.5) brightness(1.22);
+    background-position:
+      65% 32%,
+      62% 35%,
+      56% 30%;
+  }
+
+  64% {
+    opacity: calc(var(--live-mouth-base) * 0.86);
+    filter: blur(0.18rem) saturate(1.26) brightness(1.02);
+  }
+
+  82% {
+    opacity: var(--live-mouth-peak);
+    filter: blur(0.11rem) saturate(1.7) brightness(1.38);
+    background-position:
+      61% 33%,
+      65% 32%,
+      59% 29%;
+  }
+
+  100% {
+    opacity: var(--live-mouth-base);
+    filter: blur(0.16rem) saturate(1.28) brightness(1.04);
+    background-position:
+      60% 31%,
+      64% 34%,
+      58% 28%;
+  }
+}
+
 @keyframes live-mode-light-drift {
   from {
     transform: translate3d(-2%, -1%, 0) scale(0.96);
@@ -823,6 +921,7 @@
   .new-chat-mannequin-flow,
   .new-chat-mannequin-state,
   .new-chat-mannequin-live-glow,
+  .new-chat-mannequin-mouth-light,
   .live-mode-light {
     animation: none;
   }
