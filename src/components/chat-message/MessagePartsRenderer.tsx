@@ -41,6 +41,7 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
+import { parseUiActionResult } from "@/lib/uiActions"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
 import {
@@ -57,6 +58,7 @@ import {
   parseSettingsProposal,
   SettingsProposalCard,
 } from "./SettingsProposalCard"
+import { UiActionCard } from "./UiActionCard"
 import {
   parseWorkflowApprovalProposal,
   WorkflowApprovalCard,
@@ -132,6 +134,10 @@ const TOOL_META: Record<
   set_layout_density: settingsToolMeta("Density"),
   set_corner_radius: settingsToolMeta("Corner radius"),
   set_chat_font: settingsToolMeta("Chat font"),
+  ui_action: uiToolMeta("UI action"),
+  open_ui: uiToolMeta("UI action"),
+  open_settings: uiToolMeta("Settings"),
+  open_settings_tab: uiToolMeta("Settings"),
 }
 
 /** Shared metadata for the natural-language settings tools (set_*). */
@@ -140,6 +146,15 @@ function settingsToolMeta(label: string) {
     icon: SlidersHorizontal,
     activeLabel: `Preparing ${label.toLowerCase()} change...`,
     doneLabel: `${label} change ready`,
+  }
+}
+
+/** Shared metadata for assistant-controlled UI actions. */
+function uiToolMeta(label: string) {
+  return {
+    icon: SlidersHorizontal,
+    activeLabel: `Preparing ${label.toLowerCase()}...`,
+    doneLabel: `${label} ready`,
   }
 }
 
@@ -902,6 +917,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
+        if (!isStringFallback && parsedOutput?.kind === "ui_action") {
+          const result = parseUiActionResult(parsedOutput)
+          if (result) {
+            return <UiActionCard result={result} />
+          }
+        }
+
         if (
           !isStringFallback &&
           parsedOutput?.kind === "workflow_approval_proposal"
@@ -1576,10 +1598,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     items: ActivityPartItem[]
   }> = (groupProps) => {
     const [hasOpened, setHasOpened] = createSignal(false)
-    // A proposal that needs the user's Apply/Approve click (agent job, agent
-    // workflow, or a set_* settings change) defaults its activity group open —
-    // otherwise the card is buried in a collapsed "Worked" row and acting on it
-    // costs an extra expand click.
+    // A proposal that needs the user's Apply/Approve/Open click defaults its
+    // activity group open. Otherwise the card is buried in a collapsed
+    // "Worked" row and acting on it costs an extra expand click.
     const hasApprovalProposal = createMemo(() =>
       groupProps.items.some((item) => {
         if (item.part.type !== "tool_result") return false
@@ -1587,7 +1608,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return (
           kind === "job_approval_proposal" ||
           kind === "workflow_approval_proposal" ||
-          kind === "settings_proposal"
+          kind === "settings_proposal" ||
+          kind === "ui_action"
         )
       })
     )

@@ -7,6 +7,7 @@ import {
 } from "@/lib/androidModeration"
 
 const mockViewArtifact = vi.fn()
+const mockExecuteUiAction = vi.hoisted(() => vi.fn())
 const platformMock = vi.hoisted(() => ({
   info: {
     isMobile: false,
@@ -30,6 +31,12 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
 vi.mock("@/hooks/useImageViewerHandler", () => ({
   useImageViewerHandler: () => ({
     handleImageClick: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useUiActionExecutor", () => ({
+  useUiActionExecutor: () => ({
+    executeUiAction: mockExecuteUiAction,
   }),
 }))
 
@@ -181,6 +188,50 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(activityToggle).toHaveAttribute("aria-expanded", "false")
     expect(screen.getByText("Searching the web...")).toBeInTheDocument()
     expect(screen.getByText("1 action")).toBeInTheDocument()
+  })
+
+  it("opens UI action results by default and executes the selected action", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-ui-action",
+          name: "ui_action",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-ui-action",
+          output: JSON.stringify({
+            kind: "ui_action",
+            title: "Open settings",
+            description: "Ditto can take you there.",
+            action: {
+              type: "open_settings_tab",
+              tab: "voice",
+            },
+          }),
+        },
+      },
+    ]
+
+    render(() => <MessagePartsRenderer parts={parts} keyPrefix="ui-action" />)
+
+    const activityToggle = screen.getByRole("button", { name: /Worked/i })
+    expect(activityToggle).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("Open settings")).toBeInTheDocument()
+    expect(screen.getByText("Open Voice settings")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /Open/i }))
+
+    expect(mockExecuteUiAction).toHaveBeenCalledWith({
+      type: "open_settings_tab",
+      tab: "voice",
+    })
   })
 })
 
