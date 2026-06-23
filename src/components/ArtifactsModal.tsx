@@ -2946,24 +2946,26 @@ export const ArtifactsWorkspace: Component<{
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
-        return {}
+        // The Docs tree needs every path to build the folder hierarchy but
+        // renders no previews, so fetch compact (no presigning) — that lets the
+        // whole corpus, including a 1000-file project, load in one request.
+        return { compact: true }
       case "image_generation":
       case "audio":
         return {}
       case "bookmark":
-        return { artifactType: "bookmark" }
+        return { artifactType: "bookmark", compact: true }
       case "projects":
         return { project: true }
     }
   }
-  const artifactPageSize = () =>
-    filter() === "image_generation" ||
-    filter() === "audio" ||
-    filter() === "projects"
-      ? 100
-      : usesTreeView()
-        ? 100
-        : 10
+  const artifactPageSize = () => {
+    // Flat media grids render thumbnails (presigned), so keep them at 100.
+    if (filter() === "image_generation" || filter() === "audio") return 100
+    // Compact tree views can pull a whole project in a single request.
+    if (usesTreeView()) return 1000
+    return 10
+  }
   const artifactsQuery = useAgentArtifactsInfinite(
     artifactListAgentId,
     artifactListFilters,
@@ -3014,12 +3016,15 @@ export const ArtifactsWorkspace: Component<{
   })
   // Loads a single project's file artifacts on demand (for preview / zip),
   // paging through the projectDir filter so big code projects still work.
+  const projectAgentId = (project: ProjectGroup) =>
+    normalizeArtifactAgentId(project.agentId) ||
+    normalizeArtifactAgentId(artifactListAgentId())
+  // Loads a single project's file artifacts on demand (for the ZIP download),
+  // compact + 1000/page so even a big project is a couple of requests.
   const loadProjectFiles = async (
     project: ProjectGroup
   ): Promise<AgentArtifact[]> => {
-    const targetAgentId =
-      normalizeArtifactAgentId(project.agentId) ||
-      normalizeArtifactAgentId(artifactListAgentId())
+    const targetAgentId = projectAgentId(project)
     const files: AgentArtifact[] = []
     let page = 1
     // Hard cap so a pathological response can never loop here.
@@ -3027,7 +3032,8 @@ export const ArtifactsWorkspace: Component<{
       const result = await listAgentArtifactsPage(targetAgentId, {
         projectDir: project.projectDir,
         page,
-        pageSize: 100,
+        pageSize: 1000,
+        compact: true,
       })
       files.push(...result.items)
       const loaded = files.length
@@ -3040,6 +3046,23 @@ export const ArtifactsWorkspace: Component<{
       page = result.nextPage ?? page + 1
     }
     return files
+  }
+  // Opening a project preview only needs its entrypoint file, not every file —
+  // fetch just that one artifact (one request) by exact path.
+  const loadProjectEntrypoint = async (
+    project: ProjectGroup
+  ): Promise<AgentArtifact | null> => {
+    const targetAgentId = projectAgentId(project)
+    const entrypointPath = `${project.projectDir}/${project.entrypoint}`
+    for (const path of [entrypointPath, `${entrypointPath}.md`]) {
+      const result = await listAgentArtifactsPage(targetAgentId, {
+        path,
+        pageSize: 1,
+        compact: true,
+      })
+      if (result.items.length > 0) return result.items[0]
+    }
+    return null
   }
   const loadedArtifacts = createMemo(() =>
     artifactsQuery.isPending
@@ -5538,6 +5561,7 @@ ${instruction}`
                     <ProjectCardList
                       projects={projectGroups()}
                       loadProjectFiles={loadProjectFiles}
+                      loadProjectEntrypoint={loadProjectEntrypoint}
                       onSelectArtifact={(artifact) => {
                         selectSavedItem({
                           id: artifact.id,
@@ -8508,6 +8532,9 @@ const ArtifactBody: Component<{
 function ProjectCardList(props: {
   projects: ProjectGroup[]
   loadProjectFiles: (project: ProjectGroup) => Promise<AgentArtifact[]>
+  loadProjectEntrypoint: (
+    project: ProjectGroup
+  ) => Promise<AgentArtifact | null>
   namespaceByAgent?: boolean
   onSelectArtifact: (artifact: AgentArtifact) => void
   onDeleteProject?: (target: ArtifactFolderTarget) => void
@@ -8540,17 +8567,7 @@ function ProjectCardList(props: {
     }
     setOpening(project.key)
     try {
-      const files = await props.loadProjectFiles(project)
-      const entrypointPath = `${project.projectDir}/${project.entrypoint}`
-      const entrypoint =
-        files.find(
-          (file) =>
-            file.path === entrypointPath || file.path === `${entrypointPath}.md`
-        ) ??
-        files.find((file) => {
-          const name = file.path.split("/").pop()?.toLowerCase() || ""
-          return name === "readme.md" || name === "index.html.md"
-        })
+      const entrypoint = await props.loadProjectEntrypoint(project)
       if (entrypoint) {
         props.onSelectArtifact(entrypoint)
       } else {

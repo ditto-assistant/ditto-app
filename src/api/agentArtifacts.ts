@@ -125,6 +125,10 @@ export interface ListAgentArtifactsOptions {
   // metadata.projectDir). Used to lazily load one project's files on demand
   // (preview / zip download) instead of up front.
   projectDir?: string
+  // When true, the server skips preview presigning and allows a larger page
+  // size (up to 1000). Tree/folder views set this so a big project loads in one
+  // request; previews are presigned on the per-artifact read instead.
+  compact?: boolean
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
@@ -151,6 +155,7 @@ export function listAgentArtifactsPage(
   if (options.path) params.set("path", options.path)
   if (options.project) params.set("project", "true")
   if (options.projectDir) params.set("projectDir", options.projectDir)
+  if (options.compact) params.set("compact", "true")
 
   return fetchDittoAPIOrThrow(
     () => `${artifactsPath(agentId)}?${params.toString()}`,
