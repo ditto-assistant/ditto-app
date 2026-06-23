@@ -125,6 +125,9 @@ export interface ListAgentArtifactsOptions {
   // metadata.projectDir). Used to lazily load one project's files on demand
   // (preview / zip download) instead of up front.
   projectDir?: string
+  // Restricts results to media artifacts of a kind server-side, so the
+  // Images/Audio views load only what they show instead of scanning the corpus.
+  kind?: "image" | "audio"
   // When true, the server skips preview presigning and allows a larger page
   // size (up to 1000). Tree/folder views set this so a big project loads in one
   // request; previews are presigned on the per-artifact read instead.
@@ -155,6 +158,7 @@ export function listAgentArtifactsPage(
   if (options.path) params.set("path", options.path)
   if (options.project) params.set("project", "true")
   if (options.projectDir) params.set("projectDir", options.projectDir)
+  if (options.kind) params.set("kind", options.kind)
   if (options.compact) params.set("compact", "true")
 
   return fetchDittoAPIOrThrow(
@@ -172,7 +176,11 @@ export const AgentProjectSchema = z.object({
   description: z.string().optional().default(""),
   projectType: z.string().optional().default("app"),
   entrypoint: z.string().optional().default("index.html"),
-  repos: z.array(z.string()).optional().default([]),
+  // The server omits/nulls repos for non-repo projects; tolerate both.
+  repos: z
+    .array(z.string())
+    .nullish()
+    .transform((value) => value ?? []),
   serviceURL: z.string().optional().default(""),
   fileCount: z.number().optional().default(0),
   hasBackend: z.boolean().optional().default(false),

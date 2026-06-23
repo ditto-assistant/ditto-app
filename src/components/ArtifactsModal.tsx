@@ -2951,8 +2951,11 @@ export const ArtifactsWorkspace: Component<{
         // whole corpus, including a 1000-file project, load in one request.
         return { compact: true }
       case "image_generation":
+        // Server-side media filter so the Images grid loads only images (with
+        // presigned thumbnails) instead of scanning the whole corpus.
+        return { kind: "image" }
       case "audio":
-        return {}
+        return { kind: "audio" }
       case "bookmark":
         return { artifactType: "bookmark", compact: true }
       case "projects":

@@ -65,6 +65,7 @@ export const agentArtifactKeys = {
       filters.path ?? "",
       filters.project ? "project" : "",
       filters.compact ? "compact" : "",
+      filters.kind ?? "",
       pageSize,
       scopeKey,
     ] as const,
@@ -296,7 +297,13 @@ const removeArtifactFromListCaches = (
 
 export type AgentArtifactListFilters = Pick<
   ListAgentArtifactsOptions,
-  "artifactType" | "fileType" | "contentType" | "path" | "project" | "compact"
+  | "artifactType"
+  | "fileType"
+  | "contentType"
+  | "path"
+  | "project"
+  | "compact"
+  | "kind"
 >
 
 export function useAgentArtifacts(
