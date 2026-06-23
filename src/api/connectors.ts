@@ -1,0 +1,175 @@
+import { z } from "zod"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { Result } from "@/types/common"
+
+// How a connector authenticates. Drives which credential form the Connections
+// tab renders for a given provider.
+//   app_password → handle + app password (e.g. Bluesky)
+//   token        → base URL + token (e.g. Beeper desktop API)
+//   phone        → phone number (Telegram; scaffolded server-side, disabled UI)
+//   oauth        → server-driven redirect flow (no inline form)
+export const ConnectorAuthKindSchema = z.enum([
+  "app_password",
+  "token",
+  "phone",
+  "oauth",
+])
+export type ConnectorAuthKind = z.infer<typeof ConnectorAuthKindSchema>
+
+// A connector the backend can connect to (the catalog entry). `logoKey` is the
+// brand key the UI resolves to a logo (see ConnectorLogo); it falls back to
+// `id` when absent.
+export const ConnectorSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  authKind: ConnectorAuthKindSchema,
+  logoKey: z.string().optional().default(""),
+  description: z.string().optional().default(""),
+})
+export type Connector = z.infer<typeof ConnectorSchema>
+
+export const ConnectorListSchema = z.object({
+  connectors: z
+    .array(ConnectorSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+export const ConnectionStatusSchema = z.enum([
+  "active",
+  "error",
+  "disconnected",
+  "pending",
+])
+export type ConnectionStatus = z.infer<typeof ConnectionStatusSchema>
+
+// A live connection between the user and a chat app. Each connection becomes a
+// per-app agent (its own knowledge graph `graphId` + `agentId`) the user can
+// talk to. Counts/timestamps are tolerant of older/partial backend responses.
+export const ConnectionSchema = z.object({
+  id: z.string(),
+  provider: z.string(),
+  name: z.string().optional().default(""),
+  displayName: z.string().optional().default(""),
+  status: ConnectionStatusSchema,
+  graphId: z.string().optional().default(""),
+  agentId: z.string().optional().default(""),
+  messageCount: z
+    .number()
+    .int()
+    .nonnegative()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? 0),
+  lastSyncedAt: z.coerce.date().nullable().optional(),
+  lastError: z.string().optional().default(""),
+  logoKey: z.string().optional().default(""),
+})
+export type Connection = z.infer<typeof ConnectionSchema>
+
+export const ConnectionListSchema = z.object({
+  connections: z
+    .array(ConnectionSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+// A single connection wrapper — connect/sync return the affected connection.
+export const ConnectionEnvelopeSchema = z.object({
+  connection: ConnectionSchema,
+})
+
+export const SyncResultSchema = z.object({
+  synced: z
+    .number()
+    .int()
+    .nonnegative()
+    .nullable()
+    .optional()
+    .transform((v) => v ?? 0),
+  connection: ConnectionSchema,
+})
+export type SyncResult = z.infer<typeof SyncResultSchema>
+
+// Credential shapes by authKind. The Connections tab builds the matching one
+// from its inline form before calling connectProvider.
+export interface BlueskyCredentials {
+  handle: string
+  appPassword: string
+}
+export interface BeeperCredentials {
+  baseUrl: string
+  token: string
+}
+export interface TelegramCredentials {
+  phone: string
+}
+export type ConnectorCredentials =
+  | BlueskyCredentials
+  | BeeperCredentials
+  | TelegramCredentials
+  | Record<string, string>
+
+/**
+ * Lists the connector catalog — the chat apps Ditto can connect to. Rendered as
+ * the provider grid so new server-side adapters appear automatically.
+ */
+export function listConnectors(): Promise<Result<Connector[]>> {
+  return fetchDittoAPI(
+    (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connectors`,
+    ConnectorListSchema
+  ).then((r) => (r.err ? r : { ok: r.ok.connectors }))
+}
+
+/**
+ * Lists the user's live connections. Each entry is a per-app agent with its own
+ * graph; the Connections tab renders status, message counts, and sync controls.
+ */
+export function listConnections(): Promise<Result<Connection[]>> {
+  return fetchDittoAPI(
+    (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connections`,
+    ConnectionListSchema
+  ).then((r) => (r.err ? r : { ok: r.ok.connections }))
+}
+
+/**
+ * Connects a provider with the credentials its authKind requires. Returns the
+ * newly-created connection on success.
+ */
+export function connectProvider(
+  provider: string,
+  creds: ConnectorCredentials
+): Promise<Result<Connection>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connectors/${encodeURIComponent(provider)}/connect`,
+    ConnectionEnvelopeSchema,
+    { method: "POST", body: creds }
+  ).then((r) => (r.err ? r : { ok: r.ok.connection }))
+}
+
+/**
+ * Triggers an incremental sync of a connection. Returns how many messages were
+ * synced plus the refreshed connection (status, counts, lastSyncedAt).
+ */
+export function syncConnection(id: string): Promise<Result<SyncResult>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connections/${encodeURIComponent(id)}/sync`,
+    SyncResultSchema,
+    { method: "POST" }
+  )
+}
+
+/**
+ * Disconnects (deletes) a connection. The backend returns 200 with no body, so
+ * a void Result on success is the contract.
+ */
+export function disconnectConnection(id: string): Promise<Result<void>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connections/${encodeURIComponent(id)}`,
+    z.void(),
+    { method: "DELETE" }
+  )
+}

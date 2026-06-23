@@ -1,0 +1,590 @@
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  Plug,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from "lucide-solid"
+import {
+  Component,
+  createMemo,
+  createResource,
+  createSignal,
+  For,
+  type JSX,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
+import { toast } from "sonner-solid"
+import {
+  Connection,
+  Connector,
+  ConnectorCredentials,
+  connectProvider,
+  disconnectConnection,
+  listConnections,
+  listConnectors,
+  syncConnection,
+} from "@/api/connectors"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { track } from "@/lib/analytics"
+import { cn } from "@/lib/utils"
+import { formatRelative } from "./passport/formatters"
+
+const BEEPER_DEFAULT_BASE_URL = "http://localhost:23373"
+
+export default function ConnectionsTabContent() {
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const [connectorsResource] = createResource(async () => {
+    const result = await listConnectors()
+    if (result.err) throw result.err
+    return result.ok
+  })
+
+  const [connectionsResource, { refetch: refetchConnections }] = createResource(
+    async () => {
+      const result = await listConnections()
+      if (result.err) throw result.err
+      return result.ok
+    }
+  )
+
+  // Which provider's inline connect form is open (only one at a time).
+  const [openForm, setOpenForm] = createSignal<string | null>(null)
+  // Per-connection in-flight sync ids, so each row spins independently.
+  const [syncing, setSyncing] = createSignal<Set<string>>(new Set())
+
+  const connections = createMemo<Connection[]>(() =>
+    connectionsResource.loading ? [] : (connectionsResource() ?? [])
+  )
+
+  // Map provider id -> its live connection (if any), so a catalog card knows
+  // whether to show "Connect" or the connected state.
+  const connectionByProvider = createMemo(() => {
+    const map = new Map<string, Connection>()
+    for (const conn of connections()) {
+      if (!map.has(conn.provider)) map.set(conn.provider, conn)
+    }
+    return map
+  })
+
+  const setRowSyncing = (id: string, on: boolean) => {
+    setSyncing((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+
+  const handleConnect = async (
+    provider: string,
+    creds: ConnectorCredentials
+  ) => {
+    track("connectors", { action: "connect_started", provider })
+    const result = await connectProvider(provider, creds)
+    if (result.err || !result.ok) {
+      const msg = result.err?.message ?? "Unknown error"
+      toast.error(`Couldn't connect ${provider}: ${msg}`)
+      return false
+    }
+    track("connectors", { action: "connect_succeeded", provider })
+    toast.success(
+      `Connected ${result.ok.displayName || result.ok.name || provider}.`
+    )
+    setOpenForm(null)
+    void refetchConnections()
+    return true
+  }
+
+  const handleSync = async (conn: Connection) => {
+    setRowSyncing(conn.id, true)
+    track("connectors", { action: "sync", provider: conn.provider })
+    try {
+      const result = await syncConnection(conn.id)
+      if (result.err || !result.ok) {
+        toast.error(`Sync failed: ${result.err?.message ?? "Unknown error"}`)
+        return
+      }
+      const synced = result.ok.synced
+      toast.success(
+        synced > 0
+          ? `Synced ${synced} new ${synced === 1 ? "message" : "messages"}.`
+          : "Already up to date."
+      )
+      void refetchConnections()
+    } finally {
+      setRowSyncing(conn.id, false)
+    }
+  }
+
+  const handleDisconnect = (conn: Connection) => {
+    const label = conn.displayName || conn.name || conn.provider
+    showConfirmationDialog({
+      title: `Disconnect ${label}?`,
+      content: `Ditto will stop reading from ${label} and remove its agent. Your already-synced messages stay in your memory graph. You can reconnect anytime.`,
+      confirmLabel: "Disconnect",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        void (async () => {
+          track("connectors", {
+            action: "disconnect",
+            provider: conn.provider,
+          })
+          const result = await disconnectConnection(conn.id)
+          if (result.err) {
+            toast.error(`Couldn't disconnect: ${result.err.message}`)
+            return
+          }
+          toast.success(`Disconnected ${label}.`)
+          void refetchConnections()
+        })()
+      },
+    })
+  }
+
+  return (
+    <div class="space-y-4 p-4 sm:p-6">
+      <header class="flex items-start gap-3">
+        <div class="rounded-lg bg-primary/10 p-2 text-primary">
+          <Plug class="h-5 w-5" aria-hidden="true" />
+        </div>
+        <div class="space-y-1">
+          <h2 class="text-lg font-semibold tracking-tight">Connections</h2>
+          <p class="text-sm text-muted-foreground">
+            Connect your chat apps so Ditto can read them. Each connected app
+            becomes its own agent — with its own memory graph — that you can
+            talk to and search, right alongside Ditto.
+          </p>
+        </div>
+      </header>
+
+      <Card>
+        <CardHeader>
+          <CardTitle class="text-base">Available connections</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Show
+            when={!connectorsResource.loading}
+            fallback={
+              <div class="grid gap-3 sm:grid-cols-2">
+                <Skeleton class="h-28 w-full" />
+                <Skeleton class="h-28 w-full" />
+              </div>
+            }
+          >
+            <Show
+              when={(connectorsResource() ?? []).length > 0}
+              fallback={
+                <p class="text-sm text-muted-foreground">
+                  No connectors are available yet. Check back soon.
+                </p>
+              }
+            >
+              <div class="grid gap-3 sm:grid-cols-2">
+                <For each={connectorsResource()}>
+                  {(connector) => (
+                    <ConnectorCard
+                      connector={connector}
+                      connection={connectionByProvider().get(connector.id)}
+                      formOpen={openForm() === connector.id}
+                      onToggleForm={() =>
+                        setOpenForm((cur) =>
+                          cur === connector.id ? null : connector.id
+                        )
+                      }
+                      onConnect={handleConnect}
+                      onSync={handleSync}
+                      onDisconnect={handleDisconnect}
+                      syncing={syncing().has(
+                        connectionByProvider().get(connector.id)?.id ?? ""
+                      )}
+                    />
+                  )}
+                </For>
+              </div>
+            </Show>
+          </Show>
+        </CardContent>
+      </Card>
+
+      <Show when={connections().length > 0}>
+        <Card>
+          <CardHeader>
+            <CardTitle class="text-base">Your app agents</CardTitle>
+          </CardHeader>
+          <CardContent class="space-y-2">
+            <p class="text-xs text-muted-foreground">
+              Each connection is a per-app agent with its own brand and memory
+              graph.
+            </p>
+            <For each={connections()}>
+              {(conn) => <AppAgentRow connection={conn} />}
+            </For>
+          </CardContent>
+        </Card>
+      </Show>
+    </div>
+  )
+}
+
+// One per-app agent row, rendered with the app's brand logo (not the robot
+// face). This mirrors how a connected chat-app agent should appear wherever
+// agents are listed/selected — see the TODO in KnowledgeGraphSelector for
+// hooking these into the chat graph picker.
+const AppAgentRow: Component<{ connection: Connection }> = (props) => (
+  <div class="flex items-center gap-3 rounded-md border bg-card px-3 py-2">
+    <ConnectorLogo
+      avatar
+      logoKey={props.connection.logoKey}
+      provider={props.connection.provider}
+      size={20}
+    />
+    <div class="min-w-0 flex-1">
+      <p class="truncate text-sm font-medium">
+        {props.connection.displayName ||
+          props.connection.name ||
+          props.connection.provider}
+      </p>
+      <p class="truncate text-xs text-muted-foreground">
+        {props.connection.messageCount.toLocaleString()} messages
+        <Show when={props.connection.lastSyncedAt}>
+          {(date) => <> · synced {formatRelative(date())}</>}
+        </Show>
+      </p>
+    </div>
+    <StatusBadge status={props.connection.status} />
+  </div>
+)
+
+const StatusBadge: Component<{ status: Connection["status"] }> = (props) => {
+  const styles = (): string => {
+    switch (props.status) {
+      case "active":
+        return "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+      case "error":
+        return "border-destructive/30 bg-destructive/10 text-destructive"
+      case "pending":
+        return "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+      default:
+        return "border-border bg-muted text-muted-foreground"
+    }
+  }
+  return (
+    <span
+      class={cn(
+        "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize",
+        styles()
+      )}
+    >
+      {props.status}
+    </span>
+  )
+}
+
+const ConnectorCard: Component<{
+  connector: Connector
+  connection?: Connection
+  formOpen: boolean
+  syncing: boolean
+  onToggleForm: () => void
+  onConnect: (provider: string, creds: ConnectorCredentials) => Promise<boolean>
+  onSync: (conn: Connection) => void
+  onDisconnect: (conn: Connection) => void
+}> = (props) => {
+  const logoKey = () => props.connector.logoKey || props.connector.id
+
+  return (
+    <div class="flex flex-col gap-3 rounded-lg border bg-card p-4">
+      <div class="flex items-start gap-3">
+        <ConnectorLogo
+          avatar
+          logoKey={logoKey()}
+          provider={props.connector.id}
+          size={22}
+        />
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2">
+            <p class="truncate text-sm font-semibold">{props.connector.name}</p>
+            <Show when={props.connection}>
+              <StatusBadge status={props.connection!.status} />
+            </Show>
+          </div>
+          <Show when={props.connector.description}>
+            <p class="mt-0.5 text-xs text-muted-foreground">
+              {props.connector.description}
+            </p>
+          </Show>
+        </div>
+      </div>
+
+      <Switch>
+        {/* Connected: show counts + sync/disconnect controls. */}
+        <Match when={props.connection}>
+          <div class="space-y-2">
+            <p class="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 class="h-3.5 w-3.5" aria-hidden="true" />
+              Connected · {props.connection!.messageCount.toLocaleString()}{" "}
+              messages
+              <Show when={props.connection!.lastSyncedAt}>
+                {(date) => (
+                  <span class="text-muted-foreground">
+                    · last synced {formatRelative(date())}
+                  </span>
+                )}
+              </Show>
+            </p>
+            <Show when={props.connection!.lastError}>
+              <p
+                class="flex items-start gap-1.5 text-xs text-destructive"
+                role="alert"
+              >
+                <AlertTriangle
+                  class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+                {props.connection!.lastError}
+              </p>
+            </Show>
+            <div class="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => props.onSync(props.connection!)}
+                disabled={props.syncing}
+              >
+                <Show
+                  when={props.syncing}
+                  fallback={
+                    <>
+                      <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                      Sync
+                    </>
+                  }
+                >
+                  <Loader2
+                    class="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                  Syncing…
+                </Show>
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="text-muted-foreground hover:text-destructive"
+                onClick={() => props.onDisconnect(props.connection!)}
+                disabled={props.syncing}
+              >
+                <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
+                Disconnect
+              </Button>
+            </div>
+          </div>
+        </Match>
+
+        {/* Not connected: a Connect button that reveals the inline form. */}
+        <Match when={!props.connection}>
+          <Show
+            when={props.formOpen}
+            fallback={
+              <div class="flex justify-end">
+                <Button
+                  size="sm"
+                  onClick={props.onToggleForm}
+                  disabled={props.connector.authKind === "phone"}
+                >
+                  <Show
+                    when={props.connector.authKind === "phone"}
+                    fallback={
+                      <>
+                        <Plus class="h-3.5 w-3.5" aria-hidden="true" />
+                        Connect
+                      </>
+                    }
+                  >
+                    Coming soon
+                  </Show>
+                </Button>
+              </div>
+            }
+          >
+            <ConnectForm
+              connector={props.connector}
+              onCancel={props.onToggleForm}
+              onConnect={props.onConnect}
+            />
+          </Show>
+        </Match>
+      </Switch>
+    </div>
+  )
+}
+
+// Inline credential form, shaped by the connector's authKind. Returns the
+// matching credential object to onConnect.
+const ConnectForm: Component<{
+  connector: Connector
+  onCancel: () => void
+  onConnect: (provider: string, creds: ConnectorCredentials) => Promise<boolean>
+}> = (props) => {
+  const [submitting, setSubmitting] = createSignal(false)
+
+  // app_password (Bluesky)
+  const [handle, setHandle] = createSignal("")
+  const [appPassword, setAppPassword] = createSignal("")
+  // token (Beeper)
+  const [baseUrl, setBaseUrl] = createSignal(BEEPER_DEFAULT_BASE_URL)
+  const [token, setToken] = createSignal("")
+
+  const canSubmit = (): boolean => {
+    switch (props.connector.authKind) {
+      case "app_password":
+        return handle().trim() !== "" && appPassword().trim() !== ""
+      case "token":
+        return baseUrl().trim() !== "" && token().trim() !== ""
+      default:
+        return false
+    }
+  }
+
+  const buildCreds = (): ConnectorCredentials | null => {
+    switch (props.connector.authKind) {
+      case "app_password":
+        return { handle: handle().trim(), appPassword: appPassword().trim() }
+      case "token":
+        return { baseUrl: baseUrl().trim(), token: token().trim() }
+      default:
+        return null
+    }
+  }
+
+  const submit = async (e: Event) => {
+    e.preventDefault()
+    const creds = buildCreds()
+    if (!creds || !canSubmit()) return
+    setSubmitting(true)
+    try {
+      await props.onConnect(props.connector.id, creds)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <form class="space-y-3 border-t pt-3" onSubmit={submit}>
+      <Switch>
+        <Match when={props.connector.authKind === "app_password"}>
+          <Field label="Handle">
+            <Input
+              value={handle()}
+              onInput={(e) => setHandle(e.currentTarget.value)}
+              placeholder="you.bsky.social"
+              autocapitalize="none"
+              autocomplete="username"
+              disabled={submitting()}
+            />
+          </Field>
+          <Field label="App password">
+            <Input
+              type="password"
+              value={appPassword()}
+              onInput={(e) => setAppPassword(e.currentTarget.value)}
+              placeholder="xxxx-xxxx-xxxx-xxxx"
+              autocomplete="off"
+              disabled={submitting()}
+            />
+          </Field>
+          <HelperLink href="https://bsky.app/settings/app-passwords">
+            Create an app password at bsky.app/settings/app-passwords
+          </HelperLink>
+        </Match>
+
+        <Match when={props.connector.authKind === "token"}>
+          <Field label="Base URL">
+            <Input
+              value={baseUrl()}
+              onInput={(e) => setBaseUrl(e.currentTarget.value)}
+              placeholder={BEEPER_DEFAULT_BASE_URL}
+              autocapitalize="none"
+              disabled={submitting()}
+            />
+          </Field>
+          <Field label="Access token">
+            <Input
+              type="password"
+              value={token()}
+              onInput={(e) => setToken(e.currentTarget.value)}
+              placeholder="Paste your Beeper desktop API token"
+              autocomplete="off"
+              disabled={submitting()}
+            />
+          </Field>
+          <HelperLink href="https://developers.beeper.com/desktop-api">
+            Generate a token from the Beeper desktop API
+            (developers.beeper.com/desktop-api)
+          </HelperLink>
+        </Match>
+      </Switch>
+
+      <div class="flex items-center justify-end gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={props.onCancel}
+          disabled={submitting()}
+        >
+          <X class="h-3.5 w-3.5" aria-hidden="true" />
+          Cancel
+        </Button>
+        <Button type="submit" size="sm" disabled={!canSubmit() || submitting()}>
+          <Show
+            when={submitting()}
+            fallback={
+              <>
+                <Plus class="h-3.5 w-3.5" aria-hidden="true" />
+                Connect
+              </>
+            }
+          >
+            <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            Connecting…
+          </Show>
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+const Field: Component<{ label: string; children: JSX.Element }> = (props) => (
+  <label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+    {props.label}
+    {props.children}
+  </label>
+)
+
+const HelperLink: Component<{ href: string; children: JSX.Element }> = (
+  props
+) => (
+  <a
+    href={props.href}
+    target="_blank"
+    rel="noreferrer"
+    class="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
+  >
+    {props.children}
+    <ExternalLink class="h-3 w-3" aria-hidden="true" />
+  </a>
+)
